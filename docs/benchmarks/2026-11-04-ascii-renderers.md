@@ -21,8 +21,8 @@ both measures on 16 of the 20 photos; it does it several times faster than aalib
 settings, in a 4.7 kB entry that also runs on a server. ascii.rest's `logo` style (drawn for
 logos on a plain ground) scores 0.367 / 0.728 on photos, 0.746 / 0.778 on line art and 0.805 / 0.829 on type.
 
-**About "Cloudflare's ASCII":** there is no ASCII renderer from Cloudflare. ascii.rest, a library of ASCII pieces that
-Cloudflare sponsors (it is made by @bas3line), has an image-to-characters drawing (`drawing()` in `ascii.rest/kit`, the one
+**About "Cloudflare's ASCII":** there is no ASCII renderer from Cloudflare. ascii.rest, a library of ASCII pieces
+made by @bas3line (it is not a Cloudflare project), has an image-to-characters drawing (`drawing()` in `ascii.rest/kit`, the one
 its /make/ page uses), and that is what is measured here, in both of its picture styles.
 
 ![Line art](2026-11-04-renderers-lines.png)

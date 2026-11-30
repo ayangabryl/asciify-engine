@@ -194,7 +194,7 @@ export const TEXT_RENDERERS = {
     for (let r = 0; r < rows; r++) { let line = ''; for (let c = 0; c < columns; c++) line += image.data[r * columns + c].char; out.push(line); }
     return out;
   },
-  // ascii.rest (sponsored by Cloudflare): its own image drawing, in its two styles for pictures. It trims an image to its ink
+  // ascii.rest: its own image drawing, in its two styles for pictures. It trims an image to its ink
   // and adds a margin of 2 columns and 1 row; with the background kept and the margin cut off, it covers the whole picture.
   // It sizes the grid itself from `width` (columns, margin included) and its own cell shape, so its rows may differ slightly.
   ...Object.fromEntries(['logo', 'shade'].map(style => [`ascii.rest (${style})`, (picture, columns, rows) => {
