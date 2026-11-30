@@ -13,6 +13,11 @@ Notable changes to `asciify-engine`, newest first. Releases are published to [np
 - **`font` and `fontWeight`** in a config: the background's characters in your brand's typeface.
 - **`defineBackground(spec)`**: your own preset, built the way the curated ones are (a field scene or custom effects, a ramp, a hover, any glyph-field tuning). It works wherever a built-in does, and by name in a config through `mountBackground(el, config, { presets })` or the element's `presets` property.
 
+### Changed
+
+- **No runtime dependencies.** `npm i asciify-engine` now installs one package: about 5 MB on disk, where it was about 44 MB with `figlet`, `mediabunny`, `gifenc`, `gifuct-js` and what they bring. The parts of those libraries the engine uses for optional features (GIF decoding and encoding, MP4 and WebM export, figlet banners) are built, unmodified, into files of their own under `dist/vendor/`, each fetched only when its feature is first used, as before. Nothing changes in the API or in any bundle that does not use those features; versions are pinned per release and listed in `THIRD_PARTY.md`. The build fails if any published file imports a package by name.
+- **`--font` on the command line** draws the 23 figlet fonts that come with the engine (Standard, Slant, Small, Big, Banner, Block, Bubble, Digital, Doom, Lean, Mini, Script, Shadow, Speed, Star Wars, Stop, Straight, Thin, 3-D, Univers, Wavy, ANSI Shadow, Colossal), by name in any letter case. Any other figlet font still works when `figlet` is installed beside the engine (`npm i figlet`); without it the command names the fonts it has.
+
 ### Fixed
 
 - **Strict Content-Security-Policy.** The kit and `<asciify-field>` now set every style through the CSSOM (and the element's sheet as a constructed stylesheet), so they run under `style-src 'self'` with no `'unsafe-inline'`. Before, kit canvases were placed with a `style` attribute, which such a policy blocks: the canvas lost its position and the browser logged a violation. A browser test now mounts backgrounds under `default-src 'none'; script-src 'self'; style-src 'self'` and fails on any violation (`npm run test:background`).

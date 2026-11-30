@@ -87,7 +87,7 @@ const stop = await asciify('/photo.jpg', document.querySelector('canvas')!, {
 - **Hover and motion** (`/hover`): pointer effects and still-image motions for media on your page.
 - **Studio** (`/studio`): render styles, tonal curves, source warps, layered projects and PNG, JPEG, GIF, MP4 and WebM export.
 - **Agent skill**: the house design, every component's prompt and snippet, and the full API, for Claude Code, Cursor, Codex and other agents.
-- **Built for host pages**: no work at import, safe under SSR, tree-shaken per component, TypeScript types, ESM and CommonJS.
+- **Built for host pages**: no dependencies, no work at import, safe under SSR and a strict Content-Security-Policy, tree-shaken per component, TypeScript types, ESM and CommonJS.
 
 ## How it compares
 

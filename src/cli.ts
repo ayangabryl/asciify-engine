@@ -11,6 +11,7 @@ import { openSource, videoFrames, type Picture, type Source } from './cli/media'
 import { formatGrids, pixelsPerCell, shapePicture, toGrid, trimRows, type GridSettings, type WriteSettings } from './cli/render';
 import { encodeGif, encodePng, encodeVideo, rasterize, rgbOf } from './cli/raster';
 import { Player, terminalColors, terminalIsLight, terminalSize, wait } from './cli/terminal';
+import { BANNER_FONTS, figletBanner } from './cli/banner';
 
 /* asciify-engine on the command line: see `asciify-engine --help`. */
 
@@ -278,12 +279,10 @@ async function model(p: Plan, model: AsciiModel, name: string) {
   player.close();
 }
 
-// A banner in a figlet font (figlet comes with the engine), as text or any of the other formats.
+// A banner in a figlet font, as text or any of the other formats.
 async function banner(p: Plan, text: string) {
-  const { default: figlet } = await import('figlet') as unknown as { default: { textSync(text: string, options: { font?: string; width?: number; whitespaceBreak?: boolean }): string } };
-  let art: string;
-  try { art = figlet.textSync(text, { font: p.o.font ?? 'Standard', width: p.o.width ?? (p.tty ? terminalSize().columns : 100), whitespaceBreak: true }); }
-  catch { throw new CliError(`No figlet font called "${p.o.font}". Try Standard, Slant, Big, Doom, Small or 3-D.`); }
+  const art = await figletBanner(text, p.o.font ?? 'Standard', p.o.width ?? (p.tty ? terminalSize().columns : 100));
+  if (art === null) throw new CliError(`No figlet font called "${p.o.font}" comes with the engine. It has ${BANNER_FONTS.join(', ')}. For any other figlet font, install figlet beside it (npm i figlet).`);
   const lines = art.replace(/\s+$/, '').split('\n');
   const columns = Math.max(1, ...lines.map(line => line.length));
   const grid: AsciiGrid = { columns, rows: lines.length, lines: lines.map(line => line.padEnd(columns, ' ')), colors: null, background: p.light ? 'light' : 'dark', cellAspect: p.cellAspect };

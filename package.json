@@ -178,14 +178,12 @@
     "type": "git",
     "url": "git+https://github.com/ayangabryl/asciify-engine.git"
   },
-  "dependencies": {
+  "devDependencies": {
+    "@types/node": "^22.20.5",
     "figlet": "^1.11.0",
     "gifenc": "^1.0.3",
     "gifuct-js": "^2.1.2",
-    "mediabunny": "^1.56.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.5",
+    "mediabunny": "^1.56.0",
     "playwright": "1.63.0",
     "terser": "^5.46.0",
     "tsup": "^8.4.0",

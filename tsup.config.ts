@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import { resolve } from 'node:path';
 import { build as esbuild } from 'esbuild';
 import { build, defineConfig, type Options } from 'tsup';
@@ -42,7 +43,41 @@ const workerChunk = {
   },
 };
 
-const shared: Options = { sourcemap: true, splitting: false, treeshake: true, minify: 'terser', external: ['mediabunny', 'figlet', 'gifenc'], esbuildPlugins: [workerSource] };
+// The engine has no runtime dependencies. The few libraries it uses for optional features (GIF decoding and encoding, MP4
+// and WebM export, figlet banners) are built, unmodified, into files of their own under dist/vendor/, each loaded only when
+// its feature is first used. THIRD_PARTY.md lists them with their licences.
+const FIGLET_FONTS = [...new Set([...readFileSync('src/studio/text.ts', 'utf8').matchAll(/import\("figlet\/fonts\/([^"]+)"\)/g), ...readFileSync('src/cli/banner.ts', 'utf8').matchAll(/import\('figlet\/fonts\/([^']+)'\)/g)].map(match => match[1]))];
+const fontFile = (name: string) => `figlet-fonts/${name.replace(/\s+/g, '-')}`;
+const VENDORED: Record<string, { file: string; source: string; from: string; platform?: 'node' }> = {
+  gifenc: { file: 'gifenc', from: 'gifenc', source: "export { GIFEncoder, quantize, applyPalette } from 'gifenc';" },
+  'gifuct-js': { file: 'gifuct-js', from: 'gifuct-js', source: "import * as gif from 'gifuct-js'; export const parseGIF = gif.parseGIF, decompressFrames = gif.decompressFrames;" },
+  mediabunny: { file: 'mediabunny', from: 'mediabunny', source: "export { Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, CanvasSource, canEncodeVideo } from 'mediabunny';" },
+  'figlet/browser': { file: 'figlet', from: 'figlet', source: "export { default } from 'figlet/browser';" },
+  ...Object.fromEntries(FIGLET_FONTS.map(name => [`figlet/fonts/${name}`, { file: fontFile(name), from: 'figlet', source: `export { default } from ${JSON.stringify(`figlet/fonts/${name}`)};` }])),
+};
+const vendored = (prefix: string) => ({
+  name: 'vendored',
+  setup(build: { onResolve(options: { filter: RegExp }, callback: (args: { path: string }) => { path: string; external: boolean } | undefined): void }) {
+    build.onResolve({ filter: /^(gifenc|gifuct-js|mediabunny|figlet)(\/|$)/ }, args => {
+      const entry = VENDORED[args.path];
+      if (!entry) throw new Error(`"${args.path}" is not vendored: add it to VENDORED in tsup.config.ts`);
+      return { path: `${prefix}vendor/${entry.file}.js`, external: true };
+    });
+  },
+});
+async function buildVendor() {
+  for (const entry of Object.values(VENDORED)) {
+    const pkg = JSON.parse(readFileSync(`node_modules/${entry.from}/package.json`, 'utf8')) as { name: string; version: string; license: string };
+    await esbuild({
+      stdin: { contents: entry.source, resolveDir: process.cwd(), loader: 'js' }, outfile: `dist/vendor/${entry.file}.js`, bundle: true, format: 'esm', platform: 'browser',
+      target: 'es2020', minify: true, legalComments: 'none', banner: { js: `/*! ${pkg.name} ${pkg.version} | ${pkg.license} | unmodified; see THIRD_PARTY.md */` },
+    });
+  }
+}
+
+const BUILTINS = new Set(builtinModules);
+
+const shared: Options = { sourcemap: true, splitting: false, treeshake: true, minify: 'terser', esbuildPlugins: [workerSource, vendored('./')] };
 
 // Hosts chunk per module, so a single-module kit lands whole in every route that imports one component. Built with a
 // chunk per component, a route pays for the components it imports. Each component is an entry only to mark a chunk
@@ -54,7 +89,7 @@ const kitEsm: Options = {
   format: ['esm'],
   splitting: true,
   // Every chunk lands in dist/kit/, one level below the field.
-  esbuildPlugins: [workerSource, sharedField(ext => `../field.${ext}`)],
+  esbuildPlugins: [workerSource, vendored('../'), sharedField(ext => `../field.${ext}`)],
   esbuildOptions(options) { options.chunkNames = 'kit/[name]-[hash]'; },
 };
 
@@ -63,16 +98,17 @@ export default defineConfig([
     ...shared,
     entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts'],
     format: ['esm', 'cjs'],
-    esbuildPlugins: [workerSource, workerChunk],
+    esbuildPlugins: [workerSource, workerChunk, vendored('./')],
     dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
       await Promise.all([
+        buildVendor(),
         build({ ...shared, config: false, entry: { 'studio-worker': 'src/studio/worker-source.ts' }, format: ['esm'], sourcemap: false }),
         build({ ...shared, config: false, entry: { 'headless-gpu-worker': 'src/headless/gpu-worker-source.ts' }, format: ['esm'], sourcemap: false }),
         build({ ...shared, config: false, entry: { 'field-worker': 'src/field/field-worker-source.ts' }, format: ['esm'], sourcemap: false }),
-        build({ ...shared, config: false, entry: ['src/kit.ts'], format: ['cjs'], esbuildPlugins: [workerSource, sharedField(ext => `./field.${ext}`)] }),
+        build({ ...shared, config: false, entry: ['src/kit.ts'], format: ['cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedField(ext => `./field.${ext}`)] }),
         build({ ...kitEsm, config: false }),
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.
         build({ ...shared, config: false, entry: { cli: 'src/cli.ts' }, format: ['esm'], platform: 'node', target: 'node18', sourcemap: false, banner: { js: '#!/usr/bin/env node' } }),
@@ -88,6 +124,18 @@ export default defineConfig([
         else rmSync(`dist/kit/${name}.js`, { force: true });
       }
       for (const name of loaded) if (!kitModules.includes(name)) throw new Error(`dist/kit loads ./${name}.js, which is not a kit module`);
+      // No runtime dependencies: nothing built may import a package by name (Node built-ins aside).
+      const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(item => item.isDirectory() ? walk(`${dir}/${item.name}`) : /\.(js|cjs|d\.ts|d\.cts)$/.test(item.name) ? [`${dir}/${item.name}`] : []);
+      for (const file of walk('dist')) {
+        // Declarations: doc comments show examples that import other packages; only the code lines count.
+        const code = /\.d\.c?ts$/.test(file) ? readFileSync(file, 'utf8').split('\n').filter(line => !/^\s*(\*|\/\*|\/\/)/.test(line)).join('\n') : readFileSync(file, 'utf8');
+        for (const match of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'./][^"']*)["']/g)) {
+          const name = match[1];
+          if (name.startsWith('node:') || (file === 'dist/cli.js' && BUILTINS.has(name))) continue;
+          if (file.startsWith('dist/vendor/') || /worker\.js$/.test(file)) continue;
+          throw new Error(`${file} imports "${name}": the engine ships with no dependencies`);
+        }
+      }
       // One shared context per page: the kit must reach the field's through ./field, never carry a copy of its own.
       for (const file of ['dist/kit.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
         if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} bundles its own copy of the field's shared context`);
