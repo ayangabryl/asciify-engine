@@ -115,3 +115,4 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
 - **Strict CSP:** from 4.34 the kit and `<asciify-field>` need no `'unsafe-inline'` in `style-src`. On earlier versions a page with a strict policy must allow inline style attributes, or kit canvases lose their placement.
 - **No dependencies:** from 4.34 the engine installs alone; GIF, video export and figlet code ships inside it and loads on demand. The command line's `--font` covers 23 fonts; others need `npm i figlet`.
 - **No GPU:** from 4.34 a background draws on a 2D canvas where there is no hardware graphics, so `bg.supported` can be true with `bg.field` null there. `cpuFallback: false` keeps the earlier behaviour (the element left plain, or its `poster`).
+- **One family:** `texture: 'ramp' | 'letters'` on every background, `tap: 'ring'` on the scene presets, and `defineBackground({ simulation })` for an interactive preset of your own.

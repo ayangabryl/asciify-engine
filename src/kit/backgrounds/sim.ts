@@ -2,7 +2,7 @@ import type { GlyphFieldOptions } from '../../field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountSurface, type PaintFrame } from '../core';
 import { mountCpuField, wantsCpuField } from './cpu';
-import { FIELD_GRAPHITE, glyphCells, dotCells, markOf } from './gpu';
+import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, glyphCells, dotCells, lettersLook, markOf } from './gpu';
 import type { TapStyle } from '../../surface/surface-tap';
 
 /**
@@ -40,14 +40,16 @@ export interface SimSpec {
 
 /**
  * Letters as a lit texture: every cell keeps one character from `a-zA-Z0-9` and the tone sets how brightly it shows, so the
- * simulations read as a dark screen of type that glows where something happens. Fine cells, twice as tall as wide.
+ * simulations read as a dark screen of type that glows where something happens. Fine cells, twice as tall as wide. With
+ * `texture: 'ramp'` the same simulation is written in a plain ramp instead, lifted so its quiet tones still reach a character.
  */
 export const SCATTER_LOOK = {
-  charset: ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
-  tune: (s: BackgroundSettings): GlyphFieldOptions => markOf(s, 'glyph') === 'dot' ? {} : { glyphOrder: 'scatter', cellAspect: 0.5, glyphScale: 0.78, blend: 'off' },
+  charset: LETTERS,
+  tune: (s: BackgroundSettings): GlyphFieldOptions => markOf(s, 'glyph') === 'dot' ? {}
+    : s.texture === 'ramp' ? { glyphOrder: 'tone', charset: s.charset ?? RAMP, brightness: -0.03, gamma: 1.8 }
+    : lettersLook(s, null),
 };
-/** A firmer graphite than the GPU grounds': the scatter look carries tone in opacity, so the ink is the brightest a letter gets. */
-export const SIM_GRAPHITE = { light: '#3f3d39', dark: '#d2cfc8' };
+export { SIM_GRAPHITE };
 
 const MAX_GRID = 240;
 const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
@@ -88,7 +90,9 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ...spec.tune?.(s), ...s.look,
       } satisfies GlyphFieldOptions;
     };
-  const graphite = spec.graphite ?? FIELD_GRAPHITE;
+  // A ramp draws every character at full ink, so it takes the quieter graphite the scenes use.
+  const own = spec.graphite ?? FIELD_GRAPHITE;
+  const graphite = () => (context.settings().texture === 'ramp' && own === SIM_GRAPHITE ? FIELD_GRAPHITE : own);
   const resolution = (w: number, h: number): [number, number] => {
       const k = Math.min(spec.detail ?? 1 / 3, MAX_GRID / Math.max(w, h));
       return [Math.max(8, Math.round(w * k)), Math.max(8, Math.round(h * k))];
@@ -122,7 +126,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
     ? mountCpuField({ context, look, graphite, source: { resolution, paint } })
     : mountSurface({
       host, kit: context.kit, layer: 'under', look, resolution, paint,
-      ink: dark => context.ink(dark) ?? (dark ? graphite.dark : graphite.light),
+      ink: dark => context.ink(dark) ?? (dark ? graphite().dark : graphite().light),
       reducedMotion: context.reducedMotion,
       onFail: () => context.onFail(),
     });

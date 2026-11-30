@@ -719,7 +719,7 @@ save(bg.config);                // the normalised config, to store
 bg.destroy();                   // on unmount
 ```
 
-`BackgroundConfig` keys: `preset` (required: one of `BACKGROUND_IDS`, which are `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`, or one of your own), `palette`, `accent`, `speed`, `cellSize`, `charset`, `font`, `fontWeight`, `cursor`, `tap`, `mark`, `opacity`, `dither`, `text`, `clear` (a CSS selector, looked up inside the element first, then in the page; or `false`), `clearShape` (`'oval'`, the default, fades the field round the first match; `'text'` quiets it only behind each line of text and each button, input or image the selector matches, re-measured when the page scrolls, resizes, loads fonts or changes; add `data-clear="box"` to an element to clear its whole box), `clearPadding`, `clearSoftness`, `clearStrength`, `poster`, `lazy`, `reducedMotion`, `cpuFallback` and `look` (glyph-field settings as JSON). They mean what the same `background()` options mean. `set()` replaces the whole config: keys left out return to the preset's defaults.
+`BackgroundConfig` keys: `preset` (required: one of `BACKGROUND_IDS`, which are `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`, or one of your own), `palette`, `accent`, `speed`, `cellSize`, `charset`, `font`, `fontWeight`, `cursor`, `tap`, `mark`, `texture`, `opacity`, `dither`, `text`, `clear` (a CSS selector, looked up inside the element first, then in the page; or `false`), `clearShape` (`'oval'`, the default, fades the field round the first match; `'text'` quiets it only behind each line of text and each button, input or image the selector matches, re-measured when the page scrolls, resizes, loads fonts or changes; add `data-clear="box"` to an element to clear its whole box), `clearPadding`, `clearSoftness`, `clearStrength`, `poster`, `lazy`, `reducedMotion`, `cpuFallback` and `look` (glyph-field settings as JSON). They mean what the same `background()` options mean. `set()` replaces the whole config: keys left out return to the preset's defaults.
 
 Configs from outside the codebase are checked before they are used. `parseBackgroundConfig(input)` takes an object or a JSON string and returns `{ config, issues }` without throwing: unknown keys and wrong types are dropped and named in `issues`, numbers are clamped to their range, text is capped at 400 characters, and functions, elements and prototype keys never come through. `mountBackground` runs it for you; `bg.issues` and the `onIssues` option report what was dropped (show them in a CMS preview). A config with no usable `preset` changes nothing. `loadBackground(id)` resolves a built-in preset (with its `name` and `description`) for a picker.
 
@@ -737,7 +737,9 @@ As an element, for any framework or a CMS template:
 
 Attributes are the config keys in kebab case; `palette-light` and `palette-dark` set an ink per ground, `look` takes JSON, and `config='{"preset":…}'` takes a whole config (single attributes win over it, the `config` property wins over both). Changes are followed live. Properties: `config`, `presets`, `handle` (the `BackgroundHandle`), `issues`, `ready`; methods `play()` and `pause()`; events `ready` and `issues` (`event.detail` is the list). The element is a block whose children sit above the background; before `defineAsciifyBackground()` runs, on the server and without WebGL2 it is just that block, so render it in SSR markup freely and call `defineAsciifyBackground()` on the client (in React, inside `useEffect`; set `config` through a ref or pass attributes).
 
-Your own preset, when the brand wants a look of its own:
+One family (4.34). Every preset takes the same choices, so only its motion is its own. `texture: 'ramp' | 'letters'` picks how the characters carry the picture: a ramp from empty to dense (the scenes' default), or scattered letters lit by the tone (the simulations' default); `background(el, { preset: halo, texture: 'letters' })` writes the halo in letters, `{ preset: shockwave, texture: 'ramp' }` writes the wind in ` .:-=+*#`. A `charset` beside it supplies the characters either way. `tap: 'ring'` makes a click send one ring through a scene preset (the simulations answer clicks by default); `cursor: false` turns pointer and click off on any preset.
+
+Your own preset, when the brand wants a look or an interaction of its own:
 
 ```ts
 import { background, defineBackground, mountBackground } from 'asciify-engine/kit';
@@ -751,6 +753,26 @@ const brandWave = defineBackground({
 background(hero, { preset: brandWave });                                // as any built-in
 mountBackground(hero, { preset: 'brandWave' }, { presets: { brandWave } });   // or by name, from a config
 ```
+
+A preset with its own interaction design is a simulation: an object that holds state on a coarse grid and writes a tone for each cell. The engine feeds it the pointer and clicks in grid cells, draws it in characters, and stops asking for frames once `step` returns false.
+
+```ts
+const sparks = defineBackground({
+  id: 'sparks',
+  simulation: () => {
+    let cols = 0, rows = 0, heat = new Float32Array(0);
+    return {
+      resize(c, r) { cols = c; rows = r; heat = new Float32Array(c * r); },
+      move(x, y, dx, dy) { heat[Math.floor(y) * cols + Math.floor(x)] = 1; },   // the pointer lights a cell
+      press(x, y) { for (let i = 0; i < heat.length; i++) heat[i] = Math.max(heat[i], 0.5); },   // a click floods the stage
+      step(dt, speed) { let live = false; for (let i = 0; i < heat.length; i++) { heat[i] *= 1 - dt * 2; live ||= heat[i] > 0.01; } return live; },
+      render(out) { out.set(heat); },   // tones 0 to 1, cols x rows
+    };
+  },
+});
+```
+
+`detail` sets the grid (cells per CSS pixel on the long side, default 1/3, at most 240 cells), `charset` the letters, `graphite` the default ink, `feather` the fade round a `clear` element. For motion on the GPU instead, write a field effect in GLSL (`defineFieldEffect`, glyph-field.md) and pass it in a scene preset's `tune`.
 
 `scene` is one of the field's scenes (`flow`, `orb`, `drift`, `swell`, `caustics`, `contour`, `aurora`, `ripple`, `halo`, `interference`, `mesh`, `cascade`, `constellation`), or `'none'` with your own `effects` from `defineFieldEffect` in `tune` (see glyph-field.md). `middle` sets the quiet zone kept without a `clear` (`false` for none), `mark: 'dot'` makes it a halftone by default. A defined preset takes every background option, follows the theme and `setGlobalLook`, holds still under reduced motion and pauses off screen. In `presets`, a function that returns (or resolves to) a preset is called only when a config names it, so your own presets can be code-split too (`{ brandWave: () => import('./brand-wave').then(m => m.brandWave) }`); on the element, set `el.presets`.
 

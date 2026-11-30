@@ -29,6 +29,8 @@ export interface BackgroundConfig {
   tap?: 'ring' | 'surface';
   /** Characters or halftone dots. */
   mark?: 'glyph' | 'dot';
+  /** A ramp from empty to dense, or scattered letters lit by the tone. Default: the preset's own. */
+  texture?: 'ramp' | 'letters';
   /** Canvas opacity, 0–1. */
   opacity?: number;
   /** Ordered dither, 0–1, for the presets that tone with density. */
@@ -139,7 +141,7 @@ const NUMBERS: Record<string, [number, number]> = {
 };
 const STRINGS = ['accent', 'charset', 'font', 'text', 'poster'] as const;
 const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback'] as const;
-const CHOICES: Record<string, readonly string[]> = { tap: ['ring', 'surface'], mark: ['glyph', 'dot'], clearShape: ['oval', 'text'] };
+const CHOICES: Record<string, readonly string[]> = { tap: ['ring', 'surface'], mark: ['glyph', 'dot'], texture: ['ramp', 'letters'], clearShape: ['oval', 'text'] };
 const KEYS = new Set(['preset', 'palette', 'cursor', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT;
@@ -280,7 +282,7 @@ function findClear(host: HTMLElement, selector: string): HTMLElement | null {
 }
 
 // Every option a config can set, so a key left out of the next config is handed to `update()` as undefined and returns to its default.
-const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'tap', 'mark', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
+const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'tap', 'mark', 'texture', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
 
 /**
  * Mounts a background from a config (see `BackgroundConfig`): the data form of `background()`. The preset's code is fetched

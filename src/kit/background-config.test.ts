@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKGROUND_IDS, loadBackground, mountBackground, parseBackgroundConfig } from './background-config';
 import { backgroundConfigFromAttributes } from './background-element';
-import { defineBackground } from './backgrounds/gpu';
+import { defineBackground } from './backgrounds/define';
 import type { BackgroundContext, BackgroundPreset, BackgroundSettings } from './background';
 
 describe('parseBackgroundConfig', () => {
@@ -186,6 +186,19 @@ describe('mountBackground', () => {
     const server = mountBackground(el, { preset: 'mine' }, { presets: { mine: mine.preset } });
     expect(await server.ready).toBe(false);
     expect(mine.runs).toHaveLength(1);
+  });
+});
+
+describe('defineBackground with a simulation', () => {
+  it('makes an interactive preset from your own simulation', () => {
+    const preset = defineBackground({ id: 'sparks', simulation: () => ({ resize() {}, step: () => false, render() {} }) });
+    expect(preset).toMatchObject({ id: 'sparks', name: 'sparks', cellSize: 10, speed: 1, cursor: true });
+    expect(typeof preset.mount).toBe('function');
+    expect(() => defineBackground({ id: 'bad', simulation: {} as never })).toThrow(/simulation/);
+  });
+  it('takes texture in a config', () => {
+    expect(parseBackgroundConfig({ preset: 'halo', texture: 'letters', tap: 'ring' })).toEqual({ config: { preset: 'halo', texture: 'letters', tap: 'ring' }, issues: [] });
+    expect(parseBackgroundConfig({ preset: 'halo', texture: 'wool' }).issues).toEqual(['`texture` must be one of ramp, letters; it was ignored.']);
   });
 });
 

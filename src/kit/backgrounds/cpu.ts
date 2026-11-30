@@ -24,7 +24,7 @@ export interface CpuFieldConfig {
   /** The preset's look for the ground, the settings' own `look` already on top. */
   look: (dark: boolean) => GlyphFieldOptions;
   /** The ink for the ground, or undefined for `graphite`. */
-  graphite: { light: string; dark: string };
+  graphite: { light: string; dark: string } | (() => { light: string; dark: string });
   /** The preset's own tone picture; without one the look's `scene` is drawn. */
   source?: CpuSource;
 }
@@ -75,7 +75,10 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   if (source && !sourcePen) { canvas.remove(); styles.restore(); return null; }
 
   let dark = isDark(host), ink = '#888888';
-  const readInk = () => { ink = resolveColor(context.ink(dark), host, dark ? config.graphite.dark : config.graphite.light) ?? '#888888'; };
+  const readInk = () => {
+    const graphite = typeof config.graphite === 'function' ? config.graphite() : config.graphite;
+    ink = resolveColor(context.ink(dark), host, dark ? graphite.dark : graphite.light) ?? '#888888';
+  };
   readInk();
 
   let w = 1, h = 1, ratio = 1, cols = 1, rows = 1, cw = 8, ch = 12;

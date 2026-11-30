@@ -8,6 +8,8 @@ import type { TapStyle } from '../surface/surface-tap';
 export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern';
 /** What the GPU presets draw in each cell: characters, or halftone dots sized by the tone. */
 export type BackgroundMark = 'glyph' | 'dot';
+/** How the characters carry the picture: a ramp from empty to dense, or scattered letters lit by the tone. */
+export type BackgroundTexture = 'ramp' | 'letters';
 /** A named ramp from the engine's character sets, `'dots'`, or your own characters from empty to dense. */
 export type BackgroundCharset = keyof typeof CHARACTER_SETS | 'dots' | (string & {});
 
@@ -32,7 +34,8 @@ export interface BackgroundOptions extends KitOptions {
    */
   cursor?: BackgroundCursor;
   /**
-   * How a click answers, for the presets that take one (`shockwave`, `estuary`, `capillary`). `'ring'` is one front with the
+   * How a click answers. On the scene presets (`halo`, `drift`, `caustics` ...) either value sends one ring through the field
+   * from the click; without it they do not answer clicks. On the simulations (`shockwave`, `estuary`, `capillary`) `'ring'` is one front with the
    * same timing every time: `shockwave`'s default, a patchy ring of lit letters that opens fast, eases to a stop and breaks
    * into arcs as it fades (`estuary` a round glow, `capillary` a round flood). `'surface'` sends a damped wave over the preset's own field: it
    * slows and bends on dense areas and slips through open ones (`estuary`'s and `capillary`'s default).
@@ -40,6 +43,13 @@ export interface BackgroundOptions extends KitOptions {
   tap?: TapStyle;
   /** GPU presets: characters (`'glyph'`) or halftone dots (`'dot'`). Default: the preset's own; a `charset` asks for characters. */
   mark?: BackgroundMark;
+  /**
+   * How the characters carry the picture, the same choice on every preset. `'ramp'`: a short run from empty to dense
+   * (` .:-=+*#`), where a denser character is a brighter spot. `'letters'`: every cell keeps one letter or digit and the tone
+   * sets how brightly it shows, a dark screen of type that glows where something happens. Default: the preset's own (`'ramp'`
+   * for the scenes, `'letters'` for the simulations). Dots have no texture, and `fluid` keeps its own.
+   */
+  texture?: BackgroundTexture;
   /**
    * What to keep clear. An element: the field fades out in a soft oval round it. Rects (viewport CSS px), or a function
    * returning them: a text-shaped clear map, where the field quiets only right behind each rect (say every line box of a
@@ -80,6 +90,8 @@ export interface BackgroundSettings {
   /** The asked-for tap, or undefined for the preset's own default. */
   tap: TapStyle | undefined;
   mark: BackgroundMark | undefined;
+  /** The asked-for texture, or undefined for the preset's own. */
+  texture: BackgroundTexture | undefined;
   clear: HTMLElement | false | BackgroundClearRects;
   /** The text-shaped clear map's tuning, when `clear` is rects. */
   clearMap: { padding: number; softness: number; strength: number };
@@ -176,6 +188,7 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       cursor: o.look?.hover === 'none' ? false : o.cursor ?? p.cursor,
       tap: o.tap === 'ring' || o.tap === 'surface' ? o.tap : undefined,
       mark: o.mark === 'glyph' || o.mark === 'dot' ? o.mark : undefined,
+      texture: o.texture === 'ramp' || o.texture === 'letters' ? o.texture : undefined,
       clear: o.clear ?? false,
       clearMap: { padding: num(o.clearPadding, 8, 0, 400), softness: num(o.clearSoftness, 28, 0, 600), strength: num(o.clearStrength, 0.85, 0, 1) },
       dither: num(o.dither, 0, 0, 1),

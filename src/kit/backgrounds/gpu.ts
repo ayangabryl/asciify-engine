@@ -12,17 +12,21 @@ export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (
  * Runs a GPU field preset under the host's content; `look` is the site's look for the ground, and `graphite` its default ink.
  * `glyphs` lets a halftone preset take the global look: the cells it draws characters in once a look asks for them.
  */
-export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions): BackgroundRun | null {
+export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions, letters: string | null = LETTERS): BackgroundRun | null {
+  // `texture: 'letters'` on a preset that draws a ramp: the same picture in scattered letters, in the firmer ink they need.
+  const asLetters = (s: BackgroundSettings, own: GlyphFieldOptions) => s.texture === 'letters' && own.mark !== 'dot' && own.glyphOrder !== 'scatter';
+  const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => { const own = look(s, dark); return { ...own, ...(asLetters(s, own) ? lettersLook(s, letters) : {}), ...s.look }; };
+  const inkFor = (dark: boolean) => { const s = context.settings(), g = asLetters(s, look(s, dark)) ? SIM_GRAPHITE : graphite; return dark ? g.dark : g.light; };
   // No hardware graphics: the same scene on a 2D canvas, so the background still moves.
-  if (wantsCpuField(context)) return mountCpuField({ context, look: dark => { const s = context.settings(); return { ...look(s, dark), ...s.look }; }, graphite });
+  if (wantsCpuField(context)) return mountCpuField({ context, look: dark => full(context.settings(), dark), graphite: () => ({ light: inkFor(false), dark: inkFor(true) }) });
   let page: PageField | null = null;
   page = mountPageField({
     host: context.host,
     kit: context.kit,
     layer: 'under',
     glyphs: glyphs && (() => glyphs(context.settings())),
-    look: dark => { const s = context.settings(); return { ...look(s, dark), ...s.look }; },
-    ink: dark => context.ink(dark) ?? (dark ? graphite.dark : graphite.light),
+    look: dark => full(context.settings(), dark),
+    ink: dark => context.ink(dark) ?? inkFor(dark),
     reducedMotion: context.reducedMotion,
     onFail: () => { page = null; context.onFail(); },
   });
@@ -37,6 +41,18 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     destroy() { page?.destroy(); page = null; },
   };
 }
+
+/** Letters and digits for the `'letters'` texture: every cell keeps one, and the tone sets how brightly it shows. */
+export const LETTERS = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+/** The plain ramp a simulation takes with `texture: 'ramp'`. */
+export const RAMP = ' .:-=+*#';
+/** The `'letters'` cells: fine, twice as tall as wide, each letter drawn at the tone's strength. */
+export const lettersLook = (s: BackgroundSettings, charset: string | null = LETTERS): GlyphFieldOptions => ({
+  glyphOrder: 'scatter', cellAspect: 0.5, glyphScale: 0.78, blend: 'off', ...(s.charset ?? charset ? { charset: (s.charset ?? charset)! } : {}),
+});
+/** A firmer graphite for letters: the tone is carried in opacity, so the ink is the brightest a letter gets. */
+export const SIM_GRAPHITE = { light: '#3f3d39', dark: '#d2cfc8' };
+const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
 
 /** Narrow screens are tall, so finer shapes keep the drift from emptying out above the copy. */
 export const narrow = () => typeof innerWidth === 'number' && innerWidth < 760;
@@ -101,34 +117,19 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
           ...spec.tune?.(s, dark),
         };
       }, graphite, own === 'dot' ? s => ({ ...glyphCells(s), charset }) : undefined);
-      if (!run || !spec.extra) return run;
-      const stop = spec.extra(context, run);
+      if (!run) return run;
+      // `tap`: a click on the open ground sends one ring through the scene. Off unless asked for, and with `cursor: false`.
+      const { host } = context;
+      const tap = (event: PointerEvent) => {
+        const s = context.settings();
+        if (event.button !== 0 || !s.tap || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
+        const box = run.canvas.getBoundingClientRect();
+        run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength: 1 });
+      };
+      host.addEventListener('pointerdown', tap);
+      const stop = spec.extra?.(context, run);
       const destroy = run.destroy.bind(run);
-      return Object.assign(run, { destroy() { stop(); destroy(); } });
+      return Object.assign(run, { destroy() { host.removeEventListener('pointerdown', tap); stop?.(); destroy(); } });
     },
   };
-}
-
-/** What `defineBackground` takes: a scene, a ramp, a hover and your own tuning. */
-export type BackgroundSpec = Omit<ScenePreset, 'name' | 'description' | 'cellSize' | 'hover' | 'scene'> & Partial<Pick<ScenePreset, 'name' | 'description' | 'cellSize' | 'hover' | 'scene'>>;
-
-/**
- * Your own background preset, built the way the curated ones are: a field scene (or custom `effects` over `scene: 'none'`),
- * a character ramp, a pointer response and any glyph-field tuning. The result works everywhere a built-in does:
- * `background(el, { preset })`, `setPreset`, `mountBackground(el, config, { presets })` and `<asciify-background>`. It takes
- * every background option (palette, speed, cellSize, charset, mark, cursor, clear), follows the theme and `setGlobalLook`,
- * holds still under reduced motion and pauses off screen.
- *
- * ```ts
- * const brandWave = defineBackground({
- *   id: 'brandWave', name: 'Brand wave', description: 'Our waves, in our letters.',
- *   cellSize: 12, scene: 'swell', charset: ' .:acme', hover: 'lantern',
- *   graphite: { light: '#5b4bd1', dark: '#8f80ff' },
- *   tune: () => ({ contrast: 1.2, scale: 1.4 }),
- * });
- * ```
- */
-export function defineBackground(spec: BackgroundSpec): BackgroundPreset {
-  if (!spec || typeof spec.id !== 'string' || !spec.id || typeof spec.charset !== 'string' || !spec.charset) throw new TypeError('defineBackground() needs at least an id and a charset.');
-  return scenePreset({ ...spec, name: spec.name ?? spec.id, description: spec.description ?? '', cellSize: spec.cellSize ?? 11, hover: spec.hover ?? 'lantern', scene: spec.scene ?? 'none' });
 }

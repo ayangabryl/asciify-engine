@@ -361,6 +361,24 @@ describe('GPU presets', () => {
     expect(posters()).toHaveLength(0);
   });
 
+  it('take the letters texture on any scene, in the firmer ink it needs, and keep a word field\'s own letters', async () => {
+    const el = host();
+    background(as(el), { preset: halo, lazy: false, texture: 'letters' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ scene: 'halo', mark: 'glyph', glyphOrder: 'scatter', cellAspect: 0.5, blend: 'off', ink: '#3f3d39' });
+    expect(mount.mock.calls[0][1].charset).toMatch(/^ abc.*789$/);
+    background(as(host()), { preset: halo, lazy: false, texture: 'letters', charset: ' xyz' });
+    await flush();
+    expect(mount.mock.calls[1][1]).toMatchObject({ glyphOrder: 'scatter', charset: ' xyz' });
+    // Dots have no texture; the default is untouched.
+    background(as(host()), { preset: swell, lazy: false, texture: 'letters' });
+    background(as(host()), { preset: halo, lazy: false });
+    await flush();
+    expect(mount.mock.calls[2][1]).toMatchObject({ mark: 'dot' });
+    expect(mount.mock.calls[2][1].glyphOrder).toBeUndefined();
+    expect(mount.mock.calls[3][1].glyphOrder).toBeUndefined();
+  });
+
   it('draw on a 2D canvas without WebGL2, and give the element back', () => {
     support.on = false;
     const el = host();
