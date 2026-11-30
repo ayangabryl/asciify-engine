@@ -147,10 +147,10 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
     surface.kick();
   };
   const down = (event: PointerEvent) => {
-    if (event.button !== 0 || off(event)) return;
+    if (event.button !== 0 || context.settings().tap === false || off(event)) return;
     const p = at(event);
     if (!p) return;
-    sim.press?.(p[0], p[1], context.settings().tap);
+    sim.press?.(p[0], p[1], context.settings().tap || undefined);
     surface.kick();
   };
   const leave = () => { lastX = lastY = NaN; sim.leave?.(); surface.kick(); };

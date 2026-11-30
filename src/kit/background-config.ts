@@ -25,8 +25,8 @@ export interface BackgroundConfig {
   fontWeight?: number;
   /** Pointer response: `false` is off, `true` the preset's own, or a named hover. */
   cursor?: boolean | 'trail' | 'fluid' | 'lantern';
-  /** How a click answers, for the presets that take one. */
-  tap?: 'ring' | 'surface';
+  /** How a click answers; `false` turns clicks off. Every preset answers one by default. */
+  tap?: 'ring' | 'surface' | false;
   /** Characters or halftone dots. */
   mark?: 'glyph' | 'dot';
   /** A ramp from empty to dense, or scattered letters lit by the tone. Default: the preset's own. */
@@ -141,8 +141,8 @@ const NUMBERS: Record<string, [number, number]> = {
 };
 const STRINGS = ['accent', 'charset', 'font', 'text', 'poster'] as const;
 const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback'] as const;
-const CHOICES: Record<string, readonly string[]> = { tap: ['ring', 'surface'], mark: ['glyph', 'dot'], texture: ['ramp', 'letters'], clearShape: ['oval', 'text'] };
-const KEYS = new Set(['preset', 'palette', 'cursor', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
+const CHOICES: Record<string, readonly string[]> = { mark: ['glyph', 'dot'], texture: ['ramp', 'letters'], clearShape: ['oval', 'text'] };
+const KEYS = new Set(['preset', 'palette', 'cursor', 'tap', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT;
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
@@ -210,6 +210,9 @@ export function parseBackgroundConfig(input: unknown): ParsedBackgroundConfig {
     } else if (key === 'cursor') {
       if (typeof value === 'boolean' || value === 'trail' || value === 'fluid' || value === 'lantern') config.cursor = value;
       else drop(key, 'must be true, false, trail, fluid or lantern');
+    } else if (key === 'tap') {
+      if (value === false || value === 'ring' || value === 'surface') config.tap = value;
+      else drop(key, 'must be ring, surface or false');
     } else if (key === 'clear') {
       if (value === false || text(value)) config.clear = value; else drop(key, 'must be a CSS selector or false');
     } else if (key === 'look') {

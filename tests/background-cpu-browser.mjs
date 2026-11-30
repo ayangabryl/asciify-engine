@@ -75,6 +75,18 @@ const open = async (options = {}) => {
       el.remove();
       out[id] = one;
     }
+    // A scene answers a click with a ring, inside its quiet middle too; `tap: false` leaves it alone.
+    for (const [name, tap] of [['ring', undefined], ['noRing', false]]) {
+      const el = window.stage();
+      el.querySelector('h3').remove();
+      window.kit.background(el, { preset: window.kit.mesh, lazy: false, palette: '#ffffff', speed: 0, ...(tap === false ? { tap } : {}) });
+      await window.wait(500);
+      const canvas = el.querySelector('canvas[data-ascii-cpu]'), middle = { x: 150, y: 80, w: 120, h: 90 }, before = window.ink(canvas, middle).share, box = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: box.left + 210, clientY: box.top + 125 }));
+      await window.wait(450);
+      out[name] = window.ink(canvas, middle).share - before;
+      el.remove();
+    }
     // Turned off, or with a poster: the element is left alone (the poster shows in its place).
     const off = window.stage(), a = window.kit.background(off, { preset: window.kit.drift, lazy: false, cpuFallback: false });
     out.off = !a.supported && !off.querySelector('canvas');
@@ -91,6 +103,7 @@ const open = async (options = {}) => {
     check(`${id}: keeps the headline clearer than the rest`, r.behind <= r.around * 0.5 + 0.002, `behind ${(r.behind * 100).toFixed(1)} %, around ${(r.around * 50).toFixed(1)} %`);
     check(`${id}: moves, and gives the element back`, r.moved && r.restored);
   }
+  check('a scene answers a click with a ring, and tap: false leaves it alone', result.ring > 0.01 && result.noRing <= 0.001, `ink +${(result.ring * 100).toFixed(1)} %, +${(result.noRing * 100).toFixed(1)} %`);
   check('cpuFallback: false leaves the element alone', result.off);
   check('a config mounts on the CPU, and can turn it off', result.config && result.configOff);
   check('no errors and no CSP violations', errors.length === 0, errors.slice(0, 2).join(' | '));

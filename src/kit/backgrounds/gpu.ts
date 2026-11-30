@@ -118,11 +118,11 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
         };
       }, graphite, own === 'dot' ? s => ({ ...glyphCells(s), charset }) : undefined);
       if (!run) return run;
-      // `tap`: a click on the open ground sends one ring through the scene. Off unless asked for, and with `cursor: false`.
+      // A click on the open ground sends one ring through the scene, unless `tap: false` or `cursor: false`.
       const { host } = context;
       const tap = (event: PointerEvent) => {
         const s = context.settings();
-        if (event.button !== 0 || !s.tap || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
+        if (event.button !== 0 || s.tap === false || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
         const box = run.canvas.getBoundingClientRect();
         run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength: 1 });
       };

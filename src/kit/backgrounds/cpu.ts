@@ -8,8 +8,9 @@ import { sceneTones } from './cpu-scenes';
  * The backgrounds without a GPU. Where the browser has no hardware graphics (a virtual machine, a remote desktop, hardware
  * acceleration turned off) the GPU field cannot draw, and a background used to leave the page plain. This draws the same
  * scene or simulation as characters on a 2D canvas instead, a dozen times a second, so those visitors see the background
- * move too. It keeps the clear zone, the theme's ink, reduced motion and the off-screen pause; it leaves out the pointer
- * hovers, bloom and the other finishing passes, which are what the GPU is for.
+ * move too. It keeps the clear zone, the theme's ink, reduced motion and the off-screen pause, and answers the pointer with a
+ * soft light and a click with a ring; it leaves out the named hovers (trail, fluid), bloom and the other finishing passes,
+ * which are what the GPU is for.
  */
 
 /** A tone picture the preset paints itself (a simulation, the fluid), as a kit surface does: white is dense. */
@@ -82,7 +83,8 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   readInk();
 
   let w = 1, h = 1, ratio = 1, cols = 1, rows = 1, cw = 8, ch = 12;
-  let tones = new Float32Array(1), keep = new Float32Array(1), atlas: Atlas | null = null;
+  // `lift` is what the pointer and clicks add; it shows inside a quiet zone as far as the zone's `pointer` share allows.
+  let tones = new Float32Array(1), keep = new Float32Array(1), lift = new Float32Array(1), atlas: Atlas | null = null;
   let timer: ReturnType<typeof setTimeout> | 0 = 0, raf = 0, visible = true, paused = false, destroyed = false;
   let clock = 0, last = 0, cost = 0, moving = true;
   const still = () => !!(context.reducedMotion() ?? prefersReduced());
@@ -95,7 +97,7 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
     const cells = Math.ceil(w / cw) * Math.ceil(h / ch);
     if (cells > MAX_CELLS) { const k = Math.sqrt(cells / MAX_CELLS); cw *= k; ch *= k; }
     cols = Math.max(1, Math.ceil(w / cw)); rows = Math.max(1, Math.ceil(h / ch));
-    if (tones.length !== cols * rows) { tones = new Float32Array(cols * rows); keep = new Float32Array(cols * rows); }
+    if (tones.length !== cols * rows) { tones = new Float32Array(cols * rows); keep = new Float32Array(cols * rows); lift = new Float32Array(cols * rows); }
   };
 
   /** Every glyph (at each brightness, for the looks that tone with opacity) drawn once in the ink, then stamped per cell. */
@@ -179,6 +181,7 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
     last = now;
     if (!rest) clock += dt * speed;
 
+    let answering = false;
     if (source && sourceCanvas && sourcePen) {
       const [sw, sh] = source.resolution(w, h);
       if (sourceCanvas.width !== sw || sourceCanvas.height !== sh) { sourceCanvas.width = sw; sourceCanvas.height = sh; }
@@ -194,10 +197,13 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
       }
     } else {
       sceneTones((o.scene ?? 'none') as FieldScene, tones, { cols, rows, width: w, height: h, cellWidth: cw, cellHeight: ch, scale: typeof o.scale === 'number' ? clamp(o.scale, 0.2, 6) : 1 }, clock);
-      moving = speed > 0;
+      answering = true;
+      moving = answer(o, now, rest) || speed > 0;
     }
 
     clearMap(o.clear);
+    const zone = o.clear && typeof o.clear === 'object' && 'pointer' in o.clear ? (o.clear as { pointer?: number }).pointer : undefined;
+    const share = clamp(typeof zone === 'number' ? zone : 0, 0, 1);
     const contrast = o.contrast ?? 1, brightness = o.brightness ?? 0, gamma = 1 / Math.max(0.05, o.gamma ?? 1), invert = !!o.invert;
     const plain = contrast === 1 && brightness === 0 && gamma === 1 && !invert;
     const { order, glyphs, cw: pw, ch: ph } = sheet, top = glyphs - 1;
@@ -214,6 +220,7 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
           if (invert) tone = 1 - tone;
         }
         tone *= keep[k];
+        if (answering) tone = Math.min(1, tone + lift[k] * (keep[k] + (1 - keep[k]) * share));
         // The looks that tone with opacity show a letter from the faintest tone; a ramp's first step is blank anyway.
         if (tone <= 0.008) continue;
         let glyph = 0, level = 0;
@@ -232,6 +239,58 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
     cost = cost * 0.8 + (performance.now() - begin) * 0.2;
     canvas.dataset.painted = '';
   };
+
+  // A scene answers the pointer here too, in the plainest way: a soft light that follows it and lifts the characters it
+  // passes, and one ring from a click. A preset with a source of its own (a simulation) takes the pointer itself.
+  const pointer = { x: 0, y: 0, tx: 0, ty: 0, on: false, glow: 0 };
+  const rings: { x: number; y: number; at: number }[] = [];
+  const RING_MS = 1600;
+  const answer = (o: GlyphFieldOptions, now: number, rest: boolean) => {
+    lift.fill(0);
+    if (rest) { rings.length = 0; return false; }
+    const s = context.settings(), lit = s.cursor !== false && o.hover !== 'none';
+    pointer.glow += ((pointer.on && lit ? 1 : 0) - pointer.glow) * 0.3;
+    pointer.x += (pointer.tx - pointer.x) * 0.45; pointer.y += (pointer.ty - pointer.y) * 0.45;
+    if (pointer.glow > 0.02) {
+      const radius = Math.max(40, h * 0.16), x0 = Math.max(0, Math.floor((pointer.x - radius * 2) / cw)), x1 = Math.min(cols - 1, Math.ceil((pointer.x + radius * 2) / cw));
+      const y0 = Math.max(0, Math.floor((pointer.y - radius * 2) / ch)), y1 = Math.min(rows - 1, Math.ceil((pointer.y + radius * 2) / ch));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const d2 = ((x + 0.5) * cw - pointer.x) ** 2 + ((y + 0.5) * ch - pointer.y) ** 2, g = Math.exp(-d2 / (radius * radius)) * pointer.glow, k = y * cols + x;
+        lift[k] += g * (0.14 + 0.7 * tones[k]);
+      }
+    }
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const ring = rings[i], age = (now - ring.at) / RING_MS;
+      if (age >= 1) { rings.splice(i, 1); continue; }
+      // Opens fast and eases to a stop at about 0.44 of the stage height, fading as it goes.
+      const r = (1 - (1 - age) ** 3) * h * 0.44, band = Math.max(ch * 1.2, 14), fade = (1 - age) ** 1.5;
+      const x0 = Math.max(0, Math.floor((ring.x - r - band * 2) / cw)), x1 = Math.min(cols - 1, Math.ceil((ring.x + r + band * 2) / cw));
+      const y0 = Math.max(0, Math.floor((ring.y - r - band * 2) / ch)), y1 = Math.min(rows - 1, Math.ceil((ring.y + r + band * 2) / ch));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const d = Math.hypot((x + 0.5) * cw - ring.x, (y + 0.5) * ch - ring.y) - r, g = Math.exp(-((d / band) ** 2)) * fade, k = y * cols + x;
+        lift[k] += g * (0.3 + 0.6 * tones[k]);
+      }
+    }
+    return rings.length > 0 || Math.abs((pointer.on && lit ? 1 : 0) - pointer.glow) > 0.02;
+  };
+  const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
+  const place = (event: PointerEvent) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left, y: event.clientY - box.top }; };
+  const onMove = (event: PointerEvent) => { const p = place(event); pointer.tx = p.x; pointer.ty = p.y; if (!pointer.on) { pointer.on = true; pointer.x = p.x; pointer.y = p.y; } kick(); };
+  const onLeave = () => { pointer.on = false; kick(); };
+  const onDown = (event: PointerEvent) => {
+    const s = context.settings();
+    if (event.button !== 0 || s.tap === false || s.cursor === false || still() || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
+    const p = place(event);
+    rings.push({ x: p.x, y: p.y, at: performance.now() });
+    if (rings.length > 4) rings.shift();
+    kick();
+  };
+  if (!source) {
+    host.addEventListener('pointermove', onMove, { passive: true });
+    host.addEventListener('pointerleave', onLeave);
+    host.addEventListener('pointercancel', onLeave);
+    host.addEventListener('pointerdown', onDown);
+  }
 
   const idle = () => destroyed || paused || !visible || document.hidden;
   const tick = (now: number) => {
@@ -295,6 +354,10 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
       scheme?.removeEventListener?.('change', retheme);
       removeEventListener('scroll', scrolled, { capture: true });
       fonts?.removeEventListener?.('loadingdone', fontsReady);
+      host.removeEventListener('pointermove', onMove);
+      host.removeEventListener('pointerleave', onLeave);
+      host.removeEventListener('pointercancel', onLeave);
+      host.removeEventListener('pointerdown', onDown);
       canvas.remove();
       styles.restore();
     },

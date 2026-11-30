@@ -34,13 +34,14 @@ export interface BackgroundOptions extends KitOptions {
    */
   cursor?: BackgroundCursor;
   /**
-   * How a click answers. On the scene presets (`halo`, `drift`, `caustics` ...) either value sends one ring through the field
-   * from the click; without it they do not answer clicks. On the simulations (`shockwave`, `estuary`, `capillary`) `'ring'` is one front with the
+   * How a click answers; every preset answers one. `false` turns clicks off and keeps the pointer response (`cursor: false`
+   * turns both off). On the scene presets (`halo`, `drift`, `caustics` ...) a click sends one ring through the field, whichever
+   * style is named. On the simulations (`shockwave`, `estuary`, `capillary`) `'ring'` is one front with the
    * same timing every time: `shockwave`'s default, a patchy ring of lit letters that opens fast, eases to a stop and breaks
    * into arcs as it fades (`estuary` a round glow, `capillary` a round flood). `'surface'` sends a damped wave over the preset's own field: it
    * slows and bends on dense areas and slips through open ones (`estuary`'s and `capillary`'s default).
    */
-  tap?: TapStyle;
+  tap?: TapStyle | false;
   /** GPU presets: characters (`'glyph'`) or halftone dots (`'dot'`). Default: the preset's own; a `charset` asks for characters. */
   mark?: BackgroundMark;
   /**
@@ -87,8 +88,8 @@ export interface BackgroundSettings {
   cellSize: number;
   charset: string | undefined;
   cursor: BackgroundCursor;
-  /** The asked-for tap, or undefined for the preset's own default. */
-  tap: TapStyle | undefined;
+  /** The asked-for tap, `false` for no answer to clicks, or undefined for the preset's own default. */
+  tap: TapStyle | false | undefined;
   mark: BackgroundMark | undefined;
   /** The asked-for texture, or undefined for the preset's own. */
   texture: BackgroundTexture | undefined;
@@ -186,7 +187,7 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       charset: backgroundCharset(o.charset),
       // A `look.hover` of 'none' (the components dialog's Cursor: Off) turns the response off for every preset, canvas ones too.
       cursor: o.look?.hover === 'none' ? false : o.cursor ?? p.cursor,
-      tap: o.tap === 'ring' || o.tap === 'surface' ? o.tap : undefined,
+      tap: o.tap === false || o.tap === 'ring' || o.tap === 'surface' ? o.tap : undefined,
       mark: o.mark === 'glyph' || o.mark === 'dot' ? o.mark : undefined,
       texture: o.texture === 'ramp' || o.texture === 'letters' ? o.texture : undefined,
       clear: o.clear ?? false,

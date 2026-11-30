@@ -199,6 +199,8 @@ describe('defineBackground with a simulation', () => {
   it('takes texture in a config', () => {
     expect(parseBackgroundConfig({ preset: 'halo', texture: 'letters', tap: 'ring' })).toEqual({ config: { preset: 'halo', texture: 'letters', tap: 'ring' }, issues: [] });
     expect(parseBackgroundConfig({ preset: 'halo', texture: 'wool' }).issues).toEqual(['`texture` must be one of ramp, letters; it was ignored.']);
+    expect(parseBackgroundConfig({ preset: 'halo', tap: false }).config).toEqual({ preset: 'halo', tap: false });
+    expect(parseBackgroundConfig({ preset: 'halo', tap: 'wave' }).issues).toEqual(['`tap` must be ring, surface or false; it was ignored.']);
   });
 });
 

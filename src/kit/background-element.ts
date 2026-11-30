@@ -33,8 +33,8 @@ export interface AsciifyBackgroundElement extends HTMLElement {
 
 const NUMBERS = new Set(['speed', 'cellSize', 'fontWeight', 'opacity', 'dither', 'clearPadding', 'clearSoftness', 'clearStrength']);
 const BOOLEANS = new Set(['lazy', 'reducedMotion', 'cpuFallback']);
-const TEXTS = new Set(['preset', 'accent', 'charset', 'font', 'text', 'poster', 'tap', 'mark', 'texture', 'clearShape']);
-const ATTRIBUTES = ['config', 'palette', 'palette-light', 'palette-dark', 'cursor', 'clear', 'look',
+const TEXTS = new Set(['preset', 'accent', 'charset', 'font', 'text', 'poster', 'mark', 'texture', 'clearShape']);
+const ATTRIBUTES = ['config', 'palette', 'palette-light', 'palette-dark', 'cursor', 'tap', 'clear', 'look',
   ...[...NUMBERS, ...BOOLEANS, ...TEXTS].map(key => key.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`))];
 
 const camel = (name: string) => name.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
@@ -52,7 +52,7 @@ export function backgroundConfigFromAttributes(element: Element): Record<string,
     if (value === null || name === 'config' || name === 'palette-light' || name === 'palette-dark') continue;
     const key = camel(name);
     if (NUMBERS.has(key)) out[key] = value;
-    else if (BOOLEANS.has(key) || key === 'cursor') out[key] = flag(value);
+    else if (BOOLEANS.has(key) || key === 'cursor' || key === 'tap') out[key] = flag(value);
     else if (key === 'clear') out.clear = value.trim() === 'false' ? false : value;
     else if (key === 'look') out.look = json(value);
     else if (key === 'palette') out.palette = /^\s*\{/.test(value) ? json(value) : value;
