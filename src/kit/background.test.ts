@@ -134,7 +134,7 @@ describe('background options', () => {
     expect(bg.preset).toBe(facet);
     const [canvas] = kitCanvases(el);
     expect(canvas.getAttribute('aria-hidden')).toBe('true');
-    expect(canvas.getAttribute('style')).toContain('z-index:-1');
+    expect(canvas.style.cssText).toContain('z-index:-1');
     expect(el.style.getPropertyValue('position')).toBe('relative');
     expect(el.style.getPropertyValue('isolation')).toBe('isolate');
     expect(canvas.width).toBe(800);

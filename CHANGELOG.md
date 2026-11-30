@@ -3,7 +3,19 @@
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
 
+## 4.34.0
 
+### Added
+
+- **Backgrounds as data** on `/kit`: `mountBackground(element, config)` mounts a background from a plain JSON `BackgroundConfig` (`{ "preset": "halo", "palette": { "light": "#5b4bd1", "dark": "#8f80ff" }, "speed": 0.8, "clear": "h1" }`), so a background can live in a CMS field, a design-token file, a feature flag or a database row. The preset's code is fetched by id on first use, so a page downloads only the presets it shows. `set(config)` swaps in another config live (a new preset cross-fades), `config` reads the normalised one back, and `ready` resolves true or false and never rejects. `parseBackgroundConfig` checks a config from anywhere without throwing: wrong types and unknown keys are dropped and listed in `issues`, numbers are clamped, and nothing but data comes through. `BACKGROUND_IDS` and `loadBackground(id)` are for building a picker.
+- **`<asciify-background>`** (`defineAsciifyBackground()`): a kit background as an HTML element for React, Vue, Svelte, Astro, a CMS template or plain HTML. Attributes are config keys in kebab case (`preset`, `palette`, `palette-dark`, `cell-size`, `clear` …), `config` takes a whole config, and the element's children sit on top. Before it is defined, and without WebGL2, it is a plain block holding its children, so it is safe to server render.
+- **`clearShape: 'text'`** in a config: the engine measures the line boxes of the text (and the boxes of the buttons and images) a selector matches and keeps them current as the page scrolls, resizes, loads fonts or changes, so the text-shaped clear map needs no code of yours.
+- **`font` and `fontWeight`** in a config: the background's characters in your brand's typeface.
+- **`defineBackground(spec)`**: your own preset, built the way the curated ones are (a field scene or custom effects, a ramp, a hover, any glyph-field tuning). It works wherever a built-in does, and by name in a config through `mountBackground(el, config, { presets })` or the element's `presets` property.
+
+### Fixed
+
+- **Strict Content-Security-Policy.** The kit and `<asciify-field>` now set every style through the CSSOM (and the element's sheet as a constructed stylesheet), so they run under `style-src 'self'` with no `'unsafe-inline'`. Before, kit canvases were placed with a `style` attribute, which such a policy blocks: the canvas lost its position and the browser logged a violation. A browser test now mounts backgrounds under `default-src 'none'; script-src 'self'; style-src 'self'` and fails on any violation (`npm run test:background`).
 
 ## 4.33.0
 

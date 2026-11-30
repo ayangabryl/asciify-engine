@@ -213,7 +213,7 @@ export function styleKeeper() {
 /** Visually hidden but read by assistive technology. */
 export function srOnly(text = '', live = false) {
   const span = document.createElement('span');
-  span.setAttribute('style', 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0');
+  span.style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0';
   if (live) span.setAttribute('aria-live', 'polite');
   span.textContent = text;
   return span;

@@ -269,7 +269,7 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
         const dot = document.createElement('span');
         dot.dataset.dot = '';
         dot.setAttribute('aria-hidden', 'true');
-        dot.setAttribute('style', `display:inline-block;flex:none;width:${CELL}px;height:${CELL}px;margin-inline-end:4px;vertical-align:middle`);
+        dot.style.cssText = `display:inline-block;flex:none;width:${CELL}px;height:${CELL}px;margin-inline-end:4px;vertical-align:middle`;
         el.prepend(dot);
         undo.push(() => dot.remove());
       }

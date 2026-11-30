@@ -63,12 +63,12 @@ describe('blockChart', () => {
     const c = blockChart(as(el), { values: [1, 2], onHover, max: 4 });
     const plain = el.children.find(n => n.tagName === 'DIV')!;
     expect(plain.getAttribute('aria-hidden')).toBe('true');
-    expect(plain.children.map(b => /height:([\d.]+)%/.exec(b.getAttribute('style') ?? '')?.[1])).toEqual(['25.00', '50.00']);
+    expect(plain.children.map(b => /height:([\d.]+)%/.exec(String(b.style.cssText ?? ''))?.[1])).toEqual(['25.00', '50.00']);
     key(el, 'End');
     expect(onHover).toHaveBeenCalledWith(1, 2, null);
     expect(c.supported).toBe(false);
     c.set([4, 2]);
-    expect(plain.children[0].getAttribute('style')).toContain('height:100.00%');
+    expect(plain.children[0].style.cssText).toContain('height:100.00%');
     c.destroy();
     expect(el.children.some(n => n === plain)).toBe(false);
   });

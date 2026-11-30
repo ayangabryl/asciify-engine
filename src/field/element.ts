@@ -79,7 +79,17 @@ export function defineAsciifyField(tag = 'asciify-field'): boolean {
       let resolve!: () => void;
       this.#ready = { promise: new Promise<void>(r => { resolve = r; }), resolve };
       const root = this.attachShadow({ mode: 'open' });
-      root.innerHTML = `<style>${STYLE}</style><canvas part="canvas"></canvas><div class="over" part="content"><slot></slot></div>`;
+      root.innerHTML = '<canvas part="canvas"></canvas><div class="over" part="content"><slot></slot></div>';
+      // A constructed sheet is allowed by a strict Content-Security-Policy, where a <style> element is not.
+      try {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(STYLE);
+        root.adoptedStyleSheets = [sheet];
+      } catch {
+        const style = document.createElement('style');
+        style.textContent = STYLE;
+        root.prepend(style);
+      }
       this.#canvas = root.querySelector('canvas');
     }
 

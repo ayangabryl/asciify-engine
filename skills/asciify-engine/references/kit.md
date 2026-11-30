@@ -700,6 +700,62 @@ document.fonts.addEventListener('loadingdone', mark);
 background(document.querySelector('.page-bg')!, { preset: shockwave, clear: read, clearPadding: 4, clearSoftness: 24 });
 ```
 
+### Backgrounds as data (4.34): a config, an element, your own preset
+
+When the background is chosen outside the code (a CMS field, a design-token file, a feature flag, a theme picker, an A/B test) or you want markup rather than a script, describe it as JSON and let the engine load the preset by name. Only the presets a page actually shows are downloaded.
+
+```ts
+import { mountBackground } from 'asciify-engine/kit';
+
+const bg = mountBackground(hero, {
+  preset: 'halo',
+  palette: { light: '#5b4bd1', dark: '#8f80ff' },   // or '--brand', or 'var(--brand, #888)'
+  charset: ' .:acme', font: '"IBM Plex Mono", monospace', cellSize: 12, speed: 0.8,
+  clear: 'h1, p, .btn', clearShape: 'text',          // the engine measures the text itself
+});
+await bg.ready;                 // true on screen, false when it cannot draw; never rejects
+await bg.set(configFromCms);    // an object or a JSON string; a new preset cross-fades in
+save(bg.config);                // the normalised config, to store
+bg.destroy();                   // on unmount
+```
+
+`BackgroundConfig` keys: `preset` (required: one of `BACKGROUND_IDS`, which are `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`, or one of your own), `palette`, `accent`, `speed`, `cellSize`, `charset`, `font`, `fontWeight`, `cursor`, `tap`, `mark`, `opacity`, `dither`, `text`, `clear` (a CSS selector, looked up inside the element first, then in the page; or `false`), `clearShape` (`'oval'`, the default, fades the field round the first match; `'text'` quiets it only behind each line of text and each button, input or image the selector matches, re-measured when the page scrolls, resizes, loads fonts or changes; add `data-clear="box"` to an element to clear its whole box), `clearPadding`, `clearSoftness`, `clearStrength`, `poster`, `lazy`, `reducedMotion` and `look` (glyph-field settings as JSON). They mean what the same `background()` options mean. `set()` replaces the whole config: keys left out return to the preset's defaults.
+
+Configs from outside the codebase are checked before they are used. `parseBackgroundConfig(input)` takes an object or a JSON string and returns `{ config, issues }` without throwing: unknown keys and wrong types are dropped and named in `issues`, numbers are clamped to their range, text is capped at 400 characters, and functions, elements and prototype keys never come through. `mountBackground` runs it for you; `bg.issues` and the `onIssues` option report what was dropped (show them in a CMS preview). A config with no usable `preset` changes nothing. `loadBackground(id)` resolves a built-in preset (with its `name` and `description`) for a picker.
+
+As an element, for any framework or a CMS template:
+
+```html
+<asciify-background preset="halo" palette="--brand" cell-size="12" clear="h1" clear-shape="text" style="min-height: 70vh">
+  <h1>Ship faster</h1>
+</asciify-background>
+<script type="module">
+  import { defineAsciifyBackground } from 'asciify-engine/kit';
+  defineAsciifyBackground();
+</script>
+```
+
+Attributes are the config keys in kebab case; `palette-light` and `palette-dark` set an ink per ground, `look` takes JSON, and `config='{"preset":…}'` takes a whole config (single attributes win over it, the `config` property wins over both). Changes are followed live. Properties: `config`, `presets`, `handle` (the `BackgroundHandle`), `issues`, `ready`; methods `play()` and `pause()`; events `ready` and `issues` (`event.detail` is the list). The element is a block whose children sit above the background; before `defineAsciifyBackground()` runs, on the server and without WebGL2 it is just that block, so render it in SSR markup freely and call `defineAsciifyBackground()` on the client (in React, inside `useEffect`; set `config` through a ref or pass attributes).
+
+Your own preset, when the brand wants a look of its own:
+
+```ts
+import { background, defineBackground, mountBackground } from 'asciify-engine/kit';
+
+const brandWave = defineBackground({
+  id: 'brandWave', name: 'Brand wave', description: 'Our waves, in our letters.',
+  scene: 'swell', charset: ' .:acme', cellSize: 12, hover: 'lantern',
+  graphite: { light: '#5b4bd1', dark: '#8f80ff' },      // the default ink per ground
+  tune: (settings, dark) => ({ contrast: 1.2, scale: 1.4 }),   // any glyph-field options
+});
+background(hero, { preset: brandWave });                                // as any built-in
+mountBackground(hero, { preset: 'brandWave' }, { presets: { brandWave } });   // or by name, from a config
+```
+
+`scene` is one of the field's scenes (`flow`, `orb`, `drift`, `swell`, `caustics`, `contour`, `aurora`, `ripple`, `halo`, `interference`, `mesh`, `cascade`, `constellation`), or `'none'` with your own `effects` from `defineFieldEffect` in `tune` (see glyph-field.md). `middle` sets the quiet zone kept without a `clear` (`false` for none), `mark: 'dot'` makes it a halftone by default. A defined preset takes every background option, follows the theme and `setGlobalLook`, holds still under reduced motion and pauses off screen. In `presets`, a function that returns (or resolves to) a preset is called only when a config names it, so your own presets can be code-split too (`{ brandWave: () => import('./brand-wave').then(m => m.brandWave) }`); on the element, set `el.presets`.
+
+Everything here runs under a strict Content-Security-Policy (`script-src 'self'; style-src 'self'`, plus `worker-src blob:` if you use workers) from 4.34.
+
 `fluid` lays its cells out as the site's hero does: a whole number of 7 × 12.07 px cells (`cellSize` / 0.58 tall) stretched to fill the stage exactly, so rows keep their place down a tall page, drawn at up to 1.5 device pixels per CSS pixel. It does this through the field's `cellFit: 'fill'` (see glyph-field.md), and parts round `clear`.
 
 | Preset | Looks like | Size, speed, pointer |

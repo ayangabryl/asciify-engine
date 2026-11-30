@@ -83,6 +83,13 @@ export type { PullRefreshOptions, PullRefreshHandle, PullState } from './kit/pul
 // backgrounds
 export { background, backgroundCharset } from './kit/background';
 export type { BackgroundOptions, BackgroundHandle, BackgroundPreset, BackgroundContext, BackgroundRun, BackgroundSettings, BackgroundCursor, BackgroundCharset, BackgroundMark, BackgroundClearRects } from './kit/background';
+// Backgrounds as data: a JSON config, presets loaded by id, an element, and your own presets.
+export { mountBackground, parseBackgroundConfig, loadBackground, BACKGROUND_IDS } from './kit/background-config';
+export type { BackgroundConfig, ParsedBackgroundConfig, ConfiguredBackground, MountBackgroundOptions, BackgroundSource } from './kit/background-config';
+export { defineAsciifyBackground } from './kit/background-element';
+export type { AsciifyBackgroundElement } from './kit/background-element';
+export { defineBackground } from './kit/backgrounds/gpu';
+export type { BackgroundSpec } from './kit/backgrounds/gpu';
 // The curated set: GPU scenes that follow setGlobalLook and take `cursor: false`.
 export { swell } from './kit/backgrounds/swell';
 export { drift } from './kit/backgrounds/drift';

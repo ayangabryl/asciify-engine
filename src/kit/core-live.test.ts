@@ -379,7 +379,7 @@ describe('posters', () => {
     await flush();
     expect(img.style.opacity).toBe('0');
     // It swaps with the canvas in one frame: no fade, so the host never shows both, or neither.
-    expect(String(img.getAttribute('style') ?? '')).not.toMatch(/transition/);
+    expect(String(img.style.cssText ?? '')).not.toMatch(/transition/);
     scroll([el, 4000]);
     expect(img.style.opacity).toBe('1');
     scroll([el, 0]);

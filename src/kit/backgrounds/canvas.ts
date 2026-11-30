@@ -44,7 +44,7 @@ export function mountCanvas(context: BackgroundContext, draw: TemplateDraw, warm
   styles.set(host, 'isolation', 'isolate');
   canvas.dataset.asciiKit = '';
   canvas.setAttribute('aria-hidden', 'true');
-  canvas.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit;z-index:-1');
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit;z-index:-1';
   host.appendChild(canvas);
 
   let dark = isDark(host), ink = '', accent: string | undefined;

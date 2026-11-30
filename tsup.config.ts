@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build as esbuild } from 'esbuild';
 import { build, defineConfig, type Options } from 'tsup';
@@ -77,12 +77,17 @@ export default defineConfig([
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.
         build({ ...shared, config: false, entry: { cli: 'src/cli.ts' }, format: ['esm'], platform: 'node', target: 'node18', sourcemap: false, banner: { js: '#!/usr/bin/env node' } }),
       ]);
+      // `mountBackground` loads a preset by id with a dynamic import of its entry, so those stubs stay; the rest go.
+      const chunks = readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => readFileSync(`dist/kit/${name}`, 'utf8')).join('\n');
+      const loaded = new Set([...chunks.matchAll(/import\("\.\/([\w/-]+)\.js"\)/g)].map(match => match[1]));
       for (const name of kitModules) {
         const stub = readFileSync(`dist/kit/${name}.js`, 'utf8').replace(/\/\/# sourceMappingURL=\S+\s*$/, '');
         if (!/^(export\{[^}]*\}from"[^"]+";|import"[^"]+";)*$/.test(stub)) throw new Error(`dist/kit/${name}.js holds code of its own`);
-        for (const file of [`dist/kit/${name}.js`, `dist/kit/${name}.js.map`]) rmSync(file, { force: true });
+        rmSync(`dist/kit/${name}.js.map`, { force: true });
+        if (loaded.has(name)) writeFileSync(`dist/kit/${name}.js`, stub);
+        else rmSync(`dist/kit/${name}.js`, { force: true });
       }
-      rmSync('dist/kit/backgrounds', { recursive: true, force: true });
+      for (const name of loaded) if (!kitModules.includes(name)) throw new Error(`dist/kit loads ./${name}.js, which is not a kit module`);
       // One shared context per page: the kit must reach the field's through ./field, never carry a copy of its own.
       for (const file of ['dist/kit.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
         if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} bundles its own copy of the field's shared context`);

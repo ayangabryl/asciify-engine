@@ -118,7 +118,7 @@ export function buttonLoading(button: HTMLElement, options: ButtonLoadingOptions
     for (const [i, ch] of shown.entries()) {
       const span = document.createElement('span');
       span.textContent = ch;
-      span.setAttribute('style', `position:absolute;top:0;left:${i * cell.cw}px;width:${cell.cw}px;height:${cell.ch}px;line-height:${cell.ch}px;text-align:center`);
+      span.style.cssText = `position:absolute;top:0;left:${i * cell.cw}px;width:${cell.cw}px;height:${cell.ch}px;line-height:${cell.ch}px;text-align:center`;
       if (canvas) letters.insertBefore(span, canvas); else letters.appendChild(span);
     }
     if (surface && !canvas) letters.appendChild(surface.canvas);
@@ -137,12 +137,12 @@ export function buttonLoading(button: HTMLElement, options: ButtonLoadingOptions
     const centred = 'position:absolute;left:50%;top:50%;translate:-50% -50%;pointer-events:none';
     if (icon) {
       if (getComputedStyle(button).position === 'static') styles.set(button, 'position', 'relative');
-      letters.setAttribute('style', centred);
-      check.setAttribute('style', `${centred};display:grid;place-items:center;opacity:0;scale:.5`);
+      letters.style.cssText = centred;
+      check.style.cssText = `${centred};display:grid;place-items:center;opacity:0;scale:.5`;
       button.appendChild(letters); button.appendChild(check);
     } else {
-      letters.setAttribute('style', 'display:inline-block;vertical-align:middle;position:relative;white-space:pre');
-      check.setAttribute('style', 'display:inline-grid;place-items:center;vertical-align:middle;overflow:hidden;width:0;opacity:0;scale:.5');
+      letters.style.cssText = 'display:inline-block;vertical-align:middle;position:relative;white-space:pre';
+      check.style.cssText = 'display:inline-grid;place-items:center;vertical-align:middle;overflow:hidden;width:0;opacity:0;scale:.5';
       label.replaceChildren(spoken, check, letters);
     }
     layout();

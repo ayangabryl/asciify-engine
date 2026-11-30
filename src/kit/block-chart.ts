@@ -167,27 +167,27 @@ export function blockChart(element: HTMLElement, options: BlockChartOptions = {}
     const list = values(), n = list.length, max = state.current.max ?? Math.max(...list, 0) * 1.04;
     plain.replaceChildren(...list.map((v, i) => {
       const bar = document.createElement('div');
-      bar.setAttribute('style', `flex:1 1 0;height:${max > 0 ? (clamp(v / max) * 100).toFixed(2) : 0}%;margin:0 ${n <= 7 ? 22 : 18}%;background:currentColor;opacity:${(0.16 + 0.84 * rest(i, n)) * 0.9}`);
+      bar.style.cssText = `flex:1 1 0;height:${max > 0 ? (clamp(v / max) * 100).toFixed(2) : 0}%;margin:0 ${n <= 7 ? 22 : 18}%;background:currentColor;opacity:${(0.16 + 0.84 * rest(i, n)) * 0.9}`;
       return bar;
     }));
   };
   if (plain) {
     if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
     plain.setAttribute('aria-hidden', 'true');
-    plain.setAttribute('style', 'position:absolute;inset:0;display:flex;align-items:flex-end;pointer-events:none');
+    plain.style.cssText = 'position:absolute;inset:0;display:flex;align-items:flex-end;pointer-events:none';
     element.appendChild(plain);
   }
 
   // A screen reader reads the numbers as a table; the bars themselves are decoration.
   const table = document.createElement('table');
-  table.setAttribute('style', 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0');
+  table.style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0';
   const fill = () => {
     const fmt = state.current.format ?? ((v: number) => v.toLocaleString()), labels = state.current.labels ?? [];
     const body = document.createElement('tbody');
     values().forEach((v, i) => {
       const tr = document.createElement('tr'), th = document.createElement('th'), td = document.createElement('td');
       // Row headers keep the page's weight: a hidden table should not add a bold weight to the page's type.
-      th.setAttribute('scope', 'row'); th.setAttribute('style', 'font-weight:inherit'); th.textContent = labels[i] ?? String(i + 1); td.textContent = fmt(v);
+      th.setAttribute('scope', 'row'); th.style.cssText = 'font-weight:inherit'; th.textContent = labels[i] ?? String(i + 1); td.textContent = fmt(v);
       tr.appendChild(th); tr.appendChild(td); body.appendChild(tr);
     });
     table.replaceChildren(body);

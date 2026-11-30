@@ -52,7 +52,8 @@ These hold for every entry point and are checked in tests:
 
 - **Nothing runs at import.** Importing any entry starts no timers, touches no DOM and makes no requests, so the package is safe under SSR and in workers. `asciify-engine/headless` never touches the DOM at all and runs in Node, Deno, Bun and edge runtimes.
 - **No requests of its own.** The engine fetches only the sources you pass it (an image or video URL). It loads no fonts, scripts or telemetry.
-- **CSP friendly.** No `eval` or `new Function`. The Studio's optional render worker starts from a `blob:` URL; a Content Security Policy needs `worker-src blob:` for it.
+- **CSP friendly.** No `eval` or `new Function`, no inline `<style>` and no `style` attributes: the kit and the field elements run under `script-src 'self'; style-src 'self'` (checked in a browser by `npm run test:background`). Workers (the Studio's render worker, `worker: true` fields, `createAsciiGpu`) start from a `blob:` URL; a Content Security Policy needs `worker-src blob:` for them.
+- **A background config is data.** The `BackgroundConfig` format is part of the API: a config stored today mounts the same way in every later 4.x release. Unknown keys are ignored rather than fatal, so a config written for a newer version still mounts on an older one.
 - **Accessible by default.** Fields and kit canvases are `aria-hidden` or labelled, honour `prefers-reduced-motion`, pause off screen, and leave the page's own HTML working when WebGL2 is unavailable.
 - **One shared GPU context per page.** However many fields and kit components a page mounts, they share one WebGL2 context and one frame loop, except that by default (`context: 'auto'`) up to two large fields, of about 720p or more in device pixels, draw with contexts of their own, and a field drawn in a worker uses the worker's.
 

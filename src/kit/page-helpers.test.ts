@@ -148,7 +148,7 @@ describe('fieldBackground', () => {
     const [canvas] = canvases(hero);
     expect(look()).toMatchObject({ scene: 'drift', mark: 'glyph', color: 'ink', ink: '#6b6964', clear: { element: headline, padding: -14, feather: 0.22, shape: 'ellipse' } });
     expect(canvas.getAttribute('aria-hidden')).toBe('true');
-    expect(canvas.getAttribute('style')).toContain('z-index:-1');
+    expect(canvas.style.cssText).toContain('z-index:-1');
     expect(hero.style.getPropertyValue('isolation')).toBe('isolate');
     hero.dispatch('pointermove', { clientX: 100, clientY: 40 });
     hero.dispatch('pointermove', { clientX: 110, clientY: 40 });

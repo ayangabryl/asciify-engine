@@ -153,7 +153,7 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
   } else if (!element.contains(photo)) {
     // Without the field there is nothing to compare against, but the frame still shows the photo it was given.
     if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
-    photo.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit');
+    photo.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit';
     element.appendChild(photo);
     added.push(photo);
   }

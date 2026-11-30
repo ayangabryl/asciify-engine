@@ -51,7 +51,7 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
   let input = element.querySelector('input');
   if (!input) {
     input = document.createElement('input');
-    input.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;font-size:16px;cursor:text');
+    input.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;font-size:16px;cursor:text';
     element.appendChild(input);
     made.push(input);
   }

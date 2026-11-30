@@ -436,7 +436,7 @@ export function poster(host: HTMLElement, src: string, place: string, kit: objec
   img.alt = '';
   img.decoding = 'async';
   img.setAttribute('aria-hidden', 'true');
-  img.setAttribute('style', `${place};object-fit:cover`);
+  img.style.cssText = `${place};object-fit:cover`;
   img.style.opacity = '1';
   img.dataset.asciiPoster = '';
   img.src = src;
@@ -480,11 +480,11 @@ function sweep(canvas: HTMLCanvasElement, place: string) {
   try { pen.drawImage(canvas, 0, 0); } catch { return null; }
   layer.setAttribute('aria-hidden', 'true');
   layer.dataset.asciiSweep = '';
-  layer.setAttribute('style', place);
+  layer.style.cssText = place;
   const scan = document.createElement('span');
   scan.setAttribute('aria-hidden', 'true');
   scan.dataset.asciiSweep = '';
-  scan.setAttribute('style', `${place};right:auto;width:2px;margin-left:-1px;opacity:0;background:var(--ascii-sweep, #f3ba32);box-shadow:0 0 10px 1px color-mix(in srgb, var(--ascii-sweep, #f3ba32) 40%, transparent)`);
+  scan.style.cssText = `${place};right:auto;width:2px;margin-left:-1px;opacity:0;background:var(--ascii-sweep, #f3ba32);box-shadow:0 0 10px 1px color-mix(in srgb, var(--ascii-sweep, #f3ba32) 40%, transparent)`;
   canvas.after(layer, scan);
   let wipe: Animation | undefined, line: Animation | undefined;
   const clear = () => { wipe?.cancel(); line?.cancel(); layer.remove(); scan.remove(); };

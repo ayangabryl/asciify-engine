@@ -86,6 +86,8 @@ const b = beam(card, { palette: 'mono', mode: 'pulse' });
 
 `background()`, its presets, `lazy`, `poster`, `setFieldBudget` and `setGlobalLook` are new in 4.14.0; `halo`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, the GPU `caustics` and `contour`, and the `mark` option are new in 4.19.0. Check that the installed `asciify-engine/kit` exports them; if not, upgrade ([upgrading.md](references/upgrading.md)).
 
+From 4.34.0 a background can also be data: `mountBackground(el, { preset: 'halo', palette: '--brand', clear: 'h1', clearShape: 'text' })` takes a JSON config (from a CMS, a token file or a theme picker) and fetches the preset by id; `<asciify-background preset="halo">` is the same as an element for any framework; `defineBackground(spec)` makes a brand's own preset; and the kit runs under a strict Content-Security-Policy. Use these when the background is chosen outside the code, must be markup, or the site forbids inline styles; otherwise `background(el, { preset })` is the shortest path. See [kit.md](references/kit.md#backgrounds-as-data-434-a-config-an-element-your-own-preset).
+
 ## Backgrounds
 
 `background(element, { preset })` draws every background on asciify.org/backgrounds as a scene of the GPU glyph field, in the site's graphite inks and following the global look. Import presets by name; a page pays only for those it imports. `cursor: false` turns the pointer response off for any of them. Which one suits which surface, and how to keep it calm, is in [applying-asciify.md](references/applying-asciify.md#9-backgrounds).

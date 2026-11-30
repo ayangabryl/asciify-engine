@@ -59,7 +59,11 @@ export const dotCells = (s: BackgroundSettings): GlyphFieldOptions => ({ cellSiz
 export const MIDDLE: FieldClearZone = { x: 0.18, y: 0.2, width: 0.64, height: 0.6, feather: 0.3, shape: 'ellipse', pointer: 0.8 };
 
 export interface ScenePreset {
-  id: string; name: string; description: string; cellSize: number; speed?: number; cursor?: boolean; opacity?: number;
+  /** A short id (what a `BackgroundConfig` names), a display name and a one-line description for pickers. */
+  id: string; name: string; description: string;
+  /** Default character size in CSS px, default speed (1), whether it answers the pointer (true) and the canvas opacity (1). */
+  cellSize: number; speed?: number; cursor?: boolean; opacity?: number;
+  /** The field's generated motion: one of `FIELD_SCENES`, or `'none'` when `tune` supplies `effects` or a `source` of your own. */
   scene: FieldScene;
   /** Its own ramp, empty to dense. */
   charset: string;
@@ -100,4 +104,28 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
       return Object.assign(run, { destroy() { stop(); destroy(); } });
     },
   };
+}
+
+/** What `defineBackground` takes: a scene, a ramp, a hover and your own tuning. */
+export type BackgroundSpec = Omit<ScenePreset, 'name' | 'description' | 'cellSize' | 'hover' | 'scene'> & Partial<Pick<ScenePreset, 'name' | 'description' | 'cellSize' | 'hover' | 'scene'>>;
+
+/**
+ * Your own background preset, built the way the curated ones are: a field scene (or custom `effects` over `scene: 'none'`),
+ * a character ramp, a pointer response and any glyph-field tuning. The result works everywhere a built-in does:
+ * `background(el, { preset })`, `setPreset`, `mountBackground(el, config, { presets })` and `<asciify-background>`. It takes
+ * every background option (palette, speed, cellSize, charset, mark, cursor, clear), follows the theme and `setGlobalLook`,
+ * holds still under reduced motion and pauses off screen.
+ *
+ * ```ts
+ * const brandWave = defineBackground({
+ *   id: 'brandWave', name: 'Brand wave', description: 'Our waves, in our letters.',
+ *   cellSize: 12, scene: 'swell', charset: ' .:acme', hover: 'lantern',
+ *   graphite: { light: '#5b4bd1', dark: '#8f80ff' },
+ *   tune: () => ({ contrast: 1.2, scale: 1.4 }),
+ * });
+ * ```
+ */
+export function defineBackground(spec: BackgroundSpec): BackgroundPreset {
+  if (!spec || typeof spec.id !== 'string' || !spec.id || typeof spec.charset !== 'string' || !spec.charset) throw new TypeError('defineBackground() needs at least an id and a charset.');
+  return scenePreset({ ...spec, name: spec.name ?? spec.id, description: spec.description ?? '', cellSize: spec.cellSize ?? 11, hover: spec.hover ?? 'lantern', scene: spec.scene ?? 'none' });
 }

@@ -145,7 +145,8 @@
     "test:field-element": "node tests/field-element-browser.mjs",
     "test:cli": "node tests/cli-node.mjs",
     "test:skill": "node tests/skill-commands.mjs",
-    "test:model": "node tests/model-browser.mjs"
+    "test:model": "node tests/model-browser.mjs",
+    "test:background": "node tests/background-config-browser.mjs"
   },
   "keywords": [
     "ascii",

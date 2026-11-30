@@ -60,7 +60,7 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
   if (getComputedStyle(host).position === 'static') styles.set(host, 'position', 'relative');
   if (layer === 'under') styles.set(host, 'isolation', 'isolate');
   canvas.dataset.asciiKit = '';
-  canvas.setAttribute('style', place);
+  canvas.style.cssText = place;
   host.appendChild(canvas);
 
   let dark = isDark(host), destroyed = false;
