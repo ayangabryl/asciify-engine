@@ -1,6 +1,7 @@
 import type { GlyphFieldOptions } from '../../field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
-import { mountSurface } from '../core';
+import { mountSurface, type PaintFrame } from '../core';
+import { mountCpuField, wantsCpuField } from './cpu';
 import { FIELD_GRAPHITE, glyphCells, dotCells, markOf } from './gpu';
 import type { TapStyle } from '../../surface/surface-tap';
 
@@ -77,11 +78,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   const { host } = context;
   const sim = spec.create(1);
   let cols = 0, rows = 0, tones = new Float32Array(1), pixels: ImageData | null = null, last = 0, lastX = NaN, lastY = NaN, settled = false;
-  const surface = mountSurface({
-    host,
-    kit: context.kit,
-    layer: 'under',
-    look: () => {
+  const look = (): GlyphFieldOptions => {
       const s = context.settings();
       const mark = markOf(s, 'glyph');
       return {
@@ -90,15 +87,13 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         clear: clearOf(s, { padding: 0, feather: spec.feather ?? 0.3, shape: 'ellipse' }),
         ...spec.tune?.(s), ...s.look,
       } satisfies GlyphFieldOptions;
-    },
-    ink: dark => context.ink(dark) ?? (dark ? (spec.graphite ?? FIELD_GRAPHITE).dark : (spec.graphite ?? FIELD_GRAPHITE).light),
-    resolution: (w, h) => {
+    };
+  const graphite = spec.graphite ?? FIELD_GRAPHITE;
+  const resolution = (w: number, h: number): [number, number] => {
       const k = Math.min(spec.detail ?? 1 / 3, MAX_GRID / Math.max(w, h));
       return [Math.max(8, Math.round(w * k)), Math.max(8, Math.round(h * k))];
-    },
-    reducedMotion: context.reducedMotion,
-    onFail: () => context.onFail(),
-    paint: ({ pen, width, height, now, still }) => {
+    };
+  const paint = ({ pen, width, height, now, still }: PaintFrame) => {
       if (width !== cols || height !== rows) {
         cols = width; rows = height;
         tones = new Float32Array(cols * rows);
@@ -121,8 +116,16 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       settled = !moving;
       if (settled) last = 0;
       return moving;
-    },
-  });
+    };
+  // No hardware graphics: the simulation already runs on the CPU, so its tones are drawn as characters on a 2D canvas.
+  const surface = wantsCpuField(context)
+    ? mountCpuField({ context, look, graphite, source: { resolution, paint } })
+    : mountSurface({
+      host, kit: context.kit, layer: 'under', look, resolution, paint,
+      ink: dark => context.ink(dark) ?? (dark ? graphite.dark : graphite.light),
+      reducedMotion: context.reducedMotion,
+      onFail: () => context.onFail(),
+    });
   if (!surface) return null;
 
   const at = (event: PointerEvent) => {

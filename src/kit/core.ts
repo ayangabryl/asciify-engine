@@ -2,6 +2,9 @@ import { isGlyphFieldSupported, type GlyphField, type GlyphFieldOptions } from '
 import { disposeKit, liveField, poster, setPosterSource, withCharset, kitCharset } from './core-live';
 import { ambientFactor, cancelFieldFrame, requestFieldFrame, watchMotionPreference, watchPointer, watchTheme, watchVisibility } from '../field/field-gl';
 
+/** Whether the GPU field can draw here: WebGL2 on real hardware. Through the kit's one link to the field build. */
+export const fieldSupported = () => isGlyphFieldSupported();
+
 /** Options every kit component takes. */
 export interface KitOptions {
   /** The field's ink: a CSS colour, a custom property name (`--brand`) or `var(--brand, #888)`. Re-read when the theme changes. */

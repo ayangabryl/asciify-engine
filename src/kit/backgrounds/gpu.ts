@@ -1,6 +1,7 @@
 import type { FieldClearZone, FieldScene, GlyphFieldOptions } from '../../field';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountPageField, type PageField } from '../page-field';
+import { mountCpuField, wantsCpuField } from './cpu';
 
 export type FieldHover = 'trail' | 'fluid' | 'lantern' | 'none';
 
@@ -12,6 +13,8 @@ export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (
  * `glyphs` lets a halftone preset take the global look: the cells it draws characters in once a look asks for them.
  */
 export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions): BackgroundRun | null {
+  // No hardware graphics: the same scene on a 2D canvas, so the background still moves.
+  if (wantsCpuField(context)) return mountCpuField({ context, look: dark => { const s = context.settings(); return { ...look(s, dark), ...s.look }; }, graphite });
   let page: PageField | null = null;
   page = mountPageField({
     host: context.host,

@@ -146,7 +146,8 @@
     "test:cli": "node tests/cli-node.mjs",
     "test:skill": "node tests/skill-commands.mjs",
     "test:model": "node tests/model-browser.mjs",
-    "test:background": "node tests/background-config-browser.mjs"
+    "test:background": "node tests/background-config-browser.mjs",
+    "test:background-cpu": "node tests/background-cpu-browser.mjs"
   },
   "keywords": [
     "ascii",

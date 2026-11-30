@@ -32,7 +32,7 @@ export interface AsciifyBackgroundElement extends HTMLElement {
 }
 
 const NUMBERS = new Set(['speed', 'cellSize', 'fontWeight', 'opacity', 'dither', 'clearPadding', 'clearSoftness', 'clearStrength']);
-const BOOLEANS = new Set(['lazy', 'reducedMotion']);
+const BOOLEANS = new Set(['lazy', 'reducedMotion', 'cpuFallback']);
 const TEXTS = new Set(['preset', 'accent', 'charset', 'font', 'text', 'poster', 'tap', 'mark', 'clearShape']);
 const ATTRIBUTES = ['config', 'palette', 'palette-light', 'palette-dark', 'cursor', 'clear', 'look',
   ...[...NUMBERS, ...BOOLEANS, ...TEXTS].map(key => key.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`))];

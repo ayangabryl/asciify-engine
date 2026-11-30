@@ -58,6 +58,8 @@ export interface BackgroundConfig {
   lazy?: boolean;
   /** `true` or `false` overrides the visitor's `prefers-reduced-motion`; leave it out to follow it. */
   reducedMotion?: boolean;
+  /** `false` leaves the element plain where there is no hardware graphics; by default the background draws on the CPU there. */
+  cpuFallback?: boolean;
   /** Raw glyph-field settings on top, as JSON (`{ "mark": "stipple" }`, `{ "glyphOrder": "text" }`). Values that are not JSON are dropped. */
   look?: Record<string, unknown>;
 }
@@ -136,7 +138,7 @@ const NUMBERS: Record<string, [number, number]> = {
   speed: [0, 5], cellSize: [3, 96], fontWeight: [100, 900], opacity: [0, 1], dither: [0, 1], clearPadding: [0, 400], clearSoftness: [0, 600], clearStrength: [0, 1],
 };
 const STRINGS = ['accent', 'charset', 'font', 'text', 'poster'] as const;
-const BOOLEANS = ['lazy', 'reducedMotion'] as const;
+const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback'] as const;
 const CHOICES: Record<string, readonly string[]> = { tap: ['ring', 'surface'], mark: ['glyph', 'dot'], clearShape: ['oval', 'text'] };
 const KEYS = new Set(['preset', 'palette', 'cursor', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
 
@@ -278,7 +280,7 @@ function findClear(host: HTMLElement, selector: string): HTMLElement | null {
 }
 
 // Every option a config can set, so a key left out of the next config is handed to `update()` as undefined and returns to its default.
-const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'tap', 'mark', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion'] as const;
+const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'tap', 'mark', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
 
 /**
  * Mounts a background from a config (see `BackgroundConfig`): the data form of `background()`. The preset's code is fetched

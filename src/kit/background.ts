@@ -60,6 +60,12 @@ export interface BackgroundOptions extends KitOptions {
   dither?: number;
   /** `wordField` only: the word drawn. Default `ASCIIFY`. */
   text?: string;
+  /**
+   * Where the browser has no hardware graphics, draw the background on a 2D canvas instead, about twelve frames a second: the
+   * same scene or simulation, the clear zone, the theme's ink and reduced motion, without the pointer hovers and finishing
+   * passes. `false` leaves the element plain there, as before 4.34. A `poster` stands in instead when you give one. Default true.
+   */
+  cpuFallback?: boolean;
 }
 
 /** Content rects to keep clear, in viewport CSS px, or a function that returns them. */
@@ -81,6 +87,8 @@ export interface BackgroundSettings {
   accent: string | undefined;
   text: string;
   look: GlyphFieldOptions | undefined;
+  /** Whether to draw on the CPU where there is no hardware WebGL2. */
+  cpuFallback: boolean;
 }
 
 /** What `background()` hands a preset when it mounts. Settings and ink are read live, so `update()` needs no remount. */
@@ -97,7 +105,7 @@ export interface BackgroundContext {
 }
 
 export interface BackgroundRun {
-  /** The GPU field for field-driven presets; `null` for the canvas templates. */
+  /** The GPU field for field-driven presets; `null` for the canvas templates and while a preset draws on the CPU. */
   readonly field: GlyphField | null;
   readonly canvas: HTMLCanvasElement;
   /** Re-reads settings and ink, and draws. */
@@ -119,7 +127,7 @@ export interface BackgroundPreset {
   /** Whether the preset answers the pointer by default. */
   readonly cursor: boolean;
   readonly opacity?: number;
-  /** Mounts under the host's content; null when it cannot draw (no 2D canvas, or no WebGL2 for GPU presets). */
+  /** Mounts under the host's content; null when it cannot draw (no canvas at all, or no WebGL2 with `cpuFallback` off). */
   mount(context: BackgroundContext): BackgroundRun | null;
 }
 
@@ -174,6 +182,7 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       accent: o.accent,
       text: o.text?.trim() || 'ASCIIFY',
       look: o.look,
+      cpuFallback: o.cpuFallback !== false,
     };
   };
   const ink = (dark: boolean) => {

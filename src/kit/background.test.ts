@@ -361,10 +361,41 @@ describe('GPU presets', () => {
     expect(posters()).toHaveLength(0);
   });
 
-  it('return an inert handle without WebGL2 and leave the element alone', () => {
+  it('draw on a 2D canvas without WebGL2, and give the element back', () => {
     support.on = false;
     const el = host();
-    const bg = background(as(el), { preset: drift });
+    for (const preset of [drift, halo, swell, caustics]) {
+      const bg = background(as(el), { preset, clear: as(host()) });
+      expect(bg.supported).toBe(true);
+      expect(bg.field).toBeNull();
+      expect(mount).not.toHaveBeenCalled();
+      const [canvas] = kitCanvases(el);
+      expect(canvas.dataset.asciiCpu).toBe('');
+      expect(canvas.style.cssText).toContain('z-index:-1');
+      expect(el.style.getPropertyValue('isolation')).toBe('isolate');
+      runFrames(2, 100);
+      expect(canvas.dataset.painted).toBe('');
+      bg.update({ speed: 2, charset: 'blocks' }); bg.pause(); bg.play();
+      runFrames(2, 100);
+      bg.destroy();
+      expect(kitCanvases(el)).toHaveLength(0);
+      expect(el.style.getPropertyValue('isolation')).toBe('');
+    }
+  });
+
+  it('a poster stands in for the CPU drawing when one is given', () => {
+    support.on = false;
+    const el = host();
+    const bg = background(as(el), { preset: drift, poster: '/drift.webp' });
+    expect(bg.supported).toBe(false);
+    expect(kitCanvases(el)).toHaveLength(0);
+    bg.destroy();
+  });
+
+  it('return an inert handle without WebGL2 when the CPU fallback is off, and leave the element alone', () => {
+    support.on = false;
+    const el = host();
+    const bg = background(as(el), { preset: drift, cpuFallback: false });
     expect(bg.supported).toBe(false);
     expect(bg.field).toBeNull();
     bg.update({ speed: 2 }); bg.play(); bg.pause();
