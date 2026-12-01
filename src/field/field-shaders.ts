@@ -298,11 +298,15 @@ vec3 generated(vec2 uv,float aspect){
     float disk=band*streak*(.4+.6*(.5-.5*cos(ang)));
     // The far side of the disk is behind the hole.
     disk*=1.-(1.-step(0.,p.y))*(1.-smoothstep(R*.98,R*1.06,d));
-    float a2=atan(p.y,p.x);
-    float arc=exp(-pow((d-R*1.6)/(R*.36),2.))*(.5+.5*noise(vec2(a2*3.-tt*1.6,d*22.)))*(.35+.65*smoothstep(.35,-.7,p.y/max(d,1e-4)));
-    float photon=exp(-pow((d-R*1.08)/(R*.075),2.));
+    // The far side of the disk, seen twice by light bent round the hole: a tall arch over the top and a thinner, dimmer one
+    // underneath. Both meet the disk at its sides, and both are brighter on the side turning toward us.
+    float up=1.-step(0.,p.y),kk=mix(.5,.82,up);
+    float rl=length(vec2(p.x,p.y/kk)),la=atan(p.y,p.x);
+    float lens=smoothstep(R*1.2,R*1.5,rl)*(1.-smoothstep(R*mix(1.55,2.,up),R*mix(1.9,2.7,up),rl));
+    float arc=lens*(.55+.45*noise(vec2(rl*24.,(la-tt*1.2/(.3+rl))*2.6)))*(.4+.6*(.5-.5*p.x/max(d,1e-4)))*mix(.5,.85,up);
+    float photon=exp(-pow((d-R*1.06)/(R*.05),2.));
     float outside=smoothstep(R*.96,R*1.03,d);
-    return vec3(clamp(max(max(arc*.85,photon)*outside,disk),0.,1.));
+    return vec3(clamp(max(max(arc,photon*.9)*outside,disk),0.,1.));
   }
   return vec3(0.);
 }

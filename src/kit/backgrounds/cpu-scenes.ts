@@ -269,10 +269,11 @@ export function sceneTones(scene: FieldScene, out: Float32Array, grid: SceneGrid
         const band = smoothstep(R * 1.25, R * 1.75, rd) * (1 - smoothstep(R * 2.5, R * 4.4, rd));
         let disk = band * streak * (0.4 + 0.6 * (0.5 - 0.5 * Math.cos(ang)));
         disk *= 1 - (y >= 0 ? 0 : 1) * (1 - smoothstep(R * 0.98, R * 1.06, d));
-        const a2 = Math.atan2(y, x);
-        const arc = Math.exp(-(((d - R * 1.6) / (R * 0.36)) ** 2)) * (0.5 + 0.5 * noise(a2 * 3 - tt * 1.6, d * 22)) * (0.35 + 0.65 * smoothstep(0.35, -0.7, y / Math.max(d, 1e-4)));
-        const photon = Math.exp(-(((d - R * 1.08) / (R * 0.075)) ** 2));
-        return clamp(Math.max(Math.max(arc * 0.85, photon) * smoothstep(R * 0.96, R * 1.03, d), disk), 0, 1);
+        const up = y < 0 ? 1 : 0, kk = up ? 0.82 : 0.5, rl = Math.hypot(x, y / kk), la = Math.atan2(y, x);
+        const lens = smoothstep(R * 1.2, R * 1.5, rl) * (1 - smoothstep(R * (up ? 2 : 1.55), R * (up ? 2.7 : 1.9), rl));
+        const arc = lens * (0.55 + 0.45 * noise(rl * 24, (la - (tt * 1.2) / (0.3 + rl)) * 2.6)) * (0.4 + 0.6 * (0.5 - (0.5 * x) / Math.max(d, 1e-4))) * (up ? 0.85 : 0.5);
+        const photon = Math.exp(-(((d - R * 1.06) / (R * 0.05)) ** 2));
+        return clamp(Math.max(Math.max(arc, photon * 0.9) * smoothstep(R * 0.96, R * 1.03, d), disk), 0, 1);
       });
       return;
     }
