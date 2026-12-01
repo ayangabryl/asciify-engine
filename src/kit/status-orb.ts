@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { handle, mixHex, mountSurface, resolveColor, type KitHandle, type KitOptions, type Surface } from './core';
+import { handle, kitNow, mixHex, mountSurface, resolveColor, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type OrbState = 'idle' | 'loading' | 'success' | 'warning' | 'error';
 type Outcome = 'success' | 'warning' | 'error';
@@ -128,7 +128,7 @@ export function statusOrb(element: HTMLElement, options: StatusOrbOptions = {}):
   });
 
   const show = (next: OrbState) => {
-    const now = performance.now();
+    const now = kitNow(state);
     if (phase === 'loading' && next !== 'loading') head = headAt(now);
     phase = next; at = now;
     element.dataset.state = next;

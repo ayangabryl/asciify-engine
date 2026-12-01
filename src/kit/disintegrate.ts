@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, house, mountSurface, styleKeeper, type KitOptions } from './core';
+import { clamp, house, kitNow, mountSurface, styleKeeper, type KitOptions } from './core';
 import { snapshot } from './capture';
 
 export interface DisintegrateOptions extends KitOptions {
@@ -25,6 +25,7 @@ export function disintegrate(row: HTMLElement, options: DisintegrateOptions = {}
   const ongoing = running.get(row);
   if (ongoing) return ongoing;
   const o = { ...DEFAULTS, ...options };
+  const view = { current: { lazy: false, globalLook: o.globalLook, timing: o.timing, draw: o.draw } };
   const styles = styleKeeper();
   const height = row.offsetHeight;
   const hide = () => {
@@ -58,7 +59,7 @@ export function disintegrate(row: HTMLElement, options: DisintegrateOptions = {}
     outset: OUTSET,
     resolution: 2,
     ink: () => o.ink ?? '--ascii-ink-strong',
-    kit: { current: { lazy: false, globalLook: o.globalLook } },
+    kit: view,
     reducedMotion: () => o.reducedMotion,
     onFail: () => finish(),
     paint: ({ pen, now, still, scale }) => {
@@ -100,7 +101,7 @@ export function disintegrate(row: HTMLElement, options: DisintegrateOptions = {}
     from = surface.box(row);
     snap = snapshot(row, surface.canvas.clientWidth || from.w + OUTSET * 2, surface.canvas.clientHeight || from.h + OUTSET * 2, surface.box).canvas;
     // The row stays as it is until the field can draw its first frame, so a slow mount never shows a gap.
-    const go = () => { if (over || started) return; hide(); started = true; start = performance.now(); surface.kick(); };
+    const go = () => { if (over || started) return; hide(); started = true; start = kitNow(view); surface.kick(); };
     void surface.field.ready.then(go, () => { hide(); finish(); });
   });
   running.set(row, promise);

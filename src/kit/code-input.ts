@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hash, house, mountSurface, prefersReduced, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, hash, house, kitNow, mountSurface, prefersReduced, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type CodeState = 'idle' | 'error' | 'success';
 
@@ -203,7 +203,7 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
     clearTimers();
     if (phase !== 'idle') { phase = 'idle'; okAt = -1e9; }
     err = ''; errAt = -1e9;
-    const next = cleanCode(raw, length(), state.current.accept), now = performance.now();
+    const next = cleanCode(raw, length(), state.current.accept), now = kitNow(state);
     let n = 0;
     for (let i = 0; i < next.length; i++) if (next[i] !== value[i]) resolve[i] = reduced() ? -1e9 : now + stagger * n++;
     value = next;
@@ -213,7 +213,7 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
   };
   const verify = (good: boolean) => {
     clearTimers();
-    const now = performance.now();
+    const now = kitNow(state);
     if (good) {
       ok = value;
       okBoxes = surface ? cells().map(cell => surface!.box(cell)) : [];

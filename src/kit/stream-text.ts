@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hash, house, mountSurface, prefersReduced, smoothstep, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, hash, house, kitNow, mountSurface, prefersReduced, smoothstep, type KitHandle, type KitOptions, type Surface } from './core';
 import { injectStyle } from './capture';
 import { resolveCharset } from '../studio/characters';
 
@@ -246,7 +246,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     text += token;
     const add = (node: Node) => element.appendChild(node);
     if (!surface) { add(document.createTextNode(token)); return; }
-    const now = performance.now(), o = state.current, still = surface.still();
+    const now = kitNow(state), o = state.current, still = surface.still();
     let j = 0;
     for (const part of token.match(/\s+|\S/g) ?? []) {
       if (/^\s/.test(part)) { add(document.createTextNode(part)); continue; }

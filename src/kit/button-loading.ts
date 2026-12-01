@@ -1,6 +1,6 @@
 import type { GlyphFieldOptions } from '../field';
 import { isGlyphFieldSupported } from '../field';
-import { handle, hash, mountSurface, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { handle, hash, kitNow, mountSurface, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export interface ButtonLoadingOptions extends KitOptions {
   /** The idle label. Default: the label element's text. */
@@ -196,7 +196,7 @@ export function buttonLoading(button: HTMLElement, options: ButtonLoadingOptions
     if (icon && named !== null) button.setAttribute('aria-label', next === 'idle' ? named : value);
     if (state.current.announce) state.current.announce.textContent = next === 'idle' ? '' : value;
     if (!surface) { if (!icon) label.textContent = value; return; }
-    at = performance.now();
+    at = kitNow(state);
     showCheck(next === 'success' && (!!icon || !!state.current.check), surface.still());
     layout();
     surface.kick();

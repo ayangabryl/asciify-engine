@@ -13,6 +13,7 @@ Everything below is your code, run by the installed engine. Nothing has to be ad
 | A background's motion | A GLSL scene (section 2) or a JavaScript simulation (section 3) | Simulation: yes. GLSL scene: no, give it a `poster` |
 | A hover on any background | `defineHover` (section 1), passed as `cursor` | Falls back to a soft light |
 | A hover on any kit component | The same effect in `look: { effects: [hover] }` | No |
+| A kit component's own animation | `timing` (speed, ease) and `draw` (section 4b) | Yes |
 | Click, press and your own events | A simulation's `press`, or an effect driven by its params (section 4) | Simulation: yes |
 | Characters, symbols, typeface | `charset`, `texture`, `font` (section 5) | Yes |
 | Colour, size, speed, marks, glow | Options and `look` (kit.md, glyph-field.md) | Mostly |
@@ -157,6 +158,29 @@ The contract: `resize(cols, rows)` rebuild your grids; `step(dt, speed)` advance
 - **Your own events**: `const bg = background(el, { preset })`, then `bg.field?.pulse({ element: saveButton })` on a save, a message, a route change. Guard with `?.`: `field` is null on the CPU fallback.
 - **Live tuning**: `bg.update({ speed, palette, cursor })`, or set an effect's `params` (tween them with GSAP or Motion).
 - **Scroll or state**: drive an effect param from your own listener; the field redraws when a param changes.
+
+## 4b. Kit components: their own animation, retimed and redrawn
+
+Every kit component (buttons, toasts, tabs, thinking, charts, transitions and the rest) takes the same three options:
+
+```ts
+toastStack(el, {
+  timing: { speed: 0.6, ease: 'cubic-bezier(.34, 1.56, .64, 1)' },   // slower, with an overshoot
+  draw: (frame, draw) => {
+    const more = draw();                                              // the component's own frame first
+    frame.pen.fillStyle = '#fff';                                     // then yours: white is dense, in characters
+    frame.pen.fillRect(0, frame.height - 4, frame.width * ((frame.now / 2000) % 1), 4);
+    return more || true;                                              // true keeps frames coming
+  },
+  look: { effects: [myHover] },                                       // a hover or shading of your own on top
+});
+```
+
+- `timing.speed` scales everything the component draws (0 holds it still, 2 is twice as fast) and can change live with `update({ timing })`.
+- `timing.ease` replaces the curve it eases with: a function of 0 to 1, a CSS `cubic-bezier(...)`, `steps(n)` or `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out`.
+- `draw(frame, draw)` runs instead of the component's own drawing, with that drawing as `draw`. Call `draw()` to paint it, `draw({ ...frame, now: frame.now * 0.5 })` to paint it at another moment, paint over or under it on `frame.pen`, or do not call it to replace it. `frame` has `pen`, `width`, `height` (the source), `w`, `h` (CSS px), `now`, `still`, `dark` and `box(element)` (an element's place in the source).
+
+What stays the component's own: timers that are options of their own (a toast's dwell, a `duration`, a `stagger`) keep their values, so set those as well; and the HTML the component writes (labels, buttons, ARIA). The six whole-element fields (`artPanel`, `asciiVideo`, `ditherImage`, `fieldBackground`, `pricingGlow`, `wordmark`) and `navPill` take `timing` but not `draw`: their motion is the field's own, so use `look.effects` there.
 
 ## 5. Characters of your own
 

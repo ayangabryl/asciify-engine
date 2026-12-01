@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { styleKeeper, type KitHandle, type KitOptions } from './core';
+import { kitNow, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { mountPageField, pageHandle, pulseAt, sleep, type PageField } from './page-field';
 
 export interface ArtPanelOptions extends KitOptions {
@@ -71,9 +71,9 @@ export function artPanel(element: HTMLElement, options: ArtPanelOptions = {}): A
       try { img = await decoded(); } catch { return; }
       const k = Math.min(1, LONGEST / Math.max(img.naturalWidth, img.naturalHeight, 1));
       const work = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(img.naturalWidth * k)), height: Math.max(1, Math.round(img.naturalHeight * k)) });
-      const pen = work.getContext('2d')!, w = work.width, h = work.height, start = performance.now();
+      const pen = work.getContext('2d')!, w = work.width, h = work.height, start = kitNow(state);
       while (id === lit && page?.field === f) {
-        const t = performance.now(), p = ((t - start) / LAP) % 1, x = -0.4 * w + p * 1.8 * w;
+        const t = kitNow(state), p = ((t - start) / LAP) % 1, x = -0.4 * w + p * 1.8 * w;
         pen.globalCompositeOperation = 'source-over';
         pen.drawImage(img, 0, 0, w, h);
         const band = pen.createLinearGradient(x - w * 0.22, x * 0.3, x + w * 0.22, x * 0.3 + h * 0.3);
@@ -81,7 +81,7 @@ export function artPanel(element: HTMLElement, options: ArtPanelOptions = {}): A
         pen.globalCompositeOperation = 'lighter';
         pen.fillStyle = band; pen.fillRect(0, 0, w, h);
         await f.setSource(work);
-        await sleep(Math.max(0, FRAME - (performance.now() - t)));
+        await sleep(Math.max(0, FRAME - (kitNow(state) - t)));
       }
     })();
   };

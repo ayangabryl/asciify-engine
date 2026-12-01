@@ -115,7 +115,8 @@ export function pricingGlow(element: HTMLElement, options: PricingGlowOptions = 
       pen.globalCompositeOperation = 'lighter';
       pen.fillStyle = light; pen.fillRect(0, 0, w, h);
       await f.setSource(work.canvas);
-      await sleep(Math.max(0, FRAME - (performance.now() - t)));
+      const speed = state.current.timing?.speed;
+      await sleep(Math.max(0, FRAME / (typeof speed === 'number' && speed > 0 ? Math.min(8, speed) : 1) - (performance.now() - t)));
     }
     if (id === run && page?.field === f) await f.setSource(to);
   };

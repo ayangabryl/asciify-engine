@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, house, mountSurface, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, house, kitNow, mountSurface, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { isLand, landShare } from './land';
 
 export interface GlobePoint {
@@ -322,7 +322,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   const down = (event: PointerEvent) => {
     if (!o().drag || event.button !== 0 || !surface) return;
     dragging = true; velocity = 0; turn = null;
-    lastX = event.clientX; lastAt = event.timeStamp || performance.now();
+    lastX = event.clientX; lastAt = event.timeStamp || kitNow(state);
     (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
     surface.kick();
   };
@@ -330,7 +330,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     if (!dragging || !surface) return;
     const rect = element.getBoundingClientRect();
     const R = (Math.min(rect.width, rect.height) / 2) * o().size || 1;
-    const at = event.timeStamp || performance.now();
+    const at = event.timeStamp || kitNow(state);
     const turned = -((event.clientX - lastX) / R) / RAD;
     centre += turned;
     velocity = at > lastAt ? clamp((turned / (at - lastAt)) * 1000, -240, 240) : velocity;
@@ -355,7 +355,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     rotateTo(lon: number, lat?: number) {
       if (!surface) { centre = wrap(lon); return; }
       const to = centre + wrap(lon - centre);
-      turn = { from: centre, to, tiltFrom: tilt, tiltTo: lat === undefined ? tilt : clamp(lat, -80, 80), start: performance.now() };
+      turn = { from: centre, to, tiltFrom: tilt, tiltTo: lat === undefined ? tilt : clamp(lat, -80, 80), start: kitNow(state) };
       velocity = 0;
       surface.kick();
     },

@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, mixHex, mountSurface, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, kitNow, mixHex, mountSurface, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export interface SlideToConfirmOptions extends KitOptions {
   /** Called once the slide completes, by drag, fling, Enter, Space, End or `confirm()`. */
@@ -163,7 +163,7 @@ export function slideToConfirm(track: HTMLElement, options: SlideToConfirmOption
     surface?.kick();
     if (moving || held || (done && now - doneAt < DONE_MS + 40) || resetAt > 0) raf = requestAnimationFrame(tick);
   };
-  const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
+  const kick = () => { if (!raf) { last = kitNow(state); raf = requestAnimationFrame(tick); } };
 
   const confirm = () => {
     const g = geom();
@@ -171,7 +171,7 @@ export function slideToConfirm(track: HTMLElement, options: SlideToConfirmOption
     const travel = g.max - x.x;
     held = false; done = true;
     x.to = g.max; heat.to = 1;
-    doneAt = performance.now() + (travel > 4 ? 200 : 90);
+    doneAt = kitNow(state) + (travel > 4 ? 200 : 90);
     if (reduced()) { snap(x); snap(heat); doneAt = -1e6; track.dataset.confirmed = ''; }
     track.dataset.state = 'confirmed';
     if (thumb) {
@@ -190,7 +190,7 @@ export function slideToConfirm(track: HTMLElement, options: SlideToConfirmOption
     if (timer) clearTimeout(timer);
     timer = 0;
     if (!done) { x.to = 0; heat.to = 0; kick(); return; }
-    resetAt = performance.now();
+    resetAt = kitNow(state);
     // Leaving: the done text can fade with the fill.
     track.dataset.state = 'resetting';
     thumb?.removeAttribute('aria-valuetext');
@@ -201,7 +201,7 @@ export function slideToConfirm(track: HTMLElement, options: SlideToConfirmOption
     const g = geom();
     if (!held || !g || (event !== undefined && (event as PointerEvent).pointerId !== undefined && (event as PointerEvent).pointerId !== pointer)) return;
     held = false;
-    const v = velocity(samples, performance.now());
+    const v = velocity(samples, kitNow(state));
     if (x.x >= g.max * state.current.threshold || (v > 900 && x.x > g.max * 0.5)) { confirm(); return; }
     x.to = 0; x.v = clamp(v, -1500, 1500) * 0.25; heat.to = 0;
     if (reduced()) { snap(x); snap(heat); }
@@ -229,7 +229,7 @@ export function slideToConfirm(track: HTMLElement, options: SlideToConfirmOption
     if (!held || !g || event.pointerId !== pointer) return;
     x.x = x.to = clamp((event.clientX - grab) / scale(), 0, g.max);
     x.v = 0;
-    samples.push([x.x, performance.now()]);
+    samples.push([x.x, kitNow(state)]);
     if (samples.length > 8) samples.shift();
     if (x.x >= g.max - 0.5) confirm(); else kick();
   };

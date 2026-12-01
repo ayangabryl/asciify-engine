@@ -2,7 +2,7 @@ import { isGlyphFieldSupported, type GlyphField, type GlyphFieldOptions } from '
 import { watchMotionPreference, watchPointer, watchVisibility } from '../field/field-gl';
 import { InkTrail } from '../surface/ink-trail';
 import { resolveCharset } from '../studio/characters';
-import { hash, mergeOptions, mountSurface, prefersReduced, resolveColor, type KitHandle, type KitOptions, type PaintFrame, type Surface } from './core';
+import { hash, kitNow, mergeOptions, mountSurface, prefersReduced, resolveColor, type KitHandle, type KitOptions, type PaintFrame, type Surface } from './core';
 
 export type CursorTrailStyle = 'trail' | 'wake' | 'water' | 'sparkle' | 'spray';
 
@@ -131,6 +131,8 @@ export function cursorTrailFrame(pen: CanvasRenderingContext2D, marks: CursorTra
  */
 export function cursorTrail(options: CursorTrailOptions = {}): CursorTrailHandle {
   const state = { current: { ...DEFAULTS, ...options } };
+  // What the surface reads: the trail's own field settings, with its timing and draw hook.
+  const view = { get current() { const c = state.current as CursorTrailOptions; return { lazy: false, globalLook: c.globalLook ?? false, charset: c.charset, timing: c.timing, draw: c.draw }; } };
   const o = () => state.current;
   const life = () => o().life ?? (o().style === 'water' ? 950 : 800);
   let marks: CursorTrailMark[] = [], box: CursorTrailBox | null = null;
@@ -250,7 +252,7 @@ export function cursorTrail(options: CursorTrailOptions = {}): CursorTrailHandle
     document.body.appendChild(host);
     surface = mountSurface({
       host,
-      kit: { get current() { return { lazy: false, globalLook: o().globalLook ?? false, charset: o().charset }; } },
+      kit: view,
       look,
       ink: () => o().ink ?? '--ascii-ink',
       resolution: RES,
@@ -263,7 +265,7 @@ export function cursorTrail(options: CursorTrailOptions = {}): CursorTrailHandle
 
   const move = (event: PointerEvent) => {
     if (destroyed || paused || event.pointerType === 'touch' || touchOnly() || reduced() || quiet(event.target)) { ink.trail?.leave(); return; }
-    const now = performance.now(), x = event.clientX, y = event.clientY, style = o().style;
+    const now = kitNow(view), x = event.clientX, y = event.clientY, style = o().style;
     if (style === 'trail') {
       const { cell, radius } = trailOf();
       const trail = inkGrid();
@@ -309,7 +311,7 @@ export function cursorTrail(options: CursorTrailOptions = {}): CursorTrailHandle
   const dropAll = () => { marks = []; box = null; dropTags(); ink.trail?.clear(); ink.lit = false; ink.at = 0; };
 
   const fadeDrag = () => { const el = frames[0]; if (el) el.style.opacity = '0'; if (tags[0]) tags[0].style.opacity = '0'; };
-  const release = () => { if (box && !box.t) { box.t = performance.now(); fadeDrag(); surface?.kick(); } };
+  const release = () => { if (box && !box.t) { box.t = kitNow(view); fadeDrag(); surface?.kick(); } };
   // Ambient spray: patches (and now and then a box) at random places, paced by `ambient`, while the page is visible.
   let ambientTimer: ReturnType<typeof setTimeout> | undefined, ambientBox = 1;
   const startAmbient = () => {
@@ -320,7 +322,7 @@ export function cursorTrail(options: CursorTrailOptions = {}): CursorTrailHandle
       if (destroyed || paused || !(rate > 0) || o().style !== 'spray') return;
       ambientTimer = setTimeout(tick, 1000 / rate);
       if (reduced() || (typeof document !== 'undefined' && document.hidden) || !host) return;
-      const now = performance.now(), w = window.innerWidth || 1280, h = window.innerHeight || 800;
+      const now = kitNow(view), w = window.innerWidth || 1280, h = window.innerHeight || 800;
       const x = hash(now, 3.1) * w, y = hash(now, 7.7) * h;
       // Ambient patches linger about twice as long as the pointer's: born a little in the future, they hold full before fading.
       marks.push({ x, y, t: now + life() * 0.8, seed: hash(now, 1.9), vx: 0, vy: 0 });

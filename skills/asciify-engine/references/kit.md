@@ -15,6 +15,8 @@ Every function takes these options:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `ink` | per component | A CSS colour, a custom property (`'--brand'`) or `'var(--brand, #888)'`. Re-read when the theme changes (media query, or `class`/`data-theme` on `<html>` or `<body>`). Defaults pick light or dark ink from the element's own opaque background, else from its text colour. |
+| `timing` | `{ speed: 1 }` | 4.34. `{ speed, ease }`: `speed` scales everything the component draws (0 holds it still) and changes live; `ease` replaces its easing curve (a function, `cubic-bezier(...)`, `steps(n)` or a CSS keyword). Timers of its own (`duration`, a toast's dwell) keep their values. |
+| `draw` | | 4.34. `(frame, draw) => boolean`: runs instead of the component's drawing, with that drawing as `draw()`. Paint over, under or instead of it on `frame.pen` (white is dense); return true for more frames. Not on the whole-element fields or `navPill`. See [make-your-own.md](make-your-own.md#4b-kit-components-their-own-animation-retimed-and-redrawn). |
 | `look` | none | Raw glyph-field settings layered over the component's look: `charset`, `cellSize`, `font` and so on. Pointer settings go here too: `hover`, `trail`, `lantern` and `scope` (`'all'` default, `'subject'`, `'outside'`), e.g. `look: { scope: 'outside' }` keeps a component's wake off a cut-out subject. |
 | `reducedMotion` | the visitor's setting | `true` or `false` to override `prefers-reduced-motion`. Reduced motion draws each state settled, in one frame. |
 | `lazy` | `true` | Mount the field only near the viewport and release it far from it. `false` mounts at once, wherever the element is. See Performance and integration. |

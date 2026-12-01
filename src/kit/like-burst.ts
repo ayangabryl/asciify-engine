@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hash, mountSurface, prefersReduced, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, hash, kitNow, mountSurface, prefersReduced, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type LikeMark = 'heart' | 'save';
 
@@ -142,7 +142,7 @@ export function likeBurst(button: HTMLElement, options: LikeBurstOptions = {}): 
     clearTimers();
     styles.restore();
     if (!surface || reduced()) return;
-    const now = performance.now(), el = icon();
+    const now = kitNow(state), el = icon();
     effects = effects.filter(e => e.kind !== 'undo');
     effects.push({ kind: 'burst', start: now, seed: Math.floor(now) % 97 });
     // The crisp icon hides while the characters pop, and takes over as they condense into it.
@@ -159,7 +159,7 @@ export function likeBurst(button: HTMLElement, options: LikeBurstOptions = {}): 
     styles.restore();
     if (!surface || reduced()) return;
     effects = effects.filter(e => e.kind !== 'burst');
-    effects.push({ kind: 'undo', start: performance.now(), seed: 0 });
+    effects.push({ kind: 'undo', start: kitNow(state), seed: 0 });
     surface.kick();
   };
   const toggle = (next = !pressed) => {

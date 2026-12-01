@@ -1,4 +1,6 @@
-import { prefersReduced, resolveColor, styleKeeper, type KitOptions } from './core';
+import { prefersReduced, resolveColor, styleKeeper, type KitOptions, type KitTiming } from './core';
+
+type NavPillTiming = { timing?: KitTiming };
 
 export interface NavPillOptions extends Pick<KitOptions, 'reducedMotion'> {
   /** The items the pill moves between, inside the nav. Default `a`. */
@@ -40,7 +42,10 @@ export function navPill(nav: HTMLElement, options: NavPillOptions = {}): NavPill
     const a = nav.getBoundingClientRect(), b = item.getBoundingClientRect(), [px, py] = o.padding;
     const x = b.left - a.left - px + (nav.scrollLeft || 0), y = b.top - a.top - py, w = b.width + px * 2, h = b.height + py * 2;
     // The first show lands in place and fades in; after that the pill slides between items.
-    const move = shown && !reduced() ? `transform ${o.duration}ms cubic-bezier(.2,.8,.2,1),width ${o.duration}ms cubic-bezier(.2,.8,.2,1),height ${o.duration}ms cubic-bezier(.2,.8,.2,1),` : '';
+    // `timing` reaches the CSS transition: its speed divides the duration, a CSS easing (keyword, cubic-bezier or steps) is used as is.
+    const t = (o as NavPillTiming).timing, speed = typeof t?.speed === 'number' && t.speed > 0 ? Math.min(8, t.speed) : 1;
+    const ms = Math.round(o.duration / speed), curve = typeof t?.ease === 'string' && /^(linear|ease|ease-in|ease-out|ease-in-out|cubic-bezier\([-\d.,\s]+\)|steps\(\d+\))$/.test(t.ease.trim()) ? t.ease.trim() : 'cubic-bezier(.2,.8,.2,1)';
+    const move = shown && !reduced() ? `transform ${ms}ms ${curve},width ${ms}ms ${curve},height ${ms}ms ${curve},` : '';
     pill.style.cssText = `${base()}transform:translate(${x}px,${y}px);width:${w}px;height:${h}px;opacity:1;transition:${move}opacity ${reduced() ? 0 : 160}ms ease`;
     shown = true;
   };

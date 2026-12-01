@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, kitNow, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { stepSpring, velocity } from './slide-to-confirm';
 
 export interface SwipeDeckOptions extends KitOptions {
@@ -197,7 +197,7 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     surface?.kick();
     if (moving || held || fly) raf = requestAnimationFrame(tick);
   };
-  const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } };
+  const kick = () => { if (!raf) { last = kitNow(state); raf = requestAnimationFrame(tick); } };
   const settle = () => { dx = spring(0, 380, 0.72); dy = spring(0, 380, 0.8); promote = spring(0, 260, 0.9); };
 
   const next = (dir: 1 | -1 = 1) => {
@@ -206,7 +206,7 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     const leaving = at(i)!, index = norm(i);
     held = false;
     if (reduced() || !surface) { i += 1; settle(); if (!surface) styles.set(leaving, 'transform', ''); }
-    else { fly = { dir, start: performance.now(), x0: dx.x, y0: dy.x }; promote.to = 1; }
+    else { fly = { dir, start: kitNow(state), x0: dx.x, y0: dy.x }; promote.to = 1; }
     hideRest();
     kick();
     state.current.onSwipe?.(dir, index, leaving);
@@ -215,7 +215,7 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
   const release = (event?: Event) => {
     if (!held || (event !== undefined && (event as PointerEvent).pointerId !== undefined && (event as PointerEvent).pointerId !== pointer)) return;
     held = false;
-    const v = velocity(samples, performance.now()), W = width();
+    const v = velocity(samples, kitNow(state)), W = width();
     if (Math.abs(dx.x) > W * state.current.threshold || (Math.abs(v) > 650 && Math.sign(v) === Math.sign(dx.x) && Math.abs(dx.x) > 16)) { next(dx.x < 0 ? -1 : 1); return; }
     dx.to = 0; dy.to = 0; promote.to = 0;
     dx.v = clamp(v, -1600, 1600) * 0.2;
@@ -240,7 +240,7 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     dy.x = dy.to = ((event.clientY - gy) / s) * 0.3;
     dx.v = dy.v = 0;
     promote.to = clamp(Math.abs(dx.x) / width()) * 0.5;
-    samples.push([dx.x, performance.now()]);
+    samples.push([dx.x, kitNow(state)]);
     if (samples.length > 8) samples.shift();
     kick();
   };

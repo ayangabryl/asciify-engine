@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, house, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, house, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type VoicePalette = 'mono' | 'aurora' | 'brand' | readonly string[];
 export type VoiceState = 'idle' | 'listening' | 'thinking' | 'done';
@@ -142,7 +142,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   const show = (next: VoiceState) => {
     if (next !== 'listening') endMic();
     if (next === 'done') from = shown;
-    phase = next; at = performance.now();
+    phase = next; at = kitNow(state);
     element.dataset.state = next;
     if (!surface) swell(next === 'listening' ? raw : 0);
     surface?.kick();

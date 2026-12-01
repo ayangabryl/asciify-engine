@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { boxIn, clamp, easeOut, handle, mountSurface, smoothstep, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
+import { boxIn, clamp, easeOut, handle, kitNow, mountSurface, smoothstep, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
 
 export interface TabsOptions extends KitOptions {
   /** The tab elements. Default: the tablist's `[role="tab"]` children. */
@@ -125,7 +125,7 @@ export function tabs(tablist: HTMLElement, options: TabsOptions = {}): TabsHandl
     if (focus) all[i].focus();
     if (i === active) return;
     // A new choice mid-glide leaves from where the indicator is, not from the last tab.
-    from = shown ?? boxOf(all[active]); active = i; at = performance.now();
+    from = shown ?? boxOf(all[active]); active = i; at = kitNow(state);
     sync();
     if (surface && !surface.still()) surface.kick(); else { from = null; settle(); surface?.kick(); }
     state.current.onChange?.(i, all[i]);

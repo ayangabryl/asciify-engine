@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, house, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, house, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { drawCover, imageFor, imageReady, injectStyle, type Picture } from './capture';
 
 export interface CompareOptions extends KitOptions {
@@ -82,7 +82,7 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
       position = next; apply(); state.current.onChange?.(position);
       return;
     }
-    glide = { from: position, to: next, at: performance.now() };
+    glide = { from: position, to: next, at: kitNow(state) };
     const step = (now: number) => {
       const t = clamp((now - glide.at) / GLIDE_MS);
       position = glide.from + (glide.to - glide.from) * house(t);

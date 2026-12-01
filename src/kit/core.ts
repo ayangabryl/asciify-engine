@@ -39,7 +39,25 @@ export interface KitOptions {
    * kept over the page's `setGlobalLook`. Default: the component's own.
    */
   charset?: string;
+  /**
+   * How the component moves: `speed` scales all of its drawn motion (0.25 is four times slower, 2 twice as fast; 0 holds it
+   * still), and `ease` replaces the curve it eases with: a function of 0–1, a CSS `cubic-bezier(…)`, `steps(n)` or a keyword
+   * (`'linear'`, `'ease'`, `'ease-in'`, `'ease-out'`, `'ease-in-out'`). Timers the component keeps in its own options (a
+   * toast's dwell, a `duration`) keep their values; `speed` changes how fast what is drawn plays.
+   */
+  timing?: KitTiming;
+  /**
+   * Your hand on every frame. Called instead of the component's own drawing, with that drawing as `draw`: call it to paint the
+   * component (optionally with a changed frame, such as another `now`), then paint over it, under it or instead of it on
+   * `frame.pen`, in the source the characters are read from (white is dense). Return true while you need more frames.
+   */
+  draw?: KitDraw;
 }
+
+export type KitEase = ((t: number) => number) | 'linear' | 'ease' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'house' | (string & {});
+export interface KitTiming { speed?: number; ease?: KitEase }
+/** `draw(frame?)` paints the component's own frame (with yours, if given) and returns whether it wants more frames. */
+export type KitDraw = (frame: PaintFrame, draw: (frame?: PaintFrame) => boolean) => boolean;
 
 /** The handle every kit component returns. Component handles add their own methods. */
 export interface KitHandle<O> {
@@ -125,17 +143,69 @@ export interface Surface {
 
 export const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 export const hash = (a: number, b: number) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
-export const easeOut = (t: number, power = 3) => 1 - (1 - clamp(t)) ** power;
+export const easeOut = (t: number, power = 3) => (activeEase ? activeEase(clamp(t)) : 1 - (1 - clamp(t)) ** power);
 export const smoothstep = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-/** cubic-bezier(.16, 1, .3, 1), the house curve, solved by bisection. */
-export const house = (x: number) => {
-  if (x <= 0) return 0;
-  if (x >= 1) return 1;
+/** A CSS cubic-bezier(x1, y1, x2, y2), solved by bisection. */
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
   const axis = (t: number, a: number, b: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
-  let lo = 0, hi = 1, t = x;
-  for (let i = 0; i < 22; i++) { t = (lo + hi) / 2; if (axis(t, 0.16, 0.3) < x) lo = t; else hi = t; }
-  return axis(t, 1, 1);
+  return (x: number) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let lo = 0, hi = 1, t = x;
+    for (let i = 0; i < 22; i++) { t = (lo + hi) / 2; if (axis(t, x1, x2) < x) lo = t; else hi = t; }
+    return axis(t, y1, y2);
+  };
+}
+const houseCurve = cubicBezier(0.16, 1, 0.3, 1);
+const KEYWORDS: Record<string, (t: number) => number> = {
+  linear: t => t, house: houseCurve, ease: cubicBezier(0.25, 0.1, 0.25, 1), 'ease-in': cubicBezier(0.42, 0, 1, 1),
+  'ease-out': cubicBezier(0, 0, 0.58, 1), 'ease-in-out': cubicBezier(0.42, 0, 0.58, 1),
 };
+/** An easing curve from a `KitEase`; null for one it cannot read. */
+export function easeFrom(ease: KitEase | undefined): ((t: number) => number) | null {
+  if (typeof ease === 'function') return t => { const v = ease(t); return Number.isFinite(v) ? v : t; };
+  if (typeof ease !== 'string') return null;
+  const named = KEYWORDS[ease.trim()];
+  if (named) return named;
+  const bezier = /^cubic-bezier\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)$/.exec(ease.trim());
+  if (bezier) { const [a, b, c, d] = bezier.slice(1).map(Number); if ([a, b, c, d].every(Number.isFinite)) return cubicBezier(clamp(a), b, clamp(c), d); }
+  const steps = /^steps\(\s*(\d+)\s*\)$/.exec(ease.trim());
+  if (steps) { const n = Math.max(1, Number(steps[1])); return t => Math.min(1, Math.ceil(clamp(t) * n) / n); }
+  return null;
+}
+// The curve of the component whose frame is being drawn now. Drawing is synchronous, so a component's own easing calls,
+// wherever they live, pick up its `timing.ease` while it draws, and the house curve otherwise.
+let activeEase: ((t: number) => number) | null = null;
+/** cubic-bezier(.16, 1, .3, 1), the house curve: or, while a component with `timing.ease` draws, that curve. */
+export const house = (x: number) => (activeEase ? activeEase(clamp(x)) : houseCurve(x));
+
+const clocks = new WeakMap<object, { real: number; virtual: number }>();
+/**
+ * A component's own clock in ms: real time scaled by its `timing.speed` since the last reading, so a speed change mid-way
+ * neither jumps nor rewinds. Components read it wherever they would read `performance.now()`.
+ */
+export function kitNow(kit: { current: KitOptions } | undefined): number {
+  const real = typeof performance === 'undefined' ? Date.now() : performance.now();
+  if (!kit) return real;
+  const raw = kit.current.timing?.speed;
+  const speed = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(8, Math.max(0, raw)) : 1;
+  let clock = clocks.get(kit);
+  if (!clock) { clock = { real, virtual: real }; clocks.set(kit, clock); }
+  clock.virtual += (real - clock.real) * speed;
+  clock.real = real;
+  return clock.virtual;
+}
+/** Draws one frame of a component through its `timing` and `draw` options. */
+export function drawFrame(kit: { current: KitOptions } | undefined, frame: PaintFrame, own: (frame: PaintFrame) => boolean): boolean {
+  const before = activeEase;
+  activeEase = easeFrom(kit?.current.timing?.ease);
+  try {
+    const custom = kit?.current.draw;
+    if (typeof custom !== 'function') return own(frame);
+    const more = custom(frame, next => own(next ?? frame));
+    return !!more;
+  } finally { activeEase = before; }
+}
 
 let ambient: number | undefined;
 const ambientMs = () => ambient ??= (() => {
@@ -326,7 +396,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     pen.fillRect(0, 0, sw, sh);
     let more = false;
     try {
-      more = config.paint({ pen, width: sw, height: sh, w, h, scale: sw / w, now, still: still(), dark, box });
+      more = drawFrame(kit, { pen, width: sw, height: sh, w, h, scale: sw / w, now: kit ? kitNow(kit) : now, still: still(), dark, box }, config.paint);
     } catch (error) {
       if (typeof console !== 'undefined') console.error(error);
     }
@@ -346,7 +416,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     const p = out.getContext('2d');
     if (!p) return null;
     p.fillStyle = '#000'; p.fillRect(0, 0, sw, sh);
-    try { config.paint({ pen: p, width: sw, height: sh, w, h, scale: sw / w, now: performance.now(), still: true, dark, box }); } catch { return null; }
+    try { drawFrame(kit, { pen: p, width: sw, height: sh, w, h, scale: sw / w, now: kitNow(kit), still: true, dark, box }, config.paint); } catch { return null; }
     return out;
   }
   settledSources.set(first, settled);

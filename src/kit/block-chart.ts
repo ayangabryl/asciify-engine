@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, house, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, house, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export interface BlockChartOptions extends KitOptions {
   /** The bars, left to right. */
@@ -57,7 +57,7 @@ export function blockChart(element: HTMLElement, options: BlockChartOptions = {}
   const state = { current: { ...DEFAULTS, ...options } };
   let drawn = state.current.values, active: number | null = null, emph: number[] = [], then = 0, seen = false, surface: Surface | null = null;
   // Where each bar starts its current move (null grows from the baseline), and bars a set() dropped, sinking from where they were.
-  let t0 = state.current.intro === false ? -1e9 : performance.now(), from: (Geo | null)[] = [], delay: number[] = [], ghosts: Geo[] = [];
+  let t0 = state.current.intro === false ? -1e9 : kitNow(state), from: (Geo | null)[] = [], delay: number[] = [], ghosts: Geo[] = [];
   let grid = { cols: 0, rows: 0 };
   const values = () => state.current.values ?? [];
   const look = (): GlyphFieldOptions => ({
@@ -210,14 +210,14 @@ export function blockChart(element: HTMLElement, options: BlockChartOptions = {}
   const stagger = (n: number) => state.current.stagger ?? (n <= 7 ? 45 : 12);
   const grow = () => {
     const n = values().length;
-    drawn = values(); t0 = performance.now(); from = []; ghosts = [];
+    drawn = values(); t0 = kitNow(state); from = []; ghosts = [];
     delay = Array.from({ length: n }, (_, i) => i * stagger(n));
     emph = values().map((_, i, all) => rest(i, all.length));
     surface?.kick(); drawPlain();
   };
   /** From what is on screen now to `next`: bars that share a label (or, without labels, a place from the right) glide; the rest grow or sink. */
   const morph = (prev: readonly number[], prevLabels: readonly string[] | undefined) => {
-    const list = values(), labels = state.current.labels, now = performance.now(), still = !!surface?.still();
+    const list = values(), labels = state.current.labels, now = kitNow(state), still = !!surface?.still();
     const was = grid.cols && !still ? prev.map((_, i) => geoAt(i, prev, now, false)) : [];
     const sinking = still ? [] : ghosts.map(g => ({ ...g, h: g.h * (1 - house((now - t0) / state.current.duration)) }));
     const before = new Map<string, number>(), key = (i: number, n: number, names?: readonly string[]) => (labels && prevLabels ? names?.[i] ?? `#${i}` : `#${n - 1 - i}`);

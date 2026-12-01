@@ -20,7 +20,8 @@ export type { ImageGenerateOptions, ImageGenerateHandle, ImageUpdate, ImageStrea
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';
-export type { KitOptions, KitHandle, Surface, SurfaceConfig, PaintFrame, Box } from './kit/core';
+export type { KitOptions, KitHandle, Surface, SurfaceConfig, PaintFrame, Box, KitTiming, KitEase, KitDraw } from './kit/core';
+export { cubicBezier } from './kit/core';
 // phase 2c
 export { fieldBackground } from './kit/field-background';
 export type { FieldBackgroundOptions, FieldBackgroundHandle, FieldPreset } from './kit/field-background';
