@@ -5,7 +5,7 @@ import { disposeKit, ownsCharset, setPosterSource } from './core-live';
 import type { TapStyle } from '../surface/surface-tap';
 
 /**
- * `true` follows the pointer with the preset's own response. The scene presets also take a named hover (`'gravity'` bends the
+ * `true` follows the pointer with the preset's own response. Every preset also takes a named hover (`'gravity'` bends the
  * field round a dark core, `'ripple'` sends rings out, `'scatter'` shuffles the characters) or one of your own from `defineHover`.
  */
 export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter' | FieldEffect;

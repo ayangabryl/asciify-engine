@@ -104,7 +104,6 @@ export { interference } from './kit/backgrounds/interference';
 export { mesh } from './kit/backgrounds/mesh';
 export { cascade } from './kit/backgrounds/cascade';
 export { constellation } from './kit/backgrounds/constellation';
-export { blackhole } from './kit/backgrounds/blackhole';
 // Simulations the visitor plays with: veins that grow toward the cursor, a stirred current, rings from a click.
 export { capillary } from './kit/backgrounds/capillary';
 export { estuary } from './kit/backgrounds/estuary';

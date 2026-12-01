@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { chromium } = createRequire(import.meta.url)('playwright');
-const IDS = ['swell', 'drift', 'halo', 'caustics', 'contour', 'ripple', 'mesh', 'interference', 'constellation', 'blackhole', 'cascade', 'wordField', 'fluid', 'estuary', 'capillary', 'shockwave'];
+const IDS = ['swell', 'drift', 'halo', 'caustics', 'contour', 'ripple', 'mesh', 'interference', 'constellation', 'cascade', 'wordField', 'fluid', 'estuary', 'capillary', 'shockwave'];
 const PAGE = '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/page.css"><body><script type="module" src="/page.js"></script>';
 const CSS = 'body{margin:0;background:#000;color:#fff}.s{position:relative;width:420px;height:250px}.s h3{position:absolute;left:120px;top:100px;width:180px;height:50px;margin:0}.full{position:fixed;inset:0}';
 const server = http.createServer(async (req, res) => {

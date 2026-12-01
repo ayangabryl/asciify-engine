@@ -4,7 +4,7 @@ import type { FieldScene } from './field-model';
 
 /** The cell shader's `uScene` for each generated scene; 0 is a media source and 3 draws nothing. */
 const SCENE_IDS: Record<FieldScene, number> = {
-  none: 3, flow: 1, orb: 2, drift: 4, swell: 5, caustics: 6, contour: 7, aurora: 8, ripple: 9, halo: 10, interference: 11, mesh: 12, cascade: 13, constellation: 14, blackhole: 15,
+  none: 3, flow: 1, orb: 2, drift: 4, swell: 5, caustics: 6, contour: 7, aurora: 8, ripple: 9, halo: 10, interference: 11, mesh: 12, cascade: 13, constellation: 14,
 };
 export const sceneId = (scene: FieldScene) => SCENE_IDS[scene] ?? 3;
 
@@ -286,27 +286,6 @@ vec3 generated(vec2 uv,float aspect){
       }
     }
     return vec3(clamp(max(line,star),0.,1.));
-  }
-  if(uScene==15){
-    // Black hole: a dark horizon, a thin photon ring round it, the accretion disk seen nearly edge-on crossing in front, and
-    // its far side lifted over the top by the hole's own lensing. Inner orbits turn faster; the approaching side is brighter.
-    float R=min(.19,aspect*.13),d=length(p),tt=t*.1;
-    vec2 q=vec2(p.x,p.y/.24);
-    float rd=length(q),ang=atan(q.y,q.x);
-    float streak=.5+.5*noise(vec2(rd*26.,(ang+tt*1.3/(.3+rd))*2.4));
-    float band=smoothstep(R*1.25,R*1.75,rd)*(1.-smoothstep(R*2.5,R*4.4,rd));
-    float disk=band*streak*(.4+.6*(.5-.5*cos(ang)));
-    // The far side of the disk is behind the hole.
-    disk*=1.-(1.-step(0.,p.y))*(1.-smoothstep(R*.98,R*1.06,d));
-    // The far side of the disk, seen twice by light bent round the hole: a tall arch over the top and a thinner, dimmer one
-    // underneath. Both meet the disk at its sides, and both are brighter on the side turning toward us.
-    float up=1.-step(0.,p.y),kk=mix(.5,.82,up);
-    float rl=length(vec2(p.x,p.y/kk)),la=atan(p.y,p.x);
-    float lens=smoothstep(R*1.2,R*1.5,rl)*(1.-smoothstep(R*mix(1.55,2.,up),R*mix(1.9,2.7,up),rl));
-    float arc=lens*(.55+.45*noise(vec2(rl*24.,(la-tt*1.2/(.3+rl))*2.6)))*(.4+.6*(.5-.5*p.x/max(d,1e-4)))*mix(.5,.85,up);
-    float photon=exp(-pow((d-R*1.06)/(R*.05),2.));
-    float outside=smoothstep(R*.96,R*1.03,d);
-    return vec3(clamp(max(max(arc,photon*.9)*outside,disk),0.,1.));
   }
   return vec3(0.);
 }

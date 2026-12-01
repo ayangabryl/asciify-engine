@@ -116,7 +116,6 @@ const LOADERS: Record<string, () => Promise<BackgroundPreset>> = {
   mesh: () => import('./backgrounds/mesh').then(m => m.mesh),
   interference: () => import('./backgrounds/interference').then(m => m.interference),
   constellation: () => import('./backgrounds/constellation').then(m => m.constellation),
-  blackhole: () => import('./backgrounds/blackhole').then(m => m.blackhole),
   cascade: () => import('./backgrounds/cascade').then(m => m.cascade),
   wordField: () => import('./backgrounds/word-field').then(m => m.wordField),
   fluid: () => import('./backgrounds/fluid').then(m => m.fluid),

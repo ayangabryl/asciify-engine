@@ -3,6 +3,7 @@ import { FluidField, paintLiquidSource } from '../../surface/fluid-field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun } from '../background';
 import { mountSurface, type PaintFrame } from '../core';
 import { mountCpuField, wantsCpuField } from './cpu';
+import { cursorEffects } from './gpu';
 
 /** The original Asciify hero ramp. */
 const RAMP = ' .:+-=xICA$FY#@';
@@ -20,9 +21,11 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
   let pixels: ImageData | null = null;
   const samples: { x: number; y: number }[] = [];
   const size = (w: number, h: number) => fontFor(context.settings().cellSize, w, h);
+  const effectOf = cursorEffects();
   const look = (): GlyphFieldOptions => {
-      const s = context.settings();
+      const s = context.settings(), effect = effectOf(s);
       return {
+        ...(effect ? { effects: [effect] } : {}),
         mark: 'glyph', charset: s.charset ?? RAMP, font: '"JetBrains Mono", monospace', fontWeight: 400,
         cellSize: size(host.clientWidth || 1, host.clientHeight || 1) / CHAR_ASPECT, cellAspect: CHAR_ASPECT, glyphScale: 0.9,
         // The hero's grid: a whole number of 7 x 12.07 px cells stretched to fill the stage, drawn at up to 1.5 device pixels per px.

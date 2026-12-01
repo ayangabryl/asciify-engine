@@ -795,7 +795,6 @@ Everything here runs under a strict Content-Security-Policy (`script-src 'self';
 | `mesh` | Four soft lights on slow paths, a gradient mesh across the whole ramp | 11, 1, trail |
 | `interference` | Two ring grids from orbiting centres; moiré bands open and close where they cross | 11, 1, lantern |
 | `constellation` | Points wandering in their cells, close neighbours linked by fine lines | 11, 1, lantern |
-| `blackhole` | A dark horizon ringed with light, its disk turning in front and lifted over the top; the centre is empty for a headline (4.34) | 10, 1, gravity |
 | `cascade` | Streaks falling in three depths: far ones faint and slow, near ones bright and quick | 11, 1, lantern |
 | `wordField` | Your word (`text`) as a flowing field of letters | 13, 1, trail |
 | `fluid` | The original Asciify hero: flowing folds with a wake behind the cursor | 7, 1, wake |

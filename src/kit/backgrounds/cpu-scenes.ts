@@ -261,22 +261,6 @@ export function sceneTones(scene: FieldScene, out: Float32Array, grid: SceneGrid
       });
       return;
     }
-    case 'blackhole': {
-      const R = Math.min(0.19, aspect * 0.13), tt = t * 0.1;
-      each((x, y) => {
-        const d = Math.hypot(x, y), qy = y / 0.24, rd = Math.hypot(x, qy), ang = Math.atan2(qy, x);
-        const streak = 0.5 + 0.5 * noise(rd * 26, (ang + (tt * 1.3) / (0.3 + rd)) * 2.4);
-        const band = smoothstep(R * 1.25, R * 1.75, rd) * (1 - smoothstep(R * 2.5, R * 4.4, rd));
-        let disk = band * streak * (0.4 + 0.6 * (0.5 - 0.5 * Math.cos(ang)));
-        disk *= 1 - (y >= 0 ? 0 : 1) * (1 - smoothstep(R * 0.98, R * 1.06, d));
-        const up = y < 0 ? 1 : 0, kk = up ? 0.82 : 0.5, rl = Math.hypot(x, y / kk), la = Math.atan2(y, x);
-        const lens = smoothstep(R * 1.2, R * 1.5, rl) * (1 - smoothstep(R * (up ? 2 : 1.55), R * (up ? 2.7 : 1.9), rl));
-        const arc = lens * (0.55 + 0.45 * noise(rl * 24, (la - (tt * 1.2) / (0.3 + rl)) * 2.6)) * (0.4 + 0.6 * (0.5 - (0.5 * x) / Math.max(d, 1e-4))) * (up ? 0.85 : 0.5);
-        const photon = Math.exp(-(((d - R * 1.06) / (R * 0.05)) ** 2));
-        return clamp(Math.max(Math.max(arc, photon * 0.9) * smoothstep(R * 0.96, R * 1.03, d), disk), 0, 1);
-      });
-      return;
-    }
     default:
       out.fill(0, 0, cols * rows);
   }

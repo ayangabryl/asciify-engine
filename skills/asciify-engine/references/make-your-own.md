@@ -2,7 +2,23 @@
 
 Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "make it react when I click", "draw it in our own symbols". Everything here needs asciify-engine 4.34 or later. You write a small piece; the engine keeps the canvas, sizing, theme, clear zone, reduced motion, off-screen pause and cleanup.
 
-Before inventing, check the built-ins: sixteen presets (`swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `blackhole`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), six pointer responses (`cursor: 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter'`), and `texture`, `mark`, `charset`, `palette`. A preset with different options is usually closer to the ask than new code.
+Before inventing, check the built-ins: fifteen presets (`swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), six pointer responses (`cursor: 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter'`), and `texture`, `mark`, `charset`, `palette`. A preset with different options is usually closer to the ask than new code.
+
+## What you can design without a new engine version
+
+Everything below is your code, run by the installed engine. Nothing has to be added to asciify-engine first.
+
+| Design | How | Runs without a GPU |
+| --- | --- | --- |
+| A background's motion | A GLSL scene (section 2) or a JavaScript simulation (section 3) | Simulation: yes. GLSL scene: no, give it a `poster` |
+| A hover on any background | `defineHover` (section 1), passed as `cursor` | Falls back to a soft light |
+| A hover on any kit component | The same effect in `look: { effects: [hover] }` | No |
+| Click, press and your own events | A simulation's `press`, or an effect driven by its params (section 4) | Simulation: yes |
+| Characters, symbols, typeface | `charset`, `texture`, `font` (section 5) | Yes |
+| Colour, size, speed, marks, glow | Options and `look` (kit.md, glyph-field.md) | Mostly |
+| Anything you can draw | A canvas you paint, shown in characters (section 6) | No |
+
+The last row is the general case: if you can draw it on a canvas, with 2D, WebGL, three.js or a video, the engine turns it into characters every frame. Reach for it when the design is not a background at all.
 
 ## Which piece to write
 
@@ -10,7 +26,8 @@ Before inventing, check the built-ins: sixteen presets (`swell`, `drift`, `halo`
 | --- | --- | --- |
 | New motion that needs no memory (waves, rings, a shape that turns) | A scene in GLSL | `defineBackground({ scene: 'none', tune: () => ({ effects: [effect] }) })` |
 | Motion that remembers and reacts (trails, growth, fluid, things that spread) | A simulation in JavaScript | `defineBackground({ simulation })` |
-| A new pointer response on any background | A hover | `defineHover({ displace, shade })`, then `cursor: myHover` |
+| A new pointer response on any background or component | A hover | `defineHover({ displace, shade })`, then `cursor: myHover` (or `look: { effects: [myHover] }` on a component) |
+| Something that is not a background at all | A canvas you paint | `mountGlyphField(target, { source: canvas, live: true })`, section 6 |
 | A response to clicks or your own events | `press` in a simulation, or `tap`, or `handle.field?.pulse()` | see Interaction |
 | Different letters, symbols or a brand typeface | A charset and font | `charset`, `font`, `texture` |
 
@@ -31,7 +48,7 @@ const spotlight = defineHover({
     ink = vec3(1., .5, .2); inkAmount = k;
   `,
 });
-background(hero, { preset: drift, cursor: spotlight });
+background(hero, { preset: drift, cursor: spotlight });      // any preset: scenes, simulations and fluid
 ```
 
 Inputs: `uv` (the cell, 0 to 1 from the top left), `cell` (column and row), `aspect` (width over height), `time` (seconds; stands still under reduced motion), `pointer` and `pointerOn` (0 to 1, eases in and out), `motion` (0 under reduced motion), `color` (in `shade`), and `hash(vec2)`, `noise(vec2)`, `fbm(vec2)`, all 0 to 1.
@@ -117,6 +134,26 @@ The contract: `resize(cols, rows)` rebuild your grids; `step(dt, speed)` advance
 
 - **Pointer**: a hover (section 1) or a simulation's `move`.
 - **Click**: every preset answers one. Scenes send a ring; simulations call `press`. `tap: false` turns it off.
+- **A click response of your own on a scene**: give an effect params for where and when, and set them from your listener. The field redraws whenever a param changes.
+
+  ```ts
+  const burst = defineHover({
+    name: 'burst', animate: true, params: { x: 0.5, y: 0.5, age: 9 },
+    shade: `
+      float r = length((uv - vec2(params.x, params.y)) * vec2(aspect, 1.));
+      float ring = exp(-pow((r - params.age * .5) / .03, 2.)) * max(0., 1. - params.age);
+      tone = clamp(tone + ring, 0., 1.);
+    `,
+  });
+  const bg = background(hero, { preset: drift, tap: false, look: { effects: [burst] } });
+  hero.addEventListener('pointerdown', event => {
+    const box = hero.getBoundingClientRect(), start = performance.now();
+    burst.params.x = (event.clientX - box.left) / box.width;
+    burst.params.y = (event.clientY - box.top) / box.height;
+    const tick = () => { burst.params.age = (performance.now() - start) / 900; if (burst.params.age < 1) requestAnimationFrame(tick); };
+    tick();
+  });
+  ```
 - **Your own events**: `const bg = background(el, { preset })`, then `bg.field?.pulse({ element: saveButton })` on a save, a message, a route change. Guard with `?.`: `field` is null on the CPU fallback.
 - **Live tuning**: `bg.update({ speed, palette, cursor })`, or set an effect's `params` (tween them with GSAP or Motion).
 - **Scroll or state**: drive an effect param from your own listener; the field redraws when a param changes.
@@ -130,7 +167,29 @@ The contract: `resize(cols, rows)` rebuild your grids; `step(dt, speed)` advance
 - **Typeface**: `font: '"IBM Plex Mono", monospace'` and `fontWeight`. Load the font on the page first (`document.fonts.load`), or the first frame draws in the fallback.
 - **Your own drawn symbols**: put them in an icon font (or a font with private-use glyphs), load it, and use those characters in `charset` with that `font`. The engine draws whatever the font draws.
 
-## 6. Ship it
+## 6. Anything you can draw
+
+When the design is not one of the above (a logo that assembles, a chart, a game, a 3D scene, generative art), paint it on a canvas of your own and hand that canvas to a field. White is dense, black is empty; in `color: 'source'` your colours carry through.
+
+```ts
+import { mountGlyphField } from 'asciify-engine/field';
+
+const art = document.createElement('canvas');
+art.width = 480; art.height = 270;
+const pen = art.getContext('2d')!;
+const field = mountGlyphField(target, { source: art, live: true, charset: ' .:-=+*#%@', cellSize: 10, hover: 'lantern', background: 'transparent' });
+const frame = (now: number) => {
+  pen.fillStyle = '#000'; pen.fillRect(0, 0, 480, 270);
+  pen.fillStyle = '#fff'; pen.beginPath(); pen.arc(240 + Math.cos(now / 700) * 120, 135, 50, 0, 7); pen.fill();
+  requestAnimationFrame(frame);
+};
+requestAnimationFrame(frame);
+// On unmount: field.destroy()
+```
+
+`target` is a `<canvas>` on the page, sized with CSS. A small source is enough (the field reads one sample a cell), so keep it a few hundred pixels wide. Effects, hovers, charsets and marks all apply on top. You own this loop: stop it when the element is off screen and under `prefers-reduced-motion`.
+
+## 7. Ship it
 
 - Use it like a built-in: `background(el, { preset: sonar })`, `bg.setPreset(sonar)`, or by name from data: `mountBackground(el, { preset: 'sonar' }, { presets: { sonar } })` and `el.presets = { sonar }` on `<asciify-background>`.
 - Check it: no console errors and nothing from `onError`; it reads in light and dark; text over it is legible (`clear`); `prefers-reduced-motion` holds a still frame; it stops drawing off screen (it does by default); and `bg.destroy()` runs on unmount.

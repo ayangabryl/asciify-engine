@@ -48,7 +48,7 @@ describe('parseBackgroundConfig', () => {
 
 describe('the built-in presets', () => {
   it('load by id, each with its own id, name and description', async () => {
-    expect(BACKGROUND_IDS).toEqual(['swell', 'drift', 'halo', 'caustics', 'contour', 'ripple', 'mesh', 'interference', 'constellation', 'blackhole', 'cascade', 'wordField', 'fluid', 'estuary', 'capillary', 'shockwave']);
+    expect(BACKGROUND_IDS).toEqual(['swell', 'drift', 'halo', 'caustics', 'contour', 'ripple', 'mesh', 'interference', 'constellation', 'cascade', 'wordField', 'fluid', 'estuary', 'capillary', 'shockwave']);
     const presets = await Promise.all(BACKGROUND_IDS.map(loadBackground));
     for (const [i, preset] of presets.entries()) {
       expect(typeof preset.mount).toBe('function');
@@ -200,7 +200,7 @@ describe('defineBackground with a simulation', () => {
     expect(parseBackgroundConfig({ preset: 'halo', texture: 'letters', tap: 'ring' })).toEqual({ config: { preset: 'halo', texture: 'letters', tap: 'ring' }, issues: [] });
     expect(parseBackgroundConfig({ preset: 'halo', texture: 'wool' }).issues).toEqual(['`texture` must be one of ramp, letters; it was ignored.']);
     expect(parseBackgroundConfig({ preset: 'halo', tap: false }).config).toEqual({ preset: 'halo', tap: false });
-    expect(parseBackgroundConfig({ preset: 'blackhole', cursor: 'gravity' }).config).toEqual({ preset: 'blackhole', cursor: 'gravity' });
+    expect(parseBackgroundConfig({ preset: 'halo', cursor: 'gravity' }).config).toEqual({ preset: 'halo', cursor: 'gravity' });
     expect(parseBackgroundConfig({ preset: 'halo', cursor: 'wobble' }).issues[0]).toMatch(/`cursor` must be true, false or one of trail, fluid, lantern, gravity, ripple, scatter/);
     expect(parseBackgroundConfig({ preset: 'halo', tap: 'wave' }).issues).toEqual(['`tap` must be ring, surface or false; it was ignored.']);
   });

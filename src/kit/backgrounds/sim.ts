@@ -2,7 +2,7 @@ import type { GlyphFieldOptions } from '../../field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountSurface, type PaintFrame } from '../core';
 import { mountCpuField, wantsCpuField } from './cpu';
-import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, glyphCells, dotCells, lettersLook, markOf } from './gpu';
+import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, cursorEffects, glyphCells, dotCells, lettersLook, markOf } from './gpu';
 import type { TapStyle } from '../../surface/surface-tap';
 
 /**
@@ -80,14 +80,17 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   const { host } = context;
   const sim = spec.create(1);
   let cols = 0, rows = 0, tones = new Float32Array(1), pixels: ImageData | null = null, last = 0, lastX = NaN, lastY = NaN, settled = false;
+  const effectOf = cursorEffects();
   const look = (): GlyphFieldOptions => {
       const s = context.settings();
-      const mark = markOf(s, 'glyph');
+      const mark = markOf(s, 'glyph'), effect = effectOf(s);
       return {
         color: 'ink', shade: 0, background: 'transparent', levels: 'none', blend: 'on', maxPixelRatio: 2, hover: 'none',
         ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? spec.charset, ...glyphCells(s) }),
         clear: clearOf(s, { padding: 0, feather: spec.feather ?? 0.3, shape: 'ellipse' }),
-        ...spec.tune?.(s), ...s.look,
+        ...spec.tune?.(s),
+        // A hover written as an effect draws over the simulation, beside the simulation's own answer to the pointer.
+        ...(effect ? { effects: [effect] } : {}), ...s.look,
       } satisfies GlyphFieldOptions;
     };
   // A ramp draws every character at full ink, so it takes the quieter graphite the scenes use.

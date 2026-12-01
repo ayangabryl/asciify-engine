@@ -18,14 +18,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
   const asLetters = (s: BackgroundSettings, mine: GlyphFieldOptions) => s.texture === 'letters' && mine.mark !== 'dot' && mine.glyphOrder !== 'scatter';
   // A hover written as an effect (a named one, or your own from `defineHover`) replaces the field's own pointer response.
   // `own` is the preset's default when it is one of these. One effect is kept per name, so its program is compiled once.
-  const made = new Map<string, FieldEffect>();
-  const effectOf = (s: BackgroundSettings): FieldEffect | null => {
-    const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
-    if (c && typeof c === 'object') return c;
-    if (!isHoverEffectName(c)) return null;
-    if (!made.has(c)) made.set(c, hoverEffect(c));
-    return made.get(c)!;
-  };
+  const effectOf = cursorEffects(own);
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
     const mine = look(s, dark), effect = effectOf(s);
     return { ...mine, ...(asLetters(s, mine) ? lettersLook(s, letters) : {}), ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}), ...s.look };
@@ -67,6 +60,22 @@ export const lettersLook = (s: BackgroundSettings, charset: string | null = LETT
 /** A firmer graphite for letters: the tone is carried in opacity, so the ink is the brightest a letter gets. */
 export const SIM_GRAPHITE = { light: '#3f3d39', dark: '#d2cfc8' };
 const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
+
+/**
+ * The hover a background's `cursor` asks for when it is written as an effect: a named one (`'gravity'`, `'ripple'`,
+ * `'scatter'`) or your own from `defineHover`; null for the field's built-in hovers. `own` is the preset's default. One
+ * effect is kept per name, so its program is compiled once for the mount.
+ */
+export function cursorEffects(own: BackgroundSettings['cursor'] = true) {
+  const made = new Map<string, FieldEffect>();
+  return (s: BackgroundSettings): FieldEffect | null => {
+    const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
+    if (c && typeof c === 'object') return c;
+    if (!isHoverEffectName(c)) return null;
+    if (!made.has(c)) made.set(c, hoverEffect(c));
+    return made.get(c)!;
+  };
+}
 
 /** Narrow screens are tall, so finer shapes keep the drift from emptying out above the copy. */
 export const narrow = () => typeof innerWidth === 'number' && innerWidth < 760;
