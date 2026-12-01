@@ -5,7 +5,7 @@ Notable changes to `asciify-engine`, newest first. Releases are published to [np
 
 ## 4.34.1 (2026-12-02)
 
-The 4.34.0 release, published under a new number: npm held 4.34.0 for approval and will not reuse it. No code changes.
+The same code as 4.34.0, republished while npm was slow to list 4.34.0. No code changes.
 
 ## 4.34.0 (2026-12-01)
 
