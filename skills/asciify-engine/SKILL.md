@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.33.0"
+  tested-engine: "4.34.0"
   updated: "2026-11-06"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.33.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **4.34.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -233,7 +233,9 @@ Legacy `CHARSETS`, `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESE
 
 ## Version notes
 
-What each release added, from 4.2 to 4.33, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+What each release added, from 4.2 to 4.34, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+
+4.34 makes it yours: a background as a JSON config (`mountBackground`) or an element (`<asciify-background>`), backgrounds that draw on the CPU where there is no GPU, `texture` and a click answer on every background, the `gravity`, `ripple` and `scatter` hovers, `defineHover` and `defineBackground` (scenes or simulations of your own), `timing` and `draw` on every kit component, no runtime dependencies and a strict-CSP-safe kit. To build what the built-ins lack, read [make-your-own.md](references/make-your-own.md).
 
 4.33 adds the `asciify-engine` command ([cli.md](references/cli.md)); `/headless` (pixels to text with no DOM, sub-cell art, animated SVG, and `createAsciiGpu` for live video in the browser); `/model` for 3D models; and `/decode` for image files in any runtime. `/field` gains `worker: true`, `context`, `live: true` sources, `sample: 'shape'` with `FIELD_PHOTO_CHARSET`, `post`, custom effects (`defineFieldEffect`) and `<asciify-field>`; `/kit` gains `elementSource`. `/headless`, `/model`, `worker`, custom effects and `elementSource` are experimental for now (STABILITY.md in the package).
 
