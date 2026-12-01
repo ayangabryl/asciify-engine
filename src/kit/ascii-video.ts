@@ -68,7 +68,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
     poster = Object.assign(document.createElement('img'), { alt: '', decoding: 'async' });
     poster.className = 'ascii-video-poster';
     poster.setAttribute('aria-hidden', 'true');
-    poster.setAttribute('style', `${COVER};transition:opacity 280ms cubic-bezier(.16, 1, .3, 1)`);
+    poster.style.cssText = `${COVER};transition:opacity 280ms cubic-bezier(.16, 1, .3, 1)`;
     poster.src = state.current.poster;
     if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
     element.appendChild(poster);
@@ -86,7 +86,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
     else {
       plain = document.createElement('video');
       plain.src = src;
-      plain.setAttribute('style', COVER);
+      plain.style.cssText = COVER;
       plain.setAttribute('aria-label', state.current.label ?? 'Video');
       if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
       if (poster) element.insertBefore(plain, poster); else element.appendChild(plain);

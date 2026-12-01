@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hash, house, mountSurface, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, hash, house, kitNow, mountSurface, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export interface OdometerOptions extends KitOptions {
   /** The starting value. Default 0. */
@@ -127,7 +127,7 @@ export function odometer(element: HTMLElement, options: OdometerOptions = {}): O
     text = state.current.format(next);
     if (!surface) { element.textContent = text; return; }
     if (from === text) return;
-    roll = { from, to: text, up: next >= before, first: firstChanged(from, text), t0: performance.now() };
+    roll = { from, to: text, up: next >= before, first: firstChanged(from, text), t0: kitNow(state) };
     render();
     surface.kick();
   };

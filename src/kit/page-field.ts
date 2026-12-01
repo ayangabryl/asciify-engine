@@ -45,6 +45,10 @@ export interface PageField {
   destroy(): void;
 }
 
+/** A field look with its own motion scaled by a component's `timing.speed`. */
+const paced = (look: GlyphFieldOptions, speed: number | undefined): GlyphFieldOptions =>
+  typeof speed === 'number' && Number.isFinite(speed) && speed !== 1 ? { ...look, speed: (typeof look.speed === 'number' ? look.speed : 1) * Math.min(8, Math.max(0, speed)) } : look;
+
 export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 export function mountPageField(config: PageFieldConfig): PageField | null {
@@ -60,7 +64,7 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
   if (getComputedStyle(host).position === 'static') styles.set(host, 'position', 'relative');
   if (layer === 'under') styles.set(host, 'isolation', 'isolate');
   canvas.dataset.asciiKit = '';
-  canvas.setAttribute('style', place);
+  canvas.style.cssText = place;
   host.appendChild(canvas);
 
   let dark = isDark(host), destroyed = false;
@@ -72,7 +76,7 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
   const ink = () => resolveColor(config.ink(dark), host, dark ? '#d8d6cf' : '#1d1d1b') ?? '#888888';
   const live = liveField({
     host, canvas, kit, place, ownPoster: config.ownPoster, glyphs: config.glyphs, source: config.source ?? null,
-    options: () => ({ ...withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), ...motion(), ink: ink(), interactionTarget: host, label: config.label ?? '' }),
+    options: () => ({ ...paced(withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), kit?.current.timing?.speed), ...motion(), ink: ink(), interactionTarget: host, label: config.label ?? '' }),
     onMount: (_, mounted) => {
       if (!config.label) { mounted.removeAttribute('role'); mounted.removeAttribute('aria-label'); mounted.setAttribute('aria-hidden', 'true'); }
       config.onMount?.();

@@ -15,6 +15,8 @@ Every function takes these options:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `ink` | per component | A CSS colour, a custom property (`'--brand'`) or `'var(--brand, #888)'`. Re-read when the theme changes (media query, or `class`/`data-theme` on `<html>` or `<body>`). Defaults pick light or dark ink from the element's own opaque background, else from its text colour. |
+| `timing` | `{ speed: 1 }` | 4.34. `{ speed, ease }`: `speed` scales everything the component draws (0 holds it still) and changes live; `ease` replaces its easing curve (a function, `cubic-bezier(...)`, `steps(n)` or a CSS keyword). Timers of its own (`duration`, a toast's dwell) keep their values. |
+| `draw` | | 4.34. `(frame, draw) => boolean`: runs instead of the component's drawing, with that drawing as `draw()`. Paint over, under or instead of it on `frame.pen` (white is dense); return true for more frames. Not on the whole-element fields or `navPill`. See [make-your-own.md](make-your-own.md#4b-kit-components-their-own-animation-retimed-and-redrawn). |
 | `look` | none | Raw glyph-field settings layered over the component's look: `charset`, `cellSize`, `font` and so on. Pointer settings go here too: `hover`, `trail`, `lantern` and `scope` (`'all'` default, `'subject'`, `'outside'`), e.g. `look: { scope: 'outside' }` keeps a component's wake off a cut-out subject. |
 | `reducedMotion` | the visitor's setting | `true` or `false` to override `prefers-reduced-motion`. Reduced motion draws each state settled, in one frame. |
 | `lazy` | `true` | Mount the field only near the viewport and release it far from it. `false` mounts at once, wherever the element is. See Performance and integration. |
@@ -677,7 +679,7 @@ bg.update({ cursor: false });     // no pointer response, for any preset
 
 Presets are separate exports, so a page pays only for the ones it imports. Each GPU preset is a small object over the shared `asciify-engine/field` build (about 23 KB gzip) that every field component uses; `fluid` adds its solver (about 3 KB). To offer a menu of several, import those you list.
 
-Options: `preset` (required), `palette` (one ink or `{ light, dark }`, winning over `color` and `ink`; default the preset's graphite for the ground), `color` (one ink for both grounds), `speed` (0–5, default the preset's tuned pace, the Speed control on the site), `cellSize` (character size in CSS px, dot spacing for dots; default the preset's), `charset` (characters from empty to dense, or a named set: `standard`, `asciify`, `minimal`, `detailed`, `letters`, `technical`, `blocks`, `braille`, `fish`, `kanji`, `dots`; on a dot preset it asks for characters), `mark` (`'glyph'` or `'dot'`; default the preset's own), `cursor` (pointer response: `false` turns it off, `true` keeps the preset's own, or name `'trail' | 'fluid' | 'lantern'`; a `look.hover` of `'none'` also turns it off), `clear` (an element to keep clear: the field fades out in a soft oval round it; without one each preset keeps its own quiet middle. 4.32.2: or rects in viewport CSS px, or a function returning them, for a text-shaped clear map: the field quiets only right behind each rect, keeps flowing round and between them and bends a little away from their edges; taps and the cursor's glow pass behind the text, quieted by the same map. A function is read once per drawn frame and the field wakes on scroll, so return the same array until something moves; see below), `clearPadding` (rects: CSS px fully quiet round each, default 8), `clearSoftness` (rects: CSS px the quiet falls off over, default 28), `clearStrength` (rects: how much of the field goes behind them, 0–1, default 0.85), `opacity` (default 1, `fluid` 0.7, `swell` 0.6), `text` (`wordField`'s word, default `ASCIIFY`), plus `ink`, `look` (raw glyph-field settings on top, such as `{ mark: 'stipple' }` for a render style) and `reducedMotion`. Methods: `setPreset(preset)`; getter `preset`; `field` is the preset's `GlyphField` (for `field.pulse()`).
+Options: `preset` (required), `palette` (one ink or `{ light, dark }`, winning over `color` and `ink`; default the preset's graphite for the ground), `color` (one ink for both grounds), `speed` (0–5, default the preset's tuned pace, the Speed control on the site), `cellSize` (character size in CSS px, dot spacing for dots; default the preset's), `charset` (characters from empty to dense, or a named set: `standard`, `asciify`, `minimal`, `detailed`, `letters`, `technical`, `blocks`, `braille`, `fish`, `kanji`, `dots`; on a dot preset it asks for characters), `mark` (`'glyph'` or `'dot'`; default the preset's own), `cursor` (pointer response: `false` turns it off, `true` keeps the preset's own, or name `'trail' | 'fluid' | 'lantern'`; from 4.34 the scene presets also take `'gravity'` (the field bends round a dark core with a bright rim), `'ripple'` (rings travel out from the pointer), `'scatter'` (the characters shuffle and flicker) or a hover of your own from `defineHover`, see [make-your-own.md](make-your-own.md); a `look.hover` of `'none'` also turns it off), `clear` (an element to keep clear: the field fades out in a soft oval round it; without one each preset keeps its own quiet middle. 4.32.2: or rects in viewport CSS px, or a function returning them, for a text-shaped clear map: the field quiets only right behind each rect, keeps flowing round and between them and bends a little away from their edges; taps and the cursor's glow pass behind the text, quieted by the same map. A function is read once per drawn frame and the field wakes on scroll, so return the same array until something moves; see below), `clearPadding` (rects: CSS px fully quiet round each, default 8), `clearSoftness` (rects: CSS px the quiet falls off over, default 28), `clearStrength` (rects: how much of the field goes behind them, 0–1, default 0.85), `opacity` (default 1, `fluid` 0.7, `swell` 0.6), `text` (`wordField`'s word, default `ASCIIFY`), plus `ink`, `look` (raw glyph-field settings on top, such as `{ mark: 'stipple' }` for a render style) and `reducedMotion`. Methods: `setPreset(preset)`; getter `preset`; `field` is the preset's `GlyphField` (for `field.pulse()`).
 
 `swell` draws halftone dots by default. `mark: 'glyph'` or a `charset` writes the same waves in characters (Geist Mono cells, 0.62 wide), and a global look does the same while it is set: a charset or glyph-like style gives it characters, a tile or print style its mark, and `setGlobalLook(null)` gives it its dots back. Every other preset draws characters by default and takes `mark: 'dot'` for a halftone.
 
@@ -699,6 +701,88 @@ new ResizeObserver(mark).observe(document.body);
 document.fonts.addEventListener('loadingdone', mark);
 background(document.querySelector('.page-bg')!, { preset: shockwave, clear: read, clearPadding: 4, clearSoftness: 24 });
 ```
+
+### Backgrounds as data (4.34): a config, an element, your own preset
+
+When the background is chosen outside the code (a CMS field, a design-token file, a feature flag, a theme picker, an A/B test) or you want markup rather than a script, describe it as JSON and let the engine load the preset by name. Only the presets a page actually shows are downloaded.
+
+```ts
+import { mountBackground } from 'asciify-engine/kit';
+
+const bg = mountBackground(hero, {
+  preset: 'halo',
+  palette: { light: '#5b4bd1', dark: '#8f80ff' },   // or '--brand', or 'var(--brand, #888)'
+  charset: ' .:acme', font: '"IBM Plex Mono", monospace', cellSize: 12, speed: 0.8,
+  clear: 'h1, p, .btn', clearShape: 'text',          // the engine measures the text itself
+});
+await bg.ready;                 // true on screen, false when it cannot draw; never rejects
+await bg.set(configFromCms);    // an object or a JSON string; a new preset cross-fades in
+save(bg.config);                // the normalised config, to store
+bg.destroy();                   // on unmount
+```
+
+`BackgroundConfig` keys: `preset` (required: one of `BACKGROUND_IDS`, which are `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`, or one of your own), `palette`, `accent`, `speed`, `cellSize`, `charset`, `font`, `fontWeight`, `cursor`, `tap`, `mark`, `texture`, `opacity`, `dither`, `text`, `clear` (a CSS selector, looked up inside the element first, then in the page; or `false`), `clearShape` (`'oval'`, the default, fades the field round the first match; `'text'` quiets it only behind each line of text and each button, input or image the selector matches, re-measured when the page scrolls, resizes, loads fonts or changes; add `data-clear="box"` to an element to clear its whole box), `clearPadding`, `clearSoftness`, `clearStrength`, `poster`, `lazy`, `reducedMotion`, `cpuFallback` and `look` (glyph-field settings as JSON). They mean what the same `background()` options mean. `set()` replaces the whole config: keys left out return to the preset's defaults.
+
+Configs from outside the codebase are checked before they are used. `parseBackgroundConfig(input)` takes an object or a JSON string and returns `{ config, issues }` without throwing: unknown keys and wrong types are dropped and named in `issues`, numbers are clamped to their range, text is capped at 400 characters, and functions, elements and prototype keys never come through. `mountBackground` runs it for you; `bg.issues` and the `onIssues` option report what was dropped (show them in a CMS preview). A config with no usable `preset` changes nothing. `loadBackground(id)` resolves a built-in preset (with its `name` and `description`) for a picker.
+
+As an element, for any framework or a CMS template:
+
+```html
+<asciify-background preset="halo" palette="--brand" cell-size="12" clear="h1" clear-shape="text" style="min-height: 70vh">
+  <h1>Ship faster</h1>
+</asciify-background>
+<script type="module">
+  import { defineAsciifyBackground } from 'asciify-engine/kit';
+  defineAsciifyBackground();
+</script>
+```
+
+Attributes are the config keys in kebab case; `palette-light` and `palette-dark` set an ink per ground, `look` takes JSON, and `config='{"preset":…}'` takes a whole config (single attributes win over it, the `config` property wins over both). Changes are followed live. Properties: `config`, `presets`, `handle` (the `BackgroundHandle`), `issues`, `ready`; methods `play()` and `pause()`; events `ready` and `issues` (`event.detail` is the list). The element is a block whose children sit above the background; before `defineAsciifyBackground()` runs, on the server and without WebGL2 it is just that block, so render it in SSR markup freely and call `defineAsciifyBackground()` on the client (in React, inside `useEffect`; set `config` through a ref or pass attributes).
+
+One family (4.34). Every preset takes the same choices, so only its motion is its own. `texture: 'ramp' | 'letters'` picks how the characters carry the picture: a ramp from empty to dense (the scenes' default), or scattered letters lit by the tone (the simulations' default); `background(el, { preset: halo, texture: 'letters' })` writes the halo in letters, `{ preset: shockwave, texture: 'ramp' }` writes the wind in ` .:-=+*#`. A `charset` beside it supplies the characters either way. Every preset answers the pointer and a click: a click on the open ground sends one ring through a scene preset, and the simulations answer it in their own way (`tap: 'ring' | 'surface'`). `tap: false` turns clicks off and keeps the pointer response; `cursor: false` turns both off on any preset.
+
+Your own preset, when the brand wants a look or an interaction of its own:
+
+```ts
+import { background, defineBackground, mountBackground } from 'asciify-engine/kit';
+
+const brandWave = defineBackground({
+  id: 'brandWave', name: 'Brand wave', description: 'Our waves, in our letters.',
+  scene: 'swell', charset: ' .:acme', cellSize: 12, hover: 'lantern',
+  graphite: { light: '#5b4bd1', dark: '#8f80ff' },      // the default ink per ground
+  tune: (settings, dark) => ({ contrast: 1.2, scale: 1.4 }),   // any glyph-field options
+});
+background(hero, { preset: brandWave });                                // as any built-in
+mountBackground(hero, { preset: 'brandWave' }, { presets: { brandWave } });   // or by name, from a config
+```
+
+A preset with its own interaction design is a simulation: an object that holds state on a coarse grid and writes a tone for each cell. The engine feeds it the pointer and clicks in grid cells, draws it in characters, and stops asking for frames once `step` returns false.
+
+```ts
+const sparks = defineBackground({
+  id: 'sparks',
+  simulation: () => {
+    let cols = 0, rows = 0, heat = new Float32Array(0);
+    return {
+      resize(c, r) { cols = c; rows = r; heat = new Float32Array(c * r); },
+      move(x, y, dx, dy) { heat[Math.floor(y) * cols + Math.floor(x)] = 1; },   // the pointer lights a cell
+      press(x, y) { for (let i = 0; i < heat.length; i++) heat[i] = Math.max(heat[i], 0.5); },   // a click floods the stage
+      step(dt, speed) { let live = false; for (let i = 0; i < heat.length; i++) { heat[i] *= 1 - dt * 2; live ||= heat[i] > 0.01; } return live; },
+      render(out) { out.set(heat); },   // tones 0 to 1, cols x rows
+    };
+  },
+});
+```
+
+`detail` sets the grid (cells per CSS pixel on the long side, default 1/3, at most 240 cells), `charset` the letters, `graphite` the default ink, `feather` the fade round a `clear` element. For motion on the GPU instead, write a field effect in GLSL (`defineFieldEffect`, glyph-field.md) and pass it in a scene preset's `tune`.
+
+`scene` is one of the field's scenes (`flow`, `orb`, `drift`, `swell`, `caustics`, `contour`, `aurora`, `ripple`, `halo`, `interference`, `mesh`, `cascade`, `constellation`), or `'none'` with your own `effects` from `defineFieldEffect` in `tune` (see glyph-field.md). `middle` sets the quiet zone kept without a `clear` (`false` for none), `mark: 'dot'` makes it a halftone by default. A defined preset takes every background option, follows the theme and `setGlobalLook`, holds still under reduced motion and pauses off screen. In `presets`, a function that returns (or resolves to) a preset is called only when a config names it, so your own presets can be code-split too (`{ brandWave: () => import('./brand-wave').then(m => m.brandWave) }`); on the element, set `el.presets`.
+
+### Without a GPU (4.34)
+
+Kit components refuse WebGL that is emulated on the CPU (a virtual machine, a remote desktop, hardware acceleration off), so the page stays responsive. From 4.34 a background does not go blank there: it draws the same scene or simulation as characters on a 2D canvas, twelve times a second for scenes and twenty for the simulations, at about a tenth of the main thread for a full-screen hero. It keeps `clear` (an element, rects or the preset's own quiet zone), the palette and theme, `charset`, `font`, `cellSize`, `speed`, `mark: 'dot'`, reduced motion and the off-screen pause, and every preset still answers: the simulations and `fluid` as on the GPU, the scenes with a soft light under the pointer and a ring from a click. It does not draw the named hovers (`trail`, `fluid`), `post` passes, or render styles other than characters and dots. `bg.supported` is true and `bg.field` is null while it draws this way, so guard `bg.field?.pulse()`. Pass `cpuFallback: false` to leave the element plain instead, or a `poster` to show a still in its place. Other kit components (buttons, toasts, charts) keep their HTML fallback as before.
+
+Everything here runs under a strict Content-Security-Policy (`script-src 'self'; style-src 'self'`, plus `worker-src blob:` if you use workers) from 4.34.
 
 `fluid` lays its cells out as the site's hero does: a whole number of 7 × 12.07 px cells (`cellSize` / 0.58 tall) stretched to fill the stage exactly, so rows keep their place down a tall page, drawn at up to 1.5 device pixels per CSS pixel. It does this through the field's `cellFit: 'fill'` (see glyph-field.md), and parts round `clear`.
 

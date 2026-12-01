@@ -8,6 +8,8 @@ export { defineAsciifyField } from './field/element';
 export type { AsciifyFieldElement } from './field/element';
 export type { GlyphField, GlyphFieldOptions, FieldSource, FieldClearElement, FieldClearRects } from './field/glyph-field';
 export { defineFieldEffect, MAX_FIELD_EFFECTS, MAX_EFFECT_PARAMS } from './field/field-effects';
+export { gravityHover, rippleHover, scatterHover, FIELD_HOVER_EFFECTS } from './field/hover-effects';
+export type { FieldHoverEffectName } from './field/hover-effects';
 export type { FieldEffect, FieldEffectSpec, FieldEffectParams } from './field/field-effects';
 export {
   FIELD_PHOTO_CHARSET, DEFAULT_FIELD_SETTINGS, DEFAULT_FIELD_FLUID, DEFAULT_FIELD_LANTERN, DEFAULT_FIELD_TRAIL, DEFAULT_FIELD_POST, FIELD_HOVERS, FIELD_MARKS, FIELD_SCENES, activeFieldHover, normalizeFieldSettings, fieldClearFromRects, fieldGlyphs, isWideGlyph, isWideCharset, fieldSourceRect, fieldCellLayout, fieldLevels,

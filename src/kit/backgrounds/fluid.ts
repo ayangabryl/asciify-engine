@@ -1,6 +1,9 @@
+import type { GlyphFieldOptions } from '../../field';
 import { FluidField, paintLiquidSource } from '../../surface/fluid-field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun } from '../background';
-import { mountSurface } from '../core';
+import { mountSurface, type PaintFrame } from '../core';
+import { mountCpuField, wantsCpuField } from './cpu';
+import { cursorEffects } from './gpu';
 
 /** The original Asciify hero ramp. */
 const RAMP = ' .:+-=xICA$FY#@';
@@ -18,13 +21,11 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
   let pixels: ImageData | null = null;
   const samples: { x: number; y: number }[] = [];
   const size = (w: number, h: number) => fontFor(context.settings().cellSize, w, h);
-  const surface = mountSurface({
-    host,
-    kit: context.kit,
-    layer: 'under',
-    look: () => {
-      const s = context.settings();
+  const effectOf = cursorEffects();
+  const look = (): GlyphFieldOptions => {
+      const s = context.settings(), effect = effectOf(s);
       return {
+        ...(effect ? { effects: [effect] } : {}),
         mark: 'glyph', charset: s.charset ?? RAMP, font: '"JetBrains Mono", monospace', fontWeight: 400,
         cellSize: size(host.clientWidth || 1, host.clientHeight || 1) / CHAR_ASPECT, cellAspect: CHAR_ASPECT, glyphScale: 0.9,
         // The hero's grid: a whole number of 7 x 12.07 px cells stretched to fill the stage, drawn at up to 1.5 device pixels per px.
@@ -34,16 +35,12 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
         clear: clearOf(s, { padding: 8, feather: 0.22, shape: 'ellipse' }),
         color: 'ink', shade: 0, levels: 'none', fit: 'cover', gamma: 1, contrast: CONTRAST, brightness: (0.5 - 128 / 255) * (CONTRAST - 1) - 0.5 / Math.max(1, Array.from(s.charset ?? RAMP).length - 1), ...s.look,
       };
-    },
-    ink: dark => context.ink(dark) ?? '#8f8d86',
-    // The hero's source detail: 192 to 384 samples on the long side, which the field averages over each cell as the hero does.
-    resolution: (w, h) => {
+    };
+  const resolution = (w: number, h: number): [number, number] => {
       const detail = Math.max(192, Math.min(384, Math.ceil(Math.max(w, h * CHAR_ASPECT) / size(w, h)))), aspect = w / h;
       return aspect >= 1 ? [detail, Math.max(1, Math.round(detail / aspect))] : [Math.max(1, Math.round(detail * aspect)), detail];
-    },
-    reducedMotion: context.reducedMotion,
-    onFail: () => context.onFail(),
-    paint: ({ pen, width, height, w, h, now, still }) => {
+    };
+  const paint = ({ pen, width, height, w, h, now, still }: PaintFrame) => {
       const s = context.settings();
       const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
       last = now;
@@ -69,8 +66,16 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
       }
       pen.putImageData(pixels, 0, 0);
       return true;
-    },
-  });
+    };
+  // No hardware graphics: the folds are computed on the CPU already, so they are drawn as characters on a 2D canvas.
+  const surface = wantsCpuField(context)
+    ? mountCpuField({ context, look, graphite: { light: '#8f8d86', dark: '#8f8d86' }, source: { resolution, paint } })
+    : mountSurface({
+      host, kit: context.kit, layer: 'under', look, resolution, paint,
+      ink: dark => context.ink(dark) ?? '#8f8d86',
+      reducedMotion: context.reducedMotion,
+      onFail: () => context.onFail(),
+    });
   if (!surface) return null;
 
   const move = (event: PointerEvent) => {

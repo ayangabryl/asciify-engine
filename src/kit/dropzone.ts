@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, isDark, mountSurface, srOnly, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, isDark, kitNow, mountSurface, srOnly, type KitHandle, type KitOptions, type Surface } from './core';
 import { drawCover, imageFor, imageReady, injectStyle, type Picture } from './capture';
 
 export type DropState = 'empty' | 'developing' | 'done';
@@ -280,7 +280,7 @@ export function dropzone(element: HTMLElement, options: DropzoneOptions = {}): D
     if (id !== request) return;
     pic = loaded;
     if (!surface) { showFallback(src); setState('done'); settle(); return; }
-    since = performance.now();
+    since = kitNow(state);
     setState(surface.still() ? 'done' : 'developing');
     surface.field.pulse({ strength: 1 });
     surface.kick();

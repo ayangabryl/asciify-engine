@@ -1,6 +1,6 @@
 import type { GlyphFieldOptions } from '../field';
 import { drawCover, snapshot, toneOf } from './capture';
-import { clamp, easeOut, handle, mountSurface, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, easeOut, handle, kitNow, mountSurface, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type PullState = 'idle' | 'pulling' | 'refreshing' | 'done';
 
@@ -180,8 +180,8 @@ export function pullRefresh(element: HTMLElement, options: PullRefreshOptions): 
     }
     kick();
   };
-  const revealRows = (rows: Iterable<Element>) => hold(rows, performance.now());
-  const begin = () => { const now = performance.now(); fresh.forEach(item => { if (item.start === Infinity) item.start = now; }); kick(); };
+  const revealRows = (rows: Iterable<Element>) => hold(rows, kitNow(state));
+  const begin = () => { const now = kitNow(state); fresh.forEach(item => { if (item.start === Infinity) item.start = now; }); kick(); };
   const nextFrame = () => new Promise<void>(resolve => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : resolve()));
   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   const refresh = async () => {
@@ -190,7 +190,7 @@ export function pullRefresh(element: HTMLElement, options: PullRefreshOptions): 
     phase = 'refreshing';
     held = pulling = false;
     d.to = Math.min(o.threshold, REST);
-    at = performance.now();
+    at = kitNow(state);
     element.setAttribute('aria-busy', 'true');
     say(o.messages?.refreshing ?? 'Refreshing.');
     kick();
@@ -200,7 +200,7 @@ export function pullRefresh(element: HTMLElement, options: PullRefreshOptions): 
     // New rows wait, hidden, behind the check; they resolve in as the content springs back.
     if (ok && o.reveal && !still) { await nextFrame(); const node = content(); if (node) hold(node.querySelectorAll(o.reveal), Infinity); }
     phase = 'done';
-    at = performance.now();
+    at = kitNow(state);
     say(ok ? o.messages?.done ?? 'Updated.' : o.messages?.failed ?? 'Couldn’t refresh.');
     kick();
     await wait(still ? 0 : CHECK_MS + HOLD_MS);

@@ -1,6 +1,6 @@
 {
   "name": "asciify-engine",
-  "version": "4.33.0",
+  "version": "4.34.0",
   "description": "ASCII components, backgrounds and media for the web: loaders, toasts, transitions, animated hero backgrounds, and image, video and GIF to ASCII. GPU-rendered, themeable, framework-agnostic, with an agent skill.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -145,7 +145,10 @@
     "test:field-element": "node tests/field-element-browser.mjs",
     "test:cli": "node tests/cli-node.mjs",
     "test:skill": "node tests/skill-commands.mjs",
-    "test:model": "node tests/model-browser.mjs"
+    "test:model": "node tests/model-browser.mjs",
+    "test:background": "node tests/background-config-browser.mjs",
+    "test:background-cpu": "node tests/background-cpu-browser.mjs",
+    "test:kit-timing": "node tests/kit-timing-browser.mjs"
   },
   "keywords": [
     "ascii",
@@ -177,14 +180,12 @@
     "type": "git",
     "url": "git+https://github.com/ayangabryl/asciify-engine.git"
   },
-  "dependencies": {
+  "devDependencies": {
+    "@types/node": "^22.20.5",
     "figlet": "^1.11.0",
     "gifenc": "^1.0.3",
     "gifuct-js": "^2.1.2",
-    "mediabunny": "^1.56.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.5",
+    "mediabunny": "^1.56.0",
     "playwright": "1.63.0",
     "terser": "^5.46.0",
     "tsup": "^8.4.0",

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { mount, support } = vi.hoisted(() => ({ mount: vi.fn(), support: { on: true } }));
-vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount }));
+vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount, defineFieldEffect: (spec: unknown) => spec, FIELD_HOVER_EFFECTS: { gravity: () => 'gravity', ripple: () => 'ripple', scatter: () => 'scatter' } }));
 
 import { background, backgroundCharset, type BackgroundPreset } from './background';
 import { aurora } from './backgrounds/aurora';
@@ -134,7 +134,7 @@ describe('background options', () => {
     expect(bg.preset).toBe(facet);
     const [canvas] = kitCanvases(el);
     expect(canvas.getAttribute('aria-hidden')).toBe('true');
-    expect(canvas.getAttribute('style')).toContain('z-index:-1');
+    expect(canvas.style.cssText).toContain('z-index:-1');
     expect(el.style.getPropertyValue('position')).toBe('relative');
     expect(el.style.getPropertyValue('isolation')).toBe('isolate');
     expect(canvas.width).toBe(800);
@@ -361,10 +361,74 @@ describe('GPU presets', () => {
     expect(posters()).toHaveLength(0);
   });
 
-  it('return an inert handle without WebGL2 and leave the element alone', () => {
+  it('take the letters texture on any scene, in the firmer ink it needs, and keep a word field\'s own letters', async () => {
+    const el = host();
+    background(as(el), { preset: halo, lazy: false, texture: 'letters' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ scene: 'halo', mark: 'glyph', glyphOrder: 'scatter', cellAspect: 0.5, blend: 'off', ink: '#3f3d39' });
+    expect(mount.mock.calls[0][1].charset).toMatch(/^ abc.*789$/);
+    background(as(host()), { preset: halo, lazy: false, texture: 'letters', charset: ' xyz' });
+    await flush();
+    expect(mount.mock.calls[1][1]).toMatchObject({ glyphOrder: 'scatter', charset: ' xyz' });
+    // Dots have no texture; the default is untouched.
+    background(as(host()), { preset: swell, lazy: false, texture: 'letters' });
+    background(as(host()), { preset: halo, lazy: false });
+    await flush();
+    expect(mount.mock.calls[2][1]).toMatchObject({ mark: 'dot' });
+    expect(mount.mock.calls[2][1].glyphOrder).toBeUndefined();
+    expect(mount.mock.calls[3][1].glyphOrder).toBeUndefined();
+  });
+
+  it('take a named hover effect or one of your own as the cursor, and keep it off with cursor: false', async () => {
+    const mine = { name: 'mine', params: {}, displace: '', shade: 'tone=1.;', animate: false, subscribe: () => () => {} };
+    background(as(host()), { preset: drift, lazy: false, cursor: 'gravity' });
+    background(as(host()), { preset: drift, lazy: false, cursor: mine });
+    background(as(host()), { preset: drift, lazy: false, cursor: 'lantern' });
+    background(as(host()), { preset: drift, lazy: false, cursor: false });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ hover: 'none', effects: ['gravity'] });
+    expect(mount.mock.calls[1][1]).toMatchObject({ hover: 'none', effects: [mine] });
+    expect(mount.mock.calls[2][1].hover).toBe('lantern');
+    expect(mount.mock.calls[2][1].effects).toBeUndefined();
+    expect(mount.mock.calls[3][1].hover).toBe('none');
+    expect(mount.mock.calls[3][1].effects).toBeUndefined();
+  });
+
+  it('draw on a 2D canvas without WebGL2, and give the element back', () => {
     support.on = false;
     const el = host();
-    const bg = background(as(el), { preset: drift });
+    for (const preset of [drift, halo, swell, caustics]) {
+      const bg = background(as(el), { preset, clear: as(host()) });
+      expect(bg.supported).toBe(true);
+      expect(bg.field).toBeNull();
+      expect(mount).not.toHaveBeenCalled();
+      const [canvas] = kitCanvases(el);
+      expect(canvas.dataset.asciiCpu).toBe('');
+      expect(canvas.style.cssText).toContain('z-index:-1');
+      expect(el.style.getPropertyValue('isolation')).toBe('isolate');
+      runFrames(2, 100);
+      expect(canvas.dataset.painted).toBe('');
+      bg.update({ speed: 2, charset: 'blocks' }); bg.pause(); bg.play();
+      runFrames(2, 100);
+      bg.destroy();
+      expect(kitCanvases(el)).toHaveLength(0);
+      expect(el.style.getPropertyValue('isolation')).toBe('');
+    }
+  });
+
+  it('a poster stands in for the CPU drawing when one is given', () => {
+    support.on = false;
+    const el = host();
+    const bg = background(as(el), { preset: drift, poster: '/drift.webp' });
+    expect(bg.supported).toBe(false);
+    expect(kitCanvases(el)).toHaveLength(0);
+    bg.destroy();
+  });
+
+  it('return an inert handle without WebGL2 when the CPU fallback is off, and leave the element alone', () => {
+    support.on = false;
+    const el = host();
+    const bg = background(as(el), { preset: drift, cpuFallback: false });
     expect(bg.supported).toBe(false);
     expect(bg.field).toBeNull();
     bg.update({ speed: 2 }); bg.play(); bg.pause();

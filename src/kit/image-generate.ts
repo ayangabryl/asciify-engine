@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { handle, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { handle, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { driftNoise } from './decode';
 
 /** One update from an image provider. Either may be a Blob or a URL. */
@@ -78,7 +78,7 @@ export function imageGenerate(element: HTMLElement, options: ImageGenerateOption
     return img ? [{ img: view.from.img, k, blur, mix: 1 }, { img: view.to.img, k, blur, mix: view.from.img ? e : 1 }].filter(l => l.img) : [];
   };
   const develop = (img: Layer['img'], k: number, blur: number) => {
-    const now = performance.now(), e = surface?.still() ? 1 : ease((now - view.at) / DEV), [a] = layersAt(now, !!surface?.still());
+    const now = kitNow(state), e = surface?.still() ? 1 : ease((now - view.at) / DEV), [a] = layersAt(now, !!surface?.still());
     // A develop that lands mid-way through another carries on from the picture that already dominates.
     view.from = { img: (e >= 0.5 ? view.to.img : view.from.img) ?? view.to.img ?? view.from.img, k: a?.k ?? 0, blur: a?.blur ?? BLUR0 };
     view.to = { img, k, blur };
@@ -160,7 +160,7 @@ export function imageGenerate(element: HTMLElement, options: ImageGenerateOption
     const id = ++request;
     const alive = () => id === request;
     const still = !!surface?.still();
-    start = performance.now();
+    start = kitNow(state);
     move('generating');
     showPhoto(false);
     develop(null, 0, BLUR0);

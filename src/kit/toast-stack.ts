@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hash, hexRgb, house, isDark, mountSurface, resolveColor, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, hash, hexRgb, house, isDark, kitNow, mountSurface, resolveColor, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { blocksOf, drawBlocks, injectStyle, snapshot, type Block } from './capture';
 
 export interface Toast {
@@ -212,7 +212,7 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     const snap = snapshot(node, w, h, surface.box), blocks = blocksOf(snap.rects), right = Math.max(1, ...blocks.map(b => b.x));
     const dir = toss < 0 ? -1 : 1, edge = dir > 0 ? (b: Block) => b.x / right : (b: Block) => 1 - b.x / right;
     const order = Float32Array.from(blocks, b => (form ? 0.3 * (b.x / right) + 0.7 * b.seed : 0.62 * edge(b) + 0.38 * b.seed));
-    effects.push({ start: performance.now(), ms: form ? FORM_MS : DISSOLVE_MS, snap: snap.canvas, blocks, order, form, node, dir, throw: toss });
+    effects.push({ start: kitNow(state), ms: form ? FORM_MS : DISSOLVE_MS, snap: snap.canvas, blocks, order, form, node, dir, throw: toss });
     surface.kick();
   };
 
@@ -220,7 +220,7 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     if (item.timer) clearTimeout(item.timer);
     item.timer = 0;
     if (held || item.left <= 0) return;
-    item.since = performance.now();
+    item.since = kitNow(state);
     item.timer = setTimeout(() => dismiss(item.id), item.left);
   };
   const hold = (on: boolean) => {
@@ -228,7 +228,7 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     held = on;
     if (on) list.dataset.open = ''; else delete list.dataset.open;
     for (const item of items) {
-      if (on && item.timer) { clearTimeout(item.timer); item.timer = 0; item.left = Math.max(400, item.left - (performance.now() - item.since)); }
+      if (on && item.timer) { clearTimeout(item.timer); item.timer = 0; item.left = Math.max(400, item.left - (kitNow(state) - item.since)); }
       if (!on) schedule(item);
     }
   };
@@ -273,13 +273,13 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     if (target?.closest?.('button, a, input, textarea, select, [role="button"]')) return;
     const node = target?.closest?.('[data-toast]') as HTMLElement | null, item = node && items.find(entry => entry.node === node);
     if (!item || node.dataset.gone !== undefined || node.dataset.forming !== undefined) return;
-    drag = { item, id: event.pointerId, x0: event.clientX, dx: 0, t: performance.now(), v: 0 };
+    drag = { item, id: event.pointerId, x0: event.clientX, dx: 0, t: kitNow(state), v: 0 };
     node.dataset.swiping = '';
     node.setPointerCapture?.(event.pointerId);
   };
   const onDrag = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.id) return;
-    const now = performance.now(), dx = event.clientX - drag.x0;
+    const now = kitNow(state), dx = event.clientX - drag.x0;
     drag.v = (dx - drag.dx) / Math.max(1, now - drag.t);
     drag.dx = dx; drag.t = now;
     drag.item.node.style.setProperty('transform', `translateX(${dx}px)`);
@@ -287,7 +287,7 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
   };
   const onUp = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.id) return;
-    const { item, dx } = drag, node = item.node, v = performance.now() - drag.t > 90 ? 0 : drag.v;
+    const { item, dx } = drag, node = item.node, v = kitNow(state) - drag.t > 90 ? 0 : drag.v;
     drag = null;
     delete node.dataset.swiping;
     const out = Math.abs(dx) > SWIPE_PX || (Math.abs(v) > SWIPE_SPEED && Math.abs(dx) > 8);
@@ -310,7 +310,7 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     if (over > 0) shown.slice(0, over).forEach(old => dismiss(old.id));
     const node = state.current.render ? state.current.render(toast, id) : defaultToast(toast, () => dismiss(id));
     node.dataset.toast = String(id);
-    const item: Item = { id, node, timer: 0, left: toast.duration ?? state.current.duration, since: 0, born: performance.now() };
+    const item: Item = { id, node, timer: 0, left: toast.duration ?? state.current.duration, since: 0, born: kitNow(state) };
     items.push(item);
     list.appendChild(node);
     relayout();

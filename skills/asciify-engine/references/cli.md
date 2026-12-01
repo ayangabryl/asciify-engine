@@ -90,7 +90,7 @@ and opens the 3D viewer.
 | `--outline <0–1>` | Lines where surfaces overlap and at sharp creases. Default 0.65. |
 | `--font-size <px>`, `--title <text>` | SVG and HTML: the font size (default 12), and an accessible name (without one the SVG is `aria-hidden`). Pictures: the cell height (default 20). |
 | `--background <#hex\|transparent>`, `--ink <#hex>`, `--dark-ink <#hex>` | A ground (SVG is transparent without one, pictures black or white; `--bg` for short), the ink of uncoloured art, and the ink where the reader prefers a dark scheme (SVG). `--ink` and `--dark-ink` mean one colour: they turn the picture's colours off unless `--color` is given. The `#` is optional. |
-| `--text <text>`, `--font <name>` | A banner in a figlet font: Standard (default), Slant, Big, Doom, Small, 3-D, "ANSI Shadow", Colossal or any other of figlet's fonts, as text, SVG or HTML. |
+| `--text <text>`, `--font <name>` | A banner in a figlet font, as text, SVG or HTML: Standard (default), Slant, Small, Big, Banner, Block, Bubble, Digital, Doom, Lean, Mini, Script, Shadow, Speed, "Star Wars", Stop, Straight, Thin, 3-D, Univers, Wavy, "ANSI Shadow" or Colossal. From 4.34 these come with the engine; any other figlet font needs `figlet` installed beside it. |
 | `--webcam` | The camera, through ffmpeg (macOS and Linux; also `--camera`). |
 | `-h, --help`, `-v, --version` | Help, and the version. |
 

@@ -1,6 +1,6 @@
 import type { FieldMark, GlyphFieldOptions } from '../field';
 import { requestFieldFrame } from '../field/field-gl';
-import { clamp, entryProgress, house, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { clamp, entryProgress, house, kitNow, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { mountPageField, pageHandle, type PageField } from './page-field';
 
 export interface DitherImageOptions extends KitOptions {
@@ -81,7 +81,7 @@ export function ditherImage(element: HTMLElement, options: DitherImageOptions = 
   const replay = () => {
     if (!page) return;
     if (page.still()) { level = 1; page.refresh(); return; }
-    start = performance.now(); level = 0;
+    start = kitNow(state); level = 0;
     page.refresh();
     if (!frame) { frame = true; requestFieldFrame(step); }
   };

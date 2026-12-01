@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, house, mountSurface, resolveColor, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, house, kitNow, mountSurface, resolveColor, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 /** A frame to morph through: an image URL or element, a canvas, a video, or a function that draws white-on-black each frame. */
 export type MorphSource = string | HTMLImageElement | HTMLCanvasElement | HTMLVideoElement | ((pen: CanvasRenderingContext2D, w: number, h: number, now: number) => void);
@@ -135,7 +135,7 @@ export function morphField(element: HTMLElement, options: MorphFieldOptions): Mo
     clearTimeout(timer);
     from = index; index = next;
     o().onChange?.(index);
-    start = surface && !surface.still() ? performance.now() : -1;
+    start = surface && !surface.still() ? kitNow(state) : -1;
     surface?.kick();
     if (start < 0) schedule();
   };

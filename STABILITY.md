@@ -6,8 +6,8 @@ What asciify-engine promises a project that depends on it, and how releases keep
 
 Releases follow [semantic versioning](https://semver.org):
 
-- **Patch** (4.33.1): bug fixes and performance only. No new options, nothing removed, **and no change to how anything looks** (see below).
-- **Minor** (4.34.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
+- **Patch** (4.34.1): bug fixes and performance only. No new options, nothing removed, **and no change to how anything looks** (see below).
+- **Minor** (4.35.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
 - **Major** (5.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
 
 The public API is everything exported from the package's entry points (`asciify-engine`, `/core`, `/headless`, `/model`, `/decode`, `/field`, `/hover`, `/studio`, `/kit`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
@@ -23,6 +23,8 @@ New APIs may ship marked **experimental** in their doc comment and in the change
 | `asciify-engine/model` | 4.33.0 | As `/headless`: the characters drawn for a given model and view may improve in minor releases. |
 | `worker` on `/field` | 4.33.0 | Which options keep a field on the page instead of the worker may change. |
 | `elementSource` on `/kit` | 4.33.0 | Follows the HTML-in-Canvas API, which is still changing in browsers. |
+| `defineHover`, `defineBackground` with a `simulation`, and the `gravity`, `ripple` and `scatter` hovers | 4.34.0 | Built on field effects: their GLSL inputs and outputs may gain members, as above. |
+| `draw` on kit components | 4.34.0 | The fields of the frame it receives may gain members; existing ones keep their meaning. |
 
 ## How things look is part of the API
 
@@ -32,7 +34,7 @@ A design team approves a look. A routine `npm update` must not change it.
 - **Visual changes ship in minor releases**, under a "Looks changed" heading in the changelog that names each component or preset and what changed.
 - **The headless renderer is deterministic.** The same pixels and options give the same characters on every platform and runtime. Improvements to its character choice are visual changes and follow the rule above.
 
-To pin a look exactly, pin the version (`"asciify-engine": "4.33.0"`) rather than a range.
+To pin a look exactly, pin the version (`"asciify-engine": "4.34.0"`) rather than a range.
 
 ## Deprecation
 
@@ -51,9 +53,11 @@ The latest major version receives fixes. The previous major version receives sec
 These hold for every entry point and are checked in tests:
 
 - **Nothing runs at import.** Importing any entry starts no timers, touches no DOM and makes no requests, so the package is safe under SSR and in workers. `asciify-engine/headless` never touches the DOM at all and runs in Node, Deno, Bun and edge runtimes.
+- **No dependencies.** Installing the engine installs one package. The few libraries behind optional features are built into it, pinned per release and listed in `THIRD_PARTY.md`; the build fails if a published file imports a package by name.
 - **No requests of its own.** The engine fetches only the sources you pass it (an image or video URL). It loads no fonts, scripts or telemetry.
-- **CSP friendly.** No `eval` or `new Function`. The Studio's optional render worker starts from a `blob:` URL; a Content Security Policy needs `worker-src blob:` for it.
-- **Accessible by default.** Fields and kit canvases are `aria-hidden` or labelled, honour `prefers-reduced-motion`, pause off screen, and leave the page's own HTML working when WebGL2 is unavailable.
+- **CSP friendly.** No `eval` or `new Function`, no inline `<style>` and no `style` attributes: the kit and the field elements run under `script-src 'self'; style-src 'self'` (checked in a browser by `npm run test:background`). Workers (the Studio's render worker, `worker: true` fields, `createAsciiGpu`) start from a `blob:` URL; a Content Security Policy needs `worker-src blob:` for them.
+- **A background config is data.** The `BackgroundConfig` format is part of the API: a config stored today mounts the same way in every later 4.x release. Unknown keys are ignored rather than fatal, so a config written for a newer version still mounts on an older one.
+- **Accessible by default.** Fields and kit canvases are `aria-hidden` or labelled, honour `prefers-reduced-motion`, pause off screen, and leave the page's own HTML working when WebGL2 is unavailable. Kit backgrounds draw on a 2D canvas there instead (unless `cpuFallback: false` or a `poster` is given), so a visitor without hardware graphics still sees the background.
 - **One shared GPU context per page.** However many fields and kit components a page mounts, they share one WebGL2 context and one frame loop, except that by default (`context: 'auto'`) up to two large fields, of about 720p or more in device pixels, draw with contexts of their own, and a field drawn in a worker uses the worker's.
 
 ## If a promise is broken

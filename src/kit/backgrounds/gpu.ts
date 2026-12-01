@@ -1,25 +1,39 @@
-import type { FieldClearZone, FieldScene, GlyphFieldOptions } from '../../field';
+import type { FieldClearZone, FieldEffect, FieldScene, GlyphFieldOptions } from '../../field';
+import { hoverEffect, isHoverEffectName } from '../core';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountPageField, type PageField } from '../page-field';
+import { mountCpuField, wantsCpuField } from './cpu';
 
 export type FieldHover = 'trail' | 'fluid' | 'lantern' | 'none';
 
 /** The pointer response for a GPU preset: off, the preset's own, or the one you name. */
-export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : typeof s.cursor === 'string' ? s.cursor : own);
+export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : s.cursor === 'trail' || s.cursor === 'fluid' || s.cursor === 'lantern' ? s.cursor : own);
 
 /**
  * Runs a GPU field preset under the host's content; `look` is the site's look for the ground, and `graphite` its default ink.
  * `glyphs` lets a halftone preset take the global look: the cells it draws characters in once a look asks for them.
  */
-export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions): BackgroundRun | null {
+export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions, letters: string | null = LETTERS, own: BackgroundSettings['cursor'] = true): BackgroundRun | null {
+  // `texture: 'letters'` on a preset that draws a ramp: the same picture in scattered letters, in the firmer ink they need.
+  const asLetters = (s: BackgroundSettings, mine: GlyphFieldOptions) => s.texture === 'letters' && mine.mark !== 'dot' && mine.glyphOrder !== 'scatter';
+  // A hover written as an effect (a named one, or your own from `defineHover`) replaces the field's own pointer response.
+  // `own` is the preset's default when it is one of these. One effect is kept per name, so its program is compiled once.
+  const effectOf = cursorEffects(own);
+  const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
+    const mine = look(s, dark), effect = effectOf(s);
+    return { ...mine, ...(asLetters(s, mine) ? lettersLook(s, letters) : {}), ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}), ...s.look };
+  };
+  const inkFor = (dark: boolean) => { const s = context.settings(), g = asLetters(s, look(s, dark)) ? SIM_GRAPHITE : graphite; return dark ? g.dark : g.light; };
+  // No hardware graphics: the same scene on a 2D canvas, so the background still moves.
+  if (wantsCpuField(context)) return mountCpuField({ context, look: dark => full(context.settings(), dark), graphite: () => ({ light: inkFor(false), dark: inkFor(true) }) });
   let page: PageField | null = null;
   page = mountPageField({
     host: context.host,
     kit: context.kit,
     layer: 'under',
     glyphs: glyphs && (() => glyphs(context.settings())),
-    look: dark => { const s = context.settings(); return { ...look(s, dark), ...s.look }; },
-    ink: dark => context.ink(dark) ?? (dark ? graphite.dark : graphite.light),
+    look: dark => full(context.settings(), dark),
+    ink: dark => context.ink(dark) ?? inkFor(dark),
     reducedMotion: context.reducedMotion,
     onFail: () => { page = null; context.onFail(); },
   });
@@ -32,6 +46,34 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     play() { page?.field.play(); },
     pause() { page?.field.pause(); },
     destroy() { page?.destroy(); page = null; },
+  };
+}
+
+/** Letters and digits for the `'letters'` texture: every cell keeps one, and the tone sets how brightly it shows. */
+export const LETTERS = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+/** The plain ramp a simulation takes with `texture: 'ramp'`. */
+export const RAMP = ' .:-=+*#';
+/** The `'letters'` cells: fine, twice as tall as wide, each letter drawn at the tone's strength. */
+export const lettersLook = (s: BackgroundSettings, charset: string | null = LETTERS): GlyphFieldOptions => ({
+  glyphOrder: 'scatter', cellAspect: 0.5, glyphScale: 0.78, blend: 'off', ...(s.charset ?? charset ? { charset: (s.charset ?? charset)! } : {}),
+});
+/** A firmer graphite for letters: the tone is carried in opacity, so the ink is the brightest a letter gets. */
+export const SIM_GRAPHITE = { light: '#3f3d39', dark: '#d2cfc8' };
+const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
+
+/**
+ * The hover a background's `cursor` asks for when it is written as an effect: a named one (`'gravity'`, `'ripple'`,
+ * `'scatter'`) or your own from `defineHover`; null for the field's built-in hovers. `own` is the preset's default. One
+ * effect is kept per name, so its program is compiled once for the mount.
+ */
+export function cursorEffects(own: BackgroundSettings['cursor'] = true) {
+  const made = new Map<string, FieldEffect>();
+  return (s: BackgroundSettings): FieldEffect | null => {
+    const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
+    if (c && typeof c === 'object') return c;
+    if (!isHoverEffectName(c)) return null;
+    if (!made.has(c)) made.set(c, hoverEffect(c));
+    return made.get(c)!;
   };
 }
 
@@ -59,13 +101,18 @@ export const dotCells = (s: BackgroundSettings): GlyphFieldOptions => ({ cellSiz
 export const MIDDLE: FieldClearZone = { x: 0.18, y: 0.2, width: 0.64, height: 0.6, feather: 0.3, shape: 'ellipse', pointer: 0.8 };
 
 export interface ScenePreset {
-  id: string; name: string; description: string; cellSize: number; speed?: number; cursor?: boolean; opacity?: number;
+  /** A short id (what a `BackgroundConfig` names), a display name and a one-line description for pickers. */
+  id: string; name: string; description: string;
+  /** Default character size in CSS px, default speed (1), whether it answers the pointer (true) and the canvas opacity (1). */
+  cellSize: number; speed?: number; cursor?: boolean; opacity?: number;
+  /** The field's generated motion: one of `FIELD_SCENES`, or `'none'` when `tune` supplies `effects` or a `source` of your own. */
   scene: FieldScene;
   /** Its own ramp, empty to dense. */
   charset: string;
   /** What it draws by default. Default `glyph`. */
   mark?: BackgroundMark;
-  hover: FieldHover;
+  /** The pointer response: one of the field's own, a named hover effect (`'gravity'`, `'ripple'`, `'scatter'`) or your own from `defineHover`. */
+  hover: FieldHover | 'gravity' | 'ripple' | 'scatter' | FieldEffect;
   /** The quiet zone without a `clear` element; `false` for scenes that keep their own. */
   middle?: FieldClearZone | false;
   /** How far round a `clear` element the field fades. Default 0.3 of the shorter side. */
@@ -80,6 +127,7 @@ export interface ScenePreset {
 /** A GPU scene background: characters or dots, the global look, the pointer response off with `cursor: false`, and a quiet zone. */
 export function scenePreset(spec: ScenePreset): BackgroundPreset {
   const { scene, charset, hover, middle = MIDDLE, feather = 0.3, graphite = SCENE_GRAPHITE } = spec, own = spec.mark ?? 'glyph';
+  const builtin = typeof hover === 'string' && !isHoverEffectName(hover);
   return {
     id: spec.id, name: spec.name, description: spec.description, cellSize: spec.cellSize, speed: spec.speed ?? 1, cursor: spec.cursor ?? true, opacity: spec.opacity,
     mount(context) {
@@ -88,16 +136,25 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
         return {
           scene, color: 'ink', shade: 0, background: 'transparent', vignette: 0, speed: s.speed, maxPixelRatio: 2, levels: 'none', blend: 'on',
           ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? charset, ...glyphCells(s) }),
-          hover: hoverOf(s, hover), lantern: { radius: 0.16, strength: 0.75, trail: 0.9, follow: 9 }, trail: { strength: 1, radius: 0.42 },
+          hover: hoverOf(s, builtin ? hover as FieldHover : 'lantern'), lantern: { radius: 0.16, strength: 0.75, trail: 0.9, follow: 9 }, trail: { strength: 1, radius: 0.42 },
           fluid: { radius: 0.09, refraction: 0.03, glow: 0.6 },
           clear: clearOf(s, { padding: 0, feather, shape: 'ellipse', pointer: 0.8 }, middle),
           ...spec.tune?.(s, dark),
         };
-      }, graphite, own === 'dot' ? s => ({ ...glyphCells(s), charset }) : undefined);
-      if (!run || !spec.extra) return run;
-      const stop = spec.extra(context, run);
+      }, graphite, own === 'dot' ? s => ({ ...glyphCells(s), charset }) : undefined, LETTERS, builtin ? true : hover as BackgroundSettings['cursor']);
+      if (!run) return run;
+      // A click on the open ground sends one ring through the scene, unless `tap: false` or `cursor: false`.
+      const { host } = context;
+      const tap = (event: PointerEvent) => {
+        const s = context.settings();
+        if (event.button !== 0 || s.tap === false || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
+        const box = run.canvas.getBoundingClientRect();
+        run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength: 1 });
+      };
+      host.addEventListener('pointerdown', tap);
+      const stop = spec.extra?.(context, run);
       const destroy = run.destroy.bind(run);
-      return Object.assign(run, { destroy() { stop(); destroy(); } });
+      return Object.assign(run, { destroy() { host.removeEventListener('pointerdown', tap); stop?.(); destroy(); } });
     },
   };
 }

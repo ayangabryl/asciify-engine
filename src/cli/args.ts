@@ -64,7 +64,7 @@ export const HELP = `asciify-engine: pictures, video and 3D models to ASCII art,
 Usage
   asciify-engine <input…> [options]
   asciify-engine torus                     a spinning donut (also: knot, sphere, cube, icosahedron)
-  asciify-engine --text "Hello"            a banner (--font Slant, Big, Doom, 3-D … any figlet font)
+  asciify-engine --text "Hello"            a banner (--font Slant, Big, Doom, 3-D, Colossal …)
 
 Input
   An image (PNG, APNG, JPEG, GIF, BMP, PNM, QOI; WebP, AVIF, TIFF and others through sharp or ffmpeg if
@@ -120,7 +120,7 @@ SVG and HTML
 
 Banners
       --text <text>        The text as a banner, in a figlet font.
-      --font <name>        Standard (default), Slant, Big, Doom, Small, 3-D or any figlet font.
+      --font <name>        Standard (default), Slant, Big, Doom, Small, 3-D, Colossal and 16 more.
 
   -h, --help               This help.
   -v, --version            The version.

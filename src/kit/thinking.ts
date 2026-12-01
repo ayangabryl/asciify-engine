@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hash, house, mountSurface, prefersReduced, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, hash, house, kitNow, mountSurface, prefersReduced, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { resolveCharset } from '../studio/characters';
 
 export type ThinkingState = 'thinking' | 'streaming' | 'done';
@@ -76,7 +76,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     if (live) live.textContent = next;
     if (!surface) { host.textContent = next; return; }
     chars.replaceChildren(...[...next].map(ch => Object.assign(document.createElement('span'), { textContent: ch })));
-    settledAt = settle ? performance.now() : -1e9;
+    settledAt = settle ? kitNow(state) : -1e9;
     surface.kick();
   };
 
@@ -142,7 +142,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
   const think = () => {
     run++;
     phase = 'thinking';
-    started = performance.now();
+    started = kitNow(state);
     written = '';
     words.replaceChildren();
     element.replaceChildren(words);
@@ -162,7 +162,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
       span.textContent = part;
       if (fade) {
         styles.set(span, 'opacity', '0');
-        const delay = Math.max(0, shown * state.current.stagger - (performance.now() - firstAt));
+        const delay = Math.max(0, shown * state.current.stagger - (kitNow(state) - firstAt));
         styles.set(span, 'transition', `opacity ${WORD_MS}ms cubic-bezier(.16, 1, .3, 1) ${Math.round(delay)}ms`);
         requestAnimationFrame(() => requestAnimationFrame(() => span.style.setProperty('opacity', '1')));
       }
@@ -179,7 +179,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     const begin = () => {
       if (phase !== 'thinking') return;
       phase = 'streaming';
-      firstAt = performance.now();
+      firstAt = kitNow(state);
       took = Math.max(1, Math.round((firstAt - started) / 1000));
       setLabel((state.current.labels?.done ?? doneLabel)(took), true);
       state.current.onState?.('streaming', took);
@@ -200,7 +200,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
       feed('', true);
     }
     begin();
-    const left = quiet() ? 0 : Math.max(0, shown * state.current.stagger - (performance.now() - firstAt)) + WORD_MS;
+    const left = quiet() ? 0 : Math.max(0, shown * state.current.stagger - (kitNow(state) - firstAt)) + WORD_MS;
     await new Promise(resolve => setTimeout(resolve, left));
     if (id !== run) return;
     phase = 'done';

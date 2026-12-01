@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { boxIn, clamp, handle, hash, house, mountSurface, prefersReduced, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
+import { boxIn, clamp, handle, hash, house, kitNow, mountSurface, prefersReduced, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
 import { BLOCK_H, BLOCK_W, blocksOf, drawBlocks, snapshot, type Block } from './paint-dom';
 import { injectStyle } from './capture';
 
@@ -116,7 +116,7 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
     for (const fx of resolves) if (!all.includes(fx.row) || fresh.includes(fx.row)) fx.styles.restore();
     resolves = resolves.filter(fx => all.includes(fx.row) && !fresh.includes(fx.row));
     if (!s || !s.live || s.still() || busy || !isOpen) return;
-    const w = s.canvas.clientWidth || panel.offsetWidth, h = s.canvas.clientHeight || panel.offsetHeight, now = performance.now();
+    const w = s.canvas.clientWidth || panel.offsetWidth, h = s.canvas.clientHeight || panel.offsetHeight, now = kitNow(state);
     fresh.forEach((row, i) => {
       const snap = snapshot(row, s.box, w, h, SCALE), blocks = blocksOf(snap, SCALE);
       if (!blocks.length) return;
@@ -229,7 +229,7 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
     if (!s) return;
     const w = panel.offsetWidth, h = panel.offsetHeight, snap = snapshot(panel, s.box, w, h, SCALE), blocks = blocksOf(snap, SCALE);
     const t = state.current.trigger, tb = t ? s.box(t) : { x: w / 2, y: 0, w: 0, h: 0 }, ox = tb.x + tb.w / 2, oy = tb.y + tb.h / 2, reach = Math.hypot(w, h) || 1;
-    flight = { snap, blocks, order: Float32Array.from(blocks, b => 0.7 * (Math.hypot(b.x - ox, b.y - oy) / reach) + 0.3 * b.seed), ox, oy, start: performance.now(), closing };
+    flight = { snap, blocks, order: Float32Array.from(blocks, b => 0.7 * (Math.hypot(b.x - ox, b.y - oy) / reach) + 0.3 * b.seed), ox, oy, start: kitNow(state), closing };
     s.kick();
   };
   const hideContent = (on: boolean) => {
@@ -297,7 +297,7 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
     if (!row || busy) return;
     select(index);
     surface?.field.pulse({ element: row, strength: 0.6 });
-    if (row.matches(state.current.ai)) { sweepRow = row; sweepFrom = performance.now(); }
+    if (row.matches(state.current.ai)) { sweepRow = row; sweepFrom = kitNow(state); }
     row.dataset.run = '';
     state.current.onRun?.(index, row);
     const finish = () => { delete row.dataset.run; if (state.current.closeOnRun) close(); };

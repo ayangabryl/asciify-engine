@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { easeOut, handle, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { easeOut, handle, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type SkeletonBlock = 'text' | 'photo' | 'avatar';
 
@@ -163,7 +163,7 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
 
   const reset = () => {
     const shown = arrived !== null;
-    started = performance.now(); arrived = null;
+    started = kitNow(state); arrived = null;
     element.setAttribute('aria-busy', 'true');
     if (!surface) return;
     // Loaded content fades out as the skeleton comes up over it, rather than cutting.
@@ -177,7 +177,7 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
     resolve() {
       if (!surface) { element.removeAttribute('aria-busy'); return Promise.resolve(); }
       if (arrived !== null && finished) return finished;
-      arrived = performance.now();
+      arrived = kitNow(state);
       finished = new Promise<void>(resolve => { done = resolve; });
       surface.kick();
       return finished;

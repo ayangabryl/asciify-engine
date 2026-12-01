@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, house, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, house, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { drawCover, imageFor, imageReady, injectStyle, type Picture } from './capture';
 
 export interface CompareOptions extends KitOptions {
@@ -82,7 +82,7 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
       position = next; apply(); state.current.onChange?.(position);
       return;
     }
-    glide = { from: position, to: next, at: performance.now() };
+    glide = { from: position, to: next, at: kitNow(state) };
     const step = (now: number) => {
       const t = clamp((now - glide.at) / GLIDE_MS);
       position = glide.from + (glide.to - glide.from) * house(t);
@@ -153,7 +153,7 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
   } else if (!element.contains(photo)) {
     // Without the field there is nothing to compare against, but the frame still shows the photo it was given.
     if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
-    photo.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit');
+    photo.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit';
     element.appendChild(photo);
     added.push(photo);
   }

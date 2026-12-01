@@ -1,6 +1,6 @@
 import type { GlyphFieldOptions } from '../field';
 import { requestFieldFrame } from '../field/field-gl';
-import { clamp, entryProgress, hash, house, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { clamp, entryProgress, hash, house, kitNow, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { blank, mountPageField, pageHandle, type PageField } from './page-field';
 
 export interface WordmarkOptions extends KitOptions {
@@ -121,7 +121,7 @@ export function wordmark(element: HTMLElement, options: WordmarkOptions = {}): W
     show();
     if (progress < 1) { frame = true; requestFieldFrame(step); } else start = -1;
   };
-  const gather = () => { if (!assembling()) return; start = performance.now(); progress = 0; if (!frame) { frame = true; requestFieldFrame(step); } };
+  const gather = () => { if (!assembling()) return; start = kitNow(state); progress = 0; if (!frame) { frame = true; requestFieldFrame(step); } };
   const onScroll = () => {
     const next = entryProgress(element);
     if (Math.abs(next - progress) < 0.004) return;

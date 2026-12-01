@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, mountSurface, prefersReduced, smoothstep, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, kitNow, mountSurface, prefersReduced, smoothstep, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { drawCover, imageFor, imageReady, injectStyle, toneOf, type Picture } from './capture';
 
 export interface AccordionImage {
@@ -141,7 +141,7 @@ export function accordion(element: HTMLElement, options: AccordionOptions): Acco
   /** Without the field nothing paints, so the springs run on a loop of their own. */
   const run = () => {
     if (surface) { surface.kick(); return; }
-    if (loop || typeof requestAnimationFrame !== 'function') { if (!loop) step(performance.now(), true); return; }
+    if (loop || typeof requestAnimationFrame !== 'function') { if (!loop) step(kitNow(state), true); return; }
     const frame = (now: number) => { loop = step(now, !!(state.current.reducedMotion ?? prefersReduced())) ? requestAnimationFrame(frame) : 0; };
     loop = requestAnimationFrame(frame);
   };
@@ -167,7 +167,7 @@ export function accordion(element: HTMLElement, options: AccordionOptions): Acco
     // A mouse that rests or moves slowly opens the panel at once; one sweeping past waits a beat to see whether it stays.
     const hover = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse') return;
-      const t = event.timeStamp || performance.now(), gap = Math.max(1, t - pt);
+      const t = event.timeStamp || kitNow(state), gap = Math.max(1, t - pt);
       speed = pt && gap < 100 ? speed * 0.5 + (Math.abs(event.clientX - px) / gap) * 0.5 : 0;
       px = event.clientX; pt = t;
       if (aim !== i) wait();

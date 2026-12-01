@@ -12,5 +12,5 @@ export const wordField: BackgroundPreset = {
     hover: hoverOf(s, 'trail'), fluid: { radius: 0.09, refraction: 0.04, glow: 0.7, dissipation: 1.3 },
     lantern: { radius: 0.13, strength: 0.6, trail: 0.5, follow: 11 },
     trail: { strength: 0.9, radius: 0.4 },
-  }), { light: '#9a9891', dark: '#7d7b75' }),
+  }), { light: '#9a9891', dark: '#7d7b75' }, undefined, null),
 };

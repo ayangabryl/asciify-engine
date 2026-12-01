@@ -20,7 +20,8 @@ export type { ImageGenerateOptions, ImageGenerateHandle, ImageUpdate, ImageStrea
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';
-export type { KitOptions, KitHandle, Surface, SurfaceConfig, PaintFrame, Box } from './kit/core';
+export type { KitOptions, KitHandle, Surface, SurfaceConfig, PaintFrame, Box, KitTiming, KitEase, KitDraw } from './kit/core';
+export { cubicBezier } from './kit/core';
 // phase 2c
 export { fieldBackground } from './kit/field-background';
 export type { FieldBackgroundOptions, FieldBackgroundHandle, FieldPreset } from './kit/field-background';
@@ -82,7 +83,15 @@ export { pullRefresh } from './kit/pull-refresh';
 export type { PullRefreshOptions, PullRefreshHandle, PullState } from './kit/pull-refresh';
 // backgrounds
 export { background, backgroundCharset } from './kit/background';
-export type { BackgroundOptions, BackgroundHandle, BackgroundPreset, BackgroundContext, BackgroundRun, BackgroundSettings, BackgroundCursor, BackgroundCharset, BackgroundMark, BackgroundClearRects } from './kit/background';
+export type { BackgroundOptions, BackgroundHandle, BackgroundPreset, BackgroundContext, BackgroundRun, BackgroundSettings, BackgroundCursor, BackgroundCharset, BackgroundMark, BackgroundTexture, BackgroundClearRects } from './kit/background';
+// Backgrounds as data: a JSON config, presets loaded by id, an element, and your own presets.
+export { mountBackground, parseBackgroundConfig, loadBackground, BACKGROUND_IDS } from './kit/background-config';
+export type { BackgroundConfig, ParsedBackgroundConfig, ConfiguredBackground, MountBackgroundOptions, BackgroundSource } from './kit/background-config';
+export { defineAsciifyBackground } from './kit/background-element';
+export type { AsciifyBackgroundElement } from './kit/background-element';
+export { defineHover } from './kit/core';
+export { defineBackground } from './kit/backgrounds/define';
+export type { BackgroundSpec, SceneBackgroundSpec, SimulationBackgroundSpec, BackgroundSimulation } from './kit/backgrounds/define';
 // The curated set: GPU scenes that follow setGlobalLook and take `cursor: false`.
 export { swell } from './kit/backgrounds/swell';
 export { drift } from './kit/backgrounds/drift';

@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { handle, hash, house, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { handle, hash, house, kitNow, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { snapshot } from './paint-dom';
 
 export interface PageDissolveOptions extends KitOptions {
@@ -103,6 +103,7 @@ interface Run {
 /** A page or panel transition: one wave of characters from where the user clicked carries the old view out and the next one in. */
 export function pageDissolve(container: HTMLElement, options: PageDissolveOptions = {}): PageDissolveHandle {
   const state = { current: { ...DEFAULTS, ...options } };
+  const view = { get current() { return { ...state.current, poster: undefined }; } };
   const hidden = styleKeeper();
   let run: Run | null = null;
   let lastDim = 0, step = 0, queue: Promise<void> = Promise.resolve(), pending = 0, surface: Surface | null = null;
@@ -120,7 +121,7 @@ export function pageDissolve(container: HTMLElement, options: PageDissolveOption
     look,
     ink: () => state.current.ink ?? '--ascii-ink-strong',
     // At rest the field is blank over live HTML, so a poster would only cover the real view while it waits for a context.
-    kit: { get current() { return { ...state.current, poster: undefined }; } },
+    kit: view,
     reducedMotion: () => state.current.reducedMotion,
     resolution: scale,
     onFail: () => { surface = null; const r = run; run = null; hidden.restore(); if (r) finish(r); },
@@ -163,7 +164,7 @@ export function pageDissolve(container: HTMLElement, options: PageDissolveOption
     if (!s || reduced() || !s.live) { await render(); return; }
     const { dissolve, condense } = state.current, hand = Math.max(1, Math.min(HAND, dissolve / 2, condense / 2));
     const [handed, handedFn] = signal(), [landing, landingFn] = signal(), [done, doneFn] = signal();
-    const r: Run = run = { at: originOf(origin ?? state.current.origin, s), start: performance.now(), hand, out: picture(s), outMs: Math.max(1, dissolve),
+    const r: Run = run = { at: originOf(origin ?? state.current.origin, s), start: kitNow(view), hand, out: picture(s), outMs: Math.max(1, dissolve),
       next: null, nextAt: 0, nextMs: Math.max(1, condense), handed: handedFn, landing: landingFn, done: doneFn, stage: 0 };
     container.dataset.state = 'out';
     fade(false, hand);
@@ -178,7 +179,7 @@ export function pageDissolve(container: HTMLElement, options: PageDissolveOption
     fade(false, 0);
     container.dataset.state = 'in';
     r.next = picture(s);
-    r.nextAt = performance.now();
+    r.nextAt = kitNow(view);
     s.kick();
     await landing;
     if (run === r) fade(true, hand);

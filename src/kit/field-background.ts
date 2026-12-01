@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { hash, type KitHandle, type KitOptions } from './core';
+import { hash, kitNow, type KitHandle, type KitOptions } from './core';
 import { blank, mountPageField, pageHandle, pulseAt, sleep, type PageField } from './page-field';
 
 export type FieldPreset = 'hero' | 'notFound' | 'brand';
@@ -125,12 +125,12 @@ export function fieldBackground(element: HTMLElement, options: FieldBackgroundOp
 
   const pulse = (from?: Element | { x: number; y: number }, strength = 1.4) => {
     if (!page || page.still()) return;
-    hold = performance.now() + 1400;
+    hold = kitNow(state) + 1400;
     pulseAt(page.field, from, strength);
   };
   // The cursor drops a soft ring every so often, so the ground answers movement, not only the trail.
   const move = (event: PointerEvent) => {
-    const o = state.current, now = performance.now();
+    const o = state.current, now = kitNow(state);
     if (!page || lost() || !o.ripple || page.still() || now < hold || now - ripple.at < 520) return;
     if (Math.hypot(event.clientX - ripple.x, event.clientY - ripple.y) < 36) return;
     Object.assign(ripple, { x: event.clientX, y: event.clientY, at: now });
@@ -147,10 +147,10 @@ export function fieldBackground(element: HTMLElement, options: FieldBackgroundOp
     busy = true;
     const id = ++run, shown = draw(), tiles = lostTiles(shown), work = blank(shown.width, shown.height).canvas;
     for (const amount of SCATTER_STEPS) {
-      const t = performance.now();
+      const t = kitNow(state);
       scatterFrame(shown, work, tiles, amount);
       await f.setSource(work);
-      await sleep(Math.max(0, 44 - (performance.now() - t)));
+      await sleep(Math.max(0, 44 - (kitNow(state) - t)));
       if (id !== run || !page) { busy = false; return; }
     }
     await f.setSource(shown);

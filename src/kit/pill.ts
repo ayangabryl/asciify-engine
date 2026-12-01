@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { easeOut, handle, isDark, mountSurface, srOnly, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
+import { easeOut, handle, isDark, kitNow, mountSurface, srOnly, styleKeeper, type Box, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type PillTone = 'green' | 'amber' | 'red' | 'neutral' | 'new';
 
@@ -269,7 +269,7 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
         const dot = document.createElement('span');
         dot.dataset.dot = '';
         dot.setAttribute('aria-hidden', 'true');
-        dot.setAttribute('style', `display:inline-block;flex:none;width:${CELL}px;height:${CELL}px;margin-inline-end:4px;vertical-align:middle`);
+        dot.style.cssText = `display:inline-block;flex:none;width:${CELL}px;height:${CELL}px;margin-inline-end:4px;vertical-align:middle`;
         el.prepend(dot);
         undo.push(() => dot.remove());
       }
@@ -296,7 +296,7 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
   }
 
   function sheen(el?: HTMLElement) {
-    const now = performance.now();
+    const now = kitNow(state);
     for (const p of el ? [el] : pills.filter(p => kind(p) === 'new')) sheens.set(p, now);
     surface?.kick();
   }
@@ -320,12 +320,12 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
     entry.text = next;
     entry.live.textContent = next;
     entry.digits.replaceChildren(...digitSpans(b));
-    rolls.set(target, { at: still ? -1e6 : performance.now(), changed: [...b].map((c, i) => c !== a[i]) });
+    rolls.set(target, { at: still ? -1e6 : kitNow(state), changed: [...b].map((c, i) => c !== a[i]) });
     surface?.kick();
   };
-  const refresh = () => { read(performance.now()); surface?.kick(); };
+  const refresh = () => { read(kitNow(state)); surface?.kick(); };
 
-  return handle(() => surface, state, () => { read(performance.now()); surface?.refresh(); }, { sheen, count, refresh }, () => {
+  return handle(() => surface, state, () => { read(kitNow(state)); surface?.refresh(); }, { sheen, count, refresh }, () => {
     host?.removeEventListener('pointermove', over);
     host?.removeEventListener('pointerleave', out);
     restore();

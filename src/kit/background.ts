@@ -1,13 +1,18 @@
-import type { GlyphField, GlyphFieldOptions, FieldClearElement, FieldClearRects } from '../field';
+import type { GlyphField, GlyphFieldOptions, FieldClearElement, FieldClearRects, FieldEffect } from '../field';
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
 import type { TapStyle } from '../surface/surface-tap';
 
-/** `true` follows the pointer with the preset's own response; the GPU presets also take a named hover. */
-export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern';
+/**
+ * `true` follows the pointer with the preset's own response. Every preset also takes a named hover (`'gravity'` bends the
+ * field round a dark core, `'ripple'` sends rings out, `'scatter'` shuffles the characters) or one of your own from `defineHover`.
+ */
+export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter' | FieldEffect;
 /** What the GPU presets draw in each cell: characters, or halftone dots sized by the tone. */
 export type BackgroundMark = 'glyph' | 'dot';
+/** How the characters carry the picture: a ramp from empty to dense, or scattered letters lit by the tone. */
+export type BackgroundTexture = 'ramp' | 'letters';
 /** A named ramp from the engine's character sets, `'dots'`, or your own characters from empty to dense. */
 export type BackgroundCharset = keyof typeof CHARACTER_SETS | 'dots' | (string & {});
 
@@ -32,14 +37,23 @@ export interface BackgroundOptions extends KitOptions {
    */
   cursor?: BackgroundCursor;
   /**
-   * How a click answers, for the presets that take one (`shockwave`, `estuary`, `capillary`). `'ring'` is one front with the
+   * How a click answers; every preset answers one. `false` turns clicks off and keeps the pointer response (`cursor: false`
+   * turns both off). On the scene presets (`halo`, `drift`, `caustics` ...) a click sends one ring through the field, whichever
+   * style is named. On the simulations (`shockwave`, `estuary`, `capillary`) `'ring'` is one front with the
    * same timing every time: `shockwave`'s default, a patchy ring of lit letters that opens fast, eases to a stop and breaks
    * into arcs as it fades (`estuary` a round glow, `capillary` a round flood). `'surface'` sends a damped wave over the preset's own field: it
    * slows and bends on dense areas and slips through open ones (`estuary`'s and `capillary`'s default).
    */
-  tap?: TapStyle;
+  tap?: TapStyle | false;
   /** GPU presets: characters (`'glyph'`) or halftone dots (`'dot'`). Default: the preset's own; a `charset` asks for characters. */
   mark?: BackgroundMark;
+  /**
+   * How the characters carry the picture, the same choice on every preset. `'ramp'`: a short run from empty to dense
+   * (` .:-=+*#`), where a denser character is a brighter spot. `'letters'`: every cell keeps one letter or digit and the tone
+   * sets how brightly it shows, a dark screen of type that glows where something happens. Default: the preset's own (`'ramp'`
+   * for the scenes, `'letters'` for the simulations). Dots have no texture, and `fluid` keeps its own.
+   */
+  texture?: BackgroundTexture;
   /**
    * What to keep clear. An element: the field fades out in a soft oval round it. Rects (viewport CSS px), or a function
    * returning them: a text-shaped clear map, where the field quiets only right behind each rect (say every line box of a
@@ -60,6 +74,12 @@ export interface BackgroundOptions extends KitOptions {
   dither?: number;
   /** `wordField` only: the word drawn. Default `ASCIIFY`. */
   text?: string;
+  /**
+   * Where the browser has no hardware graphics, draw the background on a 2D canvas instead, about twelve frames a second: the
+   * same scene or simulation, the clear zone, the theme's ink and reduced motion, without the pointer hovers and finishing
+   * passes. `false` leaves the element plain there, as before 4.34. A `poster` stands in instead when you give one. Default true.
+   */
+  cpuFallback?: boolean;
 }
 
 /** Content rects to keep clear, in viewport CSS px, or a function that returns them. */
@@ -71,9 +91,11 @@ export interface BackgroundSettings {
   cellSize: number;
   charset: string | undefined;
   cursor: BackgroundCursor;
-  /** The asked-for tap, or undefined for the preset's own default. */
-  tap: TapStyle | undefined;
+  /** The asked-for tap, `false` for no answer to clicks, or undefined for the preset's own default. */
+  tap: TapStyle | false | undefined;
   mark: BackgroundMark | undefined;
+  /** The asked-for texture, or undefined for the preset's own. */
+  texture: BackgroundTexture | undefined;
   clear: HTMLElement | false | BackgroundClearRects;
   /** The text-shaped clear map's tuning, when `clear` is rects. */
   clearMap: { padding: number; softness: number; strength: number };
@@ -81,6 +103,8 @@ export interface BackgroundSettings {
   accent: string | undefined;
   text: string;
   look: GlyphFieldOptions | undefined;
+  /** Whether to draw on the CPU where there is no hardware WebGL2. */
+  cpuFallback: boolean;
 }
 
 /** What `background()` hands a preset when it mounts. Settings and ink are read live, so `update()` needs no remount. */
@@ -97,7 +121,7 @@ export interface BackgroundContext {
 }
 
 export interface BackgroundRun {
-  /** The GPU field for field-driven presets; `null` for the canvas templates. */
+  /** The GPU field for field-driven presets; `null` for the canvas templates and while a preset draws on the CPU. */
   readonly field: GlyphField | null;
   readonly canvas: HTMLCanvasElement;
   /** Re-reads settings and ink, and draws. */
@@ -119,7 +143,7 @@ export interface BackgroundPreset {
   /** Whether the preset answers the pointer by default. */
   readonly cursor: boolean;
   readonly opacity?: number;
-  /** Mounts under the host's content; null when it cannot draw (no 2D canvas, or no WebGL2 for GPU presets). */
+  /** Mounts under the host's content; null when it cannot draw (no canvas at all, or no WebGL2 with `cpuFallback` off). */
   mount(context: BackgroundContext): BackgroundRun | null;
 }
 
@@ -166,14 +190,16 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       charset: backgroundCharset(o.charset),
       // A `look.hover` of 'none' (the components dialog's Cursor: Off) turns the response off for every preset, canvas ones too.
       cursor: o.look?.hover === 'none' ? false : o.cursor ?? p.cursor,
-      tap: o.tap === 'ring' || o.tap === 'surface' ? o.tap : undefined,
+      tap: o.tap === false || o.tap === 'ring' || o.tap === 'surface' ? o.tap : undefined,
       mark: o.mark === 'glyph' || o.mark === 'dot' ? o.mark : undefined,
+      texture: o.texture === 'ramp' || o.texture === 'letters' ? o.texture : undefined,
       clear: o.clear ?? false,
       clearMap: { padding: num(o.clearPadding, 8, 0, 400), softness: num(o.clearSoftness, 28, 0, 600), strength: num(o.clearStrength, 0.85, 0, 1) },
       dither: num(o.dither, 0, 0, 1),
       accent: o.accent,
       text: o.text?.trim() || 'ASCIIFY',
       look: o.look,
+      cpuFallback: o.cpuFallback !== false,
     };
   };
   const ink = (dark: boolean) => {
