@@ -1,11 +1,14 @@
-import type { GlyphField, GlyphFieldOptions, FieldClearElement, FieldClearRects } from '../field';
+import type { GlyphField, GlyphFieldOptions, FieldClearElement, FieldClearRects, FieldEffect } from '../field';
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
 import type { TapStyle } from '../surface/surface-tap';
 
-/** `true` follows the pointer with the preset's own response; the GPU presets also take a named hover. */
-export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern';
+/**
+ * `true` follows the pointer with the preset's own response. The scene presets also take a named hover (`'gravity'` bends the
+ * field round a dark core, `'ripple'` sends rings out, `'scatter'` shuffles the characters) or one of your own from `defineHover`.
+ */
+export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter' | FieldEffect;
 /** What the GPU presets draw in each cell: characters, or halftone dots sized by the tone. */
 export type BackgroundMark = 'glyph' | 'dot';
 /** How the characters carry the picture: a ramp from empty to dense, or scattered letters lit by the tone. */

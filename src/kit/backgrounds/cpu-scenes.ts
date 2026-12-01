@@ -261,6 +261,21 @@ export function sceneTones(scene: FieldScene, out: Float32Array, grid: SceneGrid
       });
       return;
     }
+    case 'blackhole': {
+      const R = Math.min(0.19, aspect * 0.13), tt = t * 0.1;
+      each((x, y) => {
+        const d = Math.hypot(x, y), qy = y / 0.24, rd = Math.hypot(x, qy), ang = Math.atan2(qy, x);
+        const streak = 0.5 + 0.5 * noise(rd * 26, (ang + (tt * 1.3) / (0.3 + rd)) * 2.4);
+        const band = smoothstep(R * 1.25, R * 1.75, rd) * (1 - smoothstep(R * 2.5, R * 4.4, rd));
+        let disk = band * streak * (0.4 + 0.6 * (0.5 - 0.5 * Math.cos(ang)));
+        disk *= 1 - (y >= 0 ? 0 : 1) * (1 - smoothstep(R * 0.98, R * 1.06, d));
+        const a2 = Math.atan2(y, x);
+        const arc = Math.exp(-(((d - R * 1.6) / (R * 0.36)) ** 2)) * (0.5 + 0.5 * noise(a2 * 3 - tt * 1.6, d * 22)) * (0.35 + 0.65 * smoothstep(0.35, -0.7, y / Math.max(d, 1e-4)));
+        const photon = Math.exp(-(((d - R * 1.08) / (R * 0.075)) ** 2));
+        return clamp(Math.max(Math.max(arc * 0.85, photon) * smoothstep(R * 0.96, R * 1.03, d), disk), 0, 1);
+      });
+      return;
+    }
     default:
       out.fill(0, 0, cols * rows);
   }

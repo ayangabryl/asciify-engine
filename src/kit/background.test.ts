@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { mount, support } = vi.hoisted(() => ({ mount: vi.fn(), support: { on: true } }));
-vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount }));
+vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount, defineFieldEffect: (spec: unknown) => spec, FIELD_HOVER_EFFECTS: { gravity: () => 'gravity', ripple: () => 'ripple', scatter: () => 'scatter' } }));
 
 import { background, backgroundCharset, type BackgroundPreset } from './background';
 import { aurora } from './backgrounds/aurora';
@@ -377,6 +377,21 @@ describe('GPU presets', () => {
     expect(mount.mock.calls[2][1]).toMatchObject({ mark: 'dot' });
     expect(mount.mock.calls[2][1].glyphOrder).toBeUndefined();
     expect(mount.mock.calls[3][1].glyphOrder).toBeUndefined();
+  });
+
+  it('take a named hover effect or one of your own as the cursor, and keep it off with cursor: false', async () => {
+    const mine = { name: 'mine', params: {}, displace: '', shade: 'tone=1.;', animate: false, subscribe: () => () => {} };
+    background(as(host()), { preset: drift, lazy: false, cursor: 'gravity' });
+    background(as(host()), { preset: drift, lazy: false, cursor: mine });
+    background(as(host()), { preset: drift, lazy: false, cursor: 'lantern' });
+    background(as(host()), { preset: drift, lazy: false, cursor: false });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ hover: 'none', effects: ['gravity'] });
+    expect(mount.mock.calls[1][1]).toMatchObject({ hover: 'none', effects: [mine] });
+    expect(mount.mock.calls[2][1].hover).toBe('lantern');
+    expect(mount.mock.calls[2][1].effects).toBeUndefined();
+    expect(mount.mock.calls[3][1].hover).toBe('none');
+    expect(mount.mock.calls[3][1].effects).toBeUndefined();
   });
 
   it('draw on a 2D canvas without WebGL2, and give the element back', () => {

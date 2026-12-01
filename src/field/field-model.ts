@@ -6,9 +6,9 @@ export type FieldColor = 'ink' | 'source';
 export type FieldFit = 'cover' | 'contain';
 /**
  * Generated motion used when there is no media source. The later ones are the kit's background scenes: caustic light, drifting contour lines, aurora ribbons, water rings, a halo,
- * two interfering ring grids, a gradient mesh, falling streaks in three depths, and linked points.
+ * two interfering ring grids, a gradient mesh, falling streaks in three depths, linked points, and a black hole.
  */
-export const FIELD_SCENES = ['none', 'flow', 'orb', 'drift', 'swell', 'caustics', 'contour', 'aurora', 'ripple', 'halo', 'interference', 'mesh', 'cascade', 'constellation'] as const;
+export const FIELD_SCENES = ['none', 'flow', 'orb', 'drift', 'swell', 'caustics', 'contour', 'aurora', 'ripple', 'halo', 'interference', 'mesh', 'cascade', 'constellation', 'blackhole'] as const;
 export type FieldScene = typeof FIELD_SCENES[number];
 /**
  * What each cell draws. `glyph` draws characters from the atlas; `dot` draws a halftone: one circle per cell, its area

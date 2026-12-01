@@ -1,9 +1,20 @@
-import { isGlyphFieldSupported, type GlyphField, type GlyphFieldOptions } from '../field';
+import { defineFieldEffect, FIELD_HOVER_EFFECTS, isGlyphFieldSupported, type FieldEffect, type FieldEffectSpec, type FieldEffectParams, type FieldHoverEffectName, type GlyphField, type GlyphFieldOptions } from '../field';
 import { disposeKit, liveField, poster, setPosterSource, withCharset, kitCharset } from './core-live';
 import { ambientFactor, cancelFieldFrame, requestFieldFrame, watchMotionPreference, watchPointer, watchTheme, watchVisibility } from '../field/field-gl';
 
 /** Whether the GPU field can draw here: WebGL2 on real hardware. Through the kit's one link to the field build. */
 export const fieldSupported = () => isGlyphFieldSupported();
+
+/** A ready-made hover effect by name, made fresh for the field that asks. */
+export const hoverEffect = (name: FieldHoverEffectName): FieldEffect => FIELD_HOVER_EFFECTS[name]();
+// The names are written out here so a preset can be defined without touching the field build.
+export const isHoverEffectName = (value: unknown): value is FieldHoverEffectName => value === 'gravity' || value === 'ripple' || value === 'scatter';
+/**
+ * A pointer response of your own design: a few lines of GLSL run for every character under and round the pointer. Pass the
+ * result as a background's `cursor`. `displace` moves what each cell shows (a lens, a ripple, a pull); `shade` changes its
+ * tone, its character and its ink. The same thing as `defineFieldEffect` on `asciify-engine/field`, named for what it is here.
+ */
+export function defineHover<P extends FieldEffectParams = FieldEffectParams>(spec: FieldEffectSpec<P>): FieldEffect<P> { return defineFieldEffect(spec); }
 
 /** Options every kit component takes. */
 export interface KitOptions {

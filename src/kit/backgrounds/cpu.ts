@@ -248,7 +248,7 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   const answer = (o: GlyphFieldOptions, now: number, rest: boolean) => {
     lift.fill(0);
     if (rest) { rings.length = 0; return false; }
-    const s = context.settings(), lit = s.cursor !== false && o.hover !== 'none';
+    const s = context.settings(), lit = s.cursor !== false && (o.hover !== 'none' || !!o.effects?.length);
     pointer.glow += ((pointer.on && lit ? 1 : 0) - pointer.glow) * 0.3;
     pointer.x += (pointer.tx - pointer.x) * 0.45; pointer.y += (pointer.ty - pointer.y) * 0.45;
     if (pointer.glow > 0.02) {

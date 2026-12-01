@@ -4,7 +4,7 @@ import type { FieldScene } from './field-model';
 
 /** The cell shader's `uScene` for each generated scene; 0 is a media source and 3 draws nothing. */
 const SCENE_IDS: Record<FieldScene, number> = {
-  none: 3, flow: 1, orb: 2, drift: 4, swell: 5, caustics: 6, contour: 7, aurora: 8, ripple: 9, halo: 10, interference: 11, mesh: 12, cascade: 13, constellation: 14,
+  none: 3, flow: 1, orb: 2, drift: 4, swell: 5, caustics: 6, contour: 7, aurora: 8, ripple: 9, halo: 10, interference: 11, mesh: 12, cascade: 13, constellation: 14, blackhole: 15,
 };
 export const sceneId = (scene: FieldScene) => SCENE_IDS[scene] ?? 3;
 
@@ -286,6 +286,23 @@ vec3 generated(vec2 uv,float aspect){
       }
     }
     return vec3(clamp(max(line,star),0.,1.));
+  }
+  if(uScene==15){
+    // Black hole: a dark horizon, a thin photon ring round it, the accretion disk seen nearly edge-on crossing in front, and
+    // its far side lifted over the top by the hole's own lensing. Inner orbits turn faster; the approaching side is brighter.
+    float R=min(.19,aspect*.13),d=length(p),tt=t*.1;
+    vec2 q=vec2(p.x,p.y/.24);
+    float rd=length(q),ang=atan(q.y,q.x);
+    float streak=.5+.5*noise(vec2(rd*26.,(ang+tt*1.3/(.3+rd))*2.4));
+    float band=smoothstep(R*1.25,R*1.75,rd)*(1.-smoothstep(R*2.5,R*4.4,rd));
+    float disk=band*streak*(.4+.6*(.5-.5*cos(ang)));
+    // The far side of the disk is behind the hole.
+    disk*=1.-(1.-step(0.,p.y))*(1.-smoothstep(R*.98,R*1.06,d));
+    float a2=atan(p.y,p.x);
+    float arc=exp(-pow((d-R*1.6)/(R*.36),2.))*(.5+.5*noise(vec2(a2*3.-tt*1.6,d*22.)))*(.35+.65*smoothstep(.35,-.7,p.y/max(d,1e-4)));
+    float photon=exp(-pow((d-R*1.08)/(R*.075),2.));
+    float outside=smoothstep(R*.96,R*1.03,d);
+    return vec3(clamp(max(max(arc*.85,photon)*outside,disk),0.,1.));
   }
   return vec3(0.);
 }

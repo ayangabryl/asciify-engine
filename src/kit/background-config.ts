@@ -24,7 +24,7 @@ export interface BackgroundConfig {
   /** The font's weight, 100–900. */
   fontWeight?: number;
   /** Pointer response: `false` is off, `true` the preset's own, or a named hover. */
-  cursor?: boolean | 'trail' | 'fluid' | 'lantern';
+  cursor?: boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter';
   /** How a click answers; `false` turns clicks off. Every preset answers one by default. */
   tap?: 'ring' | 'surface' | false;
   /** Characters or halftone dots. */
@@ -116,6 +116,7 @@ const LOADERS: Record<string, () => Promise<BackgroundPreset>> = {
   mesh: () => import('./backgrounds/mesh').then(m => m.mesh),
   interference: () => import('./backgrounds/interference').then(m => m.interference),
   constellation: () => import('./backgrounds/constellation').then(m => m.constellation),
+  blackhole: () => import('./backgrounds/blackhole').then(m => m.blackhole),
   cascade: () => import('./backgrounds/cascade').then(m => m.cascade),
   wordField: () => import('./backgrounds/word-field').then(m => m.wordField),
   fluid: () => import('./backgrounds/fluid').then(m => m.fluid),
@@ -135,6 +136,7 @@ export function loadBackground(id: string): Promise<BackgroundPreset> {
   return load ? load() : Promise.reject(new Error(`No background preset is called "${id}". The built-ins are: ${BACKGROUND_IDS.join(', ')}.`));
 }
 
+const CURSORS = ['trail', 'fluid', 'lantern', 'gravity', 'ripple', 'scatter'];
 const MAX_TEXT = 400;
 const NUMBERS: Record<string, [number, number]> = {
   speed: [0, 5], cellSize: [3, 96], fontWeight: [100, 900], opacity: [0, 1], dither: [0, 1], clearPadding: [0, 400], clearSoftness: [0, 600], clearStrength: [0, 1],
@@ -208,8 +210,8 @@ export function parseBackgroundConfig(input: unknown): ParsedBackgroundConfig {
         config.palette = { ...(text(value.light) ? { light: value.light } : {}), ...(text(value.dark) ? { dark: value.dark } : {}) };
       } else drop(key, 'must be a colour or { light, dark }');
     } else if (key === 'cursor') {
-      if (typeof value === 'boolean' || value === 'trail' || value === 'fluid' || value === 'lantern') config.cursor = value;
-      else drop(key, 'must be true, false, trail, fluid or lantern');
+      if (typeof value === 'boolean' || (typeof value === 'string' && CURSORS.includes(value))) config.cursor = value as BackgroundConfig['cursor'];
+      else drop(key, `must be true, false or one of ${CURSORS.join(', ')}`);
     } else if (key === 'tap') {
       if (value === false || value === 'ring' || value === 'surface') config.tap = value;
       else drop(key, 'must be ring, surface or false');

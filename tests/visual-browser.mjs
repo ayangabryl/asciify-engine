@@ -53,6 +53,7 @@ const CASES = {
   notFound: ['<section style="height:240px"></section>', `k.fieldBackground(el, { preset: 'notFound' })`, null, 30],
   swell: ['<section style="height:240px"></section>', 'k.background(el, { preset: k.swell })', [[200, 120], [360, 100]], 40],
   drift: ['<section style="height:240px"></section>', 'k.background(el, { preset: k.drift })', null, 40],
+  blackhole: ['<section style="height:240px"></section>', 'k.background(el, { preset: k.blackhole })', [[200, 120], [360, 100]], 40],
   artPanel: ['<figure style="width:360px;height:240px;margin:0"></figure>', `k.artPanel(el, { image: '${img}' })`, null, 40],
   ...Object.fromEntries(['glyph', 'dot', 'pixel', 'led'].map(mark => [`field ${mark}`,
     ['<canvas style="display:block;width:440px;height:260px"></canvas>', `f.mountGlyphField(el, { source: '${img}', mark: '${mark}', hover: 'lantern' })`, [[100, 100], [300, 160]], 40]])),

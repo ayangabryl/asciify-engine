@@ -88,6 +88,7 @@ export { mountBackground, parseBackgroundConfig, loadBackground, BACKGROUND_IDS 
 export type { BackgroundConfig, ParsedBackgroundConfig, ConfiguredBackground, MountBackgroundOptions, BackgroundSource } from './kit/background-config';
 export { defineAsciifyBackground } from './kit/background-element';
 export type { AsciifyBackgroundElement } from './kit/background-element';
+export { defineHover } from './kit/core';
 export { defineBackground } from './kit/backgrounds/define';
 export type { BackgroundSpec, SceneBackgroundSpec, SimulationBackgroundSpec, BackgroundSimulation } from './kit/backgrounds/define';
 // The curated set: GPU scenes that follow setGlobalLook and take `cursor: false`.
@@ -103,6 +104,7 @@ export { interference } from './kit/backgrounds/interference';
 export { mesh } from './kit/backgrounds/mesh';
 export { cascade } from './kit/backgrounds/cascade';
 export { constellation } from './kit/backgrounds/constellation';
+export { blackhole } from './kit/backgrounds/blackhole';
 // Simulations the visitor plays with: veins that grow toward the cursor, a stirred current, rings from a click.
 export { capillary } from './kit/backgrounds/capillary';
 export { estuary } from './kit/backgrounds/estuary';
