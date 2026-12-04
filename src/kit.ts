@@ -45,6 +45,7 @@ export type { LikeBurstOptions, LikeBurstHandle, LikeMark } from './kit/like-bur
 export { blockChart } from './kit/block-chart';
 export type { BlockChartOptions, BlockChartHandle } from './kit/block-chart';
 export { pageDissolve } from './kit/page-dissolve';
+export { flood } from './kit/flood';
 export { cursorTrail } from './kit/cursor-trail';
 export type { CursorTrailOptions, CursorTrailHandle, CursorTrailStyle } from './kit/cursor-trail';
 export { globe } from './kit/globe';
@@ -60,6 +61,7 @@ export type { DitherGradientOptions, DitherGradientHandle, DitherLight } from '.
 export { ditherImage } from './kit/dither-image';
 export type { DitherImageOptions, DitherImageHandle } from './kit/dither-image';
 export type { PageDissolveOptions, PageDissolveHandle } from './kit/page-dissolve';
+export type { FloodOptions, FloodHandle } from './kit/flood';
 export { swipeDeck } from './kit/swipe-deck';
 export type { SwipeDeckOptions, SwipeDeckHandle } from './kit/swipe-deck';
 export { codeInput } from './kit/code-input';
