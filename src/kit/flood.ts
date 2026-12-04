@@ -85,9 +85,7 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
   /** The wave over a view: cells within the front lit, the view's own tone showing through and fading as the light takes it. */
   function wash(pen: CanvasRenderingContext2D, r: Run, art: HTMLCanvasElement | null, front: number, light: number, show: number, phase: number, recede: boolean) {
     const w = r.ring.w * scale, h = r.ring.h * scale, cols = Math.ceil(w / CW), rows = Math.ceil(h / CH);
-    if (art && show > 0) { pen.globalAlpha = show; pen.drawImage(art, 0, 0); pen.globalAlpha = 1; }
-    if (light <= 0) return;
-    pen.globalCompositeOperation = 'lighter';
+    if (light > 0) pen.globalCompositeOperation = 'lighter';
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const x = col * CW, y = row * CH, cx = x + CW / 2, cy = y + CH / 2;
@@ -98,9 +96,10 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
         if (gap <= 0) continue;
         // A wave, not a fill: the crest burns brightest, and the light behind it falls away the further the front has gone.
         const crest = Math.max(0, 1 - gap / 0.08);
-        const wake = 0.42 + 0.58 * Math.exp(-gap * 2.6);
-        const grain = 0.42 + hash(y + Math.floor(phase * 40), x) * 0.45;
-        const tone = (grain * wake + crest * 0.7) * light;
+        // Behind the crest the light thins to a low glow, so the view's own lines still read through it at the peak.
+        const wake = 0.1 + 0.9 * Math.exp(-gap * 5.5);
+        const grain = 0.3 + hash(y + Math.floor(phase * 40), x) * 0.4;
+        const tone = (grain * wake + crest * 0.75) * light;
         if (tone < 0.04) continue;
         const v = Math.round(Math.min(1, tone) * 255);
         pen.fillStyle = `rgb(${v} ${v} ${v})`;
@@ -108,6 +107,8 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
       }
     }
     pen.globalCompositeOperation = 'source-over';
+    // The view on top, its lines brighter than the glow, so the card keeps its shape all the way through.
+    if (art && show > 0) { pen.globalCompositeOperation = 'lighter'; pen.globalAlpha = show; pen.drawImage(art, 0, 0); pen.globalAlpha = 1; pen.globalCompositeOperation = 'source-over'; }
   }
 
   /** The trace: characters round the element's rounded edge, draining from the origin's side last. */
@@ -172,7 +173,7 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
         const k = (t - press) / fill;
         const front = t < press ? 0.08 * outCubic(t / press) : 0.08 + inOut(k) * 1.08;
         const up = house(k01(t / r.hand));
-        wash(pen, r, r.out, front, (t < press ? 0.75 : 1) * up, (1 - inOut(k) * 0.85) * up, phase, false);
+        wash(pen, r, r.out, front, (t < press ? 0.75 : 1) * up, (1 - inOut(k) * 0.45) * up, phase, false);
         if (r.stage === 0 && t >= r.hand) { r.stage = 1; r.handed(); }
         return true;
       }
@@ -224,6 +225,8 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
     fade(false, 0);
     element.dataset.flood = 'in';
     r.next = picture(s);
+    // The new state may be another size: the trace follows its edge.
+    r.ring = { w: element.offsetWidth, h: element.offsetHeight, r: parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0 };
     r.nextAt = kitNow(view);
     r.stage = 1;
     s.kick();
