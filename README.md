@@ -45,6 +45,7 @@ npm i asciify-engine
 Or try it in a terminal, with nothing installed:
 
 ```bash
+npx asciify-engine              # the mark, and where to start
 npx asciify-engine photo.jpg
 npx asciify-engine torus
 ```
@@ -84,6 +85,7 @@ const stop = await asciify('/photo.jpg', document.querySelector('canvas')!, {
 - **Headless** (`/headless`): pixels to text with no DOM, in Node, workers and edge runtimes, for OG images, emails, CLIs and READMEs. Shape-aware: edges become `/ \ | _ ( )`, not just denser dots. Text, ANSI colour, SVG and HTML output, **animated SVG** that plays in a README with no script, and **braille, half-block, quadrant and sextant** art in two colours a cell for terminals. In the browser, `createAsciiGpu()` converts live video on the GPU, in a worker of its own, for about 0.5 ms of main thread a 1080p frame in every mode.
 - **3D models** (`/model`): glTF/GLB, OBJ, STL and PLY as ASCII, drawn on the CPU in any runtime or on the GPU as a live field source that turns and follows the pointer.
 - **Command line**: `npx asciify-engine photo.jpg`. Pictures, GIFs, video (through ffmpeg) and 3D models in your terminal, or as SVG, HTML, text and JSON, or a PNG, GIF or MP4 to post anywhere; turn a model with the mouse; many files in one run. Images decode with no dependencies (`/decode`), in Node and at the edge. Agents with the skill asciify whatever you attach.
+- **A splash for your own CLI**: `npx asciify-engine logo.png --relief --tone -c standard --ink '#1d4d2b,#3ccf7e,#e8ffd9' -o splash.mjs` writes your logo as a module with no dependencies; `reveal()` draws it in when your command starts, in 24-bit or 256 colours, and plain text in a pipe.
 - **Hover and motion** (`/hover`): pointer effects and still-image motions for media on your page.
 - **Studio** (`/studio`): render styles, tonal curves, source warps, layered projects and PNG, JPEG, GIF, MP4 and WebM export.
 - **Agent skill**: the house design, every component's prompt and snippet, and the full API, for Claude Code, Cursor, Codex and other agents.

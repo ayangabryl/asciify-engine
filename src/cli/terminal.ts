@@ -22,6 +22,42 @@ export function terminalIsLight(): boolean {
   return bg === '7' || bg === '15';
 }
 
+/**
+ * The terminal's background, asked of the terminal itself (OSC 11), for terminals that do not set COLORFGBG. A device
+ * attributes query goes with it: every terminal answers that, so one that does not report its colour is known at once
+ * rather than waited on. Null when there is no answer, or no terminal on both ends to ask.
+ */
+export function terminalBackground(timeout = 400): Promise<'light' | 'dark' | null> {
+  const stdin = process.stdin, out = process.stdout;
+  if (!stdin.isTTY || !out.isTTY || process.platform === 'win32') return Promise.resolve(null);
+  return new Promise(resolve => {
+    let reply = '', settled = false;
+    const wasRaw = stdin.isRaw;
+    const finish = (value: 'light' | 'dark' | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stdin.off('data', onData);
+      try { stdin.setRawMode(wasRaw); } catch { /* the terminal went away */ }
+      stdin.pause();
+      resolve(value);
+    };
+    const onData = (chunk: Buffer) => {
+      reply += chunk.toString('latin1');
+      const rgb = /\]11;rgb:([0-9a-f]{1,4})\/([0-9a-f]{1,4})\/([0-9a-f]{1,4})/i.exec(reply);
+      if (rgb) {
+        const [r, g, b] = rgb.slice(1, 4).map(hex => parseInt(hex, 16) / (16 ** hex.length - 1));
+        finish(0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 ? 'light' : 'dark');
+      } else if (/\x1b\[\?[\d;]*c/.test(reply)) finish(null);
+    };
+    const timer = setTimeout(() => finish(null), timeout);
+    try { stdin.setRawMode(true); } catch { finish(null); return; }
+    stdin.on('data', onData);
+    stdin.resume();
+    out.write('\x1b]11;?\x1b\\\x1b[c');
+  });
+}
+
 export function terminalSize(stream: NodeJS.WriteStream = process.stdout) {
   return { columns: stream.columns || 80, rows: stream.rows || 24 };
 }

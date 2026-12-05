@@ -124,3 +124,10 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
 - **`flood(element)`** on `/kit`: `swap(render, origin)` for a confirmed state change (book, pay, publish) drawn as a crest of characters from the control pressed. Experimental. See [kit.md](kit.md#flood-435).
 - **`dotMatrix(text)`** and **`pixelIcon(name)`**: figures and marks on a dot grid as SVG in `currentColor`, with no GPU.
 - **Looks changed:** `skeleton` clips its characters to each block's real shape; `tabs` shows its row of characters only while the pill glides; `swipeDeck` shows the photographs at rest and draws them in characters once a card is taken. To keep the 4.34 looks, pin `4.34.1`.
+
+## 4.36: the command's splash, and splashes for your CLI
+
+- **`asciify-engine` on its own in a terminal** shows the Asciify mark and commands to start with, and exits 0 (it printed a usage line and exited 1). In a pipe, or with output redirected, nothing changed.
+- **`-o splash.mjs`** (`.js`, `.cjs`, `.ts`, `-f module`) writes art as a module with no dependencies: `print()`, `reveal()`, `splash()`, `colorsOf()` and `art`. 48 columns by default. Experimental: `reveal()`'s timing may be tuned. See [cli.md](cli.md#a-splash-for-your-own-cli-436).
+- **`--ink`** takes two or more colours as a ramp, faint to dense (across, for a banner); one `--ink` now colours ANSI and modules too. **`--relief`** lights flat art from its shape. **`-c`** takes named sets (`standard`, `detailed`, `letters`, `technical`, `minimal`, `asciify`, `blocks`, `braille`, `fish`, `kanji`). **`--skill`** prints the skill.
+- **Changed:** `--help` section titles are in capitals (`USAGE`); in a terminal without `COLORFGBG`, the command asks the terminal for its background and draws for a light one as `--light` would. A script that matched `Usage` in the help should match `USAGE`, or pass `--light`/`--dark` to fix the ground.

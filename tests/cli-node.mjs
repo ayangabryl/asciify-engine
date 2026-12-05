@@ -59,7 +59,7 @@ fs.writeFileSync(path.join(dir, 'cube.obj'), ['v -1 -1 -1', 'v 1 -1 -1', 'v 1 1 
 check('--help and --version', () => {
   const help = run(['--help']);
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /Usage/);
+  assert.match(help.stdout, /USAGE/);
   const version = run(['--version']);
   assert.equal(version.stdout.trim(), JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
 });
@@ -229,6 +229,75 @@ check('--ink means one colour; models in folders find their files; errors are on
   assert.ok(!/\n\s+at /.test(draco.stderr), 'no stack trace');
 });
 
+check('help fits 80 columns in a pipe, with no escape codes; --skill gives the skill with links that open', () => {
+  const help = run(['--help']);
+  assert.ok(help.stdout.split('\n').every(line => line.length <= 80), 'every line 80 columns or less');
+  assert.ok(!help.stdout.includes('\x1b'), 'plain in a pipe');
+  const skill = run(['--skill']);
+  assert.equal(skill.status, 0, skill.stderr);
+  assert.match(skill.stdout, /^---\nname: asciify-engine/);
+  const links = [...skill.stdout.matchAll(/\]\((\/[^)#]+)(#[^)]*)?\)/g)].map(m => m[1]);
+  assert.ok(links.length > 10, 'reference links made absolute');
+  for (const link of new Set(links)) assert.ok(fs.existsSync(link), `${link} exists`);
+  const typo = run(['disc.png', '--brail']);
+  assert.equal(typo.status, 1);
+  assert.match(typo.stderr, /^asciify-engine: Unknown option --brail\. Did you mean --braille\?/);
+});
+
+check('--ink with several colours is a ramp; one --ink colours ANSI; a banner runs a ramp across', () => {
+  assert.equal(run(['disc.png', '-w', '40', '--tone', '--ink', '#102030,#e0f0ff', '-o', 'ramp.svg']).status, 0);
+  const fills = new Set([...fs.readFileSync(path.join(dir, 'ramp.svg'), 'utf8').matchAll(/fill="(#[0-9a-f]{6})"/g)].map(m => m[1]));
+  assert.ok(fills.size > 3, `several colours along the ramp (${fills.size})`);
+  assert.ok([...fills].every(hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return r <= g && g <= b; }), 'only colours between the two stops');
+  assert.equal(run(['disc.png', '-w', '30', '--ink', '#ff8800', '-o', 'one.ans']).status, 0);
+  const one = fs.readFileSync(path.join(dir, 'one.ans'), 'utf8');
+  assert.ok(one.includes('\x1b[38;2;255;136;0m') && !/38;2;(?!255;136;0m)/.test(one), 'every character in the one ink');
+  assert.equal(run(['--text', 'Hi', '--ink', '#ff0000,#0000ff', '-o', 'hi.ans']).status, 0);
+  const codes = [...fs.readFileSync(path.join(dir, 'hi.ans'), 'utf8').matchAll(/38;2;(\d+);\d+;(\d+)m/g)].map(m => [+m[1], +m[2]]);
+  assert.ok(codes[0][0] > codes[0][1] && codes.at(-1)[1] > codes.at(-1)[0], 'red at the left, blue at the right');
+});
+
+check('named character sets and --relief', () => {
+  const standard = run(['disc.png', '-w', '40', '--tone', '-c', 'standard']).stdout;
+  assert.ok([...standard.replace(/\s/g, '')].every(ch => ' .:-=+*#%@'.includes(ch)), 'only the standard ramp');
+  // A flat logo: one colour on transparency with a square cut out. Flat, it is one character; lit, it uses the ramp.
+  fs.writeFileSync(path.join(dir, 'flat.png'), png(120, 120, (x, y) => {
+    const inside = Math.hypot(x - 60, y - 60) < 54, cut = Math.abs(x - 60) < 14 && Math.abs(y - 60) < 14;
+    return inside && !cut ? [40, 90, 200, 255] : [0, 0, 0, 0];
+  }));
+  const share = args => {
+    const cells = [...run(['flat.png', '-w', '30', '--tone', '-c', 'standard', '--dither', 'none', ...args]).stdout.replace(/\s/g, '')];
+    const counts = {};
+    for (const ch of cells) counts[ch] = (counts[ch] ?? 0) + 1;
+    return Math.max(...Object.values(counts)) / cells.length;
+  };
+  const flat = share([]), lit = share(['--relief']);
+  assert.ok(flat > 0.7, `flat: one character for most of it (${flat.toFixed(2)})`);
+  assert.ok(lit < 0.45, `lit: spread along the ramp (${lit.toFixed(2)})`);
+});
+
+check('a module for another command: plain in a pipe, colour in a terminal, CommonJS and TypeScript too', () => {
+  for (const name of ['splash.mjs', 'splash.cjs', 'splash.ts']) {
+    const r = run(['flat.png', '--relief', '--tone', '-c', 'standard', '--ink', '#1d4d2b,#3ccf7e,#e8ffd9', '-o', name]);
+    assert.equal(r.status, 0, r.stderr);
+  }
+  assert.match(fs.readFileSync(path.join(dir, 'splash.ts'), 'utf8'), /type Stream = /);
+  const probe = (file, env, tty) => spawnSync(process.execPath, [...(file.endsWith('.cjs') ? [] : ['--input-type=module']), '-e', `
+    const m = ${file.endsWith('.cjs') ? `require(${JSON.stringify(path.join(dir, file))})` : `await import(${JSON.stringify(path.join(dir, file))})`};
+    process.stdout.write(JSON.stringify({ text: m.splash({ isTTY: ${tty}, columns: 200 }), columns: m.art.columns, rows: m.art.rows, printed: m.print({ write() {}, columns: 10 }) }));
+  `], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '', FORCE_COLOR: '', COLORTERM: '', TERM_PROGRAM: '', ...env } });
+  const piped = JSON.parse(probe('splash.mjs', {}, false).stdout || '{}');
+  assert.equal(piped.columns, 48, 'a module is 48 columns by default');
+  assert.ok(!piped.text.includes('\x1b'), 'plain text in a pipe');
+  assert.equal(piped.text.trimEnd().split('\n').length, piped.rows);
+  assert.ok(piped.text.split('\n')[0].trim() && piped.text.trimEnd().split('\n').at(-1).trim(), 'no empty rows above or below');
+  assert.equal(piped.printed, false, 'print() leaves out art wider than the terminal');
+  assert.ok(JSON.parse(probe('splash.mjs', { COLORTERM: 'truecolor' }, true).stdout).text.includes('\x1b[0;38;2;'), '24-bit in a truecolor terminal');
+  assert.ok(JSON.parse(probe('splash.mjs', {}, true).stdout).text.includes('\x1b[0;38;5;'), '256 colours otherwise');
+  assert.ok(!JSON.parse(probe('splash.mjs', { NO_COLOR: '1', COLORTERM: 'truecolor' }, true).stdout).text.includes('\x1b'), 'none under NO_COLOR');
+  assert.ok(JSON.parse(probe('splash.cjs', { COLORTERM: 'truecolor' }, true).stdout).text.includes('\x1b[0;38;2;'), 'CommonJS');
+});
+
 const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 if (ffmpeg) {
   check('video through ffmpeg', () => {
@@ -324,6 +393,64 @@ sys.stderr.write('exit=%d' % os.WEXITSTATUS(status))
     assert.match(r.stderr, /exit=0/, r.stderr);
     assert.ok(!r.stdout.includes('\x1b[?1049h'), 'no alternate screen');
     assert.ok(r.stdout.replace(/\s/g, '').length > 100, 'the torus as text');
+  });
+  check('run on its own in a terminal: the splash, the cursor given back, exit 0', () => {
+    const script = `
+import os, pty, sys, time, select, fcntl, termios, struct
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ['COLORFGBG'] = '15;0'
+    os.execv(sys.argv[1], [sys.argv[1], sys.argv[2]])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 40, 100, 0, 0))
+out = b''
+end = time.time() + 10
+while time.time() < end:
+    r, _, _ = select.select([fd], [], [], 0.1)
+    if r:
+        try:
+            data = os.read(fd, 65536)
+            if not data: break
+            out += data
+        except OSError: break
+_, status = os.waitpid(pid, 0)
+sys.stdout.buffer.write(out)
+sys.stderr.write('exit=%d' % os.WEXITSTATUS(status))
+`;
+    const r = spawnSync('python3', ['-c', script, process.execPath, cli], { encoding: 'utf8', timeout: 30000 });
+    assert.match(r.stderr, /exit=0/, r.stderr);
+    assert.match(r.stdout, /GET STARTED/);
+    assert.match(r.stdout, /asciify-engine --skill/);
+    assert.ok(r.stdout.includes('\x1b[?25l') && r.stdout.lastIndexOf('\x1b[?25h') > r.stdout.lastIndexOf('\x1b[?25l'), 'hides the cursor while the mark turns, then shows it');
+    assert.ok((r.stdout.match(/\x1b\[\?2026h/g) ?? []).length >= 5, 'the mark turns in place');
+  });
+  check("a module's reveal gives the cursor back on Ctrl+C", () => {
+    fs.writeFileSync(path.join(dir, 'slow.mjs'), `import { reveal } from './splash.mjs';\nawait reveal(process.stdout, { duration: 4000 });\nconsole.log('after');\n`);
+    const script = `
+import os, pty, sys, time, select
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(sys.argv[2])
+    os.execv(sys.argv[1], [sys.argv[1], 'slow.mjs'])
+out = b''
+start = time.time(); sent = False
+while time.time() - start < 8:
+    r, _, _ = select.select([fd], [], [], 0.05)
+    if r:
+        try:
+            data = os.read(fd, 65536)
+            if not data: break
+            out += data
+        except OSError: break
+    if not sent and time.time() - start > 0.8:
+        os.write(fd, b'\\x03'); sent = True
+_, status = os.waitpid(pid, 0)
+sys.stdout.buffer.write(out)
+sys.stderr.write('signal=%d' % (os.WTERMSIG(status) if os.WIFSIGNALED(status) else 0))
+`;
+    const r = spawnSync('python3', ['-c', script, process.execPath, dir], { encoding: 'latin1', timeout: 30000 });
+    assert.match(r.stderr, /signal=2/, r.stderr);
+    assert.ok(r.stdout.lastIndexOf('\x1b[?25h') > r.stdout.lastIndexOf('\x1b[?25l'), 'the cursor is shown again');
+    assert.ok(!r.stdout.includes('after'), 'stopped where it was');
   });
 } else console.log('skip terminal view (no python3 pty)');
 

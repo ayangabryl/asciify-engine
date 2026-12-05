@@ -17,6 +17,51 @@ export interface GridSettings {
   gamma: number | null;
   invert: boolean;
   threshold: number | null;
+  /** Colours from the faintest characters to the densest, in place of the picture's own. */
+  ramp?: Rgb[] | null;
+  /** One colour for every character, for writers that take no ink of their own (ANSI, a module). */
+  ink?: Rgb | null;
+}
+
+export type Rgb = readonly [number, number, number];
+
+/** The colour a ramp has at `t`, 0 to 1. */
+export function rampAt(ramp: readonly Rgb[], t: number): Rgb {
+  if (ramp.length === 1) return ramp[0];
+  const at = Math.max(0, Math.min(1, t)) * (ramp.length - 1), i = Math.min(ramp.length - 2, Math.floor(at)), f = at - i;
+  return [0, 1, 2].map(k => Math.round(ramp[i][k] + (ramp[i + 1][k] - ramp[i][k]) * f)) as unknown as Rgb;
+}
+
+/**
+ * The grid's colours replaced by a ramp: each cell takes the colour at its tone, faint to dense, over the picture's own
+ * range of tones (the 2nd to the 98th percentile of the cells with a character in them), so the ramp is used end to end.
+ */
+export function rampGrid(grid: AsciiGrid, ramp: readonly Rgb[]): AsciiGrid {
+  const { colors, backgrounds } = grid;
+  if (!colors) return grid;
+  const light = grid.background === 'light', cells = grid.columns * grid.rows;
+  const toneOf = (rgb: Uint8Array, i: number) => { const l = (0.2126 * rgb[i * 3] + 0.7152 * rgb[i * 3 + 1] + 0.0722 * rgb[i * 3 + 2]) / 255; return light ? 1 - l : l; };
+  const inked: number[] = [];
+  for (let i = 0; i < cells; i++) if (grid.lines[Math.floor(i / grid.columns)][i % grid.columns] !== ' ' || backgrounds) inked.push(toneOf(colors, i));
+  inked.sort((a, b) => a - b);
+  const lo = inked[Math.floor(inked.length * 0.02)] ?? 0, hi = inked[Math.min(inked.length - 1, Math.floor(inked.length * 0.98))] ?? 1;
+  const span = Math.max(1e-3, hi - lo);
+  const map = (rgb: Uint8Array) => {
+    const out = new Uint8Array(rgb.length);
+    for (let i = 0; i < cells; i++) out.set(rampAt(ramp, (toneOf(rgb, i) - lo) / span), i * 3);
+    return out;
+  };
+  return { ...grid, colors: map(colors), ...(backgrounds ? { backgrounds: map(backgrounds) } : {}) };
+}
+
+/** Every character in one colour, or the ramp run across the grid from left to right (a banner). */
+export function inkGrid(grid: AsciiGrid, ramp: readonly Rgb[]): AsciiGrid {
+  const colors = new Uint8Array(grid.columns * grid.rows * 3);
+  for (let c = 0; c < grid.columns; c++) {
+    const rgb = rampAt(ramp, grid.columns > 1 ? c / (grid.columns - 1) : 0);
+    for (let r = 0; r < grid.rows; r++) colors.set(rgb, (r * grid.columns + c) * 3);
+  }
+  return { ...grid, colors, backgrounds: null };
 }
 
 /** Pixels across and down a cell asks for when a picture is drawn for this grid (3D models, video). */
@@ -67,6 +112,11 @@ export function shapePicture<T extends { data: ArrayLike<number>; width: number;
 
 /** One picture as a grid, in the mode asked for. `previous` keeps an animation's characters steady. */
 export function toGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | null = null): AsciiGrid {
+  const grid = drawGrid(pixels, s, previous);
+  return s.ramp && s.color ? rampGrid(grid, s.ramp) : s.ink ? inkGrid(grid, [s.ink]) : grid;
+}
+
+function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | null): AsciiGrid {
   let picture = s.invert ? inverted(pixels) : pixels;
   const background = s.light ? 'light' : 'dark';
   if (s.mode === 'braille' || s.mode === 'half' || s.mode === 'quad' || s.mode === 'sextant') {
@@ -103,6 +153,8 @@ export function trimRows(grids: AsciiGrid[]): AsciiGrid[] {
 export interface WriteSettings extends MarkupOptions {
   colorDepth: 'truecolor' | '256';
   color: boolean;
+  /** The grids carry one ink (ANSI, a module) though the picture's colours are off. */
+  inked?: boolean;
   fps: number;
   loop: boolean;
 }
@@ -115,7 +167,7 @@ export function formatGrids(grids: AsciiGrid[], delays: number[], format: CliFor
   };
   switch (format) {
     case 'text': return grids.map(gridToText).join('\n\f\n') + '\n';
-    case 'ansi': return grids.map(grid => gridToAnsi(grid, { color: s.color ? s.colorDepth : false })).join('\n\f\n') + '\n';
+    case 'ansi': return grids.map(grid => gridToAnsi(grid, { color: s.color || s.inked ? s.colorDepth : false })).join('\n\f\n') + '\n';
     case 'svg': return grids.length === 1 ? gridToSvg(grids[0], markup) : gridsToAnimatedSvg(grids, { ...markup, fps: s.fps, loop: s.loop, delays });
     case 'html': {
       const body = grids.length === 1 ? gridToHtml(grids[0], { ...markup, background: undefined }) : gridsToAnimatedSvg(grids, { ...markup, fps: s.fps, loop: s.loop, delays });

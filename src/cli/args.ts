@@ -1,7 +1,9 @@
+import { distance } from './style';
+
 /* The command line: flags in, settings out. No dependencies. */
 
 export type CliMode = 'shape' | 'tone' | 'braille' | 'half' | 'quad' | 'sextant';
-export type CliFormat = 'text' | 'ansi' | 'svg' | 'html' | 'json' | 'png' | 'gif' | 'mp4' | 'webm';
+export type CliFormat = 'text' | 'ansi' | 'svg' | 'html' | 'json' | 'png' | 'gif' | 'mp4' | 'webm' | 'module';
 
 export interface CliOptions {
   /** The first input; `inputs` holds them all. */
@@ -23,6 +25,8 @@ export interface CliOptions {
   gamma: number | null;
   invert: boolean;
   threshold: number | null;
+  /** Light flat art from its own shape. */
+  relief: boolean;
   flip: 'h' | 'v' | 'hv' | null;
   /** x, y, width, height: pixels, or fractions of the picture when all are 1 or less. */
   crop: [number, number, number, number] | null;
@@ -50,6 +54,8 @@ export interface CliOptions {
   title: string | null;
   background: string | null;
   ink: string | null;
+  /** --ink with several colours: a ramp from the faintest characters to the densest. */
+  ramp: string[] | null;
   darkInk: string | null;
   // Other inputs.
   text: string | null;
@@ -57,102 +63,47 @@ export interface CliOptions {
   webcam: boolean;
   help: boolean;
   version: boolean;
+  /** Print the agent skill. */
+  skill: boolean;
 }
 
-export const HELP = `asciify-engine: pictures, video and 3D models to ASCII art, in your terminal or as SVG, HTML, text and JSON.
-
-Usage
-  asciify-engine <input…> [options]
-  asciify-engine torus                     a spinning donut (also: knot, sphere, cube, icosahedron)
-  asciify-engine --text "Hello"            a banner (--font Slant, Big, Doom, 3-D, Colossal …)
-
-Input
-  An image (PNG, APNG, JPEG, GIF, BMP, PNM, QOI; WebP, AVIF, TIFF and others through sharp or ffmpeg if
-  installed), a video (MP4, WebM, MOV … through ffmpeg), a 3D model (glTF/GLB, OBJ, STL, PLY), a URL,
-  or - to read standard input. --webcam reads the camera through ffmpeg.
-
-Output
-  -o, --output <file>      Write to a file: .txt .ans .svg .html .json, or a picture: .png (APNG when it
-                           moves), .gif, .mp4 or .webm (ffmpeg). With several inputs, put {name} in it or
-                           name a folder: -o 'art/{name}.svg'.
-  -f, --format <name>      text | ansi | svg | html | json | png | gif | mp4 | webm. Default: ansi in a
-                           terminal (animations and models play there), text in a pipe. Naming a format
-                           prints once and exits, even in a terminal.
-  -w, --width <columns>    Characters across. Default: fits the terminal (80 in a pipe).
-  -H, --height <rows>      Rows. Default: from the picture's shape.
-      --cell-aspect <n>    Height over width of a character cell. Default 2.
-
-Look
-  -m, --mode <mode>        shape (default: characters that follow edges), tone (a brightness ramp),
-                           braille, half, quad or sextant (several pixels a character).
-      --braille, --half, --quad, --sextant, --tone   Shorthands for --mode.
-  -c, --charset <chars>    Characters to use (a ramp from empty to dense in tone mode).
-      --color, --no-color  Colour from the picture. Default: on in a colour terminal and in SVG/HTML.
-      --256                256 colours instead of 24-bit.
-      --light              Dark characters on a light ground. --dark for the opposite.
-      --dither <kind>      diffuse, ordered or none.
-      --contrast <n>  --brightness <n>  --gamma <n>  --invert
-      --threshold <0-1>    Where pixels light in braille, half, quad and sextant without colour.
-      --flip <h|v|hv>      Mirror left to right, upside down, or both.
-      --crop <x,y,w,h>     Part of the picture: pixels, or fractions such as 0.25,0,0.5,1.
-
-Animation (GIF, APNG, video, 3D)
-      --fps <n>            Frames a second (video, 3D and animated SVG).
-      --frames <n>         How many frames to write to a file (default 48 for video, 36 for a model's turn).
-      --no-loop            Play once.
-      --still              The first frame only (or one view of a 3D model).
-      --frame <n>          One frame (from 0) of an animation or video.
-      --start <time>       Where a video starts: seconds, mm:ss or hh:mm:ss.
-
-3D models
-      --spin <deg/s>       Turn the model (default 30 in the terminal; 0 to hold it still).
-      --yaw <deg> --pitch <deg> --zoom <n> --fov <deg> --up <y|z>
-      --shade <kind>       lit (default), toon, normals or depth.
-      --paint <#hex>       One colour for the whole model.
-      --outline <0-1>      Lines where surfaces overlap and at sharp creases. Default 0.65.
-  In the terminal: drag with the mouse or use the arrow keys to turn it, + and - (or the wheel) to zoom,
-  space to pause, r to reset, q to quit.
-
-SVG and HTML
-      --font-size <px>  --title <text>  --background <#hex|transparent>  --ink <#hex>  --dark-ink <#hex>
-                           --ink and --dark-ink mean one colour: they turn the picture's colours off
-                           unless --color is given. For pictures --font-size is the cell height (20).
-
-Banners
-      --text <text>        The text as a banner, in a figlet font.
-      --font <name>        Standard (default), Slant, Big, Doom, Small, 3-D, Colossal and 16 more.
-
-  -h, --help               This help.
-  -v, --version            The version.
-
-Examples
-  asciify-engine photo.jpg
-  asciify-engine photo.jpg --half --color
-  asciify-engine logo.png --light -o logo.svg --title "Our logo"
-  asciify-engine clip.mp4 -w 120
-  asciify-engine loop.gif -o loop.svg          an animated SVG that plays in a README
-  asciify-engine photo.jpg --half -o photo.png a picture to post anywhere
-  asciify-engine clip.mp4 --frames 120 -o clip.gif
-  asciify-engine *.jpg -o 'ascii/{name}.svg'   several files at once
-  asciify-engine helmet.glb                   turn a 3D model with the mouse
-  asciify-engine bunny.ply --spin 45 -o bunny.svg
-  curl -s https://example.com/cat.png | asciify-engine - --braille
-`;
 
 const MODES: readonly CliMode[] = ['shape', 'tone', 'braille', 'half', 'quad', 'sextant'];
-const FORMATS: readonly CliFormat[] = ['text', 'ansi', 'svg', 'html', 'json', 'png', 'gif', 'mp4', 'webm'];
+const FORMATS: readonly CliFormat[] = ['text', 'ansi', 'svg', 'html', 'json', 'png', 'gif', 'mp4', 'webm', 'module'];
 
 export class CliError extends Error {}
+
+/** Every flag the command reads, for "did you mean". */
+const FLAGS = [
+  '--help', '--version', '--skill', '--output', '--format', '--width', '--columns', '--height', '--rows', '--cell-aspect', '--mode', '--shape', '--tone',
+  '--braille', '--half', '--quad', '--sextant', '--charset', '--color', '--colour', '--no-color', '--no-colour', '--mono', '--256', '--truecolor',
+  '--light', '--dark', '--dither', '--contrast', '--brightness', '--gamma', '--invert', '--relief', '--threshold', '--flip', '--crop', '--start', '--frame', '--fps',
+  '--frames', '--loop', '--no-loop', '--once', '--still', '--spin', '--yaw', '--pitch', '--zoom', '--fov', '--up', '--shade', '--paint', '--outline',
+  '--font-size', '--title', '--background', '--bg', '--ink', '--dark-ink', '--text', '--font', '--webcam', '--camera',
+];
+
+/** The flag `arg` was most likely meant to be, when one is close. */
+function closest(arg: string): string | null {
+  const name = arg.replace(/^-+/, '--').toLowerCase().replace(/=.*$/, '');
+  const starts = FLAGS.filter(flag => flag.startsWith(name));
+  if (name.length >= 5 && starts.length === 1) return starts[0];
+  let best: string | null = null, score = Infinity;
+  for (const flag of FLAGS) {
+    const d = distance(name, flag);
+    if (d < score) { score = d; best = flag; }
+  }
+  return best && score <= (name.length < 6 ? 1 : Math.max(2, Math.floor(name.length / 3))) ? best : null;
+}
 
 /** Reads argv (without node and the script). Throws CliError on a bad flag or value. */
 export function parseArgs(argv: readonly string[]): CliOptions {
   const o: CliOptions = {
     input: null, inputs: [], output: null, format: null, width: null, height: null, cellAspect: null, mode: 'shape', charset: null,
-    color: null, colorDepth: null, light: null, dither: null, contrast: null, brightness: null, gamma: null, invert: false, threshold: null, flip: null, crop: null,
+    color: null, colorDepth: null, light: null, dither: null, contrast: null, brightness: null, gamma: null, invert: false, threshold: null, relief: false, flip: null, crop: null,
     fps: null, frames: null, loop: null, still: false, start: null, frame: null,
     spin: null, yaw: null, pitch: null, zoom: null, fov: null, up: null, shade: null, paint: null, outline: null,
-    fontSize: null, title: null, background: null, ink: null, darkInk: null,
-    text: null, font: null, webcam: false, help: false, version: false,
+    fontSize: null, title: null, background: null, ink: null, ramp: null, darkInk: null,
+    text: null, font: null, webcam: false, help: false, version: false, skill: false,
   };
   const args = [...argv];
   const value = (flag: string) => {
@@ -171,8 +122,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     if (!parts.length || parts.length > 3 || parts.some(n => !Number.isFinite(n) || n < 0)) throw new CliError(`${flag} takes seconds (90), mm:ss or hh:mm:ss, not "${text}".`);
     return parts.reduce((total, n) => total * 60 + n, 0);
   };
-  const hex = (flag: string) => {
-    const text = value(flag);
+  const hex = (flag: string, text = value(flag)) => {
     if (!/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(text)) throw new CliError(`${flag} takes a hex colour such as #ff8800, not "${text}".`);
     return text.startsWith('#') ? text : `#${text}`;
   };
@@ -184,6 +134,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     switch (arg) {
       case '-h': case '--help': o.help = true; break;
       case '-v': case '--version': o.version = true; break;
+      case '--skill': o.skill = true; break;
       case '-o': case '--output': o.output = value(arg); break;
       case '-f': case '--format': {
         const f = value(arg) as CliFormat;
@@ -215,6 +166,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--brightness': o.brightness = number(arg, -1, 1); break;
       case '--gamma': o.gamma = number(arg, 0.1, 5); break;
       case '--invert': o.invert = true; break;
+      case '--relief': o.relief = true; break;
       case '--threshold': o.threshold = number(arg, 0, 1); break;
       case '--flip': {
         const f = value(arg);
@@ -262,14 +214,21 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         if (next === 'transparent' || next === 'none') { args.shift(); o.background = 'transparent'; } else o.background = hex(arg);
         break;
       }
-      case '--ink': o.ink = hex(arg); break;
+      case '--ink': {
+        const inks = value(arg).split(',').map(text => hex(arg, text.trim()));
+        if (inks.length > 1) { o.ramp = inks; o.ink = null; } else { o.ink = inks[0]; o.ramp = null; }
+        break;
+      }
       case '--dark-ink': o.darkInk = hex(arg); break;
       case '--text': o.text = value(arg); break;
       case '--font': o.font = value(arg); break;
       case '--webcam': case '--camera': o.webcam = true; break;
       case '-': o.inputs.push('-'); o.input ??= '-'; break;
       default:
-        if (arg.startsWith('-') && arg.length > 1) throw new CliError(`Unknown option ${arg}. See asciify-engine --help.`);
+        if (arg.startsWith('-') && arg.length > 1) {
+          const near = closest(arg);
+          throw new CliError(`Unknown option ${arg}.${near ? ` Did you mean ${near}?` : ''} See asciify-engine --help.`);
+        }
         o.inputs.push(arg);
         o.input ??= arg;
     }
@@ -290,6 +249,7 @@ export function formatOf(file: string): CliFormat | null {
     case 'gif': return 'gif';
     case 'mp4': case 'm4v': case 'mov': return 'mp4';
     case 'webm': return 'webm';
+    case 'mjs': case 'js': case 'cjs': case 'ts': case 'mts': case 'cts': return 'module';
     default: return null;
   }
 }
