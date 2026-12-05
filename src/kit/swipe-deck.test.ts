@@ -21,10 +21,13 @@ function deck(n = 3) {
 }
 
 describe('swipeDeck', () => {
-  it('draws the cards in the field and keeps only the top one in the accessibility tree', () => {
+  it('shows the photographs stacked at rest, draws them in the field once taken, and keeps only the top one in the accessibility tree', () => {
     const { el, cards } = deck();
     const d = swipeDeck(as(el));
     expect(canvases(el)[0].style.left).toBe('-56px');
+    expect(cards.map(c => c.style.getPropertyValue('opacity'))).toEqual(['1', '1', '1']);
+    el.dispatch('pointerdown', { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+    run(16);
     expect(cards.map(c => c.style.getPropertyValue('opacity'))).toEqual(['0', '0', '0']);
     expect(cards.map(c => c.getAttribute('aria-hidden'))).toEqual([null, 'true', 'true']);
     expect(el.getAttribute('aria-roledescription')).toBe('card');

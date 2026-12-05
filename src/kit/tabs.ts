@@ -96,11 +96,12 @@ export function tabs(tablist: HTMLElement, options: TabsOptions = {}): TabsHandl
       const clip = `inset(${f(cy)} ${f(canvas.clientWidth - cx - n * cw)} ${f(canvas.clientHeight - cy - ch)} ${f(cx)})`;
       if (canvas.style.clipPath !== clip) canvas.style.clipPath = clip;
 
-      // At rest a row that tapers at both ends; in flight it runs dense toward the leading end, then settles as it lands.
+      // Characters only while it moves: a row that runs dense toward the leading end and condenses away as it lands, so
+      // at rest the indicator is a clean pill.
       const flight = t < 1 ? 1 - easeOut(t, 2) : 0;
       for (let i = 0; i < n; i++) {
         const u = n > 1 ? i / (n - 1) : 0.5, lead = s.dir > 0 ? u : 1 - u, taper = smoothstep(0, 0.42, 1 - Math.abs(2 * u - 1));
-        const v = taper * (0.5 + flight * (0.5 * lead ** 1.4 - 0.2));
+        const v = taper * flight * (0.35 + 0.65 * lead ** 1.4);
         pen.fillStyle = `rgb(${Math.round(255 * v)} ${Math.round(255 * v)} ${Math.round(255 * v)})`;
         pen.fillRect(bx - tx + i * cw, by - ty, cw, ch);
       }
@@ -127,7 +128,11 @@ export function tabs(tablist: HTMLElement, options: TabsOptions = {}): TabsHandl
     // A new choice mid-glide leaves from where the indicator is, not from the last tab.
     from = shown ?? boxOf(all[active]); active = i; at = kitNow(state);
     sync();
-    if (surface && !surface.still()) surface.kick(); else { from = null; settle(); surface?.kick(); }
+    // Kept as separate branches: the minifier folded the guarded and optional calls into one unguarded kick() before.
+    const s = surface;
+    if (!s) { from = null; settle(); }
+    else if (!s.still()) s.kick();
+    else { from = null; settle(); s.kick(); }
     state.current.onChange?.(i, all[i]);
   };
   const onClick = (event: Event) => {

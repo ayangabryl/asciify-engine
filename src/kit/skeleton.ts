@@ -101,7 +101,37 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
       }
     }
   };
-  const settleAll = () => { styles.restore(); element.removeAttribute('aria-busy'); done?.(); done = null; };
+  const settleAll = () => { styles.restore(); lastMask = ''; element.removeAttribute('aria-busy'); done?.(); done = null; };
+
+  /**
+   * The characters live on a coarse grid, so a corner drawn into it comes out as steps. The canvas is clipped to each
+   * block's real shape instead (its CSS radius, a true circle, a pill per line), with a faint fill of the ink under the
+   * characters, so every placeholder has the clean edge of the thing it stands for. Each shape's opacity carries its fade.
+   */
+  let lastMask = '';
+  const shapeMask = (canvas: HTMLCanvasElement, since: number, intro: number) => {
+    const c = canvas.getBoundingClientRect(), o = state.current;
+    if (!c.width || !c.height) return;
+    const n = (v: number) => Math.round(v * 10) / 10;
+    let shapes = '';
+    for (const { el, kind, delay } of blocks()) {
+      const r = el.getBoundingClientRect(), x = r.left - c.left, y = r.top - c.top, p = progress(since, delay, o.resolve), a = n(Math.max(0, (1 - p) * intro));
+      if (a <= 0) continue;
+      const shape = blockShape(el, kind);
+      if (kind === 'avatar') shapes += `<circle cx='${n(x + r.width / 2)}' cy='${n(y + r.height / 2)}' r='${n(Math.min(r.width, r.height) / 2)}' fill-opacity='${a}'/>`;
+      else if (kind === 'photo') shapes += `<rect x='${n(x)}' y='${n(y)}' width='${n(r.width)}' height='${n(r.height)}' rx='${n(Math.min(shape.radius, r.height / 2, r.width / 2))}' fill-opacity='${a}'/>`;
+      else for (const line of shape.lines) {
+        const edge = line.x + line.w * p, w = line.x + line.w - edge;
+        if (w > 0) shapes += `<rect x='${n(x + edge)}' y='${n(y + line.y)}' width='${n(w)}' height='${n(line.h)}' rx='${n(line.h / 2)}' fill-opacity='${a}'/>`;
+      }
+    }
+    const mask = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${n(c.width)}' height='${n(c.height)}'>${shapes}</svg>`)}")`;
+    if (mask === lastMask) return;
+    lastMask = mask;
+    for (const m of MASK) styles.set(canvas, m, mask);
+    for (const [k, v] of [['mask-size', '100% 100%'], ['-webkit-mask-size', '100% 100%'], ['mask-repeat', 'no-repeat'], ['-webkit-mask-repeat', 'no-repeat']]) styles.set(canvas, k, v);
+    styles.set(canvas, 'background-color', 'color-mix(in srgb, currentColor 7%, transparent)');
+  };
 
   surface = mountSurface({
     host: element,
@@ -120,6 +150,7 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
       const span = Math.max(140, w * 0.42), period = w + span;
       const at = -span + (still ? 0.4 : (((now - started) / o.shimmer) % 1)) * period;
       const intro = still ? 1 : easeOut((now - started) / 280, 3);
+      if (surface) shapeMask(surface.canvas, since, intro);
       // Two periods of a raised-cosine wave, drawn from one crest behind to one ahead.
       const band = pen.createLinearGradient(at - period, 0, at + period, period * 0.08);
       for (let k = 0; k <= 32; k++) {
