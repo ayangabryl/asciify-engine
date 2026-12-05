@@ -28,14 +28,15 @@ describe('flood', () => {
     await flush();
     expect(f.busy).toBe(true);
     expect(box.dataset.flood).toBe('out');
-    expect(view.style.getPropertyValue('opacity')).toBe('0');
+    expect(view.style.getPropertyValue('mask-image')).toContain('radial-gradient');
     await play(100);
     expect(render).not.toHaveBeenCalled();
     await play(200);
     expect(render).toHaveBeenCalledOnce();
     await play(800);
     await done;
-    expect(view.style.getPropertyValue('opacity')).toBe('');
+    expect(view.style.getPropertyValue('mask-image')).toBe('');
+    expect(view.style.getPropertyValue('text-shadow')).toBe('');
     expect(box.dataset.flood).toBeUndefined();
     expect(f.busy).toBe(false);
     f.destroy();

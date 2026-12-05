@@ -1,22 +1,21 @@
 import type { GlyphFieldOptions } from '../field';
-import { handle, hash, house, kitNow, mountSurface, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
-import { snapshot } from './paint-dom';
+import { handle, hash, isDark, kitNow, mountSurface, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export interface FloodOptions extends KitOptions {
   /**
-   * The colour of the wave: `'ink'` (default) draws it in the component's ink, from your tokens; `'prism'` runs a spectrum round
-   * from the origin; or two to six CSS colours or tokens the wave runs through, origin first.
+   * The colour of the wave: `'prism'` (default) runs a spectrum across its crest, deeper on a light ground; `'ink'` draws it in the
+   * component's ink, from your tokens; or two to six CSS colours or tokens, faintest first.
    */
   palette?: 'ink' | 'prism' | string[];
-  /** Ms the press takes to light the origin before the wave leaves it. Default 90. */
+  /** Ms the pressed element holds a checker of characters before the wave leaves it. Default 90. */
   press?: number;
-  /** Ms the wave takes to fill the element from the origin. Default 240. */
+  /** Ms the wave's crest takes to cross the element from the origin. Default 260. */
   fill?: number;
-  /** Ms the new state takes to resolve out of the characters. Default 320. */
+  /** Ms the new state takes to resolve out from the origin behind the crest. Default 360. */
   resolve?: number;
-  /** Ms the trace of characters left round the edge takes to drain. 0 for none. Default 900. */
+  /** Ms the dotted trace left round the edge takes to drain. 0 for none. Default 900. */
   trace?: number;
-  /** Red and blue split while the new state resolves, 0 to 1. Default 0.5. */
+  /** Red and blue split on the new state while it resolves, 0 to 1. Default 0.5. */
   split?: number;
   /** Where the wave starts: an element (the button pressed) or a point in the element's CSS pixels. Default: bottom centre. */
   origin?: HTMLElement | { x: number; y: number } | null;
@@ -24,103 +23,144 @@ export interface FloodOptions extends KitOptions {
 
 export interface FloodHandle extends KitHandle<FloodOptions> {
   /**
-   * The state change: the element's view lights up from `origin` in characters, `render` swaps its content while it is covered,
-   * and the new state resolves out of the characters, leaving a trace round the edge that drains. Resolves once the HTML is crisp
-   * (the trace may still be draining). Swaps queue.
+   * The state change: a crest of characters runs out from `origin` and wipes the element's content, `render` swaps the content
+   * once it is all covered, and the new state resolves out from the origin behind the crest with a red and blue split, leaving a
+   * dotted trace round the edge that drains. Resolves once the HTML is whole again (the trace may still be draining). Swaps queue.
    */
   swap(render: () => void | Promise<void>, origin?: FloodOptions['origin']): Promise<void>;
   readonly busy: boolean;
 }
 
-const DEFAULTS = { palette: 'ink' as FloodOptions['palette'], press: 90, fill: 240, resolve: 320, trace: 900, split: 0.5 };
+const DEFAULTS = { palette: 'prism' as FloodOptions['palette'], press: 90, fill: 260, resolve: 360, trace: 900, split: 0.5 };
 const SCALE = 2;
-/** Cells of the wave in source pixels: about one field cell each, so the front steps a character at a time. */
+/** Cells of the wave in source pixels: about one field cell each, so the crest steps a character at a time. */
 const CW = 10, CH = 16;
-const HAND = 110, HAND_CSS = 'cubic-bezier(.16, 1, .3, 1)';
+/** The crest's depth, as a fraction of the distance from the origin to the farthest corner. */
+const BAND = 0.44;
+/** Where the crest's leading edge has passed every corner: the content is all wiped, so it can change. */
+const EDGE = 1.06;
+/** The soft edge of the content's mask, in CSS pixels. */
+const SOFT = 18;
 const k01 = (k: number) => Math.min(1, Math.max(0, k));
 const inOut = (k: number) => 0.5 - 0.5 * Math.cos(Math.PI * k01(k));
 const outCubic = (k: number) => 1 - (1 - k01(k)) ** 3;
+const outQuad = (k: number) => 1 - (1 - k01(k)) ** 2;
 /** Resolves on the first animation frame where `ready` holds. */
 const until = (ready: () => boolean) => new Promise<void>(resolve => { const check = () => (ready() ? resolve() : requestAnimationFrame(check)); check(); });
 const signal = () => { let fire = () => {}; const p = new Promise<void>(resolve => { fire = resolve; }); return [p, fire] as const; };
 
-/** Faintest first: violet in the wake, through magenta and orange, to a white-hot crest. Bright at every step, so dense
- * characters stay vivid on a dark ground and still read on a light one. */
-const PRISM = ['#5b2bd6', '#b23ad8', '#ec3d86', '#ff7038', '#ffc43d', '#fff3c4'];
+/** Faintest first: violet in the wake, through magenta and orange, to a gold leading edge. A light ground takes the deeper set. */
+const PRISM_DARK = ['#4b2bc9', '#9b35e0', '#e8398d', '#ff6a3d', '#ffb938', '#fff0b8'];
+const PRISM_LIGHT = ['#5a3fe0', '#9b2fd0', '#d8246f', '#e8501c', '#e08a00', '#b86a00'];
 
 interface Run {
-  at: { x: number; y: number }; start: number; hand: number; reach: number;
-  out: HTMLCanvasElement; next: HTMLCanvasElement | null; nextAt: number;
+  at: { x: number; y: number }; start: number; reach: number; seed: number;
+  /** The pressed element's box, in source pixels, for the checker; and how far the wave must reach to cover it. */
+  key: { x: number; y: number; w: number; h: number } | null; keyReach: number;
+  swapped: boolean; whole: boolean; nextAt: number;
   ring: { w: number; h: number; r: number };
-  handed: () => void; landing: () => void; done: () => void; stage: 0 | 1 | 2 | 3;
+  covered: () => void; landed: () => void; done: () => void;
 }
 
 /**
- * Asciify's state change for any card, button or panel: press, and the element floods with characters from where it was pressed,
- * its content changes under them, and the new state resolves out with a split of red and blue, leaving a trace of characters round
- * its edge that drains away. Drawn in the current look's characters and the component's ink (or a spectrum), on light and dark
- * grounds; under reduced motion the content swaps at once.
+ * Asciify's state change for any card, button or panel. The pressed control turns to a checker of characters; a crest of
+ * characters in a spectrum runs out from it and wipes the content; the content changes under it; the new state resolves out from
+ * the press behind the crest with a red and blue split; and a dotted trace round the edge drains away. Ahead of the crest and
+ * behind it the HTML stays crisp: only the crest is drawn. In the current look's characters, on light and dark grounds; under
+ * reduced motion the content swaps at once.
  */
 export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHandle {
   const state = { current: { ...DEFAULTS, ...options } };
   const view = { get current() { return { ...state.current, poster: undefined }; } };
-  const hidden = styleKeeper();
+  const masks = styleKeeper();
   let run: Run | null = null, queue: Promise<void> = Promise.resolve(), pending = 0, surface: Surface | null = null;
   let lastSplit = -1;
   const reduced = () => !!(state.current.reducedMotion ?? prefersReduced());
   const scale = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1 : SCALE;
   const ramp = () => {
     const p = state.current.palette;
-    if (p === 'prism') return PRISM;
+    if (p === 'prism') return isDark(element) ? PRISM_DARK : PRISM_LIGHT;
     if (!Array.isArray(p)) return [];
     return p.map(c => resolveColor(c, element)).filter((c): c is string => !!c).slice(0, 6);
   };
   const look = (): GlyphFieldOptions => ({
     mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 600,
-    cellSize: 8, cellAspect: 0.62, glyphScale: 0.95, contrast: 1.1, shade: 0.35, color: 'ink', ramp: ramp(),
+    cellSize: 8, cellAspect: 0.62, glyphScale: 0.95, contrast: 1.15, shade: 0.3, color: 'ink', ramp: ramp(),
     ...state.current.look,
   });
-  const finish = (r: Run) => { r.handed(); r.landing(); r.done(); };
+  const finish = (r: Run) => { r.covered(); r.landed(); r.done(); };
+  const content = () => ([...element.children] as HTMLElement[]).filter(el => el.dataset.asciiKit === undefined && el.dataset.asciiPoster === undefined);
 
-  /** The wave over a view: cells within the front lit, the view's own tone showing through and fading as the light takes it. */
-  function wash(pen: CanvasRenderingContext2D, r: Run, art: HTMLCanvasElement | null, front: number, light: number, show: number, phase: number, recede: boolean) {
+  /**
+   * The HTML follows the crest through a mask on each child: before the swap it is wiped from the origin out to the crest's
+   * leading edge; after it, the new state shows from the origin out to `show`. Radii are in CSS pixels; null clears the masks.
+   */
+  function mask(r: Run, hide: number | null, show: number | null) {
+    if (hide === null && show === null) { masks.restore(); return; }
+    const host = element.getBoundingClientRect(), s = host.width / (element.offsetWidth || host.width || 1) || 1;
+    const ox = r.at.x / scale, oy = r.at.y / scale;
+    for (const child of content()) {
+      const b = child.getBoundingClientRect(), x = ox - (b.left - host.left) / s, y = oy - (b.top - host.top) / s;
+      const image = show === null
+        ? `radial-gradient(circle at ${x}px ${y}px, transparent ${Math.max(0, hide! - SOFT)}px, #000 ${hide}px)`
+        : `radial-gradient(circle at ${x}px ${y}px, #000 ${Math.max(0, show - SOFT)}px, transparent ${show}px)`;
+      masks.set(child, '-webkit-mask-image', image);
+      masks.set(child, 'mask-image', image);
+    }
+  }
+
+  /** A crest from `back` to `front` (fractions of the reach): brightest at its leading edge, thinning to a dim wake behind it. */
+  function crest(pen: CanvasRenderingContext2D, r: Run, back: number, front: number, light: number, wake: number, phase: number) {
     const w = r.ring.w * scale, h = r.ring.h * scale, cols = Math.ceil(w / CW), rows = Math.ceil(h / CH);
-    if (light > 0) pen.globalCompositeOperation = 'lighter';
+    const depth = Math.max(1e-3, front - back);
     for (let row = 0; row < rows; row++) {
       for (let col = 0; col < cols; col++) {
         const x = col * CW, y = row * CH, cx = x + CW / 2, cy = y + CH / 2;
-        const at = (Math.hypot(cx - r.at.x, cy - r.at.y) / r.reach) * 0.82 + hash(x, y) * 0.18;
-        // Leaving, the light grows outward to `front`; resolving, it drains back from the origin, so the new state appears where
-        // the press was first and the far corners hold the light longest.
-        const gap = recede ? at - front : front - at;
-        if (gap <= 0) continue;
-        // A wave, not a fill: the crest burns brightest, and the light behind it falls away the further the front has gone.
-        const crest = Math.max(0, 1 - gap / 0.08);
-        // Behind the crest the light thins to a low glow, so the view's own lines still read through it at the peak.
-        const wake = 0.1 + 0.9 * Math.exp(-gap * 5.5);
-        const grain = 0.3 + hash(y + Math.floor(phase * 40), x) * 0.4;
-        const tone = (grain * wake + crest * 0.75) * light;
-        if (tone < 0.04) continue;
+        const at = Math.hypot(cx - r.at.x, cy - r.at.y) / r.reach + (hash(col + r.seed, row) - 0.5) * 0.05;
+        if (at > front) continue;
+        let tone: number;
+        if (at >= back) {
+          // Across the crest the tone climbs to its leading edge, so the spectrum runs violet at the back to gold at the front.
+          const u = (at - back) / depth;
+          tone = (0.16 + 0.84 * u * u) * light;
+          // A ragged leading edge: the last cells flicker, so the front reads as a wave, not a ring.
+          if (u > 0.9 && hash(col, row + Math.floor(phase * 60)) > 0.7) tone *= 0.55;
+        } else {
+          // Behind the crest a sparse dither of the faintest characters, fading out toward the origin.
+          const fall = Math.max(0, 1 - (back - at) / 0.7);
+          tone = (0.1 + 0.32 * fall * fall) * (hash(col * 3 + r.seed, row * 7) > 0.35 ? 1 : 0.45) * wake;
+        }
+        if (tone < 0.03) continue;
         const v = Math.round(Math.min(1, tone) * 255);
         pen.fillStyle = `rgb(${v} ${v} ${v})`;
         pen.fillRect(x, y, CW, CH);
       }
     }
-    pen.globalCompositeOperation = 'source-over';
-    // The view on top, its lines brighter than the glow, so the card keeps its shape all the way through.
-    if (art && show > 0) { pen.globalCompositeOperation = 'lighter'; pen.globalAlpha = show; pen.drawImage(art, 0, 0); pen.globalAlpha = 1; pen.globalCompositeOperation = 'source-over'; }
   }
 
-  /** The trace: characters round the element's rounded edge, draining from the origin's side last. */
+  /** The pressed control as a checker of characters at full tone, the reference's pressed state. */
+  function checker(pen: CanvasRenderingContext2D, r: Run, k: number) {
+    const key = r.key;
+    if (!key || k <= 0) return;
+    const v = Math.round(255 * k01(k));
+    pen.fillStyle = `rgb(${v} ${v} ${v})`;
+    for (let y = Math.floor(key.y / CH) * CH; y < key.y + key.h; y += CH) {
+      for (let x = Math.floor(key.x / CW) * CW; x < key.x + key.w; x += CW) {
+        if (((x / CW) + (y / CH)) % 2 === 0) pen.fillRect(x, y, CW, CH);
+      }
+    }
+  }
+
+  /** The trace: a dotted line of characters round the element's rounded edge, a spectrum along it, draining away from the origin. */
   function trace(pen: CanvasRenderingContext2D, r: Run, k: number, phase: number) {
     if (k >= 1) return;
     const { w, h, r: rad } = r.ring, W = w * scale, H = h * scale, R = Math.min(rad * scale, W / 2, H / 2);
-    const perimeter = 2 * (W + H - 4 * R) + 2 * Math.PI * R, step = CW * 0.9, n = Math.ceil(perimeter / step);
+    const perimeter = 2 * (W + H - 4 * R) + 2 * Math.PI * R, step = CW, n = Math.ceil(perimeter / step);
+    const seg = [W - 2 * R, Math.PI * R / 2, H - 2 * R, Math.PI * R / 2, W - 2 * R, Math.PI * R / 2, H - 2 * R, Math.PI * R / 2];
+    const corners: [number, number, number][] = [[W - R, R, -Math.PI / 2], [W - R, H - R, 0], [R, H - R, Math.PI / 2], [R, R, Math.PI]];
+    const lines: [number, number, number, number][] = [[R, 0, 1, 0], [W, R, 0, 1], [W - R, H, -1, 0], [0, H - R, 0, -1]];
     const point = (s: number): [number, number] => {
-      const seg = [W - 2 * R, Math.PI * R / 2, H - 2 * R, Math.PI * R / 2, W - 2 * R, Math.PI * R / 2, H - 2 * R, Math.PI * R / 2];
       let d = s % perimeter;
-      const corners: [number, number, number][] = [[W - R, R, -Math.PI / 2], [W - R, H - R, 0], [R, H - R, Math.PI / 2], [R, R, Math.PI]];
-      const lines: [number, number, number, number][] = [[R, 0, 1, 0], [W, R, 0, 1], [W - R, H, -1, 0], [0, H - R, 0, -1]];
       for (let i = 0; i < 8; i++) {
         if (d <= seg[i]) {
           if (i % 2 === 0) { const [x, y, dx, dy] = lines[i / 2]; return [x + dx * d, y + dy * d]; }
@@ -131,27 +171,29 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
       }
       return [0, 0];
     };
-    pen.globalCompositeOperation = 'lighter';
     for (let i = 0; i < n; i++) {
+      // Every other cell, so it reads as a dotted line.
+      if (i % 2) continue;
       const [x, y] = point(i * step);
-      // Far from the origin the trace lasts longest, so it drains round the edge toward the far side.
       const far = Math.hypot(x - r.at.x, y - r.at.y) / r.reach;
-      const life = 0.35 + far * 0.65 + (hash(i, 7) - 0.5) * 0.3;
-      const left = life - k;
+      // The side nearest the press drains first; the far side holds the trace longest.
+      const left = 0.3 + far * 0.7 + (hash(i, 7) - 0.5) * 0.2 - k;
       if (left <= 0) continue;
-      const tone = Math.min(1, left * 2.2) * (0.55 + hash(i, phase * 13) * 0.45);
-      for (let ring = 0; ring < 2; ring++) {
-        const inset = ring * CW, fade = ring ? 0.45 : 1;
-        const px = Math.min(W - CW, Math.max(0, x - CW / 2 + (x < W / 2 ? inset : -inset) * (x < R || x > W - R ? 1 : 0)));
-        const py = Math.min(H - CH, Math.max(0, y - CH / 2 + (y < H / 2 ? inset : -inset) * (y < R || y > H - R ? 1 : 0)));
-        if (ring && hash(i, 3) > 0.55) continue;
-        const v = Math.round(Math.min(1, tone * fade) * 255);
-        pen.fillStyle = `rgb(${v} ${v} ${v})`;
-        pen.fillRect(Math.round(px / CW) * CW, Math.round(py / CH) * CH, CW, CH);
-      }
+      // The spectrum runs along the edge and drifts, so the trace shimmers as it drains.
+      const hue = 0.5 + 0.5 * Math.sin((i / n) * Math.PI * 4 + phase * 9);
+      const tone = Math.min(1, left * 2.5) * (0.4 + 0.6 * hue);
+      const v = Math.round(Math.min(1, tone) * 255);
+      pen.fillStyle = `rgb(${v} ${v} ${v})`;
+      pen.fillRect(Math.min(W - CW, Math.max(0, Math.round((x - CW / 2) / CW) * CW)), Math.min(H - CH, Math.max(0, Math.round((y - CH / 2) / CH) * CH)), CW, CH);
     }
-    pen.globalCompositeOperation = 'source-over';
   }
+
+  const splitText = (amount: number, opacity: number) => {
+    for (const child of content()) {
+      masks.set(child, 'text-shadow', amount > 0.05 ? `${-amount}px 0 rgb(255 40 90 / .75), ${amount}px 0 rgb(40 150 255 / .75)` : 'none');
+      masks.set(child, 'opacity', String(Math.round(opacity * 100) / 100));
+    }
+  };
 
   surface = mountSurface({
     host: element,
@@ -160,81 +202,70 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
     kit: view,
     reducedMotion: () => state.current.reducedMotion,
     resolution: scale,
-    onFail: () => { surface = null; const r = run; run = null; hidden.restore(); if (r) finish(r); },
+    onFail: () => { surface = null; const r = run; run = null; masks.restore(); if (r) finish(r); },
     paint: ({ pen, width, height, now }) => {
       const r = run;
       if (!r) return false;
       const { press, fill, resolve, trace: traceMs, split } = state.current;
-      const t = now - r.start, phase = t / 2400;
+      const t = now - r.start, phase = t / 2400, reachCss = r.reach / scale;
       pen.fillStyle = '#000'; pen.fillRect(0, 0, width, height);
-      if (!r.next) {
-        // Press, then the fill: the old view under the light, the light growing out from the origin. The characters fade up
-        // over the HTML as it fades out, so there is no cut.
+      if (!r.swapped) {
+        // The press: the control turns to a checker as the wave gathers over it; then the crest runs out to the far corner.
         const k = (t - press) / fill;
-        const front = t < press ? 0.08 * outCubic(t / press) : 0.08 + inOut(k) * 1.08;
-        const up = house(k01(t / r.hand));
-        wash(pen, r, r.out, front, (t < press ? 0.75 : 1) * up, (1 - inOut(k) * 0.45) * up, phase, false);
-        if (r.stage === 0 && t >= r.hand) { r.stage = 1; r.handed(); }
+        const front = t < press ? r.keyReach * outCubic(t / press) : r.keyReach + (EDGE - r.keyReach) * outQuad(k);
+        crest(pen, r, Math.max(0, front - BAND), front, 1, 1, phase);
+        checker(pen, r, t < press ? 1 : 1 - k01(k * 2.5));
+        mask(r, front * reachCss, null);
+        if (t >= press + fill) r.covered();
         return true;
       }
       const k = (now - r.nextAt) / resolve;
-      // The resolved state hands back to its HTML near the end of the resolve; the trace stays, drawn over the crisp HTML.
-      const tail = house(k01((now - r.nextAt - resolve * 0.78) / r.hand));
-      wash(pen, r, r.next, inOut(k) * 1.12, (1 - inOut(k) * 0.35) * (1 - tail), (0.25 + inOut(k) * 0.75) * (1 - tail), phase, true);
-      const kt = traceMs > 0 ? (now - r.nextAt - resolve * 0.45) / traceMs : 1;
+      // The crest runs on off the far edge, dimming; the new state shows behind it from the origin out, fading up as it splits.
+      const front = EDGE + inOut(k) * (BAND + 0.06), back = front - BAND;
+      crest(pen, r, back, front, 1 - inOut(k) * 0.6, 0, phase);
+      const kt = traceMs > 0 ? (now - r.nextAt - resolve * 0.35) / traceMs : 1;
       if (kt > 0) trace(pen, r, kt, phase);
       const s = Math.round(split * Math.sin(Math.PI * k01(k)) * 20) / 20;
       if (s !== lastSplit) { lastSplit = s; surface?.field.update({ post: { chroma: s } }); }
-      if (r.stage === 1 && k >= 0.78) { r.stage = 2; r.landing(); }
+      if (k < 1) { mask(r, null, back * reachCss); splitText(split * 3 * (1 - k01(k)), Math.min(1, k / 0.4)); }
+      else if (!r.whole) { r.whole = true; masks.restore(); r.landed(); }
       if (k >= 1 && kt >= 1) { run = null; r.done(); return false; }
       return true;
     },
   });
 
-  const content = () => ([...element.children] as HTMLElement[]).filter(el => el.dataset.asciiKit === undefined && el.dataset.asciiPoster === undefined);
   const originOf = (origin: FloodOptions['origin'], s: Surface) => {
-    if (origin && 'getBoundingClientRect' in origin) { const b = s.box(origin); return { x: (b.x + b.w / 2) * scale, y: (b.y + b.h / 2) * scale }; }
-    if (origin) return { x: origin.x * scale, y: origin.y * scale };
-    return { x: (element.offsetWidth / 2) * scale, y: element.offsetHeight * scale };
-  };
-  const picture = (s: Surface) => snapshot(element, s.box, element.offsetWidth, element.offsetHeight, scale, { skip: s.canvas });
-  const fade = (on: boolean, ms: number) => {
-    for (const el of content()) { hidden.set(el, 'transition', ms ? `opacity ${ms}ms ${HAND_CSS}` : 'none'); hidden.set(el, 'opacity', on ? '1' : '0'); }
+    if (origin && 'getBoundingClientRect' in origin) { const b = s.box(origin); return { at: { x: (b.x + b.w / 2) * scale, y: (b.y + b.h / 2) * scale }, key: { x: b.x * scale, y: b.y * scale, w: b.w * scale, h: b.h * scale } }; }
+    if (origin) return { at: { x: origin.x * scale, y: origin.y * scale }, key: null };
+    return { at: { x: (element.offsetWidth / 2) * scale, y: element.offsetHeight * scale }, key: null };
   };
 
   const once = async (render: () => void | Promise<void>, origin: FloodOptions['origin']) => {
     const s = surface;
     if (!s || reduced() || !s.live) { await render(); return; }
-    const { press, fill } = state.current, hand = Math.max(1, Math.min(HAND, (press + fill) / 2));
-    const [handed, handedFn] = signal(), [landing, landingFn] = signal(), [done, doneFn] = signal();
-    const at = originOf(origin ?? state.current.origin, s), w = element.offsetWidth, h = element.offsetHeight;
+    const [covered, coveredFn] = signal(), [landed, landedFn] = signal(), [done, doneFn] = signal();
+    const { at, key } = originOf(origin ?? state.current.origin, s), w = element.offsetWidth, h = element.offsetHeight;
     const reach = Math.max(...[[0, 0], [w * scale, 0], [0, h * scale], [w * scale, h * scale]].map(([x, y]) => Math.hypot(x - at.x, y - at.y))) || 1;
+    const keyReach = key ? Math.hypot(key.w, key.h) / 2 / reach + 0.02 : 0.06;
     const radius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
-    const r: Run = run = { at, start: kitNow(view), hand, reach, out: picture(s), next: null, nextAt: 0, ring: { w, h, r: radius },
-      handed: handedFn, landing: landingFn, done: doneFn, stage: 0 };
+    const r: Run = run = { at, start: kitNow(view), reach, seed: Math.floor(Math.random() * 1000), key, keyReach, swapped: false, whole: false, nextAt: 0,
+      ring: { w, h, r: radius }, covered: coveredFn, landed: landedFn, done: doneFn };
     element.dataset.flood = 'out';
-    fade(false, hand);
+    mask(r, 0, null);
     s.kick();
-    await handed;
-    // The view is covered once the fill is done: wait for it before swapping, so the change is never seen half made.
-    await until(() => kitNow(view) - r.start >= press + fill || run !== r);
+    await covered;
     if (run !== r) return;
-    try { await render(); } catch (error) { if (run === r) { run = null; hidden.restore(); } throw error; }
+    try { await render(); } catch (error) { if (run === r) { run = null; masks.restore(); } throw error; }
     if (!surface || run !== r) return;
     if (!s.canvas.isConnected || s.canvas.parentElement !== element) element.appendChild(s.canvas);
-    fade(false, 0);
+    mask(r, null, 0);
     element.dataset.flood = 'in';
-    r.next = picture(s);
     // The new state may be another size: the trace follows its edge.
     r.ring = { w: element.offsetWidth, h: element.offsetHeight, r: parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0 };
     r.nextAt = kitNow(view);
-    r.stage = 1;
+    r.swapped = true;
     s.kick();
-    await landing;
-    if (run === r) fade(true, hand);
-    const landed = kitNow(view);
-    await until(() => kitNow(view) - landed >= hand || run !== r);
-    hidden.restore();
+    await landed;
     delete element.dataset.flood;
     void done.then(() => { lastSplit = -1; surface?.field.update({ post: { chroma: 0 } }); });
   };
@@ -250,7 +281,7 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
   }, () => {
     const r = run;
     run = null;
-    hidden.restore();
+    masks.restore();
     delete element.dataset.flood;
     if (r) finish(r);
   });
