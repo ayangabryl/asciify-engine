@@ -16,15 +16,8 @@ import { imageToAsciiFrame } from './renderer';
  * console.log(text);
  * ```
  *
- * @example SSR (Node/JSDOM)
- * ```ts
- * const { createCanvas, loadImage } = require('@napi-rs/canvas');
- * const img = await loadImage('./photo.jpg');
- * const canvas = createCanvas(img.width, img.height);
- * const ctx = canvas.getContext('2d');
- * ctx.drawImage(img, 0, 0);
- * const text = asciiText(canvas as unknown as HTMLCanvasElement, { fontSize: 10 });
- * ```
+ * On a server, in a worker or at the edge, use `decodeImage` from `asciify-engine/decode` and `toAsciiGrid` with
+ * `gridToText` from `asciify-engine/headless` instead: they need no canvas, DOM or native module.
  */
 export function asciiText(
   source: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,

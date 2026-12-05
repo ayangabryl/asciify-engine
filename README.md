@@ -34,7 +34,7 @@
   </a>
 </p>
 
-Asciify is a framework-agnostic engine for ASCII on the web. Use it for interface components (loading buttons, toasts, tabs, AI states, charts, page transitions), for backgrounds behind your content, and for turning images, GIFs, video and text into characters. Components take their ink from your CSS tokens in light and dark, follow their element's size and radius, honour reduced motion and pause off screen.
+Asciify is the ASCII engine for the web and the terminal. Use it for interface components (loading buttons, toasts, tabs, AI states, charts, page transitions), for backgrounds behind your content, for turning images, GIFs, video, 3D models and text into characters in the browser, in Node and at the edge, and from the command line. Components take their ink from your CSS tokens in light and dark, follow their element's size and radius, honour reduced motion and pause off screen.
 
 ## Install
 

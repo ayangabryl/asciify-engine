@@ -6,7 +6,7 @@ on:
       - "v*.*.*"
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -43,6 +43,19 @@ jobs:
       - name: Build package
         run: npm run build
 
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          # The version's changelog entry, from its heading to the next release's.
+          awk -v v="$VERSION" '$0 ~ "^## "v"( |$)" {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > release-notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "The release for $GITHUB_REF_NAME already exists."
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$VERSION" --notes-file release-notes.md --verify-tag
+          fi
+
       - name: Check npm registry
         id: registry
         run: |
@@ -56,6 +69,12 @@ jobs:
 
       - name: Publish package
         if: steps.registry.outputs.published != 'true'
-        run: npm publish --provenance --access public
+        run: |
+          # Releases are published from a maintainer's machine when this repository has no npm token.
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::No NPM_TOKEN secret: publish asciify-engine@${GITHUB_REF_NAME#v} from a maintainer's machine."
+            exit 0
+          fi
+          npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
