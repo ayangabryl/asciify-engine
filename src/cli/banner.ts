@@ -26,10 +26,18 @@ const FONTS: Record<string, Font> = {
   'wavy': () => import('figlet/fonts/Wavy'),
   'ansi shadow': () => import('figlet/fonts/ANSI Shadow'),
   'colossal': () => import('figlet/fonts/Colossal'),
+  'banner3': () => import('figlet/fonts/Banner3'),
+  'isometric1': () => import('figlet/fonts/Isometric1'),
+  'ghost': () => import('figlet/fonts/Ghost'),
+  'graffiti': () => import('figlet/fonts/Graffiti'),
+  'larry 3d': () => import('figlet/fonts/Larry 3D'),
+  'ogre': () => import('figlet/fonts/Ogre'),
+  'bloody': () => import('figlet/fonts/Bloody'),
+  'cyberlarge': () => import('figlet/fonts/Cyberlarge'),
 };
 
 /** The fonts in the package, as figlet names them. */
-export const BANNER_FONTS = ['Standard', 'Slant', 'Small', 'Big', 'Banner', 'Block', 'Bubble', 'Digital', 'Doom', 'Lean', 'Mini', 'Script', 'Shadow', 'Speed', 'Star Wars', 'Stop', 'Straight', 'Thin', '3-D', 'Univers', 'Wavy', 'ANSI Shadow', 'Colossal'];
+export const BANNER_FONTS = ['Standard', 'Slant', 'Small', 'Big', 'Banner', 'Block', 'Bubble', 'Digital', 'Doom', 'Lean', 'Mini', 'Script', 'Shadow', 'Speed', 'Star Wars', 'Stop', 'Straight', 'Thin', '3-D', 'Univers', 'Wavy', 'ANSI Shadow', 'Colossal', 'Banner3', 'Isometric1', 'Ghost', 'Graffiti', 'Larry 3D', 'Ogre', 'Bloody', 'Cyberlarge'];
 
 interface Figlet {
   parseFont(name: string, data: string): unknown;

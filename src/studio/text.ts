@@ -23,6 +23,16 @@ const loaders = {
   ThreeD: font(() => import("figlet/fonts/3-D")),
   Univers: font(() => import("figlet/fonts/Univers")),
   Wavy: font(() => import("figlet/fonts/Wavy")),
+  AnsiShadow: font(() => import("figlet/fonts/ANSI Shadow")),
+  Colossal: font(() => import("figlet/fonts/Colossal")),
+  Banner3: font(() => import("figlet/fonts/Banner3")),
+  Isometric1: font(() => import("figlet/fonts/Isometric1")),
+  Ghost: font(() => import("figlet/fonts/Ghost")),
+  Graffiti: font(() => import("figlet/fonts/Graffiti")),
+  Larry3D: font(() => import("figlet/fonts/Larry 3D")),
+  Ogre: font(() => import("figlet/fonts/Ogre")),
+  Bloody: font(() => import("figlet/fonts/Bloody")),
+  Cyberlarge: font(() => import("figlet/fonts/Cyberlarge")),
 };
 export const STUDIO_TEXT_FONTS = Object.keys(
   loaders,
