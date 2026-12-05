@@ -69,7 +69,7 @@ interface Run {
  * characters in a spectrum runs out from it and wipes the content; the content changes under it; the new state resolves out from
  * the press behind the crest with a red and blue split; and a dotted trace round the edge drains away. Ahead of the crest and
  * behind it the HTML stays crisp: only the crest is drawn. In the current look's characters, on light and dark grounds; under
- * reduced motion the content swaps at once.
+ * reduced motion the content swaps at once. Experimental: its timings and the `prism` palette may be tuned in a minor release.
  */
 export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHandle {
   const state = { current: { ...DEFAULTS, ...options } };
