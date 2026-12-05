@@ -10,7 +10,7 @@ const RAMP = ' .:-=+*#%@';
 const SUPERSAMPLE = 2;
 
 /** Grey levels, 0–255, of the mark: `angle` turns the asterisk (degrees), `scale` grows it from nothing. */
-function markPixels(width: number, height: number, angle: number, scale: number): Uint8Array {
+function markPixels(width: number, height: number, angle: number, scale: number, hub: number): Uint8Array {
   const data = new Uint8Array(width * height);
   const arms = [0, 60, -60].map(d => ((d + angle) * Math.PI) / 180).map(a => [Math.cos(a), Math.sin(a)] as const);
   // The arms a unit wider than the logo's 11: at a cell a character the thinner cut breaks up.
@@ -32,6 +32,9 @@ function markPixels(width: number, height: number, angle: number, scale: number)
         cut = Math.min(cut, Math.hypot(Math.max(u, 0), Math.max(v, 0)) + Math.min(Math.max(u, v), 0));
       }
       if (cut <= 0) continue;
+      // Near the middle the tile between two arms narrows to less than a cell, which reads as stray characters: the cut
+      // takes it, so the asterisk has a clean centre at any size.
+      if (Math.hypot(dx, dy) < hub * scale) continue;
       // Lit from the cut: bright at its rim, falling to a quiet edge, with a little light from the top left.
       const rim = scale > 0.02 ? Math.exp(-cut / 7) : 0;
       const inset = Math.min(1, edge / 18), soft = inset * inset * (3 - 2 * inset);
@@ -46,7 +49,9 @@ function markPixels(width: number, height: number, angle: number, scale: number)
 /** The mark as rows of characters, `rows` high and twice as wide. */
 export function markLines(rows: number, angle = 0, scale = 1): readonly string[] {
   const columns = rows * 2, width = columns * 4, height = rows * 8;
-  const grid = toAsciiGrid({ data: markPixels(width, height, angle, scale), width, height, channels: 1 }, {
+  // Between two arms 60° apart the tile is (distance - 13) units wide; it is kept from where that is over a cell across.
+  const hub = 13 + (92 / (rows * 2)) * 1.2;
+  const grid = toAsciiGrid({ data: markPixels(width, height, angle, scale, hub), width, height, channels: 1 }, {
     columns, rows, mode: 'tone', charset: RAMP, cellAspect: 2, levels: 'none', dither: false,
   });
   return grid.lines;
@@ -65,18 +70,25 @@ function inkAt(stops: Rgb[], t: number): Rgb {
 const grey256 = ([r, g, b]: Rgb) => 232 + Math.max(0, Math.min(23, Math.round(((r + g + b) / 3 - 8) / 10)));
 
 /** A mark line in colour: each character in the neutral its density asks for. */
-function paintLine(line: string, depth: 'truecolor' | '256' | false, light: boolean): string {
+function paintLine(line: string, depth: 'truecolor' | '256' | false, light: boolean | null): string {
   if (!depth) return line.replace(/\s+$/, '');
   const stops = light ? LIGHT : DARK;
   let out = '', last = '';
   for (const ch of line.replace(/\s+$/, '')) {
     if (ch === ' ') { out += ch; continue; }
-    const ink = inkAt(stops, (RAMP.indexOf(ch) - 1) / (RAMP.length - 2));
-    const code = depth === 'truecolor' ? `\x1b[38;2;${ink[0]};${ink[1]};${ink[2]}m` : `\x1b[38;5;${grey256(ink)}m`;
+    const t = (RAMP.indexOf(ch) - 1) / (RAMP.length - 2);
+    let code: string;
+    // A ground of unknown colour: the terminal's own text colour, faint characters dim and dense ones bold, which reads
+    // on any ground.
+    if (light === null) code = t < 0.3 ? '\x1b[22;2m' : t >= 0.7 ? '\x1b[22;1m' : '\x1b[22m';
+    else {
+      const ink = inkAt(stops, t);
+      code = depth === 'truecolor' ? `\x1b[38;2;${ink[0]};${ink[1]};${ink[2]}m` : `\x1b[38;5;${grey256(ink)}m`;
+    }
     out += (code === last ? '' : code) + ch;
     last = code;
   }
-  return out + '\x1b[39m';
+  return out + (light === null ? '\x1b[22m' : '\x1b[39m');
 }
 
 export interface SplashOptions {
@@ -84,7 +96,8 @@ export interface SplashOptions {
   rows: number;
   style: Style;
   depth: 'truecolor' | '256' | false;
-  light: boolean;
+  /** The terminal's ground, or null when it did not say. */
+  light: boolean | null;
   /** Twist the mark open. */
   motion: boolean;
 }

@@ -423,6 +423,35 @@ sys.stderr.write('exit=%d' % os.WEXITSTATUS(status))
     assert.ok(r.stdout.includes('\x1b[?25l') && r.stdout.lastIndexOf('\x1b[?25h') > r.stdout.lastIndexOf('\x1b[?25l'), 'hides the cursor while the mark turns, then shows it');
     assert.ok((r.stdout.match(/\x1b\[\?2026h/g) ?? []).length >= 5, 'the mark turns in place');
   });
+  check("a module's reveal gives the cursor back on Ctrl+C", () => {
+    fs.writeFileSync(path.join(dir, 'slow.mjs'), `import { reveal } from './splash.mjs';\nawait reveal(process.stdout, { duration: 4000 });\nconsole.log('after');\n`);
+    const script = `
+import os, pty, sys, time, select
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(sys.argv[2])
+    os.execv(sys.argv[1], [sys.argv[1], 'slow.mjs'])
+out = b''
+start = time.time(); sent = False
+while time.time() - start < 8:
+    r, _, _ = select.select([fd], [], [], 0.05)
+    if r:
+        try:
+            data = os.read(fd, 65536)
+            if not data: break
+            out += data
+        except OSError: break
+    if not sent and time.time() - start > 0.8:
+        os.write(fd, b'\\x03'); sent = True
+_, status = os.waitpid(pid, 0)
+sys.stdout.buffer.write(out)
+sys.stderr.write('signal=%d' % (os.WTERMSIG(status) if os.WIFSIGNALED(status) else 0))
+`;
+    const r = spawnSync('python3', ['-c', script, process.execPath, dir], { encoding: 'latin1', timeout: 30000 });
+    assert.match(r.stderr, /signal=2/, r.stderr);
+    assert.ok(r.stdout.lastIndexOf('\x1b[?25h') > r.stdout.lastIndexOf('\x1b[?25l'), 'the cursor is shown again');
+    assert.ok(!r.stdout.includes('after'), 'stopped where it was');
+  });
 } else console.log('skip terminal view (no python3 pty)');
 
 fs.rmSync(dir, { recursive: true, force: true });

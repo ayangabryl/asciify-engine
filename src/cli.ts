@@ -366,7 +366,7 @@ async function skill() {
 async function welcome() {
   const style = styleFor(out), { columns, rows } = terminalSize();
   const ground = process.env.COLORFGBG ? (terminalIsLight() ? 'light' : 'dark') : await terminalBackground();
-  await splash(out, { columns, rows, style, depth: style.on ? terminalColors() : false, light: ground === 'light', motion: style.on });
+  await splash(out, { columns, rows, style, depth: style.on ? terminalColors() : false, light: ground && ground === 'light', motion: style.on });
 }
 
 async function main(argv: string[]) {

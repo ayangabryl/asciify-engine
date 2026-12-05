@@ -60,7 +60,7 @@ function draw(frame${t(': Frame')}, bits${t(': 24 | 8 | 0')}, hidden${t('?: (col
       const at = (row * art.columns + column) * 6, state = hidden ? hidden(column, row) : 0;
       column++;
       if (state === 1) ch = ' ';
-      else if (state === 2 && ch !== ' ') ch = '.:-=+*#%@'[Math.floor(Math.random() * 9)];
+      else if (state === 2 && ch !== ' ') ch = '.:-=+*#%@'.charAt(Math.floor(Math.random() * 9));
       const ground = bits && frame.ground && state !== 1 ? code(frame.ground, at, bits, 48) : '';
       // A bare space shows nothing, so it keeps whatever colour is open, unless that colour has a ground.
       if (ch === ' ' && !ground) {
@@ -79,7 +79,7 @@ function draw(frame${t(': Frame')}, bits${t(': 24 | 8 | 0')}, hidden${t('?: (col
 
 /** The art as text for \`stream\`, the first frame of an animation. */
 ${out}function splash(stream${t(': Stream')} = stdout())${t(': string')} {
-  return draw(art.frames[0], colorsOf(stream)) + '\\n';
+  return draw(art.frames[0]${t('!')}, colorsOf(stream)) + '\\n';
 }
 
 /** Writes the art, unless the terminal is narrower than it. Returns whether it did. */
@@ -99,31 +99,48 @@ ${out}async function reveal(stream${t(': Stream')} = stdout(), { duration = 600,
   const bits = colorsOf(stream), up = art.rows > 1 ? \`\\x1b[\${art.rows - 1}A\` : '';
   const show = (text${t(': string')}, first${t(': boolean')}) => stream.write(\`\${first ? '' : \`\\r\${up}\`}\\x1b[?2026h\${text.replace(/\\n/g, '\\x1b[K\\n')}\\x1b[K\\x1b[?2026l\`);
   const pause = (ms${t(': number')}) => new Promise(resolve => setTimeout(resolve, ms));
+  // The cursor comes back however this ends: done, an error, the process exiting, or Ctrl+C. On Ctrl+C the signal goes on
+  // as before when nothing else listens for it, and the drawing stops when something does.
+  let stopped = false;
   const restore = () => { stream.write('\\x1b[?25h'); };
+  const interrupt = () => {
+    stopped = true;
+    restore();
+    if (process.listenerCount('SIGINT') === 0) process.kill(process.pid, 'SIGINT');
+  };
   process.once('exit', restore);
+  process.once('SIGINT', interrupt);
   stream.write('\\x1b[?25l');
+  const first = art.frames[0]${t('!')};
   try {
     if (art.frames.length > 1) {
-      for (let loop = 0, first = true; loop < loops; loop++) for (const frame of art.frames) { show(draw(frame, bits), first); first = false; await pause(frame.delay || 80); }
+      let fresh = true;
+      for (let loop = 0; loop < loops && !stopped; loop++) for (const frame of art.frames) {
+        if (stopped) break;
+        show(draw(frame, bits), fresh);
+        fresh = false;
+        await pause(frame.delay || 80);
+      }
     } else {
       // Each cell appears when a sweep from the top left reaches it, a little early or late, and flickers just before.
-      const jitter = art.frames[0].lines.map(line => Array.from(line, () => Math.random() * 0.18));
+      const jitter = first.lines.map(line => Array.from(line, () => Math.random() * 0.18));
       const start = Date.now();
-      for (let first = true; ; first = false) {
+      for (let fresh = true; !stopped; fresh = false) {
         const p = Math.min(1, (Date.now() - start) / duration) * 1.35 - 0.15;
-        show(draw(art.frames[0], bits, (column, row) => {
-          const at = 0.75 * (column / art.columns) + 0.25 * (row / art.rows) + (jitter[row][column] ?? 0) - 0.09;
+        show(draw(first, bits, (column, row) => {
+          const at = 0.75 * (column / art.columns) + 0.25 * (row / art.rows) + (jitter[row]?.[column] ?? 0) - 0.09;
           return at > p + 0.12 ? 1 : at > p ? 2 : 0;
-        }), first);
+        }), fresh);
         if (p >= 1) break;
         await pause(16);
       }
-      show(draw(art.frames[0], bits), false);
+      show(draw(first, bits), false);
     }
   } finally {
     stream.write('\\n');
     restore();
     process.off('exit', restore);
+    process.off('SIGINT', interrupt);
   }
   return true;
 }
