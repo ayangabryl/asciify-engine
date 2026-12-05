@@ -2,6 +2,25 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## Unreleased
+
+### Added
+
+- **`asciify-engine` on its own in a terminal** draws the Asciify mark in characters, lit from its cut-out and twisting open the way the site's header mark does, then says what the command does and lists commands to start with. It fits the terminal: the mark above the text where there is height, beside it where there is only width, and the text alone in a small one. With standard output in a pipe or a file, nothing changes.
+- **A splash for your own CLI.** `-o splash.mjs` (or `.js`, `.cjs`, `.ts`, `-f module`) writes the art as a module with no dependencies. `print()` writes it in 24-bit or 256 colours, or as plain text in a pipe and under `NO_COLOR`, and leaves it out when the terminal is narrower than the art; `reveal()` sweeps a still in character by character, or plays an animation's frames, in place. 48 columns by default, with empty rows above and below trimmed.
+- **Ink ramps.** `--ink` with two or more colours (`--ink '#1d4d2b,#3ccf7e,#e8ffd9'`) colours each character by its tone, from the first colour for the faintest to the last for the densest, in every format that has colour; a banner runs the ramp across from left to right. One `--ink` now colours ANSI and modules too, not only SVG, HTML and pictures.
+- **`--relief`** lights flat art (a logo, an icon) from its own shape: bright beside its cut-outs, falling to a quiet tone at its outer edge. A flat logo was one character in one colour; with `--tone` its characters now follow the light, and a ramp colours them by it.
+- **Named character sets** for `-c`: `standard` (` .:-=+*#%@`), `detailed`, `letters`, `technical`, `minimal`, `asciify`, `blocks`, `braille`, `fish` and `kanji`.
+- **`--skill`** prints the agent skill from the installed package, its links made absolute so an agent can open the references from anywhere.
+- An unknown flag names the one it was probably meant to be: `Unknown option --brail. Did you mean --braille?`
+
+### Changed
+
+- `--help` is set in sections, in two columns wrapped to the terminal (80 columns in a pipe), and styled in a terminal. Its section titles are in capitals (`USAGE` was `Usage`).
+- In a terminal, messages are styled: notes dim, `Wrote` bold with the file's size, failures marked `Error`. In a pipe they read as before (`Wrote logo.svg (100×48).`, `asciify-engine: …`).
+- In a terminal that does not set `COLORFGBG`, the command asks the terminal for its background colour and, on a light one, draws dark characters as `--light` would. `--light` and `--dark` still decide.
+- Run on its own in a terminal, the command now exits 0 after the splash; it printed a usage line and exited 1.
+
 ## 4.35.0 (2026-12-06)
 
 ### Added

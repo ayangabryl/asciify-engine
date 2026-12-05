@@ -1,24 +1,50 @@
 import { existsSync, statSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MODEL_GAMMA, modelPixelSize } from './model/ascii';
 import { renderModel, type ModelRenderOptions } from './model/render';
 import type { AsciiModel } from './model/types';
 import type { AsciiGrid } from './headless/grid';
-import { CliError, HELP, formatOf, parseArgs, type CliFormat, type CliOptions } from './cli/args';
+import { CliError, formatOf, parseArgs, type CliFormat, type CliOptions } from './cli/args';
+import { helpText } from './cli/help';
+import { splash } from './cli/splash';
+import { styleFor } from './cli/style';
 import { openSource, videoFrames, type Picture, type Source } from './cli/media';
-import { formatGrids, pixelsPerCell, shapePicture, toGrid, trimRows, type GridSettings, type WriteSettings } from './cli/render';
+import { formatGrids, inkGrid, pixelsPerCell, shapePicture, toGrid, trimRows, type GridSettings, type Rgb, type WriteSettings } from './cli/render';
+import { gridsToModule, moduleKind } from './cli/module';
+import { relief } from './cli/relief';
+import { CHARACTER_SETS } from './studio/characters';
 import { encodeGif, encodePng, encodeVideo, rasterize, rgbOf } from './cli/raster';
-import { Player, terminalColors, terminalIsLight, terminalSize, wait } from './cli/terminal';
+import { Player, terminalBackground, terminalColors, terminalIsLight, terminalSize, wait } from './cli/terminal';
 import { BANNER_FONTS, figletBanner } from './cli/banner';
 
 /* asciify-engine on the command line: see `asciify-engine --help`. */
 
 const out = process.stdout, err = process.stderr;
+const say = styleFor(err);
+/** The terminal's own background where it reported it; otherwise COLORFGBG decides. */
+let terminalLight: boolean | null = null;
+
+/** A remark on standard error: quiet in a terminal, plain elsewhere. */
+function note(text: string) { err.write(`${say.dim(text)}\n`); }
+
+/** What was written, with its size on disk. */
+function wrote(file: string, details: string) {
+  const bytes = statSync(file).size;
+  const size = bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
+  err.write(say.on ? `${say.bold('Wrote')} ${file}  ${say.dim(`${details} · ${size}`)}\n` : `Wrote ${file} (${details}).\n`);
+}
 const isBlock = (mode: string) => mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant';
 
 const RASTER = new Set<CliFormat>(['png', 'gif', 'mp4', 'webm']);
+const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
+
+/** This run's command, quoted for a shell. */
+function commandLine() {
+  return ['asciify-engine', ...process.argv.slice(2).map(arg => (/^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`))].join(' ');
+}
 
 interface Plan {
   o: CliOptions;
@@ -33,22 +59,30 @@ interface Plan {
   depth: 'truecolor' | '256';
   light: boolean;
   cellAspect: number;
+  /** --ink with several colours, when colour is on. */
+  ramp: Rgb[] | null;
+  /** --ink for a writer with no ink of its own: ANSI where colour shows, and a module. */
+  ink: Rgb | null;
 }
 
 function plan(o: CliOptions, output: string | null, several = false): Plan {
-  if (output && !o.format && !formatOf(output)) throw new CliError(`Cannot tell what to write from ${basename(output)}: use .txt, .ans, .svg, .html, .json, .png, .gif, .mp4 or .webm, or --format.`);
+  if (output && !o.format && !formatOf(output)) throw new CliError(`Cannot tell what to write from ${basename(output)}: use .txt, .ans, .svg, .html, .json, .png, .gif, .mp4, .webm or .mjs, or --format.`);
   const tty = !!out.isTTY && !output;
   const format = o.format ?? (output ? formatOf(output)! : out.isTTY ? 'ansi' : 'text');
   const terminal = terminalColors();
   // --ink and --dark-ink ask for one colour: the picture's own are off unless --color says otherwise.
   const oneInk = !!(o.ink || o.darkInk);
-  const color = o.color ?? (oneInk ? false : format === 'svg' || format === 'html' || format === 'json' || RASTER.has(format) ? true : format === 'ansi' ? (output ? true : terminal !== false) : false);
+  const shows = format === 'ansi' ? (output ? true : terminal !== false) : format !== 'text';
+  const color = o.color ?? (oneInk ? false : shows);
+  const rgb = (hex: string) => rgbOf(hex) as unknown as Rgb;
+  const ramp = o.ramp && color ? o.ramp.map(rgb) : null;
+  const ink = o.ink && !color && o.color !== false && shows && (format === 'ansi' || format === 'module') ? rgb(o.ink) : null;
   const depth = o.colorDepth ?? (format === 'ansi' && terminal ? terminal : 'truecolor');
-  const light = o.light ?? (tty ? terminalIsLight() : false);
+  const light = o.light ?? (tty ? terminalLight ?? terminalIsLight() : false);
   const markup = format === 'svg' || format === 'html' || format === 'json';
   const cellAspect = o.cellAspect ?? (markup && !isBlock(o.mode) ? 1.93 : 2);
   // Playing in place is for a plain run in a terminal: a named format prints once and exits.
-  return { o, output, format, live: tty && !o.format && !o.still && !several, tty, color, depth, light, cellAspect };
+  return { o, output, format, live: tty && !o.format && !o.still && !several, tty, color, depth, light, cellAspect, ramp, ink };
 }
 
 /** The grid's size for a picture of `width` × `height`: as asked, or filling the terminal, or 80 / 100 columns. */
@@ -57,6 +91,8 @@ function gridSize(p: Plan, width: number, height: number, reserve = 0): { column
   if (o.width && o.height) return { columns: o.width, rows: o.height };
   if (o.width) return { columns: o.width, rows: Math.max(1, Math.round((o.width * aspect) / cellAspect)) };
   if (o.height) return { columns: Math.max(1, Math.round((o.height * cellAspect) / aspect)), rows: o.height };
+  // A splash for another command: narrow enough for any terminal.
+  if (p.format === 'module') return { columns: 48, rows: Math.max(1, Math.round((48 * aspect) / cellAspect)) };
   if (!p.tty) {
     const columns = p.format === 'text' || p.format === 'ansi' ? 80 : 100;
     return { columns, rows: Math.max(1, Math.round((columns * aspect) / cellAspect)) };
@@ -71,15 +107,20 @@ function gridSize(p: Plan, width: number, height: number, reserve = 0): { column
 function settings(p: Plan, columns: number, rows: number, extra: Partial<GridSettings> = {}): GridSettings {
   const { o } = p;
   return {
-    columns, rows, mode: o.mode, cellAspect: p.cellAspect, charset: o.charset, color: p.color, light: p.light, dither: o.dither,
-    contrast: o.contrast, brightness: o.brightness, gamma: o.gamma, invert: o.invert, threshold: o.threshold, ...extra,
+    columns, rows, mode: o.mode, cellAspect: p.cellAspect, charset: charsetOf(o.charset), color: p.color, light: p.light, dither: o.dither,
+    contrast: o.contrast, brightness: o.brightness, gamma: o.gamma, invert: o.invert, threshold: o.threshold, ramp: p.ramp, ink: p.ink, ...extra,
   };
+}
+
+/** -c: the characters given, or a named set (standard, detailed, letters, blocks …). */
+function charsetOf(charset: string | null) {
+  return charset && Object.prototype.hasOwnProperty.call(CHARACTER_SETS, charset) ? CHARACTER_SETS[charset as keyof typeof CHARACTER_SETS].chars : charset;
 }
 
 function writeSettings(p: Plan, fps: number, loop: boolean): WriteSettings {
   const { o } = p;
   return {
-    colorDepth: p.depth, color: p.color, fps, loop,
+    colorDepth: p.depth, color: p.color, inked: !!p.ink, fps, loop,
     ...(o.fontSize ? { fontSize: o.fontSize } : {}), ...(o.title ? { title: o.title } : {}), ...(o.background && o.background !== 'transparent' ? { background: o.background } : {}),
     ...(o.ink ? { ink: o.ink } : {}), ...(o.darkInk ? { dark: { ink: o.darkInk } } : {}),
   };
@@ -92,6 +133,8 @@ function centred(text: string, columns: number) {
 }
 
 async function emit(p: Plan, grids: AsciiGrid[], delays: number[], fps: number, loop: boolean) {
+  // A module is a splash: the empty rows above and below are left out.
+  if (p.format === 'module') grids = trimRows(grids);
   const { o, output } = p, size = `${grids[0].columns}×${grids[0].rows}${grids.length > 1 ? `, ${grids.length} frames` : ''}`;
   if (output) await mkdir(dirname(output), { recursive: true });
   if (RASTER.has(p.format)) {
@@ -108,13 +151,15 @@ async function emit(p: Plan, grids: AsciiGrid[], delays: number[], fps: number, 
       else if (out.isTTY) throw new CliError(`A ${p.format.toUpperCase()} is not for the terminal: write it to a file with -o art.${p.format}, or pipe it.`);
       else out.write(bytes);
     }
-    if (output) err.write(`Wrote ${output} (${size}, ${pixels}).\n`);
+    if (output) wrote(output, `${size}, ${pixels}`);
     return;
   }
-  const text = formatGrids(grids, delays, p.format, writeSettings(p, fps, loop));
+  const text = p.format === 'module'
+    ? gridsToModule(grids, delays, moduleKind(output), { version: VERSION, command: commandLine() })
+    : formatGrids(grids, delays, p.format, writeSettings(p, fps, loop));
   if (output) {
     await writeFile(output, text);
-    err.write(`Wrote ${output} (${size}).\n`);
+    wrote(output, size);
   } else out.write(text);
 }
 
@@ -123,7 +168,7 @@ async function pictures(p: Plan, all: Picture[], loopCount: number) {
   const { o } = p;
   if (o.frame !== null && o.frame >= all.length) throw new CliError(`--frame ${o.frame}: there ${all.length === 1 ? 'is one frame' : `are ${all.length} frames`} (0 to ${all.length - 1}).`);
   const picked = o.frame !== null ? [all[o.frame]] : all;
-  const frames = picked.map(frame => shapePicture(frame, o.crop, o.flip));
+  const frames = picked.map(frame => shapePicture(frame, o.crop, o.flip)).map(frame => (o.relief ? relief(frame, p.light) : frame));
   const { columns, rows } = gridSize(p, frames[0].width, frames[0].height);
   const animated = frames.length > 1 && !o.still;
   if (!animated) { await emit(p, [toGrid(frames[0], settings(p, columns, rows))], [0], 12, true); return; }
@@ -131,7 +176,7 @@ async function pictures(p: Plan, all: Picture[], loopCount: number) {
   const steady = settings(p, columns, rows, { dither: o.dither ?? 'ordered' });
   if (!p.live) {
     if (!p.output && !o.frames && !RASTER.has(p.format)) {
-      err.write('An animation: writing its first frame. Use -o file.svg (or .gif, .json) for every frame, --frame N for another one, or --frames N.\n');
+      note('An animation: writing its first frame. Use -o file.svg (or .gif, .json) for every frame, --frame N for another one, or --frames N.');
       await emit(p, [toGrid(frames[0], settings(p, columns, rows))], [0], 12, true);
       return;
     }
@@ -221,8 +266,8 @@ async function model(p: Plan, model: AsciiModel, name: string) {
   // A model with no colours of its own draws in grey: colour output would only repeat the shading, at many times the size.
   const grey = (c: readonly number[]) => Math.abs(c[0] - c[1]) < 0.02 && Math.abs(c[1] - c[2]) < 0.02;
   const colourful = !!o.paint || !!model.colors || model.materials.some(m => !!m.texture?.image || !grey(m.color));
-  if (o.color === null && !colourful) p = { ...p, color: false };
-  if (o.crop || o.flip) err.write('--crop and --flip are for pictures and video; a model turns with --yaw and --pitch instead.\n');
+  if (o.color === null && !colourful && !p.ramp) p = { ...p, color: false };
+  if (o.crop || o.flip) note('--crop and --flip are for pictures and video; a model turns with --yaw and --pitch instead.');
   const view = (): ModelRenderOptions => ({
     width: 1, height: 1, yaw: o.yaw ?? 30, pitch: o.pitch ?? 20, zoom: o.zoom ?? 1, ...(o.fov !== null ? { fov: o.fov } : {}),
     ...(o.up ? { up: o.up } : {}), ...(o.shade ? { shading: o.shade } : {}), ...(o.paint ? { paint: o.paint } : {}),
@@ -238,7 +283,7 @@ async function model(p: Plan, model: AsciiModel, name: string) {
     const { columns, rows } = square();
     const spin = o.spin;
     if (!spin || o.still || (!p.output && !RASTER.has(p.format))) {
-      if (spin && !p.output && !o.still) err.write('A turning model needs a file to go to (-o turn.svg) or a terminal.\n');
+      if (spin && !p.output && !o.still) note('A turning model needs a file to go to (-o turn.svg) or a terminal.');
       await emit(p, trimRows([gridFor(columns, rows, view(), null)]), [0], 12, true);
       return;
     }
@@ -285,34 +330,59 @@ async function banner(p: Plan, text: string) {
   if (art === null) throw new CliError(`No figlet font called "${p.o.font}" comes with the engine. It has ${BANNER_FONTS.join(', ')}. For any other figlet font, install figlet beside it (npm i figlet).`);
   const lines = art.replace(/\s+$/, '').split('\n');
   const columns = Math.max(1, ...lines.map(line => line.length));
-  const grid: AsciiGrid = { columns, rows: lines.length, lines: lines.map(line => line.padEnd(columns, ' ')), colors: null, background: p.light ? 'light' : 'dark', cellAspect: p.cellAspect };
-  await emit({ ...p, color: false }, [grid], [0], 12, true);
+  let grid: AsciiGrid = { columns, rows: lines.length, lines: lines.map(line => line.padEnd(columns, ' ')), colors: null, background: p.light ? 'light' : 'dark', cellAspect: p.cellAspect };
+  // A banner has no picture to take colours from: a ramp runs across it, left to right.
+  if (p.ramp) grid = inkGrid(grid, p.ramp);
+  else if (p.ink) grid = inkGrid(grid, [p.ink]);
+  await emit({ ...p, color: !!p.ramp }, [grid], [0], 12, true);
 }
 
 /** Where one of several inputs goes: the pattern with {name} filled in, or a file in the folder named. */
 function outputFor(pattern: string, input: string, format: CliFormat): string {
   const name = input === '-' ? 'stdin' : basename(input).replace(/\.[^.]+$/, '') || 'art';
   if (pattern.includes('{name}')) return pattern.split('{name}').join(name);
-  if (pattern.endsWith('/') || (existsSync(pattern) && statSync(pattern).isDirectory())) return join(pattern, `${name}.${format === 'text' ? 'txt' : format === 'ansi' ? 'ans' : format}`);
+  if (pattern.endsWith('/') || (existsSync(pattern) && statSync(pattern).isDirectory())) return join(pattern, `${name}.${format === 'text' ? 'txt' : format === 'ansi' ? 'ans' : format === 'module' ? 'mjs' : format}`);
   throw new CliError(`With several inputs, -o needs {name} in it or a folder: -o 'ascii/{name}.svg' or -o ascii/.`);
 }
 
 async function one(o: CliOptions, input: string, output: string | null, several: boolean) {
   const p = plan(o, output, several);
-  if (isBlock(o.mode) && o.charset) err.write(`--charset is for shape and tone modes; ${o.mode} draws its own characters.\n`);
+  if (isBlock(o.mode) && o.charset) note(`--charset is for shape and tone modes; ${o.mode} draws its own characters.`);
   const source = await openSource(input, { webcam: o.webcam, maxFrames: Math.max(o.frames ?? 0, (o.frame ?? 0) + 1, 500) });
   if (source.kind === 'image') await pictures(p, source.frames, source.loop);
   else if (source.kind === 'video') await movie(p, source);
   else await model(p, source.model, source.name);
 }
 
+/** The agent skill that ships in the package, its links made absolute so an agent can open the references from anywhere. */
+async function skill() {
+  const folder = fileURLToPath(new URL('../skills/asciify-engine/', import.meta.url));
+  const text = await readFile(join(folder, 'SKILL.md'), 'utf8').catch(() => null);
+  if (text === null) throw new CliError(`The skill is not in this install (${folder}). Read it at https://asciify.org/skill.`);
+  return text.replace(/\]\((?!https?:|#|\/)([^)]+)\)/g, (_, link: string) => `](${join(folder, link)})`);
+}
+
+/** Run on its own in a terminal: the mark, and how to start. */
+async function welcome() {
+  const style = styleFor(out), { columns, rows } = terminalSize();
+  const ground = process.env.COLORFGBG ? (terminalIsLight() ? 'light' : 'dark') : await terminalBackground();
+  await splash(out, { columns, rows, style, depth: style.on ? terminalColors() : false, light: ground === 'light', motion: style.on });
+}
+
 async function main(argv: string[]) {
   const o = parseArgs(argv);
-  if (o.help) { out.write(HELP); return; }
-  if (o.version) { out.write(`${(createRequire(import.meta.url)('../package.json') as { version: string }).version}\n`); return; }
+  if (o.help) { out.write(helpText(out.isTTY ? Math.max(60, Math.min(terminalSize().columns, 100)) : 80, styleFor(out))); return; }
+  if (o.version) { out.write(`${VERSION}\n`); return; }
+  if (o.skill) { out.write(await skill()); return; }
   if (!o.inputs.length && !o.text && !o.webcam) {
     if (!process.stdin.isTTY) o.inputs.push('-');
+    else if (out.isTTY) { await welcome(); return; }
     else { err.write('Usage: asciify-engine <image, video, 3D model or URL> [options]. Try asciify-engine torus, or --help.\n'); process.exitCode = 1; return; }
+  }
+  // Art for this terminal follows its background, where the terminal says what it is.
+  if (out.isTTY && !o.output && o.light === null && o.text === null && !process.env.COLORFGBG) {
+    const ground = await terminalBackground();
+    if (ground) terminalLight = ground === 'light';
   }
   if (o.text !== null) { await banner(plan(o, o.output), o.text); return; }
   if (o.webcam || o.inputs.length === 1) { await one(o, o.inputs[0] ?? '-', o.output, false); return; }
@@ -323,7 +393,7 @@ async function main(argv: string[]) {
     const output = o.output ? outputFor(o.output, input, format) : null;
     if (!output) out.write(`${i ? '\n' : ''}==> ${input} <==\n`);
     try { await one({ ...o, input, format: o.format ?? (output ? null : format) }, input, output, true); }
-    catch (error) { failed++; err.write(`asciify-engine: ${input}: ${messageOf(error)}\n`); }
+    catch (error) { failed++; fail(`${input}: ${messageOf(error)}`); }
   }
   if (failed) process.exitCode = 1;
 }
@@ -335,9 +405,14 @@ function messageOf(error: unknown) {
   return (error as Error)?.message ?? String(error);
 }
 
+/** A failure on standard error: marked in a terminal, `asciify-engine: …` elsewhere, for scripts and logs. */
+function fail(message: string) {
+  err.write(say.on ? `${say.alert('Error')}  ${message}\n` : `asciify-engine: ${message}\n`);
+}
+
 main(process.argv.slice(2)).catch(error => {
   // A closed pipe (asciify-engine big.mp4 | head) is not an error.
   if ((error as NodeJS.ErrnoException)?.code === 'EPIPE') return;
-  err.write(`asciify-engine: ${messageOf(error)}\n`);
+  fail(messageOf(error));
   process.exitCode = 1;
 });

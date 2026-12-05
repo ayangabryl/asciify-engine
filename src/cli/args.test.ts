@@ -45,5 +45,22 @@ describe('command-line flags', () => {
     expect(formatOf('a.json')).toBe('json');
     expect(formatOf('a.txt')).toBe('text');
     expect(formatOf('a.jpg')).toBeNull();
+    expect(formatOf('splash.mjs')).toBe('module');
+    expect(formatOf('splash.cjs')).toBe('module');
+    expect(formatOf('splash.ts')).toBe('module');
+  });
+  it('reads one ink or a ramp, --relief and --skill', () => {
+    expect(parseArgs(['a.png', '--ink', 'ff8800'])).toMatchObject({ ink: '#ff8800', ramp: null });
+    expect(parseArgs(['a.png', '--ink', '#1d4d2b, #3ccf7e,e8ffd9'])).toMatchObject({ ink: null, ramp: ['#1d4d2b', '#3ccf7e', '#e8ffd9'] });
+    expect(() => parseArgs(['a.png', '--ink', '#1d4d2b,green'])).toThrow(/hex colour/);
+    expect(parseArgs(['a.png', '--relief']).relief).toBe(true);
+    expect(parseArgs(['--skill']).skill).toBe(true);
+  });
+  it('suggests the flag a typo was meant to be, and nothing for a short miss', () => {
+    expect(() => parseArgs(['a.png', '--brail'])).toThrow(/Did you mean --braille\?/);
+    expect(() => parseArgs(['a.png', '--bright'])).toThrow(/Did you mean --brightness\?/);
+    expect(() => parseArgs(['a.png', '--widht'])).toThrow(/Did you mean --width\?/);
+    expect(() => parseArgs(['a.png', '--x'])).not.toThrow(/Did you mean/);
+    expect(() => parseArgs(['a.png', '--x'])).toThrow(/Unknown option --x\./);
   });
 });

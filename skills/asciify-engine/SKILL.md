@@ -73,6 +73,7 @@ Most web requests are a feeling ("make the loading state feel alive", "a calm ba
 | Art styles, saved looks, masks, effects, PNG/MP4/GIF export | Advanced: `mountStudio` from `/studio` ([studio-workspace.md](references/studio-workspace.md)) |
 | Several media and text layers in one artwork | Advanced: `mountStudioProject` from `/studio` ([layered-projects.md](references/layered-projects.md)) |
 | A text banner or lettering | In a terminal, a reply or a README: `npx asciify-engine --text "Hi" --font Slant` ([cli.md](references/cli.md)); on a page: `asciifyText` / `renderTextToCanvas` |
+| A splash or banner for a command-line tool someone is building (its logo or name in characters when it starts) | `npx asciify-engine logo.png --relief --tone -c standard --ink '#hex,#hex' -o splash.mjs`, then `print()` or `reveal()` from the module; a name: `--text "name" --font "ANSI Shadow" --ink '#hex,#hex' -o splash.mjs` ([cli.md](references/cli.md#a-splash-for-your-own-cli-436)) |
 | Headline text visible through media art | Advanced: layered HTML ([layered-hero.md](references/layered-hero.md)) |
 
 ## The kit in one paragraph
