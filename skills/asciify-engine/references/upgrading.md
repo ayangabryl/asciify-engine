@@ -131,3 +131,10 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
 - **`-o splash.mjs`** (`.js`, `.cjs`, `.ts`, `-f module`) writes art as a module with no dependencies: `print()`, `reveal()`, `splash()`, `colorsOf()` and `art`. 48 columns by default. Experimental: `reveal()`'s timing may be tuned. See [cli.md](cli.md#a-splash-for-your-own-cli-436).
 - **`--ink`** takes two or more colours as a ramp, faint to dense (across, for a banner); one `--ink` now colours ANSI and modules too. **`--relief`** lights flat art from its shape. **`-c`** takes named sets (`standard`, `detailed`, `letters`, `technical`, `minimal`, `asciify`, `blocks`, `braille`, `fish`, `kanji`). **`--skill`** prints the skill.
 - **Changed:** `--help` section titles are in capitals (`USAGE`); in a terminal without `COLORFGBG`, the command asks the terminal for its background and draws for a light one as `--light` would. A script that matched `Usage` in the help should match `USAGE`, or pass `--light`/`--dark` to fix the ground.
+
+## 4.37: more fonts, frames with their size
+
+- **Fonts:** `--text` and the Studio's text tool gain Banner3, Isometric1, Ghost, Graffiti, Larry 3D, Ogre, Bloody and Cyberlarge (31 on the command line); the Studio also gains ANSI Shadow and Colossal.
+- **`decodeImage` frames** carry `width` and `height`: `toAsciiGrid(image.frames[0])`. Code that builds `{ data, width, height }` itself keeps working.
+- **Looks changed:** `ocean`'s opening composition (and its reduced-motion still) differ a little; its warm-up takes a third of the work. To keep the 4.36 opening, pin `4.36.0`.
+

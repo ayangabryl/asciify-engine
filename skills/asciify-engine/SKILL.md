@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.36.0"
+  tested-engine: "4.37.0"
   updated: "2026-11-06"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.36.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **4.37.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -234,7 +234,9 @@ Legacy `CHARSETS`, `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESE
 
 ## Version notes
 
-What each release added, from 4.2 to 4.36, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+What each release added, from 4.2 to 4.37, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+
+4.37 adds eight FIGlet fonts (31 in all), gives every decoded frame its `width` and `height` so `toAsciiGrid(image.frames[0])` works, and opens the ocean with a third of the work.
 
 4.36 gives the `asciify-engine` command a splash when it runs on its own in a terminal, a help set in columns, and `--skill`; `-o splash.mjs` writes art as a module with no dependencies for another command line to `print()` or `reveal()` when it starts; `--ink` takes a ramp of colours, `--relief` lights flat logos from their own shape, and `-c` takes named sets such as `standard` ([cli.md](references/cli.md#a-splash-for-your-own-cli-436)).
 

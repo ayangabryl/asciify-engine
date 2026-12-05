@@ -2,7 +2,7 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
-## Unreleased
+## 4.37.0 (2026-12-06)
 
 ### Added
 
