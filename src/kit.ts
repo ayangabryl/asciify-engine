@@ -46,6 +46,8 @@ export { blockChart } from './kit/block-chart';
 export type { BlockChartOptions, BlockChartHandle } from './kit/block-chart';
 export { pageDissolve } from './kit/page-dissolve';
 export { flood } from './kit/flood';
+export { dotMatrix, pixelIcon, DOT_MATRIX_CHARACTERS } from './kit/dot-matrix';
+export type { DotMatrixOptions, PixelIconName } from './kit/dot-matrix';
 export { cursorTrail } from './kit/cursor-trail';
 export type { CursorTrailOptions, CursorTrailHandle, CursorTrailStyle } from './kit/cursor-trail';
 export { globe } from './kit/globe';

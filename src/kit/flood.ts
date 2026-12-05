@@ -33,8 +33,8 @@ export interface FloodHandle extends KitHandle<FloodOptions> {
 
 const DEFAULTS = { palette: 'prism' as FloodOptions['palette'], press: 90, fill: 260, resolve: 360, trace: 900, split: 0.5 };
 const SCALE = 2;
-/** Cells of the wave in source pixels: about one field cell each, so the crest steps a character at a time. */
-const CW = 10, CH = 16;
+/** Cells of the wave in CSS pixels: one field cell each (8px at a 0.62 aspect), so the crest steps a character at a time. */
+const CELL_W = 5, CELL_H = 8;
 /** The crest's depth, as a fraction of the distance from the origin to the farthest corner. */
 const BAND = 0.44;
 /** Where the crest's leading edge has passed every corner: the content is all wiped, so it can change. */
@@ -55,6 +55,8 @@ const PRISM_LIGHT = ['#5a3fe0', '#9b2fd0', '#d8246f', '#e8501c', '#e08a00', '#b8
 
 interface Run {
   at: { x: number; y: number }; start: number; reach: number; seed: number;
+  /** The wake behind the crest: full on a dark ground, thinner on a light one, where dense colour reads as a stain. */
+  wake: number;
   /** The pressed element's box, in source pixels, for the checker; and how far the wave must reach to cover it. */
   key: { x: number; y: number; w: number; h: number } | null; keyReach: number;
   swapped: boolean; whole: boolean; nextAt: number;
@@ -77,6 +79,8 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
   let lastSplit = -1;
   const reduced = () => !!(state.current.reducedMotion ?? prefersReduced());
   const scale = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 1 : SCALE;
+  // In source pixels, so a touch screen's 1x source keeps the cells the size of the field's characters.
+  const CW = CELL_W * scale, CH = CELL_H * scale;
   const ramp = () => {
     const p = state.current.palette;
     if (p === 'prism') return isDark(element) ? PRISM_DARK : PRISM_LIGHT;
@@ -213,7 +217,7 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
         // The press: the control turns to a checker as the wave gathers over it; then the crest runs out to the far corner.
         const k = (t - press) / fill;
         const front = t < press ? r.keyReach * outCubic(t / press) : r.keyReach + (EDGE - r.keyReach) * outQuad(k);
-        crest(pen, r, Math.max(0, front - BAND), front, 1, 1, phase);
+        crest(pen, r, Math.max(0, front - BAND), front, 1, r.wake, phase);
         checker(pen, r, t < press ? 1 : 1 - k01(k * 2.5));
         mask(r, front * reachCss, null);
         if (t >= press + fill) r.covered();
@@ -248,7 +252,7 @@ export function flood(element: HTMLElement, options: FloodOptions = {}): FloodHa
     const reach = Math.max(...[[0, 0], [w * scale, 0], [0, h * scale], [w * scale, h * scale]].map(([x, y]) => Math.hypot(x - at.x, y - at.y))) || 1;
     const keyReach = key ? Math.hypot(key.w, key.h) / 2 / reach + 0.02 : 0.06;
     const radius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
-    const r: Run = run = { at, start: kitNow(view), reach, seed: Math.floor(Math.random() * 1000), key, keyReach, swapped: false, whole: false, nextAt: 0,
+    const r: Run = run = { at, start: kitNow(view), reach, wake: isDark(element) ? 1 : 0.4, seed: Math.floor(Math.random() * 1000), key, keyReach, swapped: false, whole: false, nextAt: 0,
       ring: { w, h, r: radius }, covered: coveredFn, landed: landedFn, done: doneFn };
     element.dataset.flood = 'out';
     mask(r, 0, null);
