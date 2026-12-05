@@ -615,8 +615,9 @@ export function ocean(element: HTMLElement, options: OceanOptions = {}): OceanHa
       spawn(world, c.kind, (c.count ?? base) * Math.max(0, o().density), c.size ?? 1);
     }
     // A moment of swimming before the first frame, so the still composition and the opening frame are already natural.
+    // In steps three times as long as a frame's: the same moment for a third of the work, in the frame the field mounts.
     const warm = { speed: 1, depth: clamp(o().depth), interactive: false };
-    for (let t = 0; t < WARM; t += STEP) stepWorld(world, STEP, warm);
+    for (let t = 0; t < WARM; t += STEP * 3) stepWorld(world, STEP * 3, warm);
     built = true;
   };
   const retable = () => {
