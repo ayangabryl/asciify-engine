@@ -6,6 +6,9 @@ export type ImageFormat = 'png' | 'jpeg' | 'gif' | 'bmp' | 'pnm' | 'qoi';
 export interface DecodedFrame {
   /** width × height × 4 bytes, row by row. */
   data: Uint8Array;
+  /** The frame's size, the image's: so a frame is pixels in itself, `toAsciiGrid(image.frames[0])`. 4.37. */
+  width: number;
+  height: number;
   /** How long the frame shows, in milliseconds. 0 for a still. */
   delay: number;
 }
@@ -66,5 +69,5 @@ export const playDelay = (ms: number): number => (ms <= 10 ? 100 : ms);
 
 /** A one-frame image. @internal */
 export function still(format: ImageFormat, width: number, height: number, data: Uint8Array): DecodedImage {
-  return { format, width, height, frames: [{ data, delay: 0 }], loop: 1 };
+  return { format, width, height, frames: [{ data, width, height, delay: 0 }], loop: 1 };
 }

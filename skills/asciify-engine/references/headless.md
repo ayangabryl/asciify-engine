@@ -62,7 +62,7 @@ process.stdout.write(gridToAnsi(toBlockGrid(frame, { columns: process.stdout.col
 
 - **Anywhere, no dependencies** (Node, Deno, Bun, workers, Cloudflare Workers and other edge runtimes): `decodeImage(bytes)`
   from `asciify-engine/decode` reads PNG and APNG, JPEG (baseline and progressive, EXIF orientation applied), GIF (every frame),
-  BMP, PNM and QOI. `const image = decodeImage(bytes); toAsciiGrid({ data: image.frames[0].data, width: image.width, height: image.height })`.
+  BMP, PNM and QOI. `const image = decodeImage(bytes); toAsciiGrid(image.frames[0])` (from 4.37 each frame carries its `width` and `height`; before it, pass `{ data: image.frames[0].data, width: image.width, height: image.height }`).
   Animated files give every frame, composited, with its `delay` in ms and the `loop` count.
 - **Node with sharp**, for WebP, AVIF, HEIC and TIFF: `const { data, info } = await sharp('photo.jpg').ensureAlpha().raw().toBuffer({ resolveWithObject: true });`
   then `toAsciiGrid({ data, width: info.width, height: info.height }, …)`.

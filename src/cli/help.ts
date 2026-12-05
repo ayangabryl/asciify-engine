@@ -86,7 +86,7 @@ const SECTIONS: Section[] = [
     title: 'Banners',
     rows: [
       ['--text <text>', 'The text as a banner.'],
-      ['--font <name>', 'Standard (default), Slant, Big, Doom, Small, 3-D, Colossal and 16 more.'],
+      ['--font <name>', 'Standard (default), Slant, ANSI Shadow, Big, Doom, Graffiti, Isometric1, Colossal and 23 more.'],
     ],
   },
   {

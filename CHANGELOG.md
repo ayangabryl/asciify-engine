@@ -2,6 +2,22 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.37.0 (2026-12-06)
+
+### Added
+
+- **Eight more FIGlet fonts** for `--text` and the Studio's text tool: Banner3, Isometric1, Ghost, Graffiti, Larry 3D, Ogre, Bloody and Cyberlarge. The command line has 31; the Studio gains ANSI Shadow and Colossal too. Each loads only when chosen.
+- **Decoded frames carry their size.** Every frame `decodeImage` returns has `width` and `height`, so a frame is pixels in itself: `toAsciiGrid(image.frames[0])`.
+
+### Looks changed
+
+- `ocean`: the moment of swimming before the first frame runs in steps three frames long, a third of the work in the frame the field mounts (about 35 ms on a phone before). The opening composition, and the still frame under reduced motion, differ a little.
+
+### Changed
+
+- The release workflow creates the GitHub release from the changelog, and warns rather than fails when the repository has no npm token.
+- The README and the package describe the engine as the ASCII engine for the web and the terminal.
+
 ## 4.36.0 (2026-12-06)
 
 ### Added

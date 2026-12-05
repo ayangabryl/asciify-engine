@@ -126,7 +126,7 @@ export function decodeGif(bytes: Uint8Array, options?: DecodeOptions): DecodedIm
       for (let y = y0; y < y1; y++) saved.set(c32.subarray(y * width + x0, y * width + x1), (y - y0) * (x1 - x0));
     }
     if (table) draw(c32, width, height, indices, count, fx, fy, fw, fh, (packed & 0x40) !== 0, table, transparent);
-    frames.push({ data: (canvas as Uint8Array).slice(), delay: playDelay(delay) });
+    frames.push({ data: (canvas as Uint8Array).slice(), width, height, delay: playDelay(delay) });
     lx0 = x0; ly0 = y0; lx1 = x1; ly1 = y1; ldispose = dispose;
     delay = 0; dispose = 0; transparent = -1;
   }

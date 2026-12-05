@@ -182,7 +182,7 @@ function animate(h: Header, list: Frame[], limit: number): DecodedFrame[] | null
     saved = lastDispose === 2 ? copyRect(canvas, width, f) : null;
     if (f.blend === 1) blendOver(canvas, width, f, px);
     else fillRect(canvas, width, f, px);
-    out.push({ data: canvas.slice(), delay: f.delay });
+    out.push({ data: canvas.slice(), width, height, delay: f.delay });
     last = f;
   }
   return out.length ? out : null;

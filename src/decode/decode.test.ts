@@ -404,3 +404,16 @@ describe('robustness: mutated files never hang and only throw Errors that name t
     });
   }
 });
+
+describe('decoded frames carry their size', () => {
+  it('so a frame is pixels in itself', async () => {
+    const { decodeImage } = await import('./index');
+    const { toAsciiGrid } = await import('../headless');
+    // A 3 by 2 binary PPM: six pixels.
+    const ppm = new Uint8Array([...new TextEncoder().encode('P6\n3 2\n255\n'), ...Array.from({ length: 18 }, (_, i) => (i * 37) % 256)]);
+    const image = decodeImage(ppm);
+    expect(image.frames[0]).toMatchObject({ width: 3, height: 2 });
+    expect(toAsciiGrid(image.frames[0], { columns: 3 }).columns).toBe(3);
+  });
+});
+
