@@ -118,3 +118,9 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
 - **One family:** `texture: 'ramp' | 'letters'` on every background, a click now sends a ring through the scene presets by default (`tap: false` turns it off), and `defineBackground({ simulation })` for an interactive preset of your own.
 - **New in the set:** `cursor: 'gravity' | 'ripple' | 'scatter'`, and `defineHover` for a hover of your own. To build something the built-ins lack, follow [make-your-own.md](make-your-own.md).
 - **Kit components:** `timing: { speed, ease }` and `draw(frame, draw)` on every component retime and redraw its own animation ([make-your-own.md](make-your-own.md#4b-kit-components-their-own-animation-retimed-and-redrawn)).
+
+## 4.35: flood and the dot grid
+
+- **`flood(element)`** on `/kit`: `swap(render, origin)` for a confirmed state change (book, pay, publish) drawn as a crest of characters from the control pressed. Experimental. See [kit.md](kit.md#flood-435).
+- **`dotMatrix(text)`** and **`pixelIcon(name)`**: figures and marks on a dot grid as SVG in `currentColor`, with no GPU.
+- **Looks changed:** `skeleton` clips its characters to each block's real shape; `tabs` shows its row of characters only while the pill glides; `swipeDeck` shows the photographs at rest and draws them in characters once a card is taken. To keep the 4.34 looks, pin `4.34.1`.

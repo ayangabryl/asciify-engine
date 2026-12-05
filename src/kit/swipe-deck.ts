@@ -133,6 +133,8 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     onFail: () => { surface = null; styles.restore(); hideRest(); },
     onTheme: () => { cut = new Map(); },
     paint: ({ pen, w: fw, now, dark, box }) => {
+      // At rest the photographs themselves show, crisp; the characters come in once the card is taken.
+      if (resting()) return false;
       const r = box(deck), W = r.w, H = r.h, cx = r.x + W / 2, cy = r.y + H / 2, p = clamp(promote.x);
       const place = (k: number, scale: number, oy: number, alpha: number, thin = 0) => {
         const c = card(k, W, H, !dark);
@@ -169,6 +171,22 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     },
   });
 
+  /** Nothing in hand, nothing flying, nothing settling: the deck shows its HTML cards. */
+  function resting() { return !held && !fly && Math.abs(dx.x) < 0.5 && Math.abs(dy.x) < 0.5 && promote.x < 0.01; }
+  /** At rest the top card and the two under it are the HTML cards, stacked the way the field draws them; in motion they hide behind the field. */
+  function photos() {
+    if (!surface) return;
+    const still = resting(), all = cards(), stack = [at(i), at(i + 1), at(i + 2)];
+    all.forEach(card => {
+      const k = stack.indexOf(card), on = still && k >= 0 && (state.current.loop || i + k < all.length);
+      styles.set(card, 'transition', 'opacity 180ms cubic-bezier(.16, 1, .3, 1)');
+      // The cards under it peek out dimmed and grey, the way the field draws them, so a bright photo never shows as a band.
+      styles.set(card, 'opacity', on ? '1' : '0');
+      styles.set(card, 'filter', on && k > 0 ? `grayscale(1) brightness(${[1, 0.42, 0.26][k]})` : '');
+      styles.set(card, 'transform', on && k > 0 ? `translateY(${k * 12}px) scale(${[1, 0.93, 0.86][k]})` : '');
+      styles.set(card, 'z-index', on ? String(3 - k) : '0');
+    });
+  }
   /** Only the top card is in the page's flow and the accessibility tree; with the field, it is drawn rather than shown. */
   function hideRest() {
     // While a card streams away the deck has already moved on: the next card is the one in the flow.
@@ -177,6 +195,7 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
       // With the field every card stays rendered (a lazy image in a hidden card never loads) but invisible, and only the top one is read.
       if (surface) { styles.set(card, 'opacity', '0'); if (card !== el) card.setAttribute('aria-hidden', 'true'); else card.removeAttribute('aria-hidden'); } else card.hidden = card !== el;
     });
+    photos();
     deck.setAttribute('aria-label', el ? `${el.getAttribute('aria-label') || el.querySelector('img')?.alt || el.textContent?.trim() || 'Card'}. Left arrow to pass, right arrow to keep.` : 'No more cards');
   }
   const apply = () => {
@@ -184,6 +203,7 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     // Without the field the HTML card itself follows the drag.
     const el = at(i);
     if (!surface && el) styles.set(el, 'transform', `translate(${dx.x}px, ${dy.x}px) rotate(${clamp(dx.x / width(), -1.6, 1.6) * 0.22}rad)`);
+    photos();
   };
   const tick = (now: number) => {
     raf = 0;

@@ -2,6 +2,23 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.35.0 (2026-12-06)
+
+### Added
+
+- **`flood(element)`** on `/kit`: a state change for a card, panel or button. `swap(render, origin)` turns the pressed control to a checker of characters, runs a crest of characters out from it that wipes the content, calls `render` once everything is covered, and resolves the new state behind the crest with a brief red and blue split, leaving a dotted trace round the edge that drains. The HTML stays crisp ahead of and behind the crest (it is masked, not redrawn); swaps queue, and `busy` is true while one runs. `palette` is `'prism'` (a spectrum, the default), `'ink'` (your text colour) or two to six colours; `press`, `fill`, `resolve`, `trace` and `split` time it. Under reduced motion, or without WebGL2, `render` runs at once. Meant for a confirmed change (book, pay, publish), not for tabs or likes. Experimental.
+- **`dotMatrix(text)`** and **`pixelIcon(name)`** on `/kit`: figures and marks on a dot grid as crisp SVG in `currentColor`, with no GPU. Digits, `$ % + - / . , : ·`, a space and A B C K M on a 5 by 7 grid; marks `seal` (13 dots across with its check left unlit), `plus`, `check`, `x`, `alert`, `up`, `spark` and `dot`. `pitch`, `dot`, `shape`, `ghost` and `label` set them. `DOT_MATRIX_CHARACTERS` lists the characters.
+
+### Looks changed
+
+- `skeleton`: the characters are clipped to each block's real shape (its CSS radius, a true circle for an avatar, a pill per line of text), with a faint fill of the ink under them, so corners no longer step on the character grid. The `skeleton` baseline is unchanged.
+- `tabs`: the row of characters along the pill shows only while it glides and condenses away as it lands, so at rest the indicator is a clean pill. It used to settle into a tapered line.
+- `swipeDeck`: at rest the photographs themselves show, the top card crisp and the two under it dimmed and grey; they are drawn in characters once a card is taken, while it flings and while the next one rises.
+
+### Fixed
+
+- `tabs` no longer throws when a tab is chosen without WebGL2: the minifier had folded a guarded call into an unguarded one.
+
 
 ## 4.34.1 (2026-12-02)
 
