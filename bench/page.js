@@ -37,15 +37,15 @@ export function syntheticLines(width = 960) {
   for (const [x1, y1, x2, y2] of [[20, 20, 200, 380], [220, 380, 400, 20], [420, 200, 620, 200], [520, 20, 520, 380], [20, 200, 180, 240]]) { g.beginPath(); g.moveTo(x1 * s, y1 * s); g.lineTo(x2 * s, y2 * s); g.stroke(); }
   g.beginPath(); g.arc(320 * s, 200 * s, 90 * s, 0, Math.PI * 2); g.stroke();
   const grd = g.createLinearGradient(420 * s, 0, 620 * s, 0); grd.addColorStop(0, '#000'); grd.addColorStop(1, '#fff'); g.fillStyle = grd; g.fillRect(420 * s, 250 * s, 200 * s, 120 * s);
-  g.font = `bold ${64 * s}px sans-serif`; g.fillStyle = '#fff'; g.fillText('ASCII', 230 * s, 380 * s);
+  g.font = `bold ${64 * s}px "DejaVu Sans", sans-serif`; g.fillStyle = '#fff'; g.fillText('ASCII', 230 * s, 380 * s);
   return c;
 }
 export function syntheticText(width = 960) {
   const c = document.createElement('canvas'); c.width = width; c.height = Math.round(width * 0.5);
   const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'center';
-  g.font = `600 ${width * 0.16}px sans-serif`; g.fillText('Hello', width / 2, c.height * 0.36);
-  g.font = `400 ${width * 0.07}px sans-serif`; g.fillText('characters that belong', width / 2, c.height * 0.74);
+  g.font = `600 ${width * 0.16}px "DejaVu Sans", sans-serif`; g.fillText('Hello', width / 2, c.height * 0.36);
+  g.font = `400 ${width * 0.07}px "DejaVu Sans", sans-serif`; g.fillText('characters that belong', width / 2, c.height * 0.74);
   return c;
 }
 
@@ -450,5 +450,10 @@ export async function timeGpu(fn, runs = 7) {
 }
 
 export function cropped(picture, c) { const out = document.createElement('canvas'); out.width = c.w; out.height = c.h; out.getContext('2d').drawImage(picture, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h); return out; }
+
+// The fonts the scores are measured in, from the repository, so they are the same on every machine: DejaVu Sans Mono for the
+// drawn characters (the faces the engine's glyph tables were measured from) and DejaVu Sans for the synthetic pictures.
+await Promise.all([['DejaVu Sans Mono', 'DejaVuSansMono.ttf', '400'], ['DejaVu Sans', 'DejaVuSans.ttf', '400'], ['DejaVu Sans', 'DejaVuSans-Bold.ttf', '600 700']]
+  .map(async ([family, file, weight]) => { const face = new FontFace(family, `url(/fonts/${file})`, { weight }); await face.load(); document.fonts.add(face); }));
 
 Object.assign(window, { bench: { cropped, loadPicture, syntheticLines, syntheticText, gridRows, TEXT_RENDERERS, PIXEL_RENDERERS, drawText, score, panFrames, churn, timeIt, timeGpu, fontMetrics, CELL_ASPECT } });

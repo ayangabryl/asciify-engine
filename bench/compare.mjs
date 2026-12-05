@@ -25,6 +25,7 @@ const files = new Map(pictures.map(p => [p.url, p.file]));
 const server = http.createServer(async (req, res) => {
   if (req.url === '/page.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles[0].contents); return; }
   if (files.has(req.url)) { res.end(await fs.readFile(files.get(req.url))); return; }
+  if (req.url.startsWith('/fonts/')) { res.setHeader('Content-Type', 'font/ttf'); res.end(await fs.readFile(path.join(here, '../tests/visual/fonts', path.basename(req.url)))); return; }
   res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000"><script type="module" src="/page.js"></script>');
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
