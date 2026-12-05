@@ -85,7 +85,7 @@ pills.count(14); // only the changed digits roll
 Category: Components
 
 Prompt:
-“Make [our segmented tabs] Asciify tabs: a crisp pill glides to the active tab, its leading end first, with a row of characters along its foot that streaks toward the new tab and settles into a tapered line. The panel's figure rolls like an odometer and its text slides in from the direction of travel; arrow keys, Home and End switch tabs.”
+“Make [our segmented tabs] Asciify tabs: a crisp pill glides to the active tab, its leading end first, with a row of characters along its foot that streaks toward the new tab and condenses away as it lands, so at rest it is a clean pill. The panel's figure rolls like an odometer and its text slides in from the direction of travel; arrow keys, Home and End switch tabs.”
 
 ```ts
 import { odometer, tabs } from 'asciify-engine/kit';
@@ -186,11 +186,26 @@ const chart = blockChart(chartSlot, { values: series.overview, lazy: false }); /
 for (const tab of navTabs) tab.onclick = () => page.swap(() => { renderView(tab.dataset.page!); chart.set(series[tab.dataset.page!]); }, tab);
 ```
 
+## flood: Flood
+Category: Transitions
+
+Prompt:
+“When someone confirms [an action] in [our card], flood it with Asciify: the button they pressed turns to a checker of characters, a crest of characters in a spectrum runs out from it and wipes the card, the new state is put in while it is covered, and it resolves back out behind the crest with a brief red and blue split, leaving a dotted trace round the edge. Only for a confirmed change (book, pay, publish), never for tabs or likes; under reduced motion the state just changes.”
+
+```ts
+import { flood, dotMatrix, pixelIcon } from 'asciify-engine/kit';
+
+const card = flood(bookingCard); // the crest runs from whatever was pressed
+time.replaceChildren(dotMatrix('20:00', { pitch: 4.5 })); // figures on a dot grid, crisp SVG in currentColor
+bookButton.addEventListener('click', () => card.swap(() => { showBooked(); mark.replaceChildren(pixelIcon('plus', { pitch: 3 })); }, bookButton));
+changeButton.addEventListener('click', () => card.swap(showBooking, changeButton));
+```
+
 ## swipe-card: Swipe cards
 Category: Components
 
 Prompt:
-“Make a swipeable card stack for [our stays] with Asciify: each [photo] drawn in characters. A swiped card dissolves into characters along the swipe while the next resolves; Pass and Save buttons and arrow keys do the same.”
+“Make a swipeable card stack for [our stays] with Asciify: at rest the photos themselves, stacked; once a card is taken it turns to characters, and a swiped card dissolves into them along the swipe while the next one comes up. Pass and Save buttons and arrow keys do the same.”
 
 ```ts
 import { swipeDeck } from 'asciify-engine/kit';
@@ -232,7 +247,7 @@ clearButton.onclick = () => toasts.clear(); // each toast breaks back into drift
 Category: Components
 
 Prompt:
-“Make a skeleton loader for [our post card] with Asciify: the placeholder blocks are drawn in characters with a shimmer sweeping across, then each block resolves into its real content and the image develops into the photo.”
+“Make a skeleton loader for [our post card] with Asciify: the placeholder blocks are drawn in characters inside their real shapes (the photo's rounded corners, a round avatar, a pill per line of text), with a shimmer sweeping across, then each block resolves into its real content and the image develops into the photo.”
 
 ```ts
 import { skeleton } from 'asciify-engine/kit';

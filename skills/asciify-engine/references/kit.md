@@ -80,6 +80,38 @@ o.set(49530);
 
 Options: `value` (default: parsed from the element's text), `format` (default `toLocaleString()`), `duration` (ms the first column rolls, default 360), `stagger` (ms longer per column, default 60), `glyphs` (default `#%*+=-:`), `face` (`'text'`: crisp text at rest, characters only while a column rolls; `'glyph'`: the whole figure drawn in characters, at rest too; default `text`, and `update({ face })` switches it live). Methods: `set(n)`; getter `value`.
 
+## flood (4.35)
+
+The house state change for any card, button or panel. `swap(render, origin)` turns the pressed control to a checker of
+characters, runs a crest of characters out from it that wipes the content, calls `render` once everything is covered, and
+resolves the new state behind the crest with a red and blue split, leaving a dotted trace round the edge. The HTML stays crisp
+ahead of and behind the crest (it is masked, not redrawn). Under reduced motion, or without the GPU, `render` runs at once.
+
+```ts
+import { flood } from 'asciify-engine/kit';
+
+const card = flood(releaseCard, { palette: 'prism' }); // 'prism' (default), 'ink' (your token), or 2 to 6 colours
+await card.swap(() => showLive(), deployButton);       // origin: the control pressed, a point, or bottom centre
+```
+
+Options: `press` 90, `fill` 260, `resolve` 360, `trace` 900 (0 for none), `split` 0.5. With React, commit inside
+`flushSync` so the new state is in the DOM before the crest passes. Swaps queue; `busy` is true while one runs.
+
+## dotMatrix and pixelIcon (4.35)
+
+Figures and marks on a dot grid, as crisp SVG in `currentColor`: the status-display look that pairs with `flood`. No GPU.
+
+```ts
+import { dotMatrix, pixelIcon } from 'asciify-engine/kit';
+
+total.replaceChildren(dotMatrix('$48.00', { pitch: 4.5 }));   // 5x7 dots per character, 7 dots tall
+seal.replaceChildren(pixelIcon('seal', { pitch: 3.4 }));     // seal, plus, check, x, alert, up, spark, dot
+```
+
+Options: `pitch` (px between dots, default 4), `dot` (share of the pitch, 0.8), `shape` 'round' or 'square', `ghost`
+(faint unlit dots, 0 to 1), `label`. `dotMatrix` draws digits, `$ % + - / . , : ·`, a space and A B C K M. `seal` is 13 dots
+across with its check left unlit: set it in a status colour, never inside a filled tile. Keep icons at a pitch of 3 or more.
+
 ## buttonLoading
 
 The label cycles through characters while the request runs, then decodes into the result. The button never shrinks between states. Use a monospaced label font for the even letter grid.
@@ -106,7 +138,7 @@ Options: `colourByState` (default true), `ring` (close into a ring, or leave the
 
 ## skeleton
 
-Placeholder blocks drawn in characters with a shimmer; on `resolve()` text comes in behind a feathered edge and images develop in characters, then fade to the photo.
+Placeholder blocks drawn in characters with a shimmer, clipped to each block's real shape (its CSS radius, a true circle for an avatar, a pill per line of text, with a faint fill of the ink under the characters) so edges stay clean; on `resolve()` text comes in behind a feathered edge and images develop in characters, then fade to the photo.
 
 ```ts
 const s = skeleton(card); // blocks: [data-block="text" | "photo" | "avatar"]; images default to photo
@@ -139,7 +171,7 @@ The field uses square 12px cells sampled exactly, so a glyph never leaves a ghos
 
 ## tabs
 
-Segmented tabs with a gliding indicator. The pill is yours, so its outline stays crisp: style any element from `--tabs-x`, `--tabs-y`, `--tabs-w` and `--tabs-h`, which the kit sets on the tablist every frame (and once at rest without WebGL). The leading end goes first and the trailing end catches up, so it stretches and settles; a new choice mid-glide leaves from where it is. The field draws a row of characters along the pill's foot that glides with it (the grid moves with the indicator, so characters never step from cell to cell), runs dense toward the leading end in flight and settles into an even, tapered line. The kit wires clicks, arrow keys, Home and End, `aria-selected`, roving `tabindex` and the panels named by `aria-controls`.
+Segmented tabs with a gliding indicator. The pill is yours, so its outline stays crisp: style any element from `--tabs-x`, `--tabs-y`, `--tabs-w` and `--tabs-h`, which the kit sets on the tablist every frame (and once at rest without WebGL). The leading end goes first and the trailing end catches up, so it stretches and settles; a new choice mid-glide leaves from where it is. The field draws a row of characters along the pill's foot that glides with it (the grid moves with the indicator, so characters never step from cell to cell), runs dense toward the leading end in flight and condenses away as it lands, so at rest the pill is clean. The kit wires clicks, arrow keys, Home and End, `aria-selected`, roving `tabindex` and the panels named by `aria-controls`.
 
 ```html
 <div role="tablist" class="tabs">
@@ -429,7 +461,7 @@ Options: `origin` (an element or `{ x, y }`, default top centre), `dissolve` (ms
 
 ### swipeDeck
 
-A deck of photo cards drawn in characters: drag or press the arrow keys to fling the top card, which breaks into rows of characters along the swipe while the next card rises.
+A deck of photo cards: at rest the photos themselves show, stacked; once the top card is taken they are drawn in characters, so drag or press the arrow keys to fling it, which breaks into rows of characters along the swipe while the next card rises.
 
 ```ts
 const deck = swipeDeck(slot, { onSwipe: (dir, i) => (dir > 0 ? save(stays[i]) : pass(stays[i])) });
