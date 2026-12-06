@@ -1,0 +1,68 @@
+name: Benchmark on Linux
+
+# The comparison benchmark (bench/) on Linux, with the repository's fonts: every renderer on 20 photos the engine was never
+# tuned on, the command line against jp2a and chafa, and Firefox. Run by hand; the results are uploaded as an artifact and
+# printed in the job summary.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          (cd bench && npm ci)
+          npx playwright install --with-deps chromium firefox
+          sudo apt-get update
+          sudo apt-get install -y jp2a chafa webp
+
+      - name: Build
+        run: npm run build
+
+      - name: Firefox
+        run: npm run test:firefox
+
+      # The 20 unseen photos: every third of the site's look photos (asciify.org), as the December report used them.
+      - name: Photos
+        run: |
+          mkdir -p photos/webp photos/png
+          for name in astronaut cardinal convertible duck freckles highway knight listener movement palms pine profile rain river singer skater sprinter swimmer trumpeter waterfall; do
+            curl -fsSL -o "photos/webp/$name-v1.webp" "https://asciify.org/images/looks/sources/$name-v1.webp"
+            dwebp -quiet "photos/webp/$name-v1.webp" -o "photos/png/$name-v1.png"
+          done
+          ls photos/webp | wc -l
+
+      - name: Renderers
+        run: node bench/compare.mjs --images photos/webp --out bench-renderers.json | tee bench-renderers.log
+
+      - name: Command lines (jp2a, chafa)
+        run: |
+          jp2a --version | head -1; chafa --version | head -1
+          node bench/cli-compare.mjs --images photos/png --out bench-cli.json | tee bench-cli.log
+
+      - name: Summary
+        if: always()
+        run: node bench/summary.mjs bench-renderers.log bench-cli.log >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-linux
+          path: |
+            bench-renderers.json
+            bench-renderers.log
+            bench-cli.json
+            bench-cli.log
