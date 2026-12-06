@@ -167,3 +167,12 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
   `STUDIO_EXTRA_STYLES`; `KIT_STYLES` keeps its 24.
 - **Field `post`** takes `vignette`, `glitch`, `dust`, `tint`, `tintAmount` and `tintBlend`. Nothing changes until they are set.
 
+
+## 4.41: the 4.40 styles on a light ground, Unicode 17 widths
+
+- **Looks changed** for the 4.40 Studio styles: on a light ground (a dark ink) they no longer fade, and `comic` in one ink
+  and `topography` draw differently on either ground. Pin `4.40.0` to keep the old drawing.
+- **`textWidth`** and the diagram tools follow Unicode 17: a text-style symbol such as `🌡` without `U+FE0F` takes one column,
+  where 4.40 gave two. A layout that relied on the old count moves by a column on lines that have one.
+- An empty `charset` draws with the default characters; emoji charsets come out whole; `toBlockGrid`'s `dither: true`
+  diffuses.

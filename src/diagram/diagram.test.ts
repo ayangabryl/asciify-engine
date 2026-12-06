@@ -17,6 +17,16 @@ describe('textWidth', () => {
     expect(textWidth('✅ done')).toBe(7);
     expect(textWidth('ｱｲｳ')).toBe(3);
   });
+
+  it('follows Unicode 17: text-style symbols take one column, newer wide characters two', () => {
+    expect(textWidth('🌡')).toBe(1);
+    expect(textWidth('🌡️')).toBe(2);
+    expect(textWidth('🕹')).toBe(1);
+    expect(textWidth('䷀')).toBe(2);
+    expect(textWidth('𝌀')).toBe(2);
+    expect(textWidth('☰')).toBe(2);
+    expect(textWidth('𖿰')).toBe(2);
+  });
 });
 
 describe('box and table', () => {

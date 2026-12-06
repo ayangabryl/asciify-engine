@@ -113,6 +113,27 @@ try {
       out + `/style-${name}.png`,
       Buffer.from(url.split(",")[1], "base64"),
     );
+  // Dark ink on a light ground: every extra style must draw as much of the picture as light ink does on a dark one, in one
+  // ink and in the photo's colours.
+  const faint = await page.evaluate(() => {
+    const grounds = { dark: ["#0b0b0a", "#e6e3da"], light: ["#e6e3da", "#1d1d1b"] }, out = [];
+    // The spread of light across the frame: a style that fades into its ground loses it, whatever its marks look like.
+    const spread = (style, colorMode, [ground, ink]) => {
+      render(api.normalizeStudioSettings({ style, colorMode, ink, cellSize: 10, backdrop: { mode: "solid", color: ground, opacity: 1 } }));
+      const data = view.getContext("2d").getImageData(0, 0, view.width, view.height).data;
+      let sum = 0, sq = 0;
+      const n = data.length / 4;
+      for (let i = 0; i < data.length; i += 4) { const l = data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114; sum += l; sq += l * l; }
+      return Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2));
+    };
+    for (const style of api.STUDIO_EXTRA_STYLE_IDS)
+      for (const colorMode of ["accent", "source"]) {
+        const dark = spread(style, colorMode, grounds.dark), light = spread(style, colorMode, grounds.light);
+        if (dark < 5 || light < dark * 0.6) out.push(`${style} ${colorMode}: spread ${dark.toFixed(1)} on dark, ${light.toFixed(1)} on light`);
+      }
+    return out;
+  });
+  assert.deepEqual(faint, [], "Extra styles must read on a light ground");
   const effects = await page.evaluate(() => {
     const base = render(config),
       results = [];

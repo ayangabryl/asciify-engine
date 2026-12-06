@@ -156,13 +156,16 @@ export const tuneHeadless = (t: Partial<typeof DEFAULTS> = {}) => {
 };
 type GlyphTable = { coverage: Float32Array; mean: Float32Array; shape: Float32Array; weight: Float32Array };
 let table: GlyphTable | null = null;
-let measured = new WeakMap<AsciiGlyphs, GlyphTable>();
+let measured = new WeakMap<AsciiGlyphs, GlyphTable & { sum: number }>();
+// A checksum of a measurement's numbers: a table changed in place is rebuilt rather than served stale.
+const sumOf = (glyphs: AsciiGlyphs) => { let s = 0; for (let i = 0; i < glyphs.coverage.length; i++) s += glyphs.coverage[i] * (1 + (i % 7)); for (let i = 0; i < glyphs.ink.length; i++) s += glyphs.ink[i] * (i + 1); return s; };
 const usable = (glyphs: AsciiGlyphs | null | undefined): glyphs is AsciiGlyphs =>
   !!glyphs && glyphs.coverage?.length === GLYPH_CHARS.length * SUB && glyphs.ink?.length === GLYPH_CHARS.length;
 function glyphTable(glyphs?: AsciiGlyphs | null): GlyphTable {
   if (usable(glyphs)) {
     let own = measured.get(glyphs);
-    if (!own) measured.set(glyphs, (own = buildTable(Float32Array.from(glyphs.coverage, v => clamp01(v / 255)), Float32Array.from(glyphs.ink, v => clamp01(v)))));
+    const sum = sumOf(glyphs);
+    if (!own || own.sum !== sum) measured.set(glyphs, (own = { ...buildTable(Float32Array.from(glyphs.coverage, v => clamp01(v / 255)), Float32Array.from(glyphs.ink, v => clamp01(v))), sum }));
     return own;
   }
   if (table) return table;
@@ -391,7 +394,8 @@ function matchCells(m: MatchInput): { out: string[]; colors: Uint8Array | null }
   /** Index of the first character in the run of equal tones that ends at `i`. */
   const runStart = (i: number) => { while (i > 0 && sortedTone[i - 1] === sortedTone[i]) i--; return i; };
   for (let r = 0; r < rows; r++) {
-    const prevLine = previous ? previous[r] : null;
+    // By character, not UTF-16 unit, so a charset with emoji or other astral characters still lines up by column.
+    const prevLine = previous ? Array.from(previous[r]) : null;
     for (let c = 0; c < columns; c++) {
       const base = (r * columns + c) * stride;
       let want = 0, most = 0;
@@ -496,7 +500,7 @@ function edgeSharpened(cells: Float32Array, columns: number, rows: number, amoun
   return out;
 }
 
-/** The 2nd and 98th percentile tones (on a 256-step histogram), or the full range for a nearly flat picture. @internal */
+/** The 1st and 99th percentile tones (on a 256-step histogram), or the full range for a nearly flat picture. @internal */
 export function levelsOf(tones: Float32Array): [number, number] {
   let lo = 0, hi = 1;
   const hist = new Uint32Array(256);
@@ -512,7 +516,7 @@ export function levelsOf(tones: Float32Array): [number, number] {
 /** The glyphs a grid may use and their tones, as the CPU and GPU matchers both read them. @internal */
 export function prepareMatch(options: AsciiGridOptions, mode: 'shape' | 'tone') {
   const { mean } = glyphTable(options.glyphs);
-  const pool = (options.charset ?? GLYPH_CHARS).split('');
+  const pool = Array.from(options.charset || GLYPH_CHARS);
   const known = pool.filter(char => GLYPH_CHARS.includes(char));
   const glyphs = [...new Set(mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool)];
   const indices = glyphs.map(char => GLYPH_CHARS.indexOf(char));

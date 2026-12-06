@@ -78,3 +78,6 @@ cell at a time like the print styles and sharing hover, motion, masks, source sh
 The colour and glyph styles use the Studio's `charset`, so any character set works with them. They are the Studio's own:
 `KIT_STYLES` (the header look of kit fields) keeps the 24 the GPU field draws.
 
+They read the ground from `ink`: a dark ink (a light page) darkens marks with tone where a light ink brightens them, so the
+same settings work in both themes with only `ink` and `backdrop.color` swapped (4.41).
+
