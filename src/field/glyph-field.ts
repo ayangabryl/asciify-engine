@@ -4,7 +4,7 @@ import { createStableFluid, type FieldProgram, type StableFluid } from './field-
 import { createMipReader } from './field-readback';
 import { createFieldMeasure, forgetFieldMeasure, type FieldMeasure } from './field-measure';
 import {
-  ambientFactor, cancelFieldFrame, fieldContext, markShared, observeSize, observeView, requestFieldFrame, watchFonts, watchMotionPreference, watchPointer, watchVisibility,
+  ambientFactor, cancelFieldFrame, coveredByModal, fieldContext, markShared, observeSize, observeView, requestFieldFrame, watchDialogClose, watchFonts, watchMotionPreference, watchPointer, watchVisibility,
   type FieldClient, type PointerClient, type SharedAtlas,
 } from './field-gl';
 import { FrameScale, trackGlState } from './field-gl';
@@ -1169,7 +1169,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   // The first frame draws even off screen, so a field mounted ahead of the viewport is ready when it scrolls in.
   // The page's visibility as the visibility listener last saw it, not read from the document every frame.
   let pageHidden = typeof document !== 'undefined' && document.hidden;
-  const drawable = () => !destroyed && !lost && !failed && !empty && (visible || readyPending) && !pageHidden;
+  // Behind a full-screen modal a field keeps its last frame and stops; the dialog's close wakes it.
+  const drawable = () => !destroyed && !lost && !failed && !empty && ((visible && !coveredByModal(canvas)) || readyPending) && !pageHidden;
   function setEffects(next: readonly FieldEffect[]) {
     unsubscribeEffects.forEach(stop => stop());
     effects = next.slice(0, MAX_FIELD_EFFECTS);
@@ -1326,6 +1327,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   unwatch.push(watchVisibility(() => { pageHidden = document.hidden; if (!pageHidden) { dirty = true; wake(); } }));
   unwatch.push(watchMotionPreference(() => { reducedMotion = !!reducedQuery?.matches; dirty = true; wake(); }));
   unwatch.push(watchFonts(onFontsLoaded));
+  unwatch.push(watchDialogClose(() => { if (visible) { dirty = true; wake(); } }));
   syncScroll();
   unwatch.push(() => { clearRects = null; syncScroll(); });
 
@@ -1383,7 +1385,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   };
   type Loaded = { element: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap; owned: boolean; natural?: [number, number] };
   // Decoding and scaling run off the main thread; only the small result is uploaded.
-  const decodeBlob = async (blob: Blob): Promise<Loaded> => {
+  const decodeBlob = async (blob: Blob | HTMLImageElement): Promise<Loaded> => {
     const full = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
     const natural: [number, number] = [full.width, full.height];
     // Larger images are scaled down to what the cells can show; the field samples a mip level near one texel per cell.
@@ -1408,7 +1410,16 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   });
   const load = async (input: FieldSource): Promise<Loaded> => {
     if (typeof input !== 'string') {
-      if (input instanceof HTMLImageElement && !input.complete) return input.decode().then(() => ({ element: input, owned: false }));
+      if (input instanceof HTMLImageElement) {
+        // An <img> that has never been painted (hidden while the field draws it, below the fold) would be decoded on first
+        // use: in the upload, on the main thread, at full size. decode() does it off the thread; the bitmap is scaled to the cells.
+        if (!input.complete) await input.decode();
+        else await input.decode().catch(() => {});
+        if (typeof createImageBitmap === 'function' && input.naturalWidth) {
+          try { return await decodeBlob(input); } catch { /* An SVG or a format only an image element draws. */ }
+        }
+        return { element: input, owned: false };
+      }
       if (input instanceof HTMLVideoElement && input.readyState < 2) return new Promise((resolve, reject) => {
         input.addEventListener('loadeddata', () => resolve({ element: input, owned: false }), { once: true });
         input.addEventListener('error', () => reject(new Error('The glyph field could not load this video.')), { once: true });
@@ -1467,10 +1478,10 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     if (readyPending && token === sourceToken) { readyPending = false; resolveReady(); }
     report(error);
   };
-  // An already decoded source (a canvas a component paints each frame, a bitmap, a loaded image or video) is taken at once,
+  // An already decoded source (a canvas a component paints each frame, a bitmap, a loaded video) is taken at once,
   // so a redraw in the same task draws it.
   const decoded = (input: FieldSource) => typeof input !== 'string'
-    && !(input instanceof HTMLImageElement && !input.complete) && !(input instanceof HTMLVideoElement && input.readyState < 2);
+    && !(typeof HTMLImageElement !== 'undefined' && input instanceof HTMLImageElement) && !(input instanceof HTMLVideoElement && input.readyState < 2);
   const setSource = (input: FieldSource | null): Promise<void> => {
     const token = ++sourceToken;
     if (!input) {
@@ -1542,6 +1553,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     },
     redraw() {
       if (destroyed || lost || failed || !width) return;
+      if (!readyPending && coveredByModal(canvas)) { dirty = true; return; }
       try {
         // This frame is now on the canvas: the frame loop need not draw it again (a kit surface redraws each frame it paints).
         // Before the first frame, programs still compiling in parallel are not waited for: the loop draws as soon as they link.

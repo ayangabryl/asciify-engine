@@ -1,6 +1,8 @@
 import { defineFieldEffect, FIELD_HOVER_EFFECTS, isGlyphFieldSupported, type FieldEffect, type FieldEffectSpec, type FieldEffectParams, type FieldHoverEffectName, type GlyphField, type GlyphFieldOptions } from '../field';
 import { disposeKit, liveField, poster, setPosterSource, withCharset, kitCharset } from './core-live';
-import { ambientFactor, cancelFieldFrame, requestFieldFrame, watchMotionPreference, watchPointer, watchTheme, watchVisibility } from '../field/field-gl';
+import { ambientFactor, cancelFieldFrame, coveredByModal, requestFieldFrame, watchDialogClose, watchMotionPreference, watchPointer, watchTheme, watchVisibility } from '../field/field-gl';
+/** For the kit's own loops outside this module (CPU backgrounds): through here, so they share the field's copy. */
+export { coveredByModal, watchDialogClose };
 
 /** Whether the GPU field can draw here: WebGL2 on real hardware. Through the kit's one link to the field build. */
 export const fieldSupported = () => isGlyphFieldSupported();
@@ -426,6 +428,8 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     // A component animating by itself paints at most 60 times a second (30 on a low-end device or with Save-Data);
     // for a second after the pointer moves over it, every frame, so a drag or a press keeps the screen's full rate.
     if (now - paintedAt < ambientMs() * ambientFactor() && now - inputAt > 1000) { raf = true; requestFieldFrame(step); return; }
+    // Behind a full-screen modal the component keeps its last frame; the dialog's close starts it again.
+    if (coveredByModal(host)) return;
     paintedAt = now;
     const more = paintNow(now);
     if (more && !still() && visible && !(typeof document !== 'undefined' && document.hidden)) { raf = true; requestFieldFrame(step); }
@@ -445,6 +449,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
   }, { rootMargin: '64px' }) : null;
   view?.observe(host);
   const unwatchVisibility = watchVisibility(() => { if (!document.hidden) kick(); });
+  const unwatchClose = watchDialogClose(kick);
 
   let themeFrame = false;
   const rethemeNow = () => {
@@ -472,7 +477,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     raf = themeFrame = false;
     resize?.disconnect();
     view?.disconnect();
-    unwatchVisibility(); unwatchInput(); unwatchTheme(); unwatchMotion();
+    unwatchVisibility(); unwatchClose(); unwatchInput(); unwatchTheme(); unwatchMotion();
     live.destroy();
     styles.restore();
     art.width = art.height = 1;

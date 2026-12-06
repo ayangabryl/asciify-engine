@@ -1,5 +1,5 @@
 import type { BackgroundContext, BackgroundRun } from '../background';
-import { boxIn, isDark, prefersReduced, resolveColor, styleKeeper } from '../core';
+import { boxIn, coveredByModal, isDark, prefersReduced, resolveColor, styleKeeper, watchDialogClose } from '../core';
 
 /** What a canvas template is drawn with each frame. */
 export interface TemplateFrame {
@@ -91,7 +91,7 @@ export function mountCanvas(context: BackgroundContext, draw: TemplateDraw, warm
   };
   const tick = (now: number) => {
     raf = 0;
-    if (destroyed || paused || !visible || (typeof document !== 'undefined' && document.hidden)) { last = previous = 0; return; }
+    if (destroyed || paused || !visible || (typeof document !== 'undefined' && document.hidden) || coveredByModal(host)) { last = previous = 0; return; }
     const rest = still(), s = context.settings();
     // On high-refresh screens a heavy template draws every other frame, so scrolling keeps the full rate.
     const gap = previous ? now - previous : 17;
@@ -139,6 +139,7 @@ export function mountCanvas(context: BackgroundContext, draw: TemplateDraw, warm
   seen?.observe(host);
   const resume = () => { last = 0; kick(); };
   document.addEventListener('visibilitychange', resume);
+  const unwatchClose = watchDialogClose(resume);
   const motion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   motion?.addEventListener?.('change', resume);
   if (pointer.users++ === 0 && typeof addEventListener === 'function') addEventListener('pointermove', track, { passive: true });
@@ -187,7 +188,7 @@ export function mountCanvas(context: BackgroundContext, draw: TemplateDraw, warm
       sizer?.disconnect();
       seen?.disconnect();
       themes?.disconnect();
-      document.removeEventListener('visibilitychange', resume);
+      document.removeEventListener('visibilitychange', resume); unwatchClose();
       motion?.removeEventListener?.('change', resume);
       scheme?.removeEventListener?.('change', retheme);
       fonts?.removeEventListener?.('loadingdone', fontsReady);
