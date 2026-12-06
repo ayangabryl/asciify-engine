@@ -27,7 +27,7 @@ export const STUDIO_EXTRA_STYLES: readonly { value: StudioExtraStyle; label: str
   { value: 'thermal', label: 'Thermal', description: 'The characters coloured by heat, from deep violet to white-hot.' },
   { value: 'cyanotype', label: 'Cyanotype', description: 'The characters in Prussian blue, as a sun print develops them.' },
   { value: 'duotone', label: 'Duotone', description: 'The characters in two inks, deep indigo to coral.' },
-  { value: 'warhol', label: 'Warhol', description: 'The picture four times, each a screen print in its own pop colours.' },
+  { value: 'warhol', label: 'Pop art', description: 'The picture four times, each a screen print in its own pop colours.' },
   { value: 'lofi', label: 'Lo-fi', description: 'A sixteen-colour palette, jittering rows and soft scan lines.' },
   { value: 'comic', label: 'Comic', description: 'Flat colour in a few steps, halftone dots and inked outlines.' },
   { value: 'posterize', label: 'Posterize', description: 'Flat colour in a few levels, like a screen print.' },

@@ -16,6 +16,7 @@ Notable changes to `asciify-engine`, newest first. Releases are published to [np
 
 ### Changed
 
+- `STUDIO_EXTRA_STYLES` labels `warhol` Pop art, and describes `comic` for either ink; the style ids are unchanged.
 - `textWidth` and the diagram tools count columns by Unicode 17's East Asian Width, as Node 25 and current browsers segment: a symbol in text style (🌡 without its emoji selector) takes one column, and wide characters added since Unicode 15 (Tai Xuan Jing, Kana Extended-B, Tangut additions) take two.
 
 ### Fixed

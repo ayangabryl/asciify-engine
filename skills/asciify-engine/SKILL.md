@@ -240,7 +240,7 @@ Legacy `CHARSETS`, `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESE
 
 What each release added, from 4.2 to 4.41, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
 
-4.40 adds 21 Studio styles (topography, flow, truchet, schematic, sketch, neon, keycap, isometric, thermal, cyanotype, duotone, warhol, comic, pixel sort, anaglyph, glitch and more; [print-styles.md](references/print-styles.md#line-colour-and-screen-styles-440)) and four finishing passes on the GPU field: `post.vignette`, `glitch`, `dust` and a `tint` ([glyph-field.md](references/glyph-field.md)). 4.41 makes them read on a light ground and counts text widths by Unicode 17.
+4.40 adds 21 Studio styles (topography, flow, truchet, schematic, sketch, neon, keycap, isometric, thermal, cyanotype, duotone, pop art, comic, pixel sort, anaglyph, glitch and more; [print-styles.md](references/print-styles.md#line-colour-and-screen-styles-440)) and four finishing passes on the GPU field: `post.vignette`, `glitch`, `dust` and a `tint` ([glyph-field.md](references/glyph-field.md)). 4.41 makes them read on a light ground and counts text widths by Unicode 17.
 
 4.39 adds `asciify-engine/diagram`: boxes, tables and trees that line up with CJK and emoji in them, and `fixDiagram` (also `--fix` and the MCP tool `asciify_fix_diagram`), which lines up box-drawing diagrams whose edges wander. Run a diagram through it before showing it ([diagram.md](references/diagram.md)).
 
