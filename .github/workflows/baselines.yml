@@ -1,0 +1,32 @@
+name: Visual baselines
+
+# Writes screenshot baselines on Linux, the platform CI compares them on, for the visual cases named, and uploads them for
+# review. A deliberate visual change (a minor release): run this on the branch, check the images, commit them.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Visual case names, comma-separated (as in tests/visual-browser.mjs)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  baselines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Write baselines
+        run: node tests/visual-browser.mjs --update --only "${{ inputs.only }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-baselines
+          path: tests/visual/baselines/*.png
