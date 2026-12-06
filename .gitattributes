@@ -1,0 +1,3 @@
+python/tests/fixtures/*.json linguist-generated=true
+python/src/asciify_engine/diagram/_unicode.py linguist-generated=true
+python/src/asciify_engine/headless/glyph_table.py linguist-generated=true

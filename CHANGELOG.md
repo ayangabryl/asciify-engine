@@ -2,6 +2,30 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.41.0 (2026-12-06)
+
+### Looks changed
+
+- **The 21 Studio styles of 4.40 on a light ground**, in one ink and in the source's colours, where several faded into the paper:
+  - lines coloured from the source (`flow`, `truchet`, `schematic`, `sketch`, `lattice`, `mezzotint`, `glitch`, `topography`) darken with tone on a light ground, as they brighten on a dark one;
+  - `anaglyph` and `glitch` multiply their two inks instead of adding them, and `neon` draws its cores in the ink;
+  - `thermal`, `cyanotype` and `duotone` print opaque, `isometric` shades a dark ink in tints, and `lofi` picks darker colours.
+- `comic` in one ink steps its tone in four flat fills with Ben-Day dots in the lighter half, on either ground; it stepped each channel, which tinted a grey ink.
+- `topography` follows the softened tone, so contours stay apart at hard edges and keep one colour from cell to cell.
+- Opaque cells (`thermal`, `cyanotype`, `duotone`, `warhol`, `posterize`, `pixelsort`, `comic`, `lofi`, `anaglyph`) meet on whole pixels, without hairline seams between rows.
+
+### Changed
+
+- `STUDIO_EXTRA_STYLES` labels `warhol` Pop art, and describes `comic` for either ink; the style ids are unchanged.
+- `textWidth` and the diagram tools count columns by Unicode 17's East Asian Width, as Node 25 and current browsers segment: a symbol in text style (🌡 without its emoji selector) takes one column, and wide characters added since Unicode 15 (Tai Xuan Jing, Kana Extended-B, Tangut additions) take two.
+
+### Fixed
+
+- `toAsciiGrid` in `tone` mode draws with the default characters when `charset` is empty, where it wrote `undefined`.
+- A `charset` with emoji or other characters outside the BMP is read by character: each cell is a whole emoji, and with `previous` a cell keeps its character by column.
+- `toBlockGrid` diffuses for `dither: true`, as `toAsciiGrid` does, where it drew a plain threshold.
+- A `glyphs` measurement changed in place is measured again rather than served from the cache.
+
 ## 4.40.0 (2026-12-06)
 
 ### Added

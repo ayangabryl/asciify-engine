@@ -70,11 +70,14 @@ cell at a time like the print styles and sharing hover, motion, masks, source sh
 - **Lines that join across cells:** `topography` (contours of the tone, every fifth heavier), `flow` (strokes along the edges,
   drifting through flat areas), `truchet` (quarter-circle tiles turned to the picture), `schematic` (edges as a blueprint on a
   drafting grid), `sketch` (pencil outlines and hatching), `neon` (edges as glowing tubes), `neongrid`, `lattice`.
-- **Colour:** `thermal`, `cyanotype`, `duotone` (the Studio's characters over a palette-tinted ground), `warhol` (the picture
+- **Colour:** `thermal`, `cyanotype`, `duotone` (the Studio's characters over a palette-tinted ground), `warhol` (labelled Pop art: the picture
   four times in pop inks), `lofi` (sixteen colours, jittering rows).
 - **Screen:** `keycap` (each cell a key, its legend a character), `isometric` (columns as tall as the tone), `comic`,
   `posterize`, `mezzotint`, `pixelsort`, `anaglyph` (red and cyan by depth), `glitch`.
 
 The colour and glyph styles use the Studio's `charset`, so any character set works with them. They are the Studio's own:
 `KIT_STYLES` (the header look of kit fields) keeps the 24 the GPU field draws.
+
+They read the ground from `ink`: a dark ink (a light page) darkens marks with tone where a light ink brightens them, so the
+same settings work in both themes with only `ink` and `backdrop.color` swapped (4.41).
 

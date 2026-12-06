@@ -27,9 +27,9 @@ export const STUDIO_EXTRA_STYLES: readonly { value: StudioExtraStyle; label: str
   { value: 'thermal', label: 'Thermal', description: 'The characters coloured by heat, from deep violet to white-hot.' },
   { value: 'cyanotype', label: 'Cyanotype', description: 'The characters in Prussian blue, as a sun print develops them.' },
   { value: 'duotone', label: 'Duotone', description: 'The characters in two inks, deep indigo to coral.' },
-  { value: 'warhol', label: 'Warhol', description: 'The picture four times, each a screen print in its own pop colours.' },
+  { value: 'warhol', label: 'Pop art', description: 'The picture four times, each a screen print in its own pop colours.' },
   { value: 'lofi', label: 'Lo-fi', description: 'A sixteen-colour palette, jittering rows and soft scan lines.' },
-  { value: 'comic', label: 'Comic', description: 'Flat posterised colour, halftone dots in the shadows and inked outlines.' },
+  { value: 'comic', label: 'Comic', description: 'Flat colour in a few steps, halftone dots and inked outlines.' },
   { value: 'posterize', label: 'Posterize', description: 'Flat colour in a few levels, like a screen print.' },
   { value: 'mezzotint', label: 'Mezzotint', description: 'Tiny burrs scattered by the tone, as a rocked copper plate prints.' },
   { value: 'pixelsort', label: 'Pixel sort', description: 'Bright runs of each row sorted by their light into smooth streaks.' },
@@ -53,6 +53,8 @@ export interface ExtraFrame {
   ink: string;
   /** The Studio's characters, empty to dense. */
   chars: readonly string[];
+  /** Drawn on a light ground (dark ink): inks that add up as light on a dark one multiply on paper instead. */
+  light?: boolean;
 }
 
 const TAU = Math.PI * 2;
@@ -112,8 +114,8 @@ export function createExtraPainter() {
   let sortedX = new Int32Array(0);
   // Strokes of one colour and weight gathered across the frame and drawn in one go.
   const batches = new Map<string, Strokes>();
-  const batch = (color: string, width: number) => {
-    const key = `${color}|${width.toFixed(2)}`;
+  const batch = (color: string, width: number, glow = false) => {
+    const key = `${color}|${width.toFixed(2)}|${glow ? 1 : 0}`;
     let path = batches.get(key);
     if (!path) batches.set(key, (path = new Strokes()));
     return path;
@@ -124,13 +126,30 @@ export function createExtraPainter() {
     return `rgb(${Math.round(d[i] * scale)},${Math.round(d[i + 1] * scale)},${Math.round(d[i + 2] * scale)})`;
   };
   const glyph = (t: number) => { const chars = f!.chars; return chars[Math.max(0, Math.min(chars.length - 1, Math.round(clamp(t) * (chars.length - 1))))]; };
-  // The stroke colour a line style uses: the ink; the cell's own hue, brought up to its tone, since a thin line in a dark
-  // colour disappears; or grey by tone.
-  const strokeColor = (x: number, y: number, t: number, ink: string) => {
+  // How bright a mark of this tone is drawn: lighter for more tone over a dark ground, darker over a light one, so the
+  // strongest marks always stand out most and a thin line never sinks into its ground.
+  const level = (t: number, low: number, span: number) => (f!.light ? 255 - low - span * t : low + span * t);
+  // The stroke colour a line style uses: the ink; the cell's own hue, brought to its tone's level; or grey by tone.
+  const strokeColor = (x: number, y: number, t: number, ink: string, smooth = false) => {
     if (f!.colorMode === 'accent') return ink;
-    if (f!.colorMode === 'gray') { const v = Math.round(80 + t * 175); return `rgb(${v},${v},${v})`; }
-    const [r, g, b] = rgbAt(f!, x, y), k = Math.min(2.6, (110 + 145 * t) / Math.max(1, r, g, b));
+    if (f!.colorMode === 'gray') { const v = Math.round(level(t, 80, 175)); return `rgb(${v},${v},${v})`; }
+    const [r, g, b] = smooth ? rgbSoft(x, y) : rgbAt(f!, x, y), k = Math.min(2.6, level(t, 110, 145) / Math.max(1, r, g, b));
     return `rgb(${Math.min(255, Math.round(r * k))},${Math.min(255, Math.round(g * k))},${Math.min(255, Math.round(b * k))})`;
+  };
+  // A 3 × 3 average of the source colour, for strokes that cross cells and must not change colour at each border.
+  const rgbSoft = (x: number, y: number): [number, number, number] => {
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= f!.cols || yy >= f!.rows) continue;
+      const [cr, cg, cb] = rgbAt(f!, xx, yy); r += cr; g += cg; b += cb; n++;
+    }
+    return [r / n, g / n, b / n];
+  };
+  // A whole cell, its edges on whole pixels: neighbouring fills meet without the hairline seams fractional edges leave.
+  const fillCell = (ctx: CanvasRenderingContext2D, px: number, py: number) => {
+    const x0 = Math.round(px), y0 = Math.round(py);
+    ctx.fillRect(x0, y0, Math.round(px + f!.cell) - x0, Math.round(py + f!.ch) - y0);
   };
   const softAt = (x: number, y: number) => soft[Math.max(0, Math.min(f!.rows - 1, y)) * f!.cols + Math.max(0, Math.min(f!.cols - 1, x))];
   const grad = (x: number, y: number): [number, number] => [softAt(x + 1, y) - softAt(x - 1, y), softAt(x, y + 1) - softAt(x, y - 1)];
@@ -218,9 +237,10 @@ export function createExtraPainter() {
           // Marching squares between this cell's centre and its neighbours': the contours run on unbroken from cell to cell.
           if (x >= f.cols - 1 || y >= f.rows - 1) break;
           const levels = 14;
-          const a = toneAt(x, y) * levels, b = toneAt(x + 1, y) * levels, c = toneAt(x + 1, y + 1) * levels, d = toneAt(x, y + 1) * levels;
+          // The softened tone, as a survey smooths its heights: contours follow the forms and spread out at hard edges.
+          const a = softAt(x, y) * levels, b = softAt(x + 1, y) * levels, c = softAt(x + 1, y + 1) * levels, d = softAt(x, y + 1) * levels;
           const lo = Math.floor(Math.min(a, b, c, d)) + 1, hi = Math.ceil(Math.max(a, b, c, d)) - 1;
-          const color = strokeColor(x, y, t, ink);
+          const color = strokeColor(x, y, t, ink, true);
           for (let level = Math.max(1, lo); level <= Math.min(levels - 1, hi + 1); level++) {
             const pts: [number, number][] = [];
             const edge = (v0: number, v1: number, x0: number, y0: number, x1: number, y1: number) => {
@@ -268,15 +288,16 @@ export function createExtraPainter() {
         case 'neon':
         case 'sketch': {
           const [gx, gy] = grad(x, y), mag = Math.hypot(gx, gy);
-          const color = style === 'neon' && f.colorMode === 'source' ? colorAt(x, y, 1.25) : strokeColor(x, y, t, ink);
+          const color = style === 'neon' && f.colorMode === 'source' && !f.light ? colorAt(x, y, 1.25) : strokeColor(x, y, t, ink);
           if (mag > (style === 'sketch' ? 0.08 : style === 'schematic' ? 0.13 : 0.1)) {
             let angle = Math.atan2(gy, gx) + Math.PI / 2;
             if (style === 'schematic') angle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
             const len = Math.max(cell, ch) * (style === 'schematic' ? 0.62 : 0.55);
             const dx = Math.cos(angle) * len, dy = Math.sin(angle) * len;
             if (style === 'neon') {
-              const glow = batch(color, Math.max(2, cell * 0.55)); glow.moveTo(cx - dx, cy - dy); glow.lineTo(cx + dx, cy + dy);
-              const core = batch('#ffffff', Math.max(0.8, cell * 0.12)); core.moveTo(cx - dx, cy - dy); core.lineTo(cx + dx, cy + dy);
+              const glow = batch(color, Math.max(2, cell * 0.55), true); glow.moveTo(cx - dx, cy - dy); glow.lineTo(cx + dx, cy + dy);
+              // The tube's bright core: white over a dark ground, the ink itself over a light one.
+              const core = batch(f.light ? color : '#ffffff', Math.max(0.8, cell * 0.12)); core.moveTo(cx - dx, cy - dy); core.lineTo(cx + dx, cy + dy);
             } else if (style === 'sketch') {
               // Two pencil passes, slightly apart, as a hand draws an edge.
               const j = (hash(x, y, 5) - 0.5) * cell * 0.25;
@@ -306,7 +327,7 @@ export function createExtraPainter() {
           if (t < 0.04) break;
           // Brightness in a few steps, as part of the colour, so the grid's strokes still go out in a handful of batches.
           const color = at(PALETTES.neongrid, y / Math.max(1, f.rows - 1)).replace('rgb(', 'rgba(').replace(')', `,${(Math.ceil(t * 5) / 5).toFixed(1)})`);
-          const glow = batch(color, Math.max(1.5, cell * 0.35)), core = batch(color, Math.max(0.6, cell * 0.08));
+          const glow = batch(color, Math.max(1.5, cell * 0.35), true), core = batch(color, Math.max(0.6, cell * 0.08));
           for (const path of [glow, core]) { path.moveTo(px, cy); path.lineTo(px + cell, cy); path.moveTo(cx, py); path.lineTo(cx, py + ch); }
           break;
         }
@@ -326,7 +347,12 @@ export function createExtraPainter() {
           // columns overlap the ones behind.
           const h = t * ch * 1.8, w = cell / 2, top = py + ch * 0.5 - h;
           const [r, g, b] = f.colorMode === 'accent' ? parseHex(f.ink.startsWith('#') ? f.ink : '#ffffff') : f.colorMode === 'gray' ? [t * 255, t * 255, t * 255] : rgbAt(f, x, y);
-          const shade = (k: number) => `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+          // In one dark ink on a light ground the faces are tints of it, lightest on top, as a print shades a block.
+          const tint = f.light && f.colorMode !== 'source';
+          const shade = (k: number) => {
+            const w = 0.3 + (1 - k) * 1.33;
+            return tint ? `rgb(${Math.round(255 + (r - 255) * w)},${Math.round(255 + (g - 255) * w)},${Math.round(255 + (b - 255) * w)})` : `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+          };
           ctx.fillStyle = shade(0.55);
           ctx.beginPath(); ctx.moveTo(cx, top + w * 0.5); ctx.lineTo(cx + w, top); ctx.lineTo(cx + w, top + h); ctx.lineTo(cx, top + h + w * 0.5); ctx.closePath(); ctx.fill();
           ctx.fillStyle = shade(0.75);
@@ -340,9 +366,10 @@ export function createExtraPainter() {
         case 'duotone': {
           // A ground tinted by the palette, and the character in a lighter step of it: coloured type, read as a picture.
           const table = PALETTES[style];
-          ctx.globalAlpha = base * (0.22 + 0.5 * t);
+          // Over a light ground the print is opaque, as a photograph is: its shadows can't take the paper's colour.
+          ctx.globalAlpha = base * (f.light ? 1 : 0.22 + 0.5 * t);
           ctx.fillStyle = at(table, t * 0.85);
-          ctx.fillRect(px, py, cell, ch);
+          fillCell(ctx, px, py);
           ctx.globalAlpha = base;
           const g = glyph(t);
           if (g === ' ') break;
@@ -357,20 +384,21 @@ export function createExtraPainter() {
           const v = toneAt((x % Math.max(1, hx)) * 2, (y % Math.max(1, hy)) * 2);
           const step = v < 0.34 ? 0 : v < 0.67 ? 0.5 : 1;
           ctx.fillStyle = at(WARHOL_LUT[q], step);
-          ctx.fillRect(px, py, cell, ch);
+          fillCell(ctx, px, py);
           break;
         }
         case 'lofi': {
           const g = glyph(t);
           if (g === ' ') break;
-          const [r, gg, b] = f.colorMode === 'accent' ? parseHex(f.ink.startsWith('#') ? f.ink : '#ffffff').map(v => v * (0.4 + 0.6 * t)) as [number, number, number] : rgbAt(f, x, y);
+          let [r, gg, b] = f.colorMode === 'accent' ? parseHex(f.ink.startsWith('#') ? f.ink : '#ffffff').map(v => v * (0.4 + 0.6 * t)) as [number, number, number] : rgbAt(f, x, y);
+          if (f.light && f.colorMode !== 'accent') { const k = Math.min(1, level(t, 70, 150) / Math.max(1, r, gg, b)); r *= k; gg *= k; b *= k; }
           let best = 0, distance = Infinity;
           PICO.forEach(([pr, pg, pb], k) => { const d = (pr - r) ** 2 + (pg - gg) ** 2 + (pb - b) ** 2; if (d < distance) { distance = d; best = k; } });
           const jitter = hash(y, Math.floor(f.time * 8), 9) > 0.9 ? (hash(y, Math.floor(f.time * 8), 2) - 0.5) * cell * 1.5 : 0;
           const color = `rgb(${PICO[best][0]},${PICO[best][1]},${PICO[best][2]})`;
           ctx.globalAlpha = base * (y % 2 ? 0.22 : 0.3);
           ctx.fillStyle = color;
-          ctx.fillRect(px + jitter, py, cell, ch);
+          fillCell(ctx, px + jitter, py);
           ctx.globalAlpha = base * (y % 2 ? 0.8 : 1);
           ctx.fillText(g, cx + jitter, cy);
           ctx.globalAlpha = base;
@@ -378,13 +406,25 @@ export function createExtraPainter() {
         }
         case 'comic': {
           // Flat colour in four levels a channel, halftone dots in the shadows, black ink on the edges.
-          const [r, g, b] = f.colorMode === 'source' ? rgbAt(f, x, y) : f.colorMode === 'gray' ? [t * 255, t * 255, t * 255] : parseHex(f.ink.startsWith('#') ? f.ink : '#ffffff').map(v => v * t) as [number, number, number];
-          const post = (v: number) => Math.round(Math.round((v / 255) * 3) / 3 * 255);
-          ctx.fillStyle = `rgb(${post(r)},${post(g)},${post(b)})`;
-          ctx.fillRect(px, py, cell, ch);
-          if (t < 0.6) {
-            ctx.fillStyle = 'rgba(0,0,0,.55)';
-            ctx.beginPath(); ctx.arc(cx, cy, Math.min(cell, ch) * 0.42 * (1 - t / 0.6), 0, TAU); ctx.fill();
+          if (f.colorMode === 'source') {
+            const [r, g, b] = rgbAt(f, x, y), post = (v: number) => Math.round(Math.round((v / 255) * 3) / 3 * 255);
+            ctx.fillStyle = `rgb(${post(r)},${post(g)},${post(b)})`;
+            fillCell(ctx, px, py);
+            if (t < 0.6) {
+              ctx.fillStyle = 'rgba(0,0,0,.55)';
+              ctx.beginPath(); ctx.arc(cx, cy, Math.min(cell, ch) * 0.42 * (1 - t / 0.6), 0, TAU); ctx.fill();
+            }
+          } else {
+            // One ink: the tone in four flat steps (stepping each channel would tint a grey), its light half in Ben-Day dots.
+            const step = Math.round(t * 3) / 3;
+            if (t >= 0.6) {
+              ctx.globalAlpha = base * step;
+              fillCell(ctx, px, py);
+            } else if (t > 0.05) {
+              ctx.globalAlpha = base * (f.light ? 1 : 0.9);
+              ctx.beginPath(); ctx.arc(cx, cy, Math.min(cell, ch) * 0.5 * Math.sqrt(t / 0.6), 0, TAU); ctx.fill();
+            }
+            ctx.globalAlpha = base;
           }
           const [gx, gy] = grad(x, y);
           if (Math.hypot(gx, gy) > 0.16) {
@@ -405,7 +445,7 @@ export function createExtraPainter() {
             ctx.globalAlpha = base * v;
             ctx.fillStyle = f.colorMode === 'gray' ? `rgb(${Math.round(v * 255)},${Math.round(v * 255)},${Math.round(v * 255)})` : ink;
           }
-          ctx.fillRect(px, py, cell, ch);
+          fillCell(ctx, px, py);
           ctx.globalAlpha = base;
           break;
         }
@@ -425,7 +465,7 @@ export function createExtraPainter() {
           const v = toneAt(sx, y);
           if (f.colorMode === 'source') ctx.fillStyle = colorAt(sx, y);
           else { ctx.globalAlpha = base * v; ctx.fillStyle = f.colorMode === 'gray' ? `rgb(${Math.round(v * 255)},${Math.round(v * 255)},${Math.round(v * 255)})` : ink; }
-          ctx.fillRect(px, py, cell, ch);
+          fillCell(ctx, px, py);
           ctx.globalAlpha = base;
           break;
         }
@@ -436,10 +476,10 @@ export function createExtraPainter() {
           // each, so the double picture reads as one through the glasses.
           const d = cell * (0.12 + 0.3 * t);
           const mode = ctx.globalCompositeOperation;
-          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalCompositeOperation = f.light ? 'multiply' : 'lighter';
           ctx.globalAlpha = base * 0.32 * t;
-          ctx.fillStyle = '#ff2a3a'; ctx.fillRect(px - d, py, cell, ch);
-          ctx.fillStyle = '#1fe5ff'; ctx.fillRect(px + d, py, cell, ch);
+          ctx.fillStyle = '#ff2a3a'; fillCell(ctx, px - d, py);
+          ctx.fillStyle = '#1fe5ff'; fillCell(ctx, px + d, py);
           ctx.globalAlpha = base;
           ctx.fillStyle = '#ff2a3a'; ctx.fillText(g, cx - d, cy);
           ctx.fillStyle = '#1fe5ff'; ctx.fillText(g, cx + d, cy);
@@ -457,7 +497,7 @@ export function createExtraPainter() {
           const color = strokeColor(x - shift, y, v, ink);
           if (slipped) {
             const mode = ctx.globalCompositeOperation;
-            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalCompositeOperation = f.light ? 'multiply' : 'lighter';
             ctx.fillStyle = '#ff2a3a'; ctx.fillText(g, cx - cell * 0.18, cy);
             ctx.fillStyle = '#1fe5ff'; ctx.fillText(g, cx + cell * 0.18, cy);
             ctx.globalCompositeOperation = mode;
@@ -475,11 +515,10 @@ export function createExtraPainter() {
       if (!batches.size) return;
       const base = ctx.globalAlpha;
       for (const [key, path] of batches) {
-        const [color, width] = key.split('|');
+        const [color, width, glow] = key.split('|');
         ctx.strokeStyle = color;
         ctx.lineWidth = Number(width);
-        // Neon's wide strokes are the glow under the white cores.
-        ctx.globalAlpha = base * ((style === 'neon' || style === 'neongrid') && color !== '#ffffff' && Number(width) >= 1.5 ? 0.32 : 1);
+        ctx.globalAlpha = base * (glow === '1' ? 0.32 : 1);
         path.replay(ctx);
         ctx.stroke();
       }

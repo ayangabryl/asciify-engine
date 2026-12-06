@@ -569,6 +569,7 @@ export function createStudioRendererCore(
         ac.textAlign = "center";
         if (extraStyle) extraPainter.begin(ac, {
           pixels, cols, rows, cell, ch, time, colorMode: state.colorMode, ink: state.ink, chars,
+          light: (() => { const [r, g, b] = rgb(state.ink); return r * 0.299 + g * 0.587 + b * 0.114 < 115; })(),
           levelLow: state.color.levels !== "none" ? levelLow : 0, levelSpan: state.color.levels !== "none" ? levelSpan : 1,
         }, extraStyle);
         for (let y = 0; y < rows; y++)

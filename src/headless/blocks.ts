@@ -22,9 +22,9 @@ export interface BlockGridOptions {
   color?: boolean;
   /** The ground the art sits on: lit pixels are the picture's light on `'dark'`, its dark on `'light'`. Default `'dark'`. */
   background?: 'dark' | 'light';
-  /** Without colour: `'diffuse'` (default), `'ordered'` or false (a plain threshold). */
-  dither?: 'diffuse' | 'ordered' | false;
-  /** `'auto'` stretches the 2nd to 98th percentile of tone to full range (default); `'none'` keeps it. */
+  /** Without colour: `'diffuse'` (default; `true` too), `'ordered'` or false (a plain threshold). */
+  dither?: boolean | 'diffuse' | 'ordered';
+  /** `'auto'` stretches the 1st to 99th percentile of tone to full range (default); `'none'` keeps it. */
   levels?: 'auto' | 'none';
   /** Tone threshold, 0–1, for lit pixels without colour. Default 0.5. */
   threshold?: number;
@@ -170,7 +170,7 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
   const [lo, hi] = options.levels === 'none' ? [0, 1] : levelsOf(tone);
   const span = 1 / Math.max(hi - lo, 1e-3), want = new Float32Array(n);
   for (let p = 0; p < n; p++) { const t = Math.min(1, Math.max(0, (tone[p] - lo) * span)); want[p] = light ? 1 - t : t; }
-  const threshold = options.threshold ?? 0.5, dither = options.dither ?? 'diffuse', lit = new Uint8Array(n);
+  const threshold = options.threshold ?? 0.5, dither = options.dither === true ? 'diffuse' : options.dither ?? 'diffuse', lit = new Uint8Array(n);
   for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
     const p = y * pw + x, v = want[p];
     const cut = dither === 'ordered' ? (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16 : threshold;

@@ -74,6 +74,35 @@ describe('toAsciiGrid', () => {
   it('rejects pixel data that is too short', () => {
     expect(() => toAsciiGrid({ data: new Uint8Array(10), width: 10, height: 10 })).toThrow(/pixel values/);
   });
+
+  it('draws with the default characters when the charset is empty', () => {
+    const p = picture(200, 40, x => x / 199);
+    const empty = toAsciiGrid(p, { columns: 20, rows: 2, mode: 'tone', charset: '' });
+    expect(empty.lines.join('')).not.toContain('undefined');
+    expect(empty.lines).toEqual(toAsciiGrid(p, { columns: 20, rows: 2, mode: 'tone' }).lines);
+  });
+
+  it('keeps emoji in a tone charset whole, and in their columns with the previous frame given', () => {
+    // Five characters the built-in table doesn't know are spaced evenly by order, so an emoji charset must pick exactly the
+    // characters a BMP one of the same length does, frame after frame.
+    const emoji = ' 🌑🌒🌓🌔', plain = ' ░▒▓█', options = { columns: 40, rows: 1, mode: 'tone', levels: 'none', dither: false } as const;
+    const index = (line: string, charset: string) => Array.from(line).map(cell => Array.from(charset).indexOf(cell));
+    const first = picture(400, 40, x => x / 399), next = picture(400, 40, x => x / 399 + 0.03);
+    const a = toAsciiGrid(first, { ...options, charset: emoji }), b = toAsciiGrid(first, { ...options, charset: plain });
+    expect(Array.from(a.lines[0])).toHaveLength(40);
+    expect(index(a.lines[0], emoji)).toEqual(index(b.lines[0], plain));
+    const a2 = toAsciiGrid(next, { ...options, charset: emoji, previous: a }), b2 = toAsciiGrid(next, { ...options, charset: plain, previous: b });
+    expect(index(a2.lines[0], emoji)).toEqual(index(b2.lines[0], plain));
+    expect(b2.lines[0]).not.toBe(toAsciiGrid(next, { ...options, charset: plain }).lines[0]);
+  });
+});
+
+describe('toBlockGrid', () => {
+  it('diffuses for dither: true, as toAsciiGrid does', () => {
+    const p = picture(160, 80, x => x / 159);
+    expect(toBlockGrid(p, { columns: 40, mode: 'braille', dither: true }).lines).toEqual(toBlockGrid(p, { columns: 40, mode: 'braille', dither: 'diffuse' }).lines);
+    expect(toBlockGrid(p, { columns: 40, mode: 'braille', dither: true }).lines).not.toEqual(toBlockGrid(p, { columns: 40, mode: 'braille', dither: false }).lines);
+  });
 });
 
 describe('grid output', () => {
