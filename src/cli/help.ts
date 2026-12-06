@@ -16,7 +16,7 @@ const SECTIONS: Section[] = [
   },
   {
     title: 'Input',
-    note: 'Images: PNG, APNG, JPEG, GIF, BMP, PNM and QOI, and WebP, AVIF and TIFF through sharp or ffmpeg. Video (MP4, WebM, MOV and more) through ffmpeg. 3D models: glTF and GLB, OBJ, STL and PLY. A URL, or - for standard input.',
+    note: 'Images: PNG, APNG, JPEG, GIF, BMP, PNM and QOI, and WebP, AVIF and TIFF through sharp or ffmpeg. Video (MP4, WebM, MOV and more) through ffmpeg. 3D models: glTF and GLB, OBJ, STL and PLY. Asciinema v2 recordings (.cast) to animated SVG, GIF, text or live replay. A URL, or - for standard input.',
     rows: [['--webcam', 'The camera, through ffmpeg.']],
   },
   {

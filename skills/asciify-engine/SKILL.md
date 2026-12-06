@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.42.0"
-  updated: "2026-11-06"
+  tested-engine: "4.43.0"
+  updated: "2026-12-06"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.42.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **4.43.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -19,7 +19,7 @@ Use the published `asciify-engine` npm package. Tested against **4.42.0**. Check
 npm install asciify-engine@latest
 ```
 
-Entries: the `asciify-engine` command for files (a chat reply, a terminal, an SVG for a README); `/kit` for interface components and backgrounds, one call each; `asciify-engine` and `/core` for media and text conversion on a page; `/headless` for pixels to text with no DOM (servers, edge, terminals); `/decode` for image files to pixels with no dependencies; `/model` for 3D models to ASCII; `/hover` for the website hovers and living-image motion; `/studio` for art styles, looks and export; `/field` for raw GPU character fields. Each optional entry loads only when imported. The engine has no dependencies; GIF decoding loads its decoder when a GIF API is called.
+Entries: the `asciify-engine` command for files (a chat reply, a terminal, an SVG or GIF for a README, including `.cast` asciinema recordings); `/kit` for interface components and backgrounds, one call each; `asciify-engine` and `/core` for media and text conversion on a page; `/headless` for pixels to text with no DOM (servers, edge, terminals); `/decode` for image files to pixels with no dependencies; `/diagram` for boxes, tables, trees and aligning AI-drawn diagrams; `/terminal` for flicker-free accessible terminal animations and asciicast → animated SVG/GIF; `/live` for per-cell live-coding character programs; `/model` for 3D models to ASCII; `/hover` for the website hovers and living-image motion; `/studio` for art styles, looks and export; `/field` for raw GPU character fields; `/react` for React and Next.js bindings. Each optional entry loads only when imported. The engine has no dependencies; GIF decoding loads its decoder when a GIF API is called.
 
 ## Asciify an attachment
 

@@ -496,6 +496,28 @@ sys.stderr.write('signal=%d' % (os.WTERMSIG(status) if os.WIFSIGNALED(status) el
   });
 } else console.log('skip terminal view (no python3 pty)');
 
+check('asciicast (.cast) exports animated SVG, GIF and final text frame', () => {
+  const castFile = path.join(dir, 'session.cast');
+  fs.writeFileSync(castFile, [
+    JSON.stringify({ version: 2, width: 32, height: 4, title: 'CLI cast' }),
+    JSON.stringify([0.0, 'o', '$ \x1b[32mhi\x1b[0m\r\n']),
+    JSON.stringify([0.2, 'o', 'done!\r\n']),
+  ].join('\n'));
+  const svgOut = path.join(dir, 'session.svg');
+  const gifOut = path.join(dir, 'session.gif');
+  const txtOut = path.join(dir, 'session.txt');
+  const rSvg = run([castFile, '-o', svgOut]);
+  assert.equal(rSvg.status, 0, rSvg.stderr);
+  const svg = fs.readFileSync(svgOut, 'utf8');
+  assert.ok(svg.startsWith('<svg ') && svg.includes('@keyframes f0') && svg.includes('done!'));
+  const rGif = run([castFile, '-o', gifOut]);
+  assert.equal(rGif.status, 0, rGif.stderr);
+  assert.equal(fs.readFileSync(gifOut).subarray(0, 6).toString('ascii'), 'GIF89a');
+  const rTxt = run([castFile, '-o', txtOut]);
+  assert.equal(rTxt.status, 0, rTxt.stderr);
+  assert.match(fs.readFileSync(txtOut, 'utf8'), /\$ hi[\s\S]*done!/);
+});
+
 fs.rmSync(dir, { recursive: true, force: true });
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1); }
 console.log('CLI checks passed.');

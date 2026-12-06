@@ -96,10 +96,10 @@ const kitEsm: Options = {
 export default defineConfig([
   {
     ...shared,
-    entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts'],
+    entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/diagram.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
