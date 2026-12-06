@@ -2,6 +2,16 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.42.0 (2026-12-06)
+
+### Added
+
+- **21 artwork looks** in the skill's `looks.md`, one for each 4.40 style, each with its prompt and exact settings and shown at asciify.org/looks: Survey map (topography), Current (flow), Truchet weave, Drafting table (schematic), Pencil study (sketch), Neon sign, Synthwave (neon grid), Trellis (lattice), Heat map (thermal), Sun print (cyanotype), Dusk duotone, Pop art, Lo-fi, Keyboard (keycap), Isometric city, Comic panel, Screen print (posterize), Mezzotint, Sorted light (pixel sort), 3D glasses (anaglyph) and Corrupted (glitch). Every Studio render style has a look again.
+
+### Looks changed
+
+- `sketch` draws as a pencil does: one outline along each edge's ridge, where it drew parallel dashes across the edge's whole width, and hatching in long strokes that run on from cell to cell, crossed where the tone is strongest, where it drew a short dash a cell.
+
 ## 4.41.0 (2026-12-06)
 
 ### Looks changed

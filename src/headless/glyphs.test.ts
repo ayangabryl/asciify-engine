@@ -39,7 +39,7 @@ describe('measured glyphs', () => {
     (glyphs.ink as number[])[GLYPH_CHARS.indexOf(':')] = 0.25;
     const after = toAsciiGrid(picture, { columns: 40, mode: 'tone', charset: ' .:-=+*#%@', glyphs }).lines.join('');
     expect(after).not.toBe(before);
-    expect(after).toBe(toAsciiGrid(picture, { columns: 40, mode: 'tone', charset: ' .:-=+*#%@', glyphs: { coverage: [...glyphs.coverage], ink: [...glyphs.ink] } }).lines.join(''));
+    expect(after).toBe(toAsciiGrid(picture, { columns: 40, mode: 'tone', charset: ' .:-=+*#%@', glyphs: { coverage: Array.from(glyphs.coverage), ink: Array.from(glyphs.ink) } }).lines.join(''));
   });
 
   it('ignores a table of the wrong size, drawing as without one', () => {

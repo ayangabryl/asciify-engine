@@ -1249,6 +1249,27 @@ const art = await mountStudio(canvas, '/your-photo.jpg', {
 art.update({ print: { registration: .1 } }); // tighter registration
 ```
 
+## mezzotint: Mezzotint
+Category: Print
+Use it for: portraits and still lifes in deep shadow as a rocked copper plate prints them; book covers, gallery prints and moody light-theme heroes.
+Settings: mezzotint style, 3px cells, `#221f1b` on paper `#ebe5d8`, tone inverted with `color.curves` so the burrs gather in the shadows, contrast 1.4.
+
+Prompt:
+“Print [my portrait] as a mezzotint with asciify-engine: a velvety dark plate of fine burrs on warm paper, the lit face scraped back to bare paper. Export a 3200×2400 PNG print.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'mezzotint', cellSize: 3, ink: '#221f1b', colorMode: 'accent',
+    backdrop: { mode: 'solid', color: '#ebe5d8' },
+    color: { contrast: 1.4, curves: { rgb: [[0, 1], [1, 0]] } },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 131072,
+});
+```
+
 ## mosaic: Mosaic study
 Category: Tiles
 Use it for: colorful subjects as separated tiles; gallery walls, covers and calm wallpapers.
@@ -1378,5 +1399,417 @@ const art = await mountStudio(canvas, '/your-video.mp4', {
     color: { saturation: 1.2, contrast: 1.1, brightness: .2 },
   },
   width: frame.clientWidth, height: frame.clientHeight, maxCells: 32768,
+});
+```
+
+## survey: Survey map
+Category: Lines
+Use it for: landscapes, dunes, faces and anything with soft relief as contour lines on a survey sheet; outdoor brands, maps, posters and light-theme heroes.
+Settings: topography style, 6px cells, `#2a2620` on paper `#ece6d6`, contrast 1.15.
+
+Prompt:
+“Map [my photo] as a survey sheet with asciify-engine: contour lines of its light in dark ink on warm paper, every fifth one heavier. Export a 3200×2400 PNG poster.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'topography', cellSize: 6, ink: '#2a2620', colorMode: 'accent',
+    backdrop: { mode: 'solid', color: '#ece6d6' },
+    color: { contrast: 1.15 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## current: Current
+Category: Lines
+Use it for: animals, hair, water and fabric drawn as strokes that follow their forms; editorial art and slow animated heroes.
+Settings: flow style, 5px cells, source color at saturation 1.2, brightness .1 on `#0b0b0a`.
+
+Prompt:
+“Draw [my photo] as a flow field with asciify-engine: short strokes in the photo's own colors running along its edges and drifting through its flat areas, on black. Play it live in [the hero] and export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'flow', cellSize: 5, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+    color: { saturation: 1.2, brightness: .1 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## weave: Truchet weave
+Category: Lines
+Use it for: a bright subject on a dark ground woven from quarter-circle tiles; op-art posters, covers and pattern backgrounds.
+Settings: truchet style, 7px cells, `#ebe5d6` on `#0e1016`, contrast 1.4.
+
+Prompt:
+“Weave [my photo] from Truchet tiles with asciify-engine: quarter-circle arcs in cream on near-black, thicker where the picture is lit, turning to follow its forms. Export a 3200×2400 PNG poster.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'truchet', cellSize: 7, ink: '#ebe5d6', colorMode: 'accent',
+    backdrop: { mode: 'solid', color: '#0e1016' },
+    color: { contrast: 1.4 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## drafting: Drafting table
+Category: Lines
+Use it for: architecture, machines and objects with strong edges as a blueprint; engineering, product and launch artwork.
+Settings: schematic style, 6px cells, `#e6eefc` on blueprint blue `#123a6b`, contrast 1.3.
+
+Prompt:
+“Draft [my photo] as a blueprint with asciify-engine: its edges as straight white runs and junctions on a blue drafting grid. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'schematic', cellSize: 6, ink: '#e6eefc', colorMode: 'accent',
+    backdrop: { mode: 'solid', color: '#123a6b' },
+    color: { contrast: 1.3 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## pencil: Pencil study
+Category: Lines
+Use it for: a bright subject on a dark ground as a pencil study on paper: one outline a contour, long hatching for tone; illustration, journals and light-theme pages.
+Settings: sketch style, 6px cells, `#2b2a28` on paper `#efeae0`, contrast 1.7, brightness −.1.
+
+Prompt:
+“Sketch [my photo] in pencil with asciify-engine: a single outline round each form and long parallel hatching that crosses where the tone is strongest, in graphite on warm paper. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'sketch', cellSize: 6, ink: '#2b2a28', colorMode: 'accent',
+    backdrop: { mode: 'solid', color: '#efeae0' },
+    color: { contrast: 1.7, brightness: -.1 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## tubes: Neon sign
+Category: Lines
+Use it for: a figure or object on black as bent glowing tubes; nightlife, music, event and signage artwork.
+Settings: neon style, 6px cells, pink `#ff4fb8` on `#07060b`.
+
+Prompt:
+“Turn [my photo] into a neon sign with asciify-engine: its outlines as pink glass tubes with bright cores and a soft glow, on black. Export a 3200×2400 PNG, and let the cursor's trail light it up in [the hero].”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'neon', cellSize: 6, ink: '#ff4fb8', colorMode: 'accent',
+    backdrop: { mode: 'solid', color: '#07060b' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## synthwave: Synthwave
+Category: Lines
+Use it for: silhouettes against a bright sky behind a glowing grid; retro music, gaming and event artwork.
+Settings: neon grid style, 6px cells, on `#0b0614`, contrast 1.3, brightness .15.
+
+Prompt:
+“Put [my photo] behind a synthwave grid with asciify-engine: a glowing magenta-to-cyan grid, bright where the picture is light, the silhouettes cut out of it. Export a 3200×2400 wallpaper.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'neongrid', cellSize: 6,
+    backdrop: { mode: 'solid', color: '#0b0614' },
+    color: { contrast: 1.3, brightness: .15 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## trellis: Trellis
+Category: Lines
+Use it for: flowers, fruit and bright objects on dark as a lattice of diamonds; botanical, jewelry and pattern artwork.
+Settings: lattice style, 7px cells, source color at saturation 1.2 on `#0b0b0a`.
+
+Prompt:
+“Set [my photo] in a trellis with asciify-engine: diamonds in the photo's colors, larger where it is lit and tied to their neighbours, on black. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'lattice', cellSize: 7, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+    color: { saturation: 1.2 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## heat: Heat map
+Category: Colour
+Use it for: people, hands and animals as a thermal camera sees them; tech, sport and science artwork.
+Settings: thermal style, 6px cells, on `#05010f`.
+
+Prompt:
+“Show [my photo] through a thermal camera with asciify-engine: its characters colored by heat from deep violet to white-hot. Play [my video] through it and export a 1920×1440 MP4 and a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-video.mp4', {
+  settings: {
+    style: 'thermal', cellSize: 6,
+    backdrop: { mode: 'solid', color: '#05010f' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## sunprint: Sun print
+Category: Colour
+Use it for: plants, seed heads and leaves as a cyanotype; botanical prints, stationery and calm wallpapers.
+Settings: cyanotype style, 6px cells, on Prussian blue `#0a2547`.
+
+Prompt:
+“Print [my photo] as a cyanotype with asciify-engine: the characters in Prussian blue and pale cyan, as a sun print develops them. Export a 3200×2400 PNG print.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'cyanotype', cellSize: 6,
+    backdrop: { mode: 'solid', color: '#0a2547' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## dusk: Dusk duotone
+Category: Colour
+Use it for: a clear subject in two inks, indigo to coral; album covers, posters and social images.
+Settings: duotone style, 6px cells, on `#1f1147`.
+
+Prompt:
+“Print [my photo] as a duotone with asciify-engine: its characters in two inks, deep indigo shadows to coral lights. Export a 3000×3000 cover and a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'duotone', cellSize: 6,
+    backdrop: { mode: 'solid', color: '#1f1147' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## popart: Pop art
+Category: Colour
+Use it for: a bold subject on a plain ground four times over, each a screen print in its own colors; posters, merch and profile art.
+Settings: pop art (`warhol`) style, 6px cells, on `#0b0b0a`.
+
+Prompt:
+“Make a four-up pop art print of [my photo] with asciify-engine: the picture four times, each a flat three-ink screen print in its own pop colors. Export a 3200×2400 PNG poster.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'warhol', cellSize: 6,
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## lofi: Lo-fi
+Category: Colour
+Use it for: animals, landscapes and portraits as a sixteen-color game screen; game, music and retro artwork.
+Settings: lo-fi style, 6px cells, source color at saturation 1.2 on `#0b0b0a`.
+
+Prompt:
+“Turn [my photo] into a lo-fi game screen with asciify-engine: characters in a sixteen-color palette, soft scan lines and rows that jitter. Play it live in [the hero] and export a 1920×1440 MP4 loop.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'lofi', cellSize: 6, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+    color: { saturation: 1.2 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## keyboard: Keyboard
+Category: Screen
+Use it for: a simple object on a colored ground as a field of keys; product, tech and launch artwork.
+Settings: keycap style, 14px cells, source color on `#16161a`.
+
+Prompt:
+“Build [my photo] out of keyboard keys with asciify-engine: each cell a rounded key in the photo's color, its legend a character of the ramp. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'keycap', cellSize: 14, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#16161a' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 32768,
+});
+```
+
+## isometric: Isometric city
+Category: Screen
+Use it for: buildings, crowds and landscapes raised into columns; architecture, data and game artwork.
+Settings: isometric style, 9px cells, source color on `#0b0b0a`.
+
+Prompt:
+“Raise [my photo] into an isometric city with asciify-engine: every cell a column as tall as its light, shaded in the photo's colors. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'isometric', cellSize: 9, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## comic: Comic panel
+Category: Screen
+Use it for: a bright subject on a colored ground as a comic panel; posters, stickers and editorial art.
+Settings: comic style, 7px cells, source color at saturation 1.2 on `#0b0b0a`.
+
+Prompt:
+“Draw [my photo] as a comic panel with asciify-engine: flat colors in a few steps, halftone dots in the shadows and inked outlines. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'comic', cellSize: 7, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+    color: { saturation: 1.2 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## screenprint: Screen print
+Category: Screen
+Use it for: colorful wildlife, flowers and street scenes in flat colors; posters, packaging and social images.
+Settings: posterize style, 5px cells, source color at saturation 1.2 on `#0b0b0a`.
+
+Prompt:
+“Screen-print [my photo] with asciify-engine: its colors flattened into a few levels each, like a print pulled in a handful of inks. Export a 3200×2400 PNG poster.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'posterize', cellSize: 5, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+    color: { saturation: 1.2 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## streaks: Sorted light
+Category: Screen
+Use it for: skies, seas and sunsets with their bright runs sorted into streaks; music, fashion and motion artwork.
+Settings: pixel sort style, 3px cells, source color on `#0b0b0a`.
+
+Prompt:
+“Pixel-sort [my photo] with asciify-engine: each row's bright runs sorted by their light into smooth streaks, in the photo's colors. Export a 3200×2400 wallpaper.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'pixelsort', cellSize: 3, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 131072,
+});
+```
+
+## stereo: 3D glasses
+Category: Screen
+Use it for: a lit figure or object on black in red and cyan by depth; retro sci-fi, music and event artwork.
+Settings: anaglyph style, 7px cells, on `#0b0b0a`, contrast 1.2.
+
+Prompt:
+“Print [my photo] for red-and-cyan 3D glasses with asciify-engine: its characters doubled in red and cyan, set further apart where they are nearer and brighter. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'anaglyph', cellSize: 7,
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+    color: { contrast: 1.2 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## corrupt: Corrupted
+Category: Screen
+Use it for: a subject on a dark ground breaking up like a damaged signal; music, gaming and tech artwork, best as a loop.
+Settings: glitch style, 5px cells, source color at saturation 1.3, contrast 1.25, brightness .3 on `#0b0b0a`.
+
+Prompt:
+“Corrupt [my video] with asciify-engine: characters in its own colors, bands of rows slipping sideways with their colors split and cells breaking into blocks. Play it live in [the hero] and export a 1920×1440 MP4 loop.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-video.mp4', {
+  settings: {
+    style: 'glitch', cellSize: 5, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0b0b0a' },
+    color: { saturation: 1.3, contrast: 1.25, brightness: .3 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
 });
 ```
