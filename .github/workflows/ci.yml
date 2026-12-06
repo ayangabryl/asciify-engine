@@ -100,3 +100,40 @@ jobs:
           name: visual-differences
           path: tests/visual/baselines/*.actual.png
           if-no-files-found: ignore
+
+  python:
+    name: Python port (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.13']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node 25 segments graphemes by Unicode 17, as the port's tables do.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 25
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fixtures from the engine at this commit
+        run: node python/tools/make_fixtures.mjs
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install the package
+        run: python -m pip install pytest Pillow ./python
+
+      - name: Character-for-character parity with the engine
+        working-directory: python
+        run: python -m pytest -q

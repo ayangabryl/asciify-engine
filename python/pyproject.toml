@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "asciify-engine"
+version = "4.41.0"
+description = "Pixels to ASCII, braille and block characters (text, ANSI, SVG, HTML), and text diagrams that line up: a pure-Python port of the asciify-engine npm package, character for character."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "ayangabryl" }]
+keywords = ["ascii", "ascii-art", "braille", "ansi", "terminal", "image", "svg", "diagram", "box-drawing", "table"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Graphics :: Graphics Conversion",
+    "Topic :: Text Processing",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+image = ["Pillow>=9"]
+
+[project.urls]
+Homepage = "https://asciify.org"
+Source = "https://github.com/ayangabryl/asciify-engine/tree/main/python"
+Issues = "https://github.com/ayangabryl/asciify-engine/issues"
+
+[project.scripts]
+asciify-py = "asciify_engine.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/asciify_engine"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/asciify_engine", "tests", "tools/*.mjs", "tools/*.py", "README.md", "LICENSE", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
