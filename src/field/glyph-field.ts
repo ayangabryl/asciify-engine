@@ -1386,11 +1386,11 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   };
   type Loaded = { element: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap; owned: boolean; natural?: [number, number] };
   // Decoding and scaling run off the main thread; only the small result is uploaded.
-  const decodeBlob = async (blob: Blob | HTMLImageElement): Promise<Loaded> => {
+  const decodeBlob = async (blob: Blob | HTMLImageElement, keepSize = false): Promise<Loaded> => {
     const full = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
     const natural: [number, number] = [full.width, full.height];
     // An <img> keeps its full size, as it did when the element itself was drawn: only its decoding moves off the thread.
-    if (typeof HTMLImageElement !== 'undefined' && blob instanceof HTMLImageElement) return { element: full, owned: true, natural };
+    if (keepSize) return { element: full, owned: true, natural };
     // Larger images are scaled down to what the cells can show; the field samples a mip level near one texel per cell.
     const scale = fieldSourceScale(full.width, full.height, width, height, layout.height, settings.fit);
     if (scale === 1) return { element: full, owned: true, natural };
@@ -1417,9 +1417,18 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         // An <img> that has never been painted (hidden while the field draws it, below the fold) would be decoded on first
         // use: in the upload, on the main thread. decode() and a bitmap do it off the thread.
         if (!input.complete) await input.decode();
-        else await input.decode().catch(() => {});
+        // Its file again, from the HTTP cache, decodes on a worker thread; a bitmap made from the element itself is copied on
+        // this one. A file fetch may not read (another origin without CORS) falls back to the element.
+        const url = input.currentSrc || input.src;
+        if (url && typeof fetch === 'function' && typeof createImageBitmap === 'function' && !/^data:image\/svg|\.svgz?(\?|#|$)/i.test(url)) {
+          try {
+            const blob = await (await fetch(url)).blob();
+            if (blob.size && !/svg/i.test(blob.type)) return await decodeBlob(blob, true);
+          } catch { /* Read from the element instead. */ }
+        }
+        await input.decode().catch(() => {});
         if (typeof createImageBitmap === 'function' && input.naturalWidth) {
-          try { return await decodeBlob(input); } catch { /* An SVG or a format only an image element draws. */ }
+          try { return await decodeBlob(input, true); } catch { /* An SVG or a format only an image element draws. */ }
         }
         return { element: input, owned: false };
       }
