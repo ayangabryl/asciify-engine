@@ -95,8 +95,13 @@ const SECTIONS: Section[] = [
     examples: [["asciify-engine logo.png --relief --tone -c standard \\\n  --ink '#1d4d2b,#3ccf7e,#e8ffd9' -o splash.mjs", 'Lit like the splash this command opens with, in a ramp of greens.']],
   },
   {
+    title: 'Diagrams',
+    rows: [['--fix [file]', 'Lines up a box-drawing diagram (a file, or standard input) whose edges wander, as diagrams written by language models do: emoji and CJK take two columns, and borders and edges a space off are put back in line.']],
+    examples: [['pbpaste | asciify-engine --fix', 'The diagram on the clipboard, lined up.']],
+  },
+  {
     title: 'Agents',
-    rows: [['--skill', 'How to use this command, written for coding agents and matching this version.']],
+    rows: [['--skill', 'How to use this command, written for coding agents and matching this version.'], ['mcp', 'Serves the command as MCP tools on standard input and output, for Claude, Cursor, VS Code and other clients.']],
     after: 'In a pipe the command writes plain text with no escape codes, and its messages and errors go to standard error.',
   },
   {

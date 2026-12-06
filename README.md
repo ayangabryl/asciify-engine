@@ -94,6 +94,7 @@ const stop = await asciify('/photo.jpg', document.querySelector('canvas')!, {
 - **A splash for your own CLI**: `npx asciify-engine logo.png --relief --tone -c standard --ink '#1d4d2b,#3ccf7e,#e8ffd9' -o splash.mjs` writes your logo as a module with no dependencies; `reveal()` draws it in when your command starts, in 24-bit or 256 colours, and plain text in a pipe.
 - **Hover and motion** (`/hover`): pointer effects and still-image motions for media on your page.
 - **Studio** (`/studio`): render styles, tonal curves, source warps, layered projects and PNG, JPEG, GIF, MP4 and WebM export.
+- **Diagrams** (`/diagram`): boxes, tables and file trees that line up with CJK and emoji in them, and `fixDiagram` (or `npx asciify-engine --fix`), which lines up the box-drawing diagrams language models write, whose edges wander.
 - **React** (`/react`): `useAsciify(odometer, { value })` mounts any kit component, background or field on an element, keeps its options in step with your props and cleans up on unmount; `<Asciify mount={background} options={…}>` for markup. SSR- and StrictMode-safe.
 - **MCP server**: `npx asciify-engine mcp` gives Claude, Cursor, VS Code and other MCP clients tools to turn images, GIFs, video, 3D models and text into ASCII art, and to read the engine's reference while building with it.
 - **Agent skill**: the house design, every component's prompt and snippet, and the full API, for Claude Code, Cursor, Codex and other agents.

@@ -2,6 +2,17 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.39.0 (2026-12-06)
+
+### Added
+
+- **`asciify-engine/diagram`** (experimental): text that lines up wherever it is shown. Columns are counted as a terminal counts them (CJK and emoji take two, accents and joiners none).
+  - `fixDiagram(text)` lines up a box-drawing or `+--+` diagram whose edges wander, as model-written diagrams do: rows pushed out by emoji or CJK, right edges a space off, borders a dash off. Boxes, nested boxes, boxes side by side with arrows between them, titles in borders and tables with junctions. A box too narrow for its text grows; text is never cut.
+  - `box(text, { title, border, align, width })`, `table(rows, { border, align, rules, maxColumnWidth })` (single, rounded, double, heavy, ASCII, none, or a GitHub markdown table) and `tree(paths | object)`.
+  - `textWidth`, `padTo`, `wrap` and `graphemes` for layouts of your own.
+- **`--fix [file]`** on the command line: a diagram from a file or standard input, lined up (`pbpaste | npx asciify-engine --fix`).
+- **MCP tools** `asciify_fix_diagram`, `asciify_table`, `asciify_box` and `asciify_tree`.
+
 ## 4.38.0 (2026-12-06)
 
 ### Added

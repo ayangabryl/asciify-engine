@@ -1,6 +1,6 @@
 {
   "name": "asciify-engine",
-  "version": "4.38.0",
+  "version": "4.39.0",
   "description": "The ASCII engine for the web and the terminal: interface components and animated backgrounds drawn in characters on the GPU, image, GIF, video and 3D to ASCII in the browser, Node and the edge, text banners, a CLI and an agent skill.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -58,6 +58,16 @@
       "require": {
         "types": "./dist/decode.d.cts",
         "default": "./dist/decode.cjs"
+      }
+    },
+    "./diagram": {
+      "import": {
+        "types": "./dist/diagram.d.ts",
+        "default": "./dist/diagram.js"
+      },
+      "require": {
+        "types": "./dist/diagram.d.cts",
+        "default": "./dist/diagram.cjs"
       }
     },
     "./hover": {

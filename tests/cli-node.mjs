@@ -240,11 +240,13 @@ check('mcp: a Model Context Protocol server on stdio, its tools doing what the f
     { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'asciify_image', arguments: { data: fs.readFileSync(path.join(dir, 'disc.png')).toString('base64'), mimeType: 'image/png', columns: 24 } } },
     { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'asciify_docs', arguments: { topic: 'cli' } } },
     { jsonrpc: '2.0', id: 8, method: 'nope' },
+    { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'asciify_fix_diagram', arguments: { text: '┌────┐\n│ 小明   │\n└────┘' } } },
+    { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'asciify_table', arguments: { rows: [['a', 'b'], ['小明', 1]], border: 'markdown' } } },
   ];
   const r = spawnSync(process.execPath, [cli, 'mcp'], { input: messages.map(m => JSON.stringify(m)).join('\n') + '\n', encoding: 'utf8', cwd: dir, timeout: 60000 });
   const replies = new Map(r.stdout.trim().split('\n').map(line => JSON.parse(line)).map(m => [m.id, m]));
   assert.equal(replies.get(1).result.serverInfo.name, 'asciify-engine');
-  assert.deepEqual(replies.get(2).result.tools.map(t => t.name), ['asciify_image', 'asciify_text', 'asciify_options', 'asciify_docs']);
+  assert.deepEqual(replies.get(2).result.tools.map(t => t.name), ['asciify_image', 'asciify_text', 'asciify_fix_diagram', 'asciify_table', 'asciify_box', 'asciify_tree', 'asciify_options', 'asciify_docs']);
   const torus = replies.get(3).result.content[0].text;
   assert.ok(torus.split('\n').some(line => line.trim().length > 20), 'a torus in characters');
   assert.ok(!/\x1b\[/.test(torus), 'no escape codes');
@@ -255,6 +257,18 @@ check('mcp: a Model Context Protocol server on stdio, its tools doing what the f
   assert.match(replies.get(7).result.content[0].text, /As an MCP server/);
   assert.equal(replies.get(8).error.code, -32601);
   assert.ok(!replies.has(undefined), 'no reply to a notification');
+  assert.equal(replies.get(9).result.content[0].text, '┌──────┐\n│ 小明 │\n└──────┘');
+  assert.equal(replies.get(10).result.content[0].text.split('\n')[2], '| 小明 |   1 |');
+});
+
+check('--fix lines up a diagram from a file or standard input', () => {
+  fs.writeFileSync(path.join(dir, 'diagram.txt'), '+------+\n| ok    |\n+------+\n');
+  const file = run(['--fix', 'diagram.txt']);
+  assert.equal(file.status, 0, file.stderr);
+  assert.equal(file.stdout, '+------+\n| ok   |\n+------+\n');
+  const piped = run(['--fix'], { input: 'no diagram here\n' });
+  assert.equal(piped.stdout, 'no diagram here\n');
+  assert.match(piped.stderr, /No boxes/);
 });
 
 check('help fits 80 columns in a pipe, with no escape codes; --skill gives the skill with links that open', () => {
