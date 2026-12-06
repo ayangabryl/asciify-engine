@@ -18,6 +18,9 @@ import {
   type FieldRect, type GlyphFieldInput, type GlyphFieldSettings,
 } from './field-model';
 
+/** Set once a page refuses to fetch an <img>'s own file again (its connect-src, say), so it is never asked twice. */
+let refetchBlocked = false;
+
 export type FieldSource = string | HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap;
 
 export interface GlyphFieldOptions extends Omit<GlyphFieldInput, 'clear'> {
@@ -1418,13 +1421,17 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         // use: in the upload, on the main thread. decode() and a bitmap do it off the thread.
         if (!input.complete) await input.decode();
         // Its file again, from the HTTP cache, decodes on a worker thread; a bitmap made from the element itself is copied on
-        // this one. A file fetch may not read (another origin without CORS) falls back to the element.
+        // this one. Only from the page's own origin, which a Content-Security-Policy of 'self' lets it read: another origin's
+        // image would need CORS and connect-src, so it is read from the element.
         const url = input.currentSrc || input.src;
-        if (url && typeof fetch === 'function' && typeof createImageBitmap === 'function' && !/^data:image\/svg|\.svgz?(\?|#|$)/i.test(url)) {
-          try {
-            const blob = await (await fetch(url)).blob();
-            if (blob.size && !/svg/i.test(blob.type)) return await decodeBlob(blob, true);
-          } catch { /* Read from the element instead. */ }
+        const own = (() => { try { return typeof location !== 'undefined' && new URL(url, location.href).origin === location.origin; } catch { return false; } })();
+        if (url && own && !refetchBlocked && typeof fetch === 'function' && typeof createImageBitmap === 'function' && !/\.svgz?(\?|#|$)/i.test(url)) {
+          let blob: Blob | null = null;
+          // A policy or the network refusing it: read from the element, here and from now on.
+          try { const response = await fetch(url); if (response.ok) blob = await response.blob(); } catch { refetchBlocked = true; }
+          if (blob?.size && !/svg/i.test(blob.type)) {
+            try { return await decodeBlob(blob, true); } catch { /* A format only an image element draws. */ }
+          }
         }
         await input.decode().catch(() => {});
         if (typeof createImageBitmap === 'function' && input.naturalWidth) {

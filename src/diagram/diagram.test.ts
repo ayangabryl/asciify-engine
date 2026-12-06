@@ -110,6 +110,32 @@ describe('fixDiagram', () => {
     expect(edges(text, /[┬┼┴]/).filter(e => e >= 0)).toEqual([7, 7, 7]);
   });
 
+  it('widens an ASCII table across its header rule', () => {
+    const broken = ['+----+----+', '| ab | cd |', '+----+----+', '| 小明 | 90 |', '| x  | 1  |', '+----+----+'].join('\n');
+    const { text } = fixDiagram(broken);
+    expect(new Set(widths(text)).size).toBe(1);
+    expect(text.split('\n')[0]).toBe('+------+----+');
+  });
+
+  it('keeps ASCII boxes stacked one under another apart', () => {
+    const stacked = ['+---+', '| a |', '+---+', '+-------+', '| wider |', '+-------+'].join('\n');
+    expect(fixDiagram(stacked).text).toBe(stacked);
+  });
+
+  it('changes nothing the second time', () => {
+    const fixtures = [
+      ['┌──────────────┐', '│ 🚀 Deploy     │', '└──────────────┘'],
+      ['+--------+     +---------+', '| Client | --> | Server |', '+--------+     +---------+'],
+      ['+----+----+', '| ab | cd |', '+----+----+', '| 小明 | 90 |', '+----+----+'],
+      ['╭──────────────────╮', '│ ┌────────────┐   │', '│ │ 日本語        │   │', '│ └────────────┘   │', '╰──────────────────╯'],
+      ['┌────┬────┐', '│ 名前 │ 点 │', '├────┼────┤', '│ 小明 │ 90 │', '└────┴────┘'],
+    ].map(lines => lines.join('\n'));
+    for (const fixture of fixtures) {
+      const once = fixDiagram(fixture).text;
+      expect(fixDiagram(once)).toMatchObject({ text: once, changed: 0 });
+    }
+  });
+
   it('keeps a title in the top border', () => {
     const broken = ['╭─ Plan ────╮', '│ 🚀 ship it  │', '╰───────────╯'].join('\n');
     const { text } = fixDiagram(broken);

@@ -6,7 +6,7 @@ What asciify-engine promises a project that depends on it, and how releases keep
 
 Releases follow [semantic versioning](https://semver.org):
 
-- **Patch** (4.39.1): bug fixes and performance only. No new options, nothing removed, **and no change to how anything looks** (see below).
+- **Patch** (4.39.2): bug fixes and performance only. No new options, nothing removed, **and no change to how anything looks** (see below).
 - **Minor** (4.40.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
 - **Major** (5.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
 
@@ -40,7 +40,7 @@ A design team approves a look. A routine `npm update` must not change it.
 - **Visual changes ship in minor releases**, under a "Looks changed" heading in the changelog that names each component or preset and what changed.
 - **The headless renderer is deterministic.** The same pixels and options give the same characters on every platform and runtime. Improvements to its character choice are visual changes and follow the rule above.
 
-To pin a look exactly, pin the version (`"asciify-engine": "4.39.0"`) rather than a range.
+To pin a look exactly, pin the version (`"asciify-engine": "4.39.1"`) rather than a range.
 
 ## Deprecation
 
