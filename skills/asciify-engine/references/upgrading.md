@@ -138,3 +138,18 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
 - **`decodeImage` frames** carry `width` and `height`: `toAsciiGrid(image.frames[0])`. Code that builds `{ data, width, height }` itself keeps working.
 - **Looks changed:** `ocean`'s opening composition (and its reduced-motion still) differ a little; its warm-up takes a third of the work. To keep the 4.36 opening, pin `4.36.0`.
 
+## 4.38: truer tones, an MCP server, React, more character sets
+
+- **Looks changed:** shape mode (the default of `toAsciiGrid`, `imageToAsciiGrid`, the GPU converter and the command line) asks
+  for mid tones a little darker, so pictures read truer from a distance. To keep 4.37's tones, pass `gamma: 4 / 3`, or pin
+  `4.37.0`. Tone mode is unchanged.
+- **`measureGlyphs()` and `glyphs`** (`/headless`): measure the font the text is shown in, in the browser, and pass it in.
+- **`asciify-engine mcp`**: the engine as MCP tools ([cli.md](cli.md#as-an-mcp-server-438)).
+- **`asciify-engine/react`**: `useAsciify(kitFunction, options)` and `<Asciify mount={…}>` ([kit.md](kit.md#react-438)). React is an
+  optional peer dependency of that entry only.
+- **Thirteen more named character sets:** `bars`, `quadrants`, `katakana`, `matrix`, `dots`, `geometric`, `math`, `stars`,
+  `circuit`, `numbers`, `binary`, `bourke`, `terminal`.
+- **Fields behind a full-screen modal dialog stop drawing** (fields, kit components and CPU backgrounds keep their last frame)
+  and start again when it closes. A small dialog that leaves a field in view does not stop it.
+- **`<img>` sources decode off the main thread**, scaled to the cells, like URL sources: the first frame of such a field can arrive
+  a frame later than before.

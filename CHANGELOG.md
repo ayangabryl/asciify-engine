@@ -2,6 +2,24 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.38.0 (2026-12-06)
+
+### Added
+
+- **`measureGlyphs()` and `glyphs`** (`/headless`, experimental). Measures the font the text will be shown in (family, size, weight, background, pixel ratio) in a browser or worker, the way aalib measures its own, and `toAsciiGrid`, `imageToAsciiGrid` and the GPU converter match tones against it. The result is plain data, so it can be saved and used in Node. On the comparison benchmark's 20 photos never used for tuning, shape mode with the font measured is ahead of aalib on both measures on 19 of 20 (SSIM close 0.556 vs 0.454, far 0.910 vs 0.865) and ahead of every text renderer tested ([report](docs/benchmarks/2026-12-06-ascii-renderers.md)).
+- **`asciify-engine mcp`** (experimental): the engine as a Model Context Protocol server on stdio, for Claude, Cursor, VS Code and other clients: `asciify_image` (images, GIFs, video, 3D models, URLs, built-in shapes or base64 attachments to text, SVG, HTML, JSON, a splash module, a PNG, or any file), `asciify_text` (FIGlet banners), `asciify_options` and `asciify_docs` (the shipped reference). `claude mcp add asciify -- npx -y asciify-engine mcp`.
+- **`asciify-engine/react`** (experimental): `useAsciify(mount, options)` mounts any kit function, `background` or `mountGlyphField` on an element, sends changed options through `update()`, passes callbacks as stable wrappers and destroys on unmount; `<Asciify mount={…} options={…}>` for markup. Safe under StrictMode and on the server, marked `"use client"`. React is an optional peer dependency, imported by this entry only.
+- **Thirteen named character sets**, each ordered by measured ink: `bars`, `quadrants`, `katakana`, `matrix`, `dots`, `geometric`, `math`, `stars`, `circuit`, `numbers`, `binary`, `bourke` (Paul Bourke's 70 levels) and `terminal`. Everywhere a named set works: `-c`, `charset` on fields, backgrounds and kit components, and the Studio.
+
+### Looks changed
+
+- **Shape mode's tones** (`toAsciiGrid`, `imageToAsciiGrid`, the GPU converter, the command line): mid tones are asked a little darker, so a picture reads truer from a distance (a glyph's light adds up as light; targets were matched as seen). With the built-in table this alone took losses to aalib at viewing distance on the tuning pictures from 23 of 44 to 8. `gamma: 4 / 3` gives 4.37's tones. Tone mode is unchanged.
+
+### Changed
+
+- **Fields stop behind a full-screen modal dialog.** A glyph field, a kit component's paint loop or a CPU background whose part on screen is covered by the top modal `<dialog>` keeps its last frame and draws nothing until the dialog closes. Measured in WebKit on a phone profile, a component dialog on asciify.org opened with the cards behind it re-uploading their sources about 55 times a second; now none do. A small dialog that leaves a field in view does not stop it.
+- **`<img>` sources decode off the main thread** (`decode()`, then `createImageBitmap` scaled to the cells), as URL sources already did. An image that had never been painted (hidden while the field draws it, or below the fold) was decoded inside the texture upload, at full size: 16 to 43 ms on the main thread in WebKit. Such a field's first frame can arrive a frame later.
+
 ## 4.37.0 (2026-12-06)
 
 ### Added

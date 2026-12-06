@@ -58,6 +58,12 @@ Building with a coding agent? Add the skill, then describe what you want:
 npx skills add ayangabryl/asciify-engine
 ```
 
+Or give any MCP client the engine as tools (Claude Code shown; the command is the same elsewhere):
+
+```bash
+claude mcp add asciify -- npx -y asciify-engine mcp
+```
+
 ## Quick start
 
 ```ts
@@ -82,18 +88,20 @@ const stop = await asciify('/photo.jpg', document.querySelector('canvas')!, {
 - **Backgrounds as data**: a background is a JSON config (`{ "preset": "halo", "palette": "--brand", "clear": "h1" }`) you can keep in a CMS or a token file and mount with `mountBackground()` or the **`<asciify-background>`** element. Brand it with your palette, characters and typeface, define your own preset with `defineBackground()`, and ship it under a strict Content-Security-Policy. Where a visitor has no GPU, the background draws on the CPU instead of going blank.
 - **Media** (`asciify-engine`, `/core`): images, GIFs, video, webcam and text to ASCII on a canvas, with scroll-scrubbed video, chroma key and source crop.
 - **GPU fields** (`/field`): full-bleed WebGL2 character fields with trail, fluid and lantern cursor responses, in any font and charset. Heroes and video can draw **in a worker** (`worker: true`), leaving the page's main thread free. Or drop in **`<asciify-field>`** (`defineAsciifyField()`), one element for React, Vue, Svelte, Astro or plain HTML. Bring your own design with **custom effects** (a few lines of GLSL for your own hovers, reveals and motion, tweenable with GSAP or Motion), and draw **live 3D**: a three.js or React Three Fiber canvas becomes characters every frame.
-- **Headless** (`/headless`): pixels to text with no DOM, in Node, workers and edge runtimes, for OG images, emails, CLIs and READMEs. Shape-aware: edges become `/ \ | _ ( )`, not just denser dots. Text, ANSI colour, SVG and HTML output, **animated SVG** that plays in a README with no script, and **braille, half-block, quadrant and sextant** art in two colours a cell for terminals. In the browser, `createAsciiGpu()` converts live video on the GPU, in a worker of its own, for about 0.5 ms of main thread a 1080p frame in every mode.
+- **Headless** (`/headless`): pixels to text with no DOM, in Node, workers and edge runtimes, for OG images, emails, CLIs and READMEs. Shape-aware: edges become `/ \ | _ ( )`, not just denser dots. In a browser, `measureGlyphs()` measures the font you show the text in, so tones stay true in any face, size and screen. Text, ANSI colour, SVG and HTML output, **animated SVG** that plays in a README with no script, and **braille, half-block, quadrant and sextant** art in two colours a cell for terminals. In the browser, `createAsciiGpu()` converts live video on the GPU, in a worker of its own, for about 0.5 ms of main thread a 1080p frame in every mode.
 - **3D models** (`/model`): glTF/GLB, OBJ, STL and PLY as ASCII, drawn on the CPU in any runtime or on the GPU as a live field source that turns and follows the pointer.
 - **Command line**: `npx asciify-engine photo.jpg`. Pictures, GIFs, video (through ffmpeg) and 3D models in your terminal, or as SVG, HTML, text and JSON, or a PNG, GIF or MP4 to post anywhere; turn a model with the mouse; many files in one run. Images decode with no dependencies (`/decode`), in Node and at the edge. Agents with the skill asciify whatever you attach.
 - **A splash for your own CLI**: `npx asciify-engine logo.png --relief --tone -c standard --ink '#1d4d2b,#3ccf7e,#e8ffd9' -o splash.mjs` writes your logo as a module with no dependencies; `reveal()` draws it in when your command starts, in 24-bit or 256 colours, and plain text in a pipe.
 - **Hover and motion** (`/hover`): pointer effects and still-image motions for media on your page.
 - **Studio** (`/studio`): render styles, tonal curves, source warps, layered projects and PNG, JPEG, GIF, MP4 and WebM export.
+- **React** (`/react`): `useAsciify(glyphOdometer, { value })` mounts any kit component, background or field on an element, keeps its options in step with your props and cleans up on unmount; `<Asciify mount={background} options={…}>` for markup. SSR- and StrictMode-safe.
+- **MCP server**: `npx asciify-engine mcp` gives Claude, Cursor, VS Code and other MCP clients tools to turn images, GIFs, video, 3D models and text into ASCII art, and to read the engine's reference while building with it.
 - **Agent skill**: the house design, every component's prompt and snippet, and the full API, for Claude Code, Cursor, Codex and other agents.
 - **Built for host pages**: no dependencies, no work at import, safe under SSR and a strict Content-Security-Policy, tree-shaken per component, TypeScript types, ESM and CommonJS.
 
 ## How it compares
 
-Measured against the ASCII generators people use (ascii-magic.com and devault-ascii.pages.dev), aalib.js, ascii.rest, three.js `AsciiEffect`, the postprocessing `ASCIIEffect`, @sister.software/asciify and a naive ramp, on the same pictures and grid, with photos the engine was not tuned on: ahead of every renderer tested on photographs, line art and type, close up and at a distance (better than aalib on both measures on 16 of 20 photos), and several times faster than aalib. On the GPU, a glyph field with `FIELD_PHOTO_CHARSET` and `sample: 'shape'` is ahead of the studio WebGL heroes measured (2025.unseen.co's ASCII pass and webgl-ascii-hero) on photos, line art and type, close up and at a distance, and a playing source never makes it wait on the GPU. Method, numbers and the weak spots are in the [benchmark report](docs/benchmarks/2026-11-04-ascii-renderers.md).
+Measured against the ASCII generators people use (ascii-magic.com and devault-ascii.pages.dev), aalib.js, ascii.rest, three.js `AsciiEffect`, the postprocessing `ASCIIEffect`, @sister.software/asciify and a naive ramp, on the same pictures and grid, scored on 20 photos never used for tuning: ahead of every text renderer tested on photographs, line art and type, close up and at a distance. With the display font measured (`measureGlyphs`, as aalib measures its own), it is better than aalib on both measures on 19 of 20 photos; with the built-in table, as in Node, on 14 of 20 and on average. It is several times faster than aalib. On the GPU, a glyph field with `FIELD_PHOTO_CHARSET` and `sample: 'shape'` is ahead of the studio WebGL heroes measured (2025.unseen.co's ASCII pass and webgl-ascii-hero) at a distance and level with the best of them close up, and a playing source never makes it wait on the GPU. Method, numbers and the weak spots are in the [benchmark report](docs/benchmarks/2026-12-06-ascii-renderers.md) (and the [November one](docs/benchmarks/2026-11-04-ascii-renderers.md) for speed and flicker).
 
 ## Stability
 
