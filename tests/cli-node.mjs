@@ -229,6 +229,34 @@ check('--ink means one colour; models in folders find their files; errors are on
   assert.ok(!/\n\s+at /.test(draco.stderr), 'no stack trace');
 });
 
+check('mcp: a Model Context Protocol server on stdio, its tools doing what the flags do', () => {
+  const messages = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'asciify_image', arguments: { source: 'torus', columns: 30 } } },
+    { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'asciify_text', arguments: { text: 'Hi', font: 'Small' } } },
+    { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'asciify_image', arguments: { source: path.join(dir, 'nope.png') } } },
+    { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'asciify_image', arguments: { data: fs.readFileSync(path.join(dir, 'disc.png')).toString('base64'), mimeType: 'image/png', columns: 24 } } },
+    { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'asciify_docs', arguments: { topic: 'cli' } } },
+    { jsonrpc: '2.0', id: 8, method: 'nope' },
+  ];
+  const r = spawnSync(process.execPath, [cli, 'mcp'], { input: messages.map(m => JSON.stringify(m)).join('\n') + '\n', encoding: 'utf8', cwd: dir, timeout: 60000 });
+  const replies = new Map(r.stdout.trim().split('\n').map(line => JSON.parse(line)).map(m => [m.id, m]));
+  assert.equal(replies.get(1).result.serverInfo.name, 'asciify-engine');
+  assert.deepEqual(replies.get(2).result.tools.map(t => t.name), ['asciify_image', 'asciify_text', 'asciify_options', 'asciify_docs']);
+  const torus = replies.get(3).result.content[0].text;
+  assert.ok(torus.split('\n').some(line => line.trim().length > 20), 'a torus in characters');
+  assert.ok(!/\x1b\[/.test(torus), 'no escape codes');
+  assert.ok(replies.get(4).result.content[0].text.includes('|'), 'a banner');
+  assert.equal(replies.get(5).result.isError, true);
+  assert.match(replies.get(5).result.content[0].text, /No such file/);
+  assert.ok(replies.get(6).result.content[0].text.trim().length > 0, 'a base64 attachment converted');
+  assert.match(replies.get(7).result.content[0].text, /As an MCP server/);
+  assert.equal(replies.get(8).error.code, -32601);
+  assert.ok(!replies.has(undefined), 'no reply to a notification');
+});
+
 check('help fits 80 columns in a pipe, with no escape codes; --skill gives the skill with links that open', () => {
   const help = run(['--help']);
   assert.ok(help.stdout.split('\n').every(line => line.length <= 80), 'every line 80 columns or less');

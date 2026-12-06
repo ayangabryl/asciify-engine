@@ -21,6 +21,6 @@ export type { GlyphFieldSettings, GlyphFieldInput, FieldFluidOptions, FieldLante
  * atlas prewarming. Not part of the public API.
  */
 export {
-  ambientFactor, cancelFieldFrame, currentFieldContext, isSharedFieldCanvas, requestFieldFrame, watchMotionPreference, watchPointer, watchTheme, watchVisibility,
+  ambientFactor, cancelFieldFrame, coveredByModal, currentFieldContext, isSharedFieldCanvas, requestFieldFrame, watchDialogClose, whenUncovered, watchMotionPreference, watchPointer, watchTheme, watchVisibility,
 } from './field/field-gl';
 export { prewarmGlyphAtlas } from './field/glyph-field';

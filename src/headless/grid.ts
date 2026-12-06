@@ -53,6 +53,28 @@ export interface AsciiGridOptions {
   sharpness?: number;
   /** Keep each cell's average colour, for ANSI, SVG and HTML output. Default false. */
   color?: boolean;
+  /**
+   * The ink each character gives off in the font and size the text will be shown in, from `measureGlyphs()` in a browser.
+   * Default: DejaVu Sans Mono (the face of Menlo and many terminals) measured once at 14px. Measuring the real font, as
+   * aalib does, keeps tones true where it differs, such as another face, a small size or another platform's anti-aliasing.
+   */
+  glyphs?: AsciiGlyphs | null;
+}
+
+/**
+ * What a font's printable ASCII characters (space to tilde, 95) look like, as `toAsciiGrid` matches them: where each puts its
+ * strokes (a 3×5 grid of coverage a character, 0–255, row by row) and how much light it gives off at reading size (0–1 of a
+ * fully lit cell, in linear light). Made by `measureGlyphs()`; plain data, so it can be saved as JSON and reused anywhere.
+ */
+export interface AsciiGlyphs {
+  /** 95 × 15 values, 0–255. */
+  readonly coverage: ArrayLike<number>;
+  /** 95 values, 0–1. */
+  readonly ink: ArrayLike<number>;
+  /** Height over width of the font's cell. */
+  readonly cellAspect?: number;
+  /** The CSS font it was measured in, for reference. */
+  readonly font?: string;
 }
 
 export interface AsciiGrid {
@@ -98,6 +120,9 @@ const SUB = GLYPH_COLS * GLYPH_ROWS;
 let DIM_WEIGHT = 2, STRUCTURE = 0.15, EXTRA_INK = 1, SOFTEN = 0.5, TONE_WEIGHT = 256, SHIFT_COST = 0.15;
 // How much worse a kept character (see `previous`) may be than the best one, in shape cells and in fill cells.
 let KEEP_MARGIN = 1.6, KEEP_TONE = 0.1, FILL_ALL: 'all' | 'symbols' | 'classic' = 'symbols', INK_SCALE = 1.45, STROKE_LIFT = 0.5;
+// Shape mode's tone curve under the caller's `gamma`: targets are perceptual, but a glyph's light adds up as light, so at a
+// distance mid tones read too bright unless they are asked a little darker. Tuned against SSIM at viewing distance (bench/).
+let SHAPE_GAMMA = 0.75;
 // Tone mode reads each cell's tone a little steeper (contrast) and pushed away from its eight neighbours' (an unsharp mask a
 // cell wide), so edges and strokes stay crisp where a glyph cannot follow them by shape. Tuned like the weights above.
 const TONE_CONTRAST = 1.15, TONE_EDGE = 0.75;
@@ -121,23 +146,35 @@ function soften(v: Float32Array, at: number, out: Float32Array, amount: number) 
 const FILL = ' .:-=+*#%@';
 const FILL_SYMBOLS = ` .,:;'\`"^-_~=+*<>!?|/\\()[]{}#%@&$`;
 /** @internal For tuning only. */
-const DEFAULTS = { dimWeight: DIM_WEIGHT, structure: STRUCTURE, extraInk: EXTRA_INK, soften: SOFTEN, toneWeight: TONE_WEIGHT, shiftCost: SHIFT_COST, fillAll: FILL_ALL, inkScale: INK_SCALE, strokeLift: STROKE_LIFT, keepMargin: KEEP_MARGIN, keepTone: KEEP_TONE };
+const DEFAULTS = { dimWeight: DIM_WEIGHT, structure: STRUCTURE, extraInk: EXTRA_INK, soften: SOFTEN, toneWeight: TONE_WEIGHT, shiftCost: SHIFT_COST, fillAll: FILL_ALL, inkScale: INK_SCALE, strokeLift: STROKE_LIFT, keepMargin: KEEP_MARGIN, keepTone: KEEP_TONE, shapeGamma: SHAPE_GAMMA };
 /** @internal For the benchmark's parameter search only; called with nothing, restores the defaults. */
 export const tuneHeadless = (t: Partial<typeof DEFAULTS> = {}) => {
   const v = { ...DEFAULTS, ...t };
   DIM_WEIGHT = v.dimWeight; STRUCTURE = v.structure; EXTRA_INK = v.extraInk; SOFTEN = v.soften; TONE_WEIGHT = v.toneWeight; SHIFT_COST = v.shiftCost;
-  KEEP_MARGIN = v.keepMargin; KEEP_TONE = v.keepTone; FILL_ALL = v.fillAll; INK_SCALE = v.inkScale; STROKE_LIFT = v.strokeLift;
-  table = null;
+  KEEP_MARGIN = v.keepMargin; KEEP_TONE = v.keepTone; FILL_ALL = v.fillAll; INK_SCALE = v.inkScale; STROKE_LIFT = v.strokeLift; SHAPE_GAMMA = v.shapeGamma;
+  table = null; measured = new WeakMap();
 };
-let table: { coverage: Float32Array; mean: Float32Array; shape: Float32Array; weight: Float32Array } | null = null;
-function glyphTable() {
+type GlyphTable = { coverage: Float32Array; mean: Float32Array; shape: Float32Array; weight: Float32Array };
+let table: GlyphTable | null = null;
+let measured = new WeakMap<AsciiGlyphs, GlyphTable>();
+const usable = (glyphs: AsciiGlyphs | null | undefined): glyphs is AsciiGlyphs =>
+  !!glyphs && glyphs.coverage?.length === GLYPH_CHARS.length * SUB && glyphs.ink?.length === GLYPH_CHARS.length;
+function glyphTable(glyphs?: AsciiGlyphs | null): GlyphTable {
+  if (usable(glyphs)) {
+    let own = measured.get(glyphs);
+    if (!own) measured.set(glyphs, (own = buildTable(Float32Array.from(glyphs.coverage, v => clamp01(v / 255)), Float32Array.from(glyphs.ink, v => clamp01(v)))));
+    return own;
+  }
   if (table) return table;
   const raw = typeof atob === 'function' ? Uint8Array.from(atob(GLYPH_COVERAGE), c => c.charCodeAt(0))
     : Uint8Array.from((globalThis as unknown as { Buffer: { from(s: string, e: string): Uint8Array } }).Buffer.from(GLYPH_COVERAGE, 'base64'));
   const coverage = new Float32Array(raw.length), mean = new Float32Array(GLYPH_CHARS.length);
   for (let i = 0; i < raw.length; i++) coverage[i] = raw[i] / 255;
-  // A glyph's tone is the light it gives off at reading size, measured with anti-aliasing; its strokes come from the outline.
   for (let g = 0; g < GLYPH_CHARS.length; g++) mean[g] = GLYPH_INK[g];
+  return (table = buildTable(coverage, mean));
+}
+// A glyph's tone is the light it gives off at reading size, measured with anti-aliasing; its strokes come from the outline.
+function buildTable(coverage: Float32Array, mean: Float32Array): GlyphTable {
   // Shape vectors: each sub-cell scaled by the most ink any glyph puts there, so a flat patch of the picture asks for an even
   // glyph and a bright stroke asks for the glyph with that stroke, though no glyph inks the whole top or bottom of its cell.
   const shape = new Float32Array(coverage.length);
@@ -161,7 +198,7 @@ function glyphTable() {
     for (let k = 0; k < SUB; k++) top = Math.max(top, one[k]);
     for (let k = 0; k < SUB; k++) soft[g * SUB + k] = top > 0 ? one[k] / top : 0;
   }
-  return (table = { coverage, mean, shape: soft, weight });
+  return { coverage, mean, shape: soft, weight };
 }
 
 /**
@@ -169,9 +206,10 @@ function glyphTable() {
  * ink per part and the sum of its weighted ink squared. With the extra-ink cost at 1 the score is
  * sum(w * (ink - t)^2) = sum(w * ink^2) - 2 * dot(w * ink, t) + sum(w * t^2), so a cell is three short dot products a glyph.
  */
-let shifted: { from: object; ink: Float32Array; square: Float32Array } | null = null;
-function shiftedTable(t: NonNullable<typeof table>) {
-  if (shifted && shifted.from === t) return shifted;
+const shiftedFor = new WeakMap<GlyphTable, { ink: Float32Array; square: Float32Array }>();
+function shiftedTable(t: GlyphTable) {
+  const known = shiftedFor.get(t);
+  if (known) return known;
   const count = GLYPH_CHARS.length, ink = new Float32Array(count * 3 * SUB), square = new Float32Array(count * 3);
   for (let g = 0; g < count; g++) for (let s = 0; s < 3; s++) {
     const shift = s - 1, at = (g * 3 + s) * SUB;
@@ -182,16 +220,18 @@ function shiftedTable(t: NonNullable<typeof table>) {
     }
     square[g * 3 + s] = sq;
   }
-  return (shifted = { from: t, ink, square });
+  const out = { ink, square };
+  shiftedFor.set(t, out);
+  return out;
 }
 
 /** Printable ASCII without letters and digits: punctuation and symbols only, for a cleaner, more graphic look in 'shape' mode. */
 export const ASCII_SYMBOLS = ` .,:;'\`"^-_~=+*<>!?|/\\()[]{}#%@&$`;
 
 /** The measured ink of a printable ASCII character, 0–1 of its cell, or undefined for any other character. */
-export function glyphInk(char: string): number | undefined {
+export function glyphInk(char: string, glyphs?: AsciiGlyphs | null): number | undefined {
   const i = GLYPH_CHARS.indexOf(char);
-  return i < 0 || char.length !== 1 ? undefined : glyphTable().mean[i];
+  return i < 0 || char.length !== 1 ? undefined : glyphTable(glyphs).mean[i];
 }
 
 const finite = (value: unknown, fallback: number, min: number, max: number) =>
@@ -287,7 +327,7 @@ function shapeScoreAt(at: number, soft: Float32Array, shape: Float32Array, weigh
 }
 
 interface MatchInput {
-  columns: number; rows: number; target: Float32Array; glyphs: string[]; indices: Int32Array; shape: Float32Array; weight: Float32Array;
+  columns: number; rows: number; target: Float32Array; glyphs: string[]; indices: Int32Array; shape: Float32Array; weight: Float32Array; table: GlyphTable;
   toneOf: Float64Array; strokeTone: Float64Array; fill: Int32Array; shapeMode: boolean; sharpness: number; sharpen: Float32Array;
   diffuse: boolean; ordered: boolean; previous: readonly string[] | null; cellRgb: Float32Array | null;
   /** Parts a cell holds in `target`: SUB, or 1 when every part of every cell is the same (tone mode at a pixel a cell). */
@@ -338,7 +378,7 @@ function matchCells(m: MatchInput): { out: string[]; colors: Uint8Array | null }
   const picked = new Int32Array(columns);
   const keepTone = shapeMode ? KEEP_TONE : KEEP_TONE * TONE_KEEP;
   // The branch-free score (see shiftedTable) whenever ink over and ink missing cost the same, as tuned.
-  const fastShape = shapeMode && EXTRA_INK === 1, fast = fastShape ? shiftedTable(glyphTable()) : null;
+  const fastShape = shapeMode && EXTRA_INK === 1, fast = fastShape ? shiftedTable(m.table) : null;
   const fastInk = fast ? fast.ink : new Float32Array(0), fastSquare = fast ? fast.square : new Float32Array(0);
   // The fill characters sorted by tone (ties in fill order), so a flat cell finds its neighbours by binary search: the same
   // characters a scan of the whole fill ramp would pick, in a few steps instead of one per character.
@@ -471,7 +511,7 @@ export function levelsOf(tones: Float32Array): [number, number] {
 
 /** The glyphs a grid may use and their tones, as the CPU and GPU matchers both read them. @internal */
 export function prepareMatch(options: AsciiGridOptions, mode: 'shape' | 'tone') {
-  const { mean } = glyphTable();
+  const { mean } = glyphTable(options.glyphs);
   const pool = (options.charset ?? GLYPH_CHARS).split('');
   const known = pool.filter(char => GLYPH_CHARS.includes(char));
   const glyphs = [...new Set(mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool)];
@@ -497,9 +537,9 @@ export function prepareMatch(options: AsciiGridOptions, mode: 'shape' | 'tone') 
 }
 
 /** The matching constants as tuned, for the GPU matcher. @internal */
-export const matchConstants = () => ({ toneContrast: TONE_CONTRAST, toneEdge: TONE_EDGE, toneKeep: TONE_KEEP, structure: STRUCTURE, soften: SOFTEN, toneWeight: TONE_WEIGHT, shiftCost: SHIFT_COST, keepMargin: KEEP_MARGIN, keepTone: KEEP_TONE, extraInk: EXTRA_INK });
+export const matchConstants = () => ({ toneContrast: TONE_CONTRAST, toneEdge: TONE_EDGE, toneKeep: TONE_KEEP, structure: STRUCTURE, soften: SOFTEN, toneWeight: TONE_WEIGHT, shiftCost: SHIFT_COST, keepMargin: KEEP_MARGIN, keepTone: KEEP_TONE, extraInk: EXTRA_INK, shapeGamma: SHAPE_GAMMA });
 /** The glyph tables, for the GPU matcher. @internal */
-export const glyphTables = () => { const t = glyphTable(); return { weight: t.weight, shifted: shiftedTable(t) }; };
+export const glyphTables = (glyphs?: AsciiGlyphs | null) => { const t = glyphTable(glyphs); return { weight: t.weight, shifted: shiftedTable(t) }; };
 
 /** The grid size and tone settings an options object asks for, read the same way by every matcher. @internal */
 export function gridParams(options: AsciiGridOptions, width: number, height: number) {
@@ -598,17 +638,17 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
   }
   const [lo, hi] = options.levels === 'none' ? [0, 1] : levelsOf(tones);
   // What each sub-cell asks for, 0–1: light on dark wants ink where the picture is bright, dark on light where it is dark.
-  const { shape, weight } = glyphTable();
+  const glyphTableNow = glyphTable(options.glyphs), { shape, weight } = glyphTableNow;
   const { glyphs, indices, toneOf, strokeTone, fill, shapeMode, sharpness } = prepareMatch(options, mode);
   const target = new Float32Array(tones.length), sharpen = poweredTable(sharpness);
   // Matched as seen: a share of the densest fill character's light, on the perceptual scale. (Matching in linear light scored
   // worse and looked too sparse: small glyphs on a screen are read, not averaged.)
   // Tone mode only ever reads a cell's average, so it works a cell at a time, with edges sharpened.
   const toneCells = !shapeMode;
-  fillTargets(tones, target, lo, hi, toneCells ? contrast * TONE_CONTRAST : contrast, brightness, gamma, light);
+  fillTargets(tones, target, lo, hi, toneCells ? contrast * TONE_CONTRAST : contrast, brightness, toneCells ? gamma : gamma * SHAPE_GAMMA, light);
   const cells = toneCells ? edgeSharpened(stride === 1 ? target : cellMeans(target, stride), columns, rows, TONE_EDGE) : target;
   const { out, colors } = matchCells({
-    columns, rows, target: cells, glyphs, indices, shape, weight, toneOf, strokeTone, fill, shapeMode, sharpness, sharpen, diffuse, ordered,
+    columns, rows, target: cells, glyphs, indices, shape, weight, table: glyphTableNow, toneOf, strokeTone, fill, shapeMode, sharpness, sharpen, diffuse, ordered,
     previous: options.previous && options.previous.columns === columns && options.previous.rows === rows ? options.previous.lines : null,
     cellRgb: wantColor ? cellRgb : null, stride: toneCells ? 1 : stride,
   });

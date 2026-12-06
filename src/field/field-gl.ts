@@ -102,6 +102,7 @@ const pages = new Set<() => void>();
 const motions = new Set<() => void>();
 const themes = new Set<() => void>();
 const fontClients = new Set<(event: Event) => void>();
+const closes = new Map<Document, Set<() => void>>();
 let listening = false, listenedOn: Document | null = null, reducedQuery: MediaQueryList | null = null, schemeQuery: MediaQueryList | null = null, themeWatch: MutationObserver | null = null;
 
 const onMove = (event: PointerEvent) => {
@@ -119,6 +120,12 @@ const onVisibility = () => { for (const fn of [...pages]) fn(); };
 const onMotion = () => { for (const fn of [...motions]) fn(); };
 const onTheme = () => { for (const fn of [...themes]) fn(); };
 const onFonts = (event: Event) => { for (const fn of [...fontClients]) fn(event); };
+const onDialogClose = (event: Event) => {
+  modalAt = -1;
+  queueMicrotask?.(checkWaiting);
+  const on = (event.currentTarget as Document | null) ?? (typeof document === 'undefined' ? null : document);
+  for (const fn of [...(on && closes.get(on)) ?? []]) fn();
+};
 const fonts = () => (typeof document === 'undefined' ? undefined : (document as Document & { fonts?: FontFaceSet }).fonts);
 
 function listen() {
@@ -176,6 +183,74 @@ export const watchMotionPreference = (fn: () => void) => subscribe(motions, fn);
 export const watchTheme = (fn: () => void) => subscribe(themes, fn);
 /** A font face finished loading. */
 export const watchFonts = (fn: (event: Event) => void) => subscribe(fontClients, fn);
+/** A dialog closed, which may uncover fields that stopped behind it. */
+export function watchDialogClose(fn: () => void) {
+  if (typeof document === 'undefined') return () => {};
+  const on = document;
+  let set = closes.get(on);
+  // `close` does not bubble; a capturing listener on the document still hears every dialog's.
+  if (!set) { closes.set(on, (set = new Set())); on.addEventListener?.('close', onDialogClose, true); }
+  set.add(fn);
+  return () => {
+    if (!set.delete(fn) || set.size) return;
+    closes.delete(on);
+    on.removeEventListener?.('close', onDialogClose, true);
+  };
+}
+
+// The top modal dialog, looked up once a frame however many fields ask.
+let modalAt = -1, modal: Element | null = null;
+function topModalDialog(): Element | null {
+  if (typeof document === 'undefined') return null;
+  const at = typeof performance !== 'undefined' ? Math.floor(performance.now() / 8) : 0;
+  if (at !== modalAt) {
+    modalAt = at;
+    try { const open = document.querySelectorAll('dialog:modal'); modal = open.length ? open[open.length - 1] : null; } catch { modal = null; }
+  }
+  return modal;
+}
+/**
+ * True while an open modal dialog hides `element`: the dialog's own box covers it and the element is not inside it. A
+ * full-screen modal stops the fields behind it; a small one over a hero leaves the hero moving. A modal's backdrop
+ * is not measurable, so it never counts.
+ */
+export function coveredByModal(element: Element): boolean {
+  const top = topModalDialog();
+  if (!top) return false;
+  // Inside the dialog, through any shadow roots between them, is never covered.
+  for (let node: Node | null = element; node; ) {
+    if (top.contains(node)) return false;
+    const root = node.getRootNode?.();
+    node = root && root !== node && 'host' in root ? (root as ShadowRoot).host : null;
+  }
+  // Only the part of the element on screen has to be covered.
+  const d = top.getBoundingClientRect(), e = element.getBoundingClientRect();
+  const vw = typeof innerWidth === 'number' ? innerWidth : e.right, vh = typeof innerHeight === 'number' ? innerHeight : e.bottom;
+  const left = Math.max(e.left, 0), top_ = Math.max(e.top, 0), right = Math.min(e.right, vw), bottom = Math.min(e.bottom, vh);
+  if (right <= left || bottom <= top_) return true;
+  return d.left <= left + 1 && d.top <= top_ + 1 && d.right >= right - 1 && d.bottom >= bottom - 1;
+}
+
+// Fields stopped behind a modal, checked a few times a second: a dialog removed from the page while open, or closed by
+// taking its `open` attribute away, fires no `close`.
+const waiting = new Map<Element, Set<() => void>>();
+let waitTimer: ReturnType<typeof setInterval> | 0 = 0;
+function checkWaiting() {
+  for (const [element, fns] of [...waiting]) {
+    if (element.isConnected === false) { waiting.delete(element); continue; }
+    if (coveredByModal(element)) continue;
+    waiting.delete(element);
+    for (const fn of fns) fn();
+  }
+  if (!waiting.size && waitTimer) { clearInterval(waitTimer); waitTimer = 0; }
+}
+/** Calls `fn` once `element` is no longer covered by a modal (checked every 250 ms, and on any dialog's close). */
+export function whenUncovered(element: Element, fn: () => void) {
+  let fns = waiting.get(element);
+  if (!fns) waiting.set(element, (fns = new Set()));
+  fns.add(fn);
+  if (!waitTimer && typeof setInterval === 'function') waitTimer = setInterval(checkWaiting, 250);
+}
 
 /* ---------------- One set of observers ---------------- */
 

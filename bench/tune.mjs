@@ -14,6 +14,7 @@ if (dir) (await fs.readdir(dir)).filter(f => /\.(jpe?g|png|webp)$/i.test(f)).sor
 const server = http.createServer(async (req, res) => {
   if (req.url === '/page.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles[0].contents); return; }
   if (files.has(req.url)) { res.end(await fs.readFile(files.get(req.url))); return; }
+  if (req.url.startsWith('/fonts/')) { res.setHeader('Content-Type', 'font/ttf'); res.end(await fs.readFile(path.join(here, '../tests/visual/fonts', path.basename(req.url)))); return; }
   res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><body><script type="module" src="/page.js"></script>');
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -28,12 +29,14 @@ const results = await page.evaluate(async ({ urls, tunes }) => {
     const scores = [];
     const renderer = tune.renderer ?? (tune.mode === 'tone' ? 'asciify-engine headless, tone' : 'asciify-engine headless, shape');
     const near = [], far = [];
-    for (const p of pictures) { const rows = bench.gridRows(p, 100); const s = await bench.score(await bench.drawText(bench.TEXT_RENDERERS[renderer](p, 100, rows)), p); scores.push((s.close + s.far) / 2); near.push(s.close); far.push(s.far); }
+    for (const p of pictures) { const rows = bench.gridRows(p, 100); const s = await bench.score(await bench.drawText(await bench.TEXT_RENDERERS[renderer](p, 100, rows)), p); scores.push((s.close + s.far) / 2); near.push(s.close); far.push(s.far); }
     const photos = scores.slice(0, urls.length), mean = a => a.slice(0, urls.length).reduce((x, y) => x + y) / urls.length;
-    out.push({ tune, photo: +(photos.reduce((a, b) => a + b) / photos.length).toFixed(4), lines: +scores.at(-2).toFixed(4), text: +scores.at(-1).toFixed(4), pClose: +mean(near).toFixed(3), pFar: +mean(far).toFixed(3) });
+    out.push({ near, far, tune, photo: +(photos.reduce((a, b) => a + b) / photos.length).toFixed(4), lines: +scores.at(-2).toFixed(4), text: +scores.at(-1).toFixed(4), pClose: +mean(near).toFixed(3), pFar: +mean(far).toFixed(3) });
   }
   return out;
 }, { urls: [...files.keys()], tunes });
 results.forEach(r => r.all = +((r.photo * 2 + r.lines + r.text) / 4).toFixed(4));
+// --out: every tune's score on every picture, close and far, in the order the pictures were read.
+if (arg('--out', null)) await fs.writeFile(arg('--out', null), JSON.stringify({ pictures: [...files.values()].map(f => path.basename(f)).concat(['synthetic lines', 'synthetic text']), results }, null, 1));
 results.sort((a, b) => b.all - a.all).forEach(r => console.log(r.all.toFixed(4), 'photo', r.photo.toFixed(4), `(close ${r.pClose} far ${r.pFar})`, 'lines', r.lines.toFixed(4), 'text', r.text.toFixed(4), JSON.stringify(r.tune)));
 await browser.close(); server.close();

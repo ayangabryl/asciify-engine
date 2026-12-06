@@ -110,7 +110,7 @@ the colour around the picture's border.
 | `-w, --width <n>`, `-H, --height <n>` | Characters across and down, 1 to 2000 (also `--columns`, `--rows`). Default: fit the terminal; 80 columns in a pipe, 100 in SVG, HTML and JSON. Give one and the other follows the picture's shape. |
 | `--cell-aspect <n>` | Height over width of a character where the text is shown. Default 2, a terminal (1.93 for shape and tone in SVG, HTML and JSON, which are drawn at line-height 1). About 2.4 for a code block in a chat window or on a web page. |
 | `-m, --mode <mode>` | `shape` (default: characters that follow edges), `tone` (a brightness ramp), `braille`, `half`, `quad` or `sextant` (several pixels a character). Shorthands: `--shape`, `--tone`, `--braille`, `--half`, `--quad`, `--sextant`. |
-| `-c, --charset <chars>` | The characters to use: in shape mode any subset of printable ASCII, in tone mode a ramp from empty to dense. Block modes draw their own. A named set (4.36): `standard` (` .:-=+*#%@`), `detailed`, `letters`, `technical`, `minimal`, `asciify`, `blocks`, `braille`, `fish` or `kanji`. |
+| `-c, --charset <chars>` | The characters to use: in shape mode any subset of printable ASCII, in tone mode a ramp from empty to dense. Block modes draw their own. A named set (4.36): `standard` (` .:-=+*#%@`), `detailed`, `letters`, `technical`, `minimal`, `asciify`, `blocks`, `braille`, `fish` or `kanji`; and (4.38) `bars`, `quadrants`, `katakana`, `matrix`, `dots`, `geometric`, `math`, `stars`, `circuit`, `numbers`, `binary`, `bourke` (70 levels) or `terminal`. |
 | `--relief` | Lights flat art (a logo, an icon) from its own shape, so `--tone` and an `--ink` ramp have light to follow (4.36). See above. |
 | `--color`, `--no-color` | Colour from the picture (also `--colour`, `--no-colour`, `--mono`). Default: on in a colour terminal and in SVG, HTML, JSON and `.ans` files. Honours `NO_COLOR` and `FORCE_COLOR`. |
 | `--256`, `--truecolor` | 256-colour ANSI instead of 24-bit, or 24-bit whatever the terminal reports. |
@@ -142,3 +142,25 @@ the colour around the picture's border.
 
 A value follows its flag after a space or `=` (`-w 80`, `--width=80`). 3D options in more depth: [model.md](model.md). The same conversion as a library,
 in Node, workers and edge runtimes: [headless.md](headless.md).
+
+## As an MCP server (4.38)
+
+`asciify-engine mcp` serves the engine to MCP clients (Claude, Cursor, VS Code, Windsurf …) on stdio:
+
+```bash
+claude mcp add asciify -- npx -y asciify-engine mcp
+```
+
+```json
+{ "mcpServers": { "asciify": { "command": "npx", "args": ["-y", "asciify-engine", "mcp"] } } }
+```
+
+| Tool | What it does |
+| --- | --- |
+| `asciify_image` | An image, GIF, video, 3D model, URL, built-in shape or base64 attachment to ASCII: text (default), SVG, HTML, JSON, a splash module, a PNG returned as an image, or any format written to `output`. Takes the flags' options: `columns`, `rows`, `mode`, `charset`, `color`, `light`, `invert`, `contrast`, `brightness`, `gamma`, `frame`, `frames`, `ink`, `background`. |
+| `asciify_text` | A FIGlet banner in any of the 31 fonts. |
+| `asciify_options` | The modes, named character sets, fonts, formats, built-in shapes and documentation topics. |
+| `asciify_docs` | A page of this reference by topic (`skill`, `kit`, `components`, `headless`, `cli` …). |
+
+Each tool runs the command itself, so it does exactly what the same flags do. Video needs ffmpeg on the machine, as on the
+command line.

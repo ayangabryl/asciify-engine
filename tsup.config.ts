@@ -99,7 +99,7 @@ export default defineConfig([
     entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
@@ -110,9 +110,16 @@ export default defineConfig([
         build({ ...shared, config: false, entry: { 'field-worker': 'src/field/field-worker-source.ts' }, format: ['esm'], sourcemap: false }),
         build({ ...shared, config: false, entry: ['src/kit.ts'], format: ['cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedField(ext => `./field.${ext}`)] }),
         build({ ...kitEsm, config: false }),
+        // React bindings: React is the one import allowed, and only here; marked for the client in frameworks that split.
+        build({ ...shared, config: false, entry: { react: 'src/react.ts' }, format: ['esm', 'cjs'], external: ['react'] }),
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.
         build({ ...shared, config: false, entry: { cli: 'src/cli.ts' }, format: ['esm'], platform: 'node', target: 'node18', sourcemap: false, banner: { js: '#!/usr/bin/env node' } }),
       ]);
+      // Minifying drops module directives, so the client marker goes on after.
+      for (const file of ['dist/react.js', 'dist/react.cjs']) {
+        const code = readFileSync(file, 'utf8');
+        if (!code.startsWith('"use client"')) writeFileSync(file, `"use client";${code}`);
+      }
       // `mountBackground` loads a preset by id with a dynamic import of its entry, so those stubs stay; the rest go.
       const chunks = readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => readFileSync(`dist/kit/${name}`, 'utf8')).join('\n');
       const loaded = new Set([...chunks.matchAll(/import\("\.\/([\w/-]+)\.js"\)/g)].map(match => match[1]));
@@ -132,6 +139,7 @@ export default defineConfig([
         for (const match of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'./][^"']*)["']/g)) {
           const name = match[1];
           if (name.startsWith('node:') || (file === 'dist/cli.js' && BUILTINS.has(name))) continue;
+          if (name === 'react' && /^dist\/react\.(js|cjs|d\.ts|d\.cts)$/.test(file)) continue;
           if (file.startsWith('dist/vendor/') || /worker\.js$/.test(file)) continue;
           throw new Error(`${file} imports "${name}": the engine ships with no dependencies`);
         }

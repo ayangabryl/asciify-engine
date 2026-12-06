@@ -32,6 +32,32 @@ In React, create the handle in an effect and return `destroy`:
 useEffect(() => { const b = beam(ref.current!); return () => b.destroy(); }, []);
 ```
 
+## React (4.38)
+
+`asciify-engine/react` mounts any kit function (or `background`, or `mountGlyphField`) on an element and keeps it in step with
+your props. Options that change go through `update()`; callbacks are passed as stable wrappers, so a new function each render
+never remounts; it destroys on unmount and is safe under StrictMode and on the server (it marks itself `"use client"`).
+
+```tsx
+import { Asciify, useAsciify } from 'asciify-engine/react';
+import { background, halo, odometer } from 'asciify-engine/kit';
+
+function Price({ value }: { value: number }) {
+  const [ref] = useAsciify(odometer, { value });
+  return <span ref={ref} />;
+}
+
+export const Hero = () => (
+  <Asciify mount={background} options={{ preset: halo, palette: '--brand' }} className="hero">
+    <h1>Characters that belong</h1>
+  </Asciify>
+);
+```
+
+`useAsciify` returns `[ref, handle]` (the handle is null until mounted). `<Asciify>` takes `as` (default `div`) and `onHandle`. The mount function is read when the element mounts, so an inline arrow is fine; to switch to another component, give the element a new `key`.
+Pass options that are objects or arrays as stable values (`useMemo`) when they do not change: a new object each render sends an
+`update()` each render. Vue and Svelte keep the plain `onMounted`/`onDestroy` pattern in the frameworks guide.
+
 ## beam
 
 A band of light round an element's border, as fine halftone dots or small characters inside the edge. The field covers the element exactly and is clipped to its computed corner radii (each corner its own), and dots where a corner curves through a cell are held small enough to sit inside the curve, so nothing lands past the corners.

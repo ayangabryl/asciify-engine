@@ -11,6 +11,20 @@ export const CHARACTER_SETS = {
   braille: { label: 'Braille', chars: ' ⠁⠃⠇⡇⣇⣧⣷⣿' },
   fish: { label: 'Fish', chars: " .'-,:;txoSX%#8@" },
   kanji: { label: 'Kanji (Japanese)', chars: ' 一二人小大中日本目田長間語書曜驚霧' },
+  // Each ramp below runs from empty to dense by the light its characters give off, measured in Chrome and WebKit.
+  bars: { label: 'Bars', chars: ' ▁▂▃▄▅▆▇█' },
+  quadrants: { label: 'Quadrants', chars: ' ▗▚▙█' },
+  katakana: { label: 'Katakana (half-width)', chars: ' ･ｰﾆﾉﾝｲｼﾘｱﾜﾂﾊｻﾈﾙﾎ' },
+  matrix: { label: 'Matrix', chars: ' ･ｰ:1ﾆﾉ7ｲｼﾘ2ｱﾂ5ﾊｻ9ﾈ0ﾎ' },
+  dots: { label: 'Dots', chars: ' ·∙•○◎◉●' },
+  geometric: { label: 'Geometric', chars: ' ·◦▫△◇○□◎▪▲◆◉●■' },
+  math: { label: 'Math', chars: ' ·∶∴÷×≈∞∫±≠≡∑∈⊕∀∇∏' },
+  stars: { label: 'Stars', chars: ' ·⋆✧☆✦✶★✷✸✹✺' },
+  circuit: { label: 'Circuit', chars: ' ╶┈╌─│═┼╪╫╋╬' },
+  numbers: { label: 'Numbers', chars: ' 7132456980' },
+  binary: { label: 'Binary', chars: ' 01' },
+  bourke: { label: '70 levels (Paul Bourke)', chars: " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$" },
+  terminal: { label: 'Terminal', chars: ' .-=o#@' },
 } as const;
 
 export type CharacterSetName = keyof typeof CHARACTER_SETS;

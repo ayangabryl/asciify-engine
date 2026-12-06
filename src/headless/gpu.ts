@@ -441,7 +441,10 @@ export function createAsciiGpuHere(): AsciiGpu | null {
   const stats = { mainThreadMs: 0, totalMs: 0 };
   // Glyph tables, uploaded once per charset and mode.
   let glyphKey = '';
-  const { weight, shifted } = glyphTables();
+  // Measured glyphs (`options.glyphs`) bring their own tables; each set is told apart by an id.
+  const glyphIds = new WeakMap<object, number>();
+  let nextGlyphId = 1;
+  const glyphId = (glyphs: AsciiGridOptions['glyphs']) => { if (!glyphs) return 0; let id = glyphIds.get(glyphs); if (!id) glyphIds.set(glyphs, (id = nextGlyphId++)); return id; };
   const constants = matchConstants();
   let prepared: ReturnType<typeof prepareMatch> | null = null, preparedKey = '', codes = new Uint16Array(0);
   let destroyed = false, queue: Promise<unknown> = Promise.resolve();
@@ -464,7 +467,7 @@ export function createAsciiGpuHere(): AsciiGpu | null {
     const p = gridParams({ cellAspect: GLYPH_CELL_ASPECT, ...options }, width, height);
     const { columns, rows } = p;
     // The glyph pool and its tones, kept while the charset, mode and sharpness stay the same (every frame of a video).
-    const matchKey = `${options.charset ?? ''}|${p.mode}|${options.sharpness ?? ''}`;
+    const matchKey = `${options.charset ?? ''}|${p.mode}|${options.sharpness ?? ''}|${glyphId(options.glyphs)}`;
     if (matchKey !== preparedKey) { prepared = prepareMatch(options, p.mode); preparedKey = matchKey; codes = Uint16Array.from(prepared.glyphs, ch => ch.charCodeAt(0)); }
     const m = prepared!;
     const offsets = p.diffuse ? OFFSETS : 1;
@@ -518,7 +521,8 @@ export function createAsciiGpuHere(): AsciiGpu | null {
     }
 
     // 2. Glyph tables and the previous grid.
-    const key = `${m.glyphs.join('')}|${p.mode}`;
+    const key = `${m.glyphs.join('')}|${p.mode}|${glyphId(options.glyphs)}`;
+    const { weight, shifted } = glyphTables(options.glyphs);
     if (key !== glyphKey) {
       glyphKey = key;
       const n = m.glyphs.length, row = 52, data = new Float32Array(row * n), inFill = new Uint8Array(n);
@@ -577,7 +581,7 @@ export function createAsciiGpuHere(): AsciiGpu | null {
     gl.uniform1f(match.at('uContrast'), cellLevel ? p.contrast * constants.toneContrast : p.contrast);
     gl.uniform1f(match.at('uEdge'), cellLevel ? constants.toneEdge : 0);
     gl.uniform1f(match.at('uBrightness'), p.brightness);
-    gl.uniform1f(match.at('uInvGamma'), 1 / p.gamma);
+    gl.uniform1f(match.at('uInvGamma'), 1 / (m.shapeMode ? p.gamma * constants.shapeGamma : p.gamma));
     gl.uniform1f(match.at('uStep'), OFFSET_STEP);
     gl.uniform1f(match.at('uSharpness'), m.sharpness);
     gl.uniform1f(match.at('uSoften'), constants.soften);

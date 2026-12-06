@@ -15,3 +15,5 @@ Mediabunny is loaded on demand for Studio video encoding (`dist/vendor/mediabunn
 Font data loads individually (`dist/vendor/figlet-fonts/`, 23 of FIGlet.js's fonts) and retains its embedded font authorship notices; it is not relicensed.
 
 The kit's `globe` carries a 180 x 90 land mask (`src/kit/land.ts`) rasterised from Natural Earth's public-domain 1:50m land polygons, as packaged by world-atlas; no world-atlas code is included.
+
+The command line's PNG, GIF and video output draws characters from alpha masks rendered from fonts, not the fonts themselves: printable ASCII and the named character sets' symbols from DejaVu Sans Mono (Bitstream Vera and DejaVu licences, `licenses/DejaVu-LICENSE.txt`), and half-width katakana from Noto Sans JP (Copyright 2014-2021 Adobe, SIL Open Font License 1.1, `licenses/NotoSansJP-OFL-1.1.txt`). No font file is included.

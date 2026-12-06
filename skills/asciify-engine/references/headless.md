@@ -86,6 +86,31 @@ process.stdout.write(gridToAnsi(toBlockGrid(frame, { columns: process.stdout.col
 | `levels`, `contrast`, `brightness`, `gamma` | `'auto'`, 1, 0, 1 | Tone shaping before matching. |
 | `sharpness` | 1.6 | How boldly edges are read in shape mode. |
 | `color` | false | Keep each cell's average colour for ANSI, SVG and HTML output. |
+| `glyphs` | built-in | The font the text is shown in, from `measureGlyphs()` (4.38). Default: DejaVu Sans Mono measured at 14 px. |
+
+## The font the text is shown in: `measureGlyphs` (4.38)
+
+Characters give off different light in different faces, sizes and screens. `measureGlyphs` measures the font the text will be
+shown in, in a browser or a worker, the way aalib measures its own, and the grid matches tones against it. On the
+benchmark's 20 unseen photos this is what puts shape mode ahead of aalib on both measures on 19 of 20 (14 of 20 with the
+built-in table); see the [benchmark report](https://github.com/ayangabryl/asciify-engine/blob/main/docs/benchmarks/2026-12-06-ascii-renderers.md).
+
+```ts
+import { imageToAsciiGrid, measureGlyphs } from 'asciify-engine/headless';
+
+// Once: the family, size and background the <pre> uses.
+const glyphs = await measureGlyphs('"JetBrains Mono", ui-monospace, monospace', { size: 12, background: 'dark' });
+const grid = imageToAsciiGrid(img, { columns: 120, glyphs });
+pre.textContent = grid.lines.join('\n');
+```
+
+- Options: `size` (CSS px, default 14), `weight`, `background` (`'dark'` or `'light'`, as the grid's), `pixelRatio` (default the
+  screen's), `lineHeight` (default the font's own).
+- The result is plain data (`{ coverage, ink, cellAspect, font }`): save it as JSON and pass it in Node too, where there is no font
+  to measure.
+- Measure once and reuse it; it takes a few tens of milliseconds. A font the browser lacks measures as its fallback, which is what
+  the reader sees.
+- The GPU converter (`createAsciiGpu`) takes `glyphs` the same way.
 
 ## Video and animation
 
