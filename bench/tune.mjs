@@ -29,7 +29,7 @@ const results = await page.evaluate(async ({ urls, tunes }) => {
     const scores = [];
     const renderer = tune.renderer ?? (tune.mode === 'tone' ? 'asciify-engine headless, tone' : 'asciify-engine headless, shape');
     const near = [], far = [];
-    for (const p of pictures) { const rows = bench.gridRows(p, 100); const s = await bench.score(await bench.drawText(bench.TEXT_RENDERERS[renderer](p, 100, rows)), p); scores.push((s.close + s.far) / 2); near.push(s.close); far.push(s.far); }
+    for (const p of pictures) { const rows = bench.gridRows(p, 100); const s = await bench.score(await bench.drawText(await bench.TEXT_RENDERERS[renderer](p, 100, rows)), p); scores.push((s.close + s.far) / 2); near.push(s.close); far.push(s.far); }
     const photos = scores.slice(0, urls.length), mean = a => a.slice(0, urls.length).reduce((x, y) => x + y) / urls.length;
     out.push({ near, far, tune, photo: +(photos.reduce((a, b) => a + b) / photos.length).toFixed(4), lines: +scores.at(-2).toFixed(4), text: +scores.at(-1).toFixed(4), pClose: +mean(near).toFixed(3), pFar: +mean(far).toFixed(3) });
   }

@@ -11,7 +11,7 @@ import * as aaImageModule from 'aalib.js/lib/core/AAImage.js';
 const AAImage = aaImageModule.default?.default ?? aaImageModule.default;
 const aaFactory = aaModule.default?.default ?? aaModule.default ?? aaModule;
 const HTMLRenderer = htmlRendererModule.HTMLRenderer ?? htmlRendererModule.default?.HTMLRenderer;
-import { toAsciiGrid, imageToAsciiGrid, createAsciiGpu } from '../src/headless.ts';
+import { toAsciiGrid, imageToAsciiGrid, createAsciiGpu, measureGlyphs } from '../src/headless.ts';
 import { drawing as asciiRestDrawing } from 'ascii.rest/kit';
 import { tuneHeadless } from '../src/headless/grid.ts';
 import { asciiText } from '../src/core.ts';
@@ -233,8 +233,12 @@ export const TEXT_RENDERERS = {
   'asciify-engine GPU text (video settings)': gpuText({ dither: 'ordered' }, true),
   'asciify-engine GPU text, tone (video)': gpuText({ mode: 'tone', dither: 'ordered' }, true),
   'asciify-engine headless, shape': (picture, columns, rows) => { tuneHeadless(window.tune?.internal ?? {}); return toAsciiGrid(pixelsOf(picture), { columns, rows, ...(window.tune?.options ?? {}) }).lines; },
+  // The font the text is drawn back in, measured in this browser as aalib measures it: the engine's `measureGlyphs`.
+  'asciify-engine headless, shape (measured font)': async (picture, columns, rows) => { tuneHeadless(window.tune?.internal ?? {}); return toAsciiGrid(pixelsOf(picture), { columns, rows, glyphs: await measuredGlyphs(), ...(window.tune?.options ?? {}) }).lines; },
 };
 
+let glyphsMeasured;
+const measuredGlyphs = () => (glyphsMeasured ??= measureGlyphs(FONT, { size: FONT_SIZE }));
 // ---------- drawing text back, in one font, at the same grid ----------
 let metrics;
 export async function fontMetrics() {
