@@ -29,7 +29,7 @@ export const STUDIO_EXTRA_STYLES: readonly { value: StudioExtraStyle; label: str
   { value: 'duotone', label: 'Duotone', description: 'The characters in two inks, deep indigo to coral.' },
   { value: 'warhol', label: 'Warhol', description: 'The picture four times, each a screen print in its own pop colours.' },
   { value: 'lofi', label: 'Lo-fi', description: 'A sixteen-colour palette, jittering rows and soft scan lines.' },
-  { value: 'comic', label: 'Comic', description: 'Flat posterised colour, halftone dots in the shadows and inked outlines.' },
+  { value: 'comic', label: 'Comic', description: 'Flat colour in a few steps, halftone dots and inked outlines.' },
   { value: 'posterize', label: 'Posterize', description: 'Flat colour in a few levels, like a screen print.' },
   { value: 'mezzotint', label: 'Mezzotint', description: 'Tiny burrs scattered by the tone, as a rocked copper plate prints.' },
   { value: 'pixelsort', label: 'Pixel sort', description: 'Bright runs of each row sorted by their light into smooth streaks.' },
