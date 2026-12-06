@@ -176,3 +176,8 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
   where 4.40 gave two. A layout that relied on the old count moves by a column on lines that have one.
 - An empty `charset` draws with the default characters; emoji charsets come out whole; `toBlockGrid`'s `dither: true`
   diffuses.
+
+## 4.42: a look for every style, a pencil sketch
+
+- **looks.md** has 21 more looks, one for each 4.40 style; a gallery that lists every look gains them.
+- **Looks changed** for `sketch` only: single outlines and long hatching. Pin `4.41.0` to keep the old drawing.

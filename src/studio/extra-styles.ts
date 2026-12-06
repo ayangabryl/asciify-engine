@@ -114,8 +114,9 @@ export function createExtraPainter() {
   let sortedX = new Int32Array(0);
   // Strokes of one colour and weight gathered across the frame and drawn in one go.
   const batches = new Map<string, Strokes>();
-  const batch = (color: string, width: number, glow = false) => {
-    const key = `${color}|${width.toFixed(2)}|${glow ? 1 : 0}`;
+  // `alpha` below 1: a glow under a core, or a pencil's softer hatching under its outlines.
+  const batch = (color: string, width: number, alpha = 1) => {
+    const key = `${color}|${width.toFixed(2)}|${alpha}`;
     let path = batches.get(key);
     if (!path) batches.set(key, (path = new Strokes()));
     return path;
@@ -150,6 +151,19 @@ export function createExtraPainter() {
   const fillCell = (ctx: CanvasRenderingContext2D, px: number, py: number) => {
     const x0 = Math.round(px), y0 = Math.round(py);
     ctx.fillRect(x0, y0, Math.round(px + f!.cell) - x0, Math.round(py + f!.ch) - y0);
+  };
+  // The diagonals x + y = c (dir 1) or x − y = c (dir −1) that cross one cell, every `every`-th of a lattice `S` apart.
+  // Each line is nudged by its own index, the same in every cell, so strokes stay continuous and a little irregular.
+  const hatch = (path: Strokes, px: number, py: number, S: number, every: number, dir: 1 | -1) => {
+    const { cell, ch } = f!;
+    const lo = dir === 1 ? px + py : px - py - ch, hi = dir === 1 ? px + cell + py + ch : px + cell - py;
+    for (let k = Math.floor(lo / S) - 1; k * S <= hi + S; k++) {
+      if (k % every) continue;
+      const c = k * S + (hash(k, dir, 11) - 0.5) * S * 0.35;
+      const x0 = dir === 1 ? Math.max(px, c - py - ch) : Math.max(px, c + py), x1 = dir === 1 ? Math.min(px + cell, c - py) : Math.min(px + cell, c + py + ch);
+      if (x1 - x0 < 0.2) continue;
+      path.moveTo(x0, dir === 1 ? c - x0 : x0 - c); path.lineTo(x1, dir === 1 ? c - x1 : x1 - c);
+    }
   };
   const softAt = (x: number, y: number) => soft[Math.max(0, Math.min(f!.rows - 1, y)) * f!.cols + Math.max(0, Math.min(f!.cols - 1, x))];
   const grad = (x: number, y: number): [number, number] => [softAt(x + 1, y) - softAt(x - 1, y), softAt(x, y + 1) - softAt(x, y - 1)];
@@ -289,13 +303,19 @@ export function createExtraPainter() {
         case 'sketch': {
           const [gx, gy] = grad(x, y), mag = Math.hypot(gx, gy);
           const color = style === 'neon' && f.colorMode === 'source' && !f.light ? colorAt(x, y, 1.25) : strokeColor(x, y, t, ink);
-          if (mag > (style === 'sketch' ? 0.08 : style === 'schematic' ? 0.13 : 0.1)) {
+          // A pencil draws an edge once: only along the ridge of the gradient, where it is strongest across the edge.
+          const ridge = style !== 'sketch' || (() => {
+            const sx = Math.round(gx / (mag || 1)), sy = Math.round(gy / (mag || 1));
+            const [ax, ay] = grad(x + sx, y + sy), [bx, by] = grad(x - sx, y - sy);
+            return mag >= Math.hypot(ax, ay) && mag >= Math.hypot(bx, by);
+          })();
+          if (ridge && mag > (style === 'sketch' ? 0.06 : style === 'schematic' ? 0.13 : 0.1)) {
             let angle = Math.atan2(gy, gx) + Math.PI / 2;
             if (style === 'schematic') angle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
-            const len = Math.max(cell, ch) * (style === 'schematic' ? 0.62 : 0.55);
+            const len = Math.max(cell, ch) * (style === 'schematic' ? 0.62 : style === 'sketch' ? 0.7 : 0.55);
             const dx = Math.cos(angle) * len, dy = Math.sin(angle) * len;
             if (style === 'neon') {
-              const glow = batch(color, Math.max(2, cell * 0.55), true); glow.moveTo(cx - dx, cy - dy); glow.lineTo(cx + dx, cy + dy);
+              const glow = batch(color, Math.max(2, cell * 0.55), 0.32); glow.moveTo(cx - dx, cy - dy); glow.lineTo(cx + dx, cy + dy);
               // The tube's bright core: white over a dark ground, the ink itself over a light one.
               const core = batch(f.light ? color : '#ffffff', Math.max(0.8, cell * 0.12)); core.moveTo(cx - dx, cy - dy); core.lineTo(cx + dx, cy + dy);
             } else if (style === 'sketch') {
@@ -312,14 +332,13 @@ export function createExtraPainter() {
               if (mag > 0.2 && Math.abs(Math.atan2(hy, hx) - Math.atan2(gy, gx)) > 1.2) { ctx.fillStyle = color; ctx.fillRect(cx - cell * 0.14, cy - cell * 0.14, cell * 0.28, cell * 0.28); }
             }
           }
-          if (style === 'sketch' && t > 0.25) {
-            // Hatching at 45°, a line for each step of tone, so light areas take more strokes.
-            const lines = Math.ceil((t - 0.25) * 4);
-            const path = batch(color, Math.max(0.5, cell * 0.05));
-            for (let k = 0; k < lines; k++) {
-              const o = ((k + 0.5) / lines - 0.5) * cell;
-              path.moveTo(px + o, py + ch); path.lineTo(px + o + cell * 0.7, py + ch * 0.3);
-            }
+          if (style === 'sketch' && t > 0.3) {
+            // Hatching as a pencil lays it: long parallel strokes across the picture, not a dash a cell. Each family is a
+            // lattice of diagonals shared by every cell, so a stroke runs on through its neighbours; more tone fills in the
+            // lattice's in-between lines, then crosses it with a second family.
+            const S = Math.max(2.5, cell * 0.42), path = batch(color, Math.max(0.5, cell * 0.06), 0.7);
+            hatch(path, px, py, S, t > 0.5 ? 1 : 2, 1);
+            if (t > 0.72) hatch(path, px, py, S, t > 0.88 ? 1 : 2, -1);
           }
           break;
         }
@@ -327,7 +346,7 @@ export function createExtraPainter() {
           if (t < 0.04) break;
           // Brightness in a few steps, as part of the colour, so the grid's strokes still go out in a handful of batches.
           const color = at(PALETTES.neongrid, y / Math.max(1, f.rows - 1)).replace('rgb(', 'rgba(').replace(')', `,${(Math.ceil(t * 5) / 5).toFixed(1)})`);
-          const glow = batch(color, Math.max(1.5, cell * 0.35), true), core = batch(color, Math.max(0.6, cell * 0.08));
+          const glow = batch(color, Math.max(1.5, cell * 0.35), 0.32), core = batch(color, Math.max(0.6, cell * 0.08));
           for (const path of [glow, core]) { path.moveTo(px, cy); path.lineTo(px + cell, cy); path.moveTo(cx, py); path.lineTo(cx, py + ch); }
           break;
         }
@@ -515,10 +534,10 @@ export function createExtraPainter() {
       if (!batches.size) return;
       const base = ctx.globalAlpha;
       for (const [key, path] of batches) {
-        const [color, width, glow] = key.split('|');
+        const [color, width, alpha] = key.split('|');
         ctx.strokeStyle = color;
         ctx.lineWidth = Number(width);
-        ctx.globalAlpha = base * (glow === '1' ? 0.32 : 1);
+        ctx.globalAlpha = base * Number(alpha);
         path.replay(ctx);
         ctx.stroke();
       }

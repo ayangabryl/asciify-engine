@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.41.0"
+  tested-engine: "4.42.0"
   updated: "2026-11-06"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.41.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **4.42.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -238,9 +238,9 @@ Legacy `CHARSETS`, `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESE
 
 ## Version notes
 
-What each release added, from 4.2 to 4.41, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+What each release added, from 4.2 to 4.42, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
 
-4.40 adds 21 Studio styles (topography, flow, truchet, schematic, sketch, neon, keycap, isometric, thermal, cyanotype, duotone, pop art, comic, pixel sort, anaglyph, glitch and more; [print-styles.md](references/print-styles.md#line-colour-and-screen-styles-440)) and four finishing passes on the GPU field: `post.vignette`, `glitch`, `dust` and a `tint` ([glyph-field.md](references/glyph-field.md)). 4.41 makes them read on a light ground and counts text widths by Unicode 17.
+4.40 adds 21 Studio styles (topography, flow, truchet, schematic, sketch, neon, keycap, isometric, thermal, cyanotype, duotone, pop art, comic, pixel sort, anaglyph, glitch and more; [print-styles.md](references/print-styles.md#line-colour-and-screen-styles-440)) and four finishing passes on the GPU field: `post.vignette`, `glitch`, `dust` and a `tint` ([glyph-field.md](references/glyph-field.md)). 4.41 makes them read on a light ground and counts text widths by Unicode 17. 4.42 gives each of them a look in [looks.md](references/looks.md) and draws `sketch` as a pencil does.
 
 4.39 adds `asciify-engine/diagram`: boxes, tables and trees that line up with CJK and emoji in them, and `fixDiagram` (also `--fix` and the MCP tool `asciify_fix_diagram`), which lines up box-drawing diagrams whose edges wander. Run a diagram through it before showing it ([diagram.md](references/diagram.md)).
 
