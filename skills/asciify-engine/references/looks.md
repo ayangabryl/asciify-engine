@@ -1615,7 +1615,7 @@ Use it for: a clear subject in two inks, indigo to coral; album covers, posters 
 Settings: duotone style, 6px cells, on `#1f1147`.
 
 Prompt:
-“Print [my photo] as a duotone with asciify-engine: its characters in two inks, deep indigo shadows to coral lights. Export a 3000×3000 cover and a 3200×2400 PNG.”
+“Print [my photo] as a duotone with asciify-engine: its characters in two inks, deep indigo shadows to coral lights. Export a 3200×2400 PNG and a 2400×1800 wallpaper.”
 
 ```ts
 import { mountStudio } from 'asciify-engine/studio';

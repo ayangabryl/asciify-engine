@@ -21,6 +21,8 @@ import { Player, terminalBackground, terminalColors, terminalIsLight, terminalSi
 import { BANNER_FONTS, figletBanner } from './cli/banner';
 import { serveMcp } from './cli/mcp';
 import { fixDiagram } from './diagram/fix';
+import { parseAsciicast, replayAsciicast, terminalFrameToAsciiGrid, terminalFrameToText } from './terminal/asciicast';
+import { framesToAnimatedSvg } from './terminal/svg';
 
 /* asciify-engine on the command line: see `asciify-engine --help`. */
 
@@ -347,8 +349,49 @@ function outputFor(pattern: string, input: string, format: CliFormat): string {
   throw new CliError(`With several inputs, -o needs {name} in it or a folder: -o 'ascii/{name}.svg' or -o ascii/.`);
 }
 
+/** An asciinema v2 (.cast) recording → animated SVG, GIF/APNG/video, plain text or live terminal replay. */
+async function asciicast(p: Plan, input: string) {
+  if (!existsSync(input)) throw new CliError(`No such file: ${input}`);
+  const raw = await readFile(input, 'utf8');
+  const cast = parseAsciicast(raw);
+  const theme = p.light ? 'light' : 'dark';
+  const frames = replayAsciicast(cast, { theme, cols: p.o.width ?? undefined, rows: p.o.height ?? undefined });
+
+  if (p.format === 'svg') {
+    const svg = framesToAnimatedSvg(frames, { theme, title: cast.header.title });
+    if (p.output) {
+      await mkdir(dirname(p.output), { recursive: true });
+      await writeFile(p.output, svg);
+      wrote(p.output, `${frames.length} frame${frames.length === 1 ? '' : 's'} animated SVG`);
+    } else {
+      out.write(`${svg}\n`);
+    }
+    return;
+  }
+
+  if (p.format === 'text' && !p.live) {
+    const text = terminalFrameToText(frames[frames.length - 1]);
+    if (p.output) {
+      await mkdir(dirname(p.output), { recursive: true });
+      await writeFile(p.output, `${text}\n`);
+      wrote(p.output, `${frames[frames.length - 1].cols}×${frames[frames.length - 1].rows} final frame`);
+    } else {
+      out.write(`${text}\n`);
+    }
+    return;
+  }
+
+  const grids = frames.map(f => terminalFrameToAsciiGrid(f, theme));
+  const delays = frames.map(f => f.durationMs);
+  await emit({ ...p, color: true }, grids, delays, 15, true);
+}
+
 async function one(o: CliOptions, input: string, output: string | null, several: boolean) {
   const p = plan(o, output, several);
+  if (input !== '-' && extname(input).toLowerCase() === '.cast') {
+    await asciicast(p, input);
+    return;
+  }
   if (isBlock(o.mode) && o.charset) note(`--charset is for shape and tone modes; ${o.mode} draws its own characters.`);
   const source = await openSource(input, { webcam: o.webcam, maxFrames: Math.max(o.frames ?? 0, (o.frame ?? 0) + 1, 500) });
   if (source.kind === 'image') await pictures(p, source.frames, source.loop);

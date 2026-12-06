@@ -2,6 +2,18 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.43.0 (2026-12-06)
+
+### Added
+
+- **`asciify-engine/terminal`**: flicker-free, accessible terminal animation runtime (`createTerminalAnimation`, `diffTerminalFrames`) using DEC Mode 2026 synchronized output and inline row-diffing with automatic reduced-motion / non-TTY / `NO_COLOR` fallback; plus an asciinema v2 (`.cast`) parser, VT100/ANSI screen emulator (`parseAsciicast`, `replayAsciicast`, `terminalFrameToAsciiGrid`) and zero-JS CSS-animated SVG exporter (`asciicastToSvg`, `framesToAnimatedSvg`, `TERMINAL_THEMES`).
+- **CLI `.cast` support**: `asciify-engine demo.cast -o demo.svg` writes a self-contained animated SVG, `-o demo.gif` writes an animated GIF, `-o demo.txt` writes the final plain-text frame, and running in a terminal replays the recording in place.
+- **`asciify-engine/live`**: per-cell live-coding API (`evaluateCellFrame`, `mountCellProgram`, `liveFrameToText`, `liveFrameToAnsi`, `liveFrameToAsciiGrid`, `LIVE_PRESETS`) for generative ASCII art in browsers, Node and workers with hot-swap program updates and pointer tracking.
+
+### Fixed
+
+- `dusk` look prompt in `references/looks.md` now specifies 4:3 export sizes matching its 4:3 frame.
+
 ## 4.42.0 (2026-12-06)
 
 ### Added
