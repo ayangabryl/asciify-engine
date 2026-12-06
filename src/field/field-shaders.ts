@@ -530,6 +530,8 @@ uniform vec4 uLine;
 uniform vec4 uFade;
 // Finishing passes: bloom amount and radius in cells, scanlines, grain; chromatic split, curvature, time, rows per scanline pair.
 uniform vec4 uPost, uPost2;
+// Vignette, glitch, dust, tint amount; the tint's colour and blend (0 colour, 1 multiply, 2 screen, 3 overlay).
+uniform vec4 uPost3, uTint;
 uniform sampler2D uGlow;
 out vec4 outColor;
 const float BAYER[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
@@ -745,7 +747,19 @@ void main(){
     frag=(q+.5)*uResolution;
     if(frag.x<0.||frag.y<0.||frag.x>=uResolution.x||frag.y>=uResolution.y){outColor=vec4(0.);return;}
   }
+  // Glitch: a few bands of rows slip sideways, new ones a few times a second, each with its colour split apart.
+  float slip=0.;
+  if(uPost3.y>0.){
+    float band=floor(frag.y/(uPitch.y*1.5)),step=floor(uPost2.z*6.);
+    if(hash(vec2(band,step))>1.-uPost3.y*.3)slip=(hash(vec2(band,step+3.))-.5)*uResolution.x*.1*uPost3.y;
+    frag.x=clamp(frag.x+slip,0.,uResolution.x-1.);
+  }
   vec4 c=drawAt(frag);
+  if(slip!=0.){
+    vec2 o=vec2(max(2.,abs(slip)*.15),0.);
+    vec4 r=drawAt(clamp(frag+o,vec2(0.),uResolution-1.)),b=drawAt(clamp(frag-o,vec2(0.),uResolution-1.));
+    c=vec4(r.r,c.g,b.b,max(c.a,max(r.a,b.a)));
+  }
   if(uPost2.x>0.){
     // Chromatic split: red and blue drawn a little apart, more toward the edges.
     vec2 q=frag/uResolution-.5,d=q*dot(q,q)*uPost2.x*uResolution.y*.08+normalize(q+1e-5)*uPost2.x*1.5;
@@ -771,6 +785,30 @@ void main(){
     float n=hash(floor(frag)+fract(uPost2.z*7.13)*vec2(91.7,37.3))-.5;
     c.rgb=clamp(c.rgb+n*uPost.w*.22*c.a,0.,1.);
   }
+  if(uPost3.w>0.&&c.a>0.){
+    // Tint, on the colour before its alpha: 'color' keeps each character's lightness and takes the tint's hue.
+    vec3 rgb=c.rgb/c.a,t=uTint.rgb,m;
+    float lum=dot(rgb,vec3(.299,.587,.114));
+    if(uTint.w<.5)m=clamp(t+(lum-dot(t,vec3(.299,.587,.114))),0.,1.);
+    else if(uTint.w<1.5)m=rgb*t;
+    else if(uTint.w<2.5)m=1.-(1.-rgb)*(1.-t);
+    else m=mix(2.*rgb*t,1.-2.*(1.-rgb)*(1.-t),step(.5,rgb));
+    c.rgb=mix(rgb,m,uPost3.w)*c.a;
+  }
+  if(uPost3.z>0.){
+    // Film dust: sparse specks and short hairs of the ink, drifting to new places twice a second.
+    vec2 g=floor(frag/max(2.,uPitch.y*.2));float tt=floor(uPost2.z*2.);
+    float speck=step(1.-uPost3.z*.004,hash(g+tt*vec2(17.,29.)));
+    vec2 h=floor(frag/vec2(max(2.,uPitch.y*.15),uPitch.y*3.));
+    float hair=step(1.-uPost3.z*.0015,hash(h+tt*vec2(5.,11.)+3.))*step(abs(fract(frag.x/max(2.,uPitch.y*.15))-.5),.18);
+    float k=max(speck,hair)*.7;
+    c=vec4(c.rgb+uFade.rgb*k*(1.-c.a),c.a+k*(1.-c.a));
+  }
+  if(uPost3.x>0.){
+    // Vignette: the drawn layer fades toward the edges, so it works over a light page and a dark one alike.
+    vec2 q=frag/uResolution-.5;
+    c*=1.-uPost3.x*smoothstep(.18,.72,length(q*vec2(uResolution.x/uResolution.y,1.)*.75));
+  }
   outColor=c;
 }`;
 const composites = new Map<string, string>();
@@ -785,7 +823,7 @@ export function fieldCompositeShader(mark: number, post = false): string {
   let source = composites.get(key);
   if (!source) {
     source = FIELD_COMPOSITE.replace('uniform int uMark;', `const int uMark=${mark};`);
-    if (!post) source = source.replace('uniform vec4 uPost, uPost2;', 'const vec4 uPost=vec4(0.), uPost2=vec4(0.,0.,0.,2.);');
+    if (!post) source = source.replace('uniform vec4 uPost, uPost2;', 'const vec4 uPost=vec4(0.), uPost2=vec4(0.,0.,0.,2.);').replace('uniform vec4 uPost3, uTint;', 'const vec4 uPost3=vec4(0.), uTint=vec4(0.);');
     composites.set(key, source);
   }
   return source;

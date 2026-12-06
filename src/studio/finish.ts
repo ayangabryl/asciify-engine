@@ -31,7 +31,7 @@ export function createStudioFinish(make: () => HTMLCanvasElement = () => documen
     p,
     compile(
       gl.FRAGMENT_SHADER,
-      `precision mediump float;varying vec2 uv;uniform sampler2D src;uniform vec2 size;uniform float t,bloom,grain,dust,scanlines,crt,prism,vignette,glitch,pixelate,blur,blurMode,angle,focus,halftone,rgbSplit,sharpen;
+      `precision mediump float;varying vec2 uv;uniform sampler2D src;uniform vec2 size;uniform float t,bloom,grain,dust,scanlines,crt,prism,vignette,glitch,pixelate,blur,blurMode,angle,focus,halftone,rgbSplit,sharpen,overlay,overlayBlend;uniform vec3 overlayColor;
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  vec4 sampleAt(vec2 p){if(min(min(p.x,p.y),min(1.-p.x,1.-p.y))<0.)return vec4(0.);return texture2D(src,vec2(p.x,1.-p.y));}
  void main(){vec2 q=uv,c=q-.5;q=c*(1.+dot(c,c)*crt*.25)+.5;
@@ -50,6 +50,10 @@ export function createStudioFinish(make: () => HTMLCanvasElement = () => documen
  if(bloom>0.){float total=0.;for(int i=0;i<16;i++){float f=float(i);vec2 o=vec2(cos(f*2.39996),sin(f*2.39996))*(2.+f*1.6)/size;vec3 s=sampleAt(q+o).rgb;float w=1./(1.+f*.18);light+=s*smoothstep(.35,.9,max(s.r,max(s.g,s.b)))*w;total+=w;}light*=bloom*3.2/total;}
  vec3 col=1.-(1.-blurred.rgb)*(1.-min(light,vec3(1.)));
  if(sharpen>0.){vec2 px=1./size;vec3 near=sampleAt(q+vec2(px.x,0.)).rgb+sampleAt(q-vec2(px.x,0.)).rgb+sampleAt(q+vec2(0.,px.y)).rgb+sampleAt(q-vec2(0.,px.y)).rgb;col+=(base.rgb*4.-near)*sharpen*.5;}
+// Colour overlay: 'color' keeps the art's lightness and takes the colour's hue; multiply, screen and overlay as in a paint program.
+ if(overlay>0.){vec3 o=overlayColor,m;float lum=dot(col,vec3(.299,.587,.114));
+ if(overlayBlend<.5)m=clamp(o+(lum-dot(o,vec3(.299,.587,.114))),0.,1.);else if(overlayBlend<1.5)m=col*o;else if(overlayBlend<2.5)m=1.-(1.-col)*(1.-o);else m=mix(2.*col*o,1.-2.*(1.-col)*(1.-o),step(.5,col));
+ col=mix(col,m,overlay);}
 col*=1.-scanlines*.4*(.5+.5*cos(q.y*size.y*3.14159));
  col*=1.-vignette*smoothstep(.15,.72,length(c));
  // Film grain: soft triangular noise, strongest in the midtones, quiet in deep shadow and paper-white highlights.
@@ -98,7 +102,10 @@ col*=1.-scanlines*.4*(.5+.5*cos(q.y*size.y*3.14159));
     "angle",
     "focus",
     "halftone",
+    "overlay",
+    "overlayBlend",
   ];
+  const overlayColor = gl.getUniformLocation(p, "overlayColor");
   const uniforms = Object.fromEntries(
     names.map((n) => [n, gl.getUniformLocation(p, n)]),
   );
@@ -136,10 +143,15 @@ col*=1.-scanlines*.4*(.5+.5*cos(q.y*size.y*3.14159));
               ? ["gaussian", "directional", "radial", "progressive"].indexOf(
                   e.blurType,
                 )
+              : name === "overlayBlend"
+                ? Math.max(0, ["color", "multiply", "screen", "overlay"].indexOf(e.overlayBlend ?? "color"))
               : name === "angle"
                 ? (e.angle * Math.PI) / 180
                 : ((e as unknown as Record<string, number>)[name] ?? 0),
         );
+      const hex = (e.overlayColor ?? "#ff6a3d").replace("#", ""), full = hex.length === 3 ? hex.replace(/./g, "$&$&") : hex;
+      const rgb = Number.parseInt(full, 16);
+      gl.uniform3f(overlayColor, ((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       return canvas;
     },

@@ -210,6 +210,12 @@ export interface StudioSettings {
     angle: number;
     focus: number;
     halftone: number;
+    /** A colour laid over the art, 0–1 (4.40). */
+    overlay?: number;
+    /** The overlay's colour, hex. */
+    overlayColor?: string;
+    /** How the overlay mixes: `color` keeps the art's lightness and takes the colour's hue, or `multiply`, `screen`, `overlay`. */
+    overlayBlend?: "color" | "multiply" | "screen" | "overlay";
   };
   motion: {
     type: AmbientMotion;
@@ -296,6 +302,9 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
     angle: 0,
     focus: 0.5,
     halftone: 0,
+    overlay: 0,
+    overlayColor: "#ff6a3d",
+    overlayBlend: "color",
   },
   motion: { type: "none", speed: 1, amount: 1 },
   hover: { effect: "trail", strength: 0.55, radius: 0.2, edgeSafe: false },
@@ -346,8 +355,11 @@ export function normalizeStudioSettings(input: unknown = {}): StudioSettings {
     "glitch",
     "pixelate",
     "halftone",
+    "overlay",
   ] as const)
     fx[key] = n(e[key], 0, 0, 1);
+  fx.overlayColor = typeof e.overlayColor === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(e.overlayColor.trim()) ? e.overlayColor.trim() : d.effects.overlayColor;
+  fx.overlayBlend = choice(e.overlayBlend, ["color", "multiply", "screen", "overlay"] as const, d.effects.overlayBlend!);
   fx.blur = n(e.blur, 0, 0, 24);
   fx.blurType = choice(
     e.blurType,
