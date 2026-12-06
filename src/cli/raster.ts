@@ -4,6 +4,7 @@ import { blockShape } from '../headless/format';
 import type { AsciiGrid } from '../headless/grid';
 import { CliError } from './args';
 import { GLYPH_ATLAS } from './glyph-atlas';
+import { EXTRA_GLYPHS } from './glyph-atlas-extra';
 
 /*
  * Grids drawn as pictures, for the command's PNG (APNG when animated), GIF and video output: printable ASCII from glyph
@@ -22,16 +23,21 @@ export interface RasterSettings {
   color: boolean;
 }
 
-let atlas: Uint8Array | null = null;
+let atlas: Uint8Array | null = null, extra: Uint8Array | null = null;
+// The named character sets' other characters (dots, shapes, math, stars, box drawing, half-width katakana).
+const extraAt = new Map(Array.from(EXTRA_GLYPHS.chars, (char, i) => [char.codePointAt(0)!, i]));
 const scaled = new Map<string, Uint8Array>();
-/** A printable character's mask at w × h, averaged down (or up) from the atlas. */
+/** A character's mask at w × h, averaged down (or up) from the atlas: printable ASCII, or a named set's other characters. */
 function glyphMask(code: number, w: number, h: number): Uint8Array | null {
-  if (code < GLYPH_ATLAS.first || code >= GLYPH_ATLAS.first + GLYPH_ATLAS.count) return null;
+  const ascii = code >= GLYPH_ATLAS.first && code < GLYPH_ATLAS.first + GLYPH_ATLAS.count;
+  const index = ascii ? code - GLYPH_ATLAS.first : extraAt.get(code);
+  if (index === undefined) return null;
   const key = `${code}:${w}:${h}`;
   const known = scaled.get(key);
   if (known) return known;
-  atlas ??= new Uint8Array(inflateSync(Buffer.from(GLYPH_ATLAS.data, 'base64')));
-  const AW = GLYPH_ATLAS.width, AH = GLYPH_ATLAS.height, base = (code - GLYPH_ATLAS.first) * AW * AH;
+  const table = ascii ? (atlas ??= new Uint8Array(inflateSync(Buffer.from(GLYPH_ATLAS.data, 'base64'))))
+    : (extra ??= new Uint8Array(inflateSync(Buffer.from(EXTRA_GLYPHS.data, 'base64'))));
+  const AW = GLYPH_ATLAS.width, AH = GLYPH_ATLAS.height, base = index * AW * AH;
   const mask = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     // The atlas pixels this one covers, by area.
@@ -40,7 +46,7 @@ function glyphMask(code: number, w: number, h: number): Uint8Array | null {
     for (let ay = Math.floor(y0); ay < Math.ceil(y1); ay++) for (let ax = Math.floor(x0); ax < Math.ceil(x1); ax++) {
       const cover = (Math.min(ax + 1, x1) - Math.max(ax, x0)) * (Math.min(ay + 1, y1) - Math.max(ay, y0));
       if (cover <= 0) continue;
-      sum += atlas[base + Math.min(AH - 1, ay) * AW + Math.min(AW - 1, ax)] * cover; area += cover;
+      sum += table[base + Math.min(AH - 1, ay) * AW + Math.min(AW - 1, ax)] * cover; area += cover;
     }
     mask[y * w + x] = area ? Math.round(sum / area) : 0;
   }

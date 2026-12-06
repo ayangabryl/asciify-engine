@@ -140,7 +140,7 @@ async function imageTool(input: Json): Promise<ToolResult> {
     const output = typeof input.output === 'string' && input.output ? input.output : null;
     if (!output && format && (format === 'gif' || format === 'mp4' || format === 'webm')) return failure(`A ${format.toUpperCase()} needs \`output\`, a file path to write it to.`);
     const args = [source, ...flags(input, {
-      columns: '-w', rows: '-h', mode: '-m', charset: '-c', color: '--color', light: '--light', invert: '--invert',
+      columns: '-w', rows: '-H', mode: '--mode', charset: '-c', color: '--color', light: '--light', invert: '--invert',
       contrast: '--contrast', brightness: '--brightness', gamma: '--gamma', frame: '--frame', frames: '--frames', ink: '--ink', background: '--background',
     })];
     if (input.color === false) args.push('--no-color');

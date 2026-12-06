@@ -158,7 +158,8 @@
     "test:model": "node tests/model-browser.mjs",
     "test:background": "node tests/background-config-browser.mjs",
     "test:background-cpu": "node tests/background-cpu-browser.mjs",
-    "test:kit-timing": "node tests/kit-timing-browser.mjs"
+    "test:kit-timing": "node tests/kit-timing-browser.mjs",
+    "test:react": "node tests/react-browser.mjs"
   },
   "keywords": [
     "ascii",

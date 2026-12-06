@@ -1,8 +1,8 @@
 import { defineFieldEffect, FIELD_HOVER_EFFECTS, isGlyphFieldSupported, type FieldEffect, type FieldEffectSpec, type FieldEffectParams, type FieldHoverEffectName, type GlyphField, type GlyphFieldOptions } from '../field';
 import { disposeKit, liveField, poster, setPosterSource, withCharset, kitCharset } from './core-live';
-import { ambientFactor, cancelFieldFrame, coveredByModal, requestFieldFrame, watchDialogClose, watchMotionPreference, watchPointer, watchTheme, watchVisibility } from '../field/field-gl';
+import { ambientFactor, cancelFieldFrame, coveredByModal, requestFieldFrame, watchDialogClose, watchMotionPreference, watchPointer, watchTheme, watchVisibility, whenUncovered } from '../field/field-gl';
 /** For the kit's own loops outside this module (CPU backgrounds): through here, so they share the field's copy. */
-export { coveredByModal, watchDialogClose };
+export { coveredByModal, watchDialogClose, whenUncovered };
 
 /** Whether the GPU field can draw here: WebGL2 on real hardware. Through the kit's one link to the field build. */
 export const fieldSupported = () => isGlyphFieldSupported();
@@ -429,7 +429,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     // for a second after the pointer moves over it, every frame, so a drag or a press keeps the screen's full rate.
     if (now - paintedAt < ambientMs() * ambientFactor() && now - inputAt > 1000) { raf = true; requestFieldFrame(step); return; }
     // Behind a full-screen modal the component keeps its last frame; the dialog's close starts it again.
-    if (coveredByModal(host)) return;
+    if (coveredByModal(host)) { whenUncovered(host, kick); return; }
     paintedAt = now;
     const more = paintNow(now);
     if (more && !still() && visible && !(typeof document !== 'undefined' && document.hidden)) { raf = true; requestFieldFrame(step); }

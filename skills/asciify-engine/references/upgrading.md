@@ -151,5 +151,5 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
   `circuit`, `numbers`, `binary`, `bourke`, `terminal`.
 - **Fields behind a full-screen modal dialog stop drawing** (fields, kit components and CPU backgrounds keep their last frame)
   and start again when it closes. A small dialog that leaves a field in view does not stop it.
-- **`<img>` sources decode off the main thread**, scaled to the cells, like URL sources: the first frame of such a field can arrive
-  a frame later than before.
+- **`<img>` sources decode off the main thread**, like URL sources: the first frame of such a field can arrive a frame later
+  than before.

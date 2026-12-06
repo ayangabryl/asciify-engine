@@ -40,21 +40,21 @@ never remounts; it destroys on unmount and is safe under StrictMode and on the s
 
 ```tsx
 import { Asciify, useAsciify } from 'asciify-engine/react';
-import { background, glyphOdometer } from 'asciify-engine/kit';
+import { background, halo, odometer } from 'asciify-engine/kit';
 
 function Price({ value }: { value: number }) {
-  const [ref] = useAsciify(glyphOdometer, { value });
-  return <span ref={ref}>{value}</span>;
+  const [ref] = useAsciify(odometer, { value });
+  return <span ref={ref} />;
 }
 
 export const Hero = () => (
-  <Asciify mount={background} options={{ preset: 'halo', palette: '--brand' }} className="hero">
+  <Asciify mount={background} options={{ preset: halo, palette: '--brand' }} className="hero">
     <h1>Characters that belong</h1>
   </Asciify>
 );
 ```
 
-`useAsciify` returns `[ref, handle]` (the handle is null until mounted). `<Asciify>` takes `as` (default `div`) and `onHandle`.
+`useAsciify` returns `[ref, handle]` (the handle is null until mounted). `<Asciify>` takes `as` (default `div`) and `onHandle`. The mount function is read when the element mounts, so an inline arrow is fine; to switch to another component, give the element a new `key`.
 Pass options that are objects or arrays as stable values (`useMemo`) when they do not change: a new object each render sends an
 `update()` each render. Vue and Svelte keep the plain `onMounted`/`onDestroy` pattern in the frameworks guide.
 

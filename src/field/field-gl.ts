@@ -122,6 +122,7 @@ const onTheme = () => { for (const fn of [...themes]) fn(); };
 const onFonts = (event: Event) => { for (const fn of [...fontClients]) fn(event); };
 const onDialogClose = (event: Event) => {
   modalAt = -1;
+  queueMicrotask?.(checkWaiting);
   const on = (event.currentTarget as Document | null) ?? (typeof document === 'undefined' ? null : document);
   for (const fn of [...(on && closes.get(on)) ?? []]) fn();
 };
@@ -228,6 +229,27 @@ export function coveredByModal(element: Element): boolean {
   const left = Math.max(e.left, 0), top_ = Math.max(e.top, 0), right = Math.min(e.right, vw), bottom = Math.min(e.bottom, vh);
   if (right <= left || bottom <= top_) return true;
   return d.left <= left + 1 && d.top <= top_ + 1 && d.right >= right - 1 && d.bottom >= bottom - 1;
+}
+
+// Fields stopped behind a modal, checked a few times a second: a dialog removed from the page while open, or closed by
+// taking its `open` attribute away, fires no `close`.
+const waiting = new Map<Element, Set<() => void>>();
+let waitTimer: ReturnType<typeof setInterval> | 0 = 0;
+function checkWaiting() {
+  for (const [element, fns] of [...waiting]) {
+    if (element.isConnected === false) { waiting.delete(element); continue; }
+    if (coveredByModal(element)) continue;
+    waiting.delete(element);
+    for (const fn of fns) fn();
+  }
+  if (!waiting.size && waitTimer) { clearInterval(waitTimer); waitTimer = 0; }
+}
+/** Calls `fn` once `element` is no longer covered by a modal (checked every 250 ms, and on any dialog's close). */
+export function whenUncovered(element: Element, fn: () => void) {
+  let fns = waiting.get(element);
+  if (!fns) waiting.set(element, (fns = new Set()));
+  fns.add(fn);
+  if (!waitTimer && typeof setInterval === 'function') waitTimer = setInterval(checkWaiting, 250);
 }
 
 /* ---------------- One set of observers ---------------- */

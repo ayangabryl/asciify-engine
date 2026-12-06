@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { coveredByModal, watchDialogClose } from './field-gl';
+import { coveredByModal, watchDialogClose, whenUncovered } from './field-gl';
 
 type Box = { left: number; top: number; right: number; bottom: number };
 const element = (box: Box, parent: { contains(n: unknown): boolean } | null = null) => ({ getBoundingClientRect: () => box, getRootNode() { return this; }, parent });
@@ -56,5 +56,23 @@ describe('fields behind a modal dialog', () => {
     expect(woke).toHaveBeenCalledTimes(1);
     stopA(); stopB();
     expect(listeners.get('close')?.size).toBe(0);
+  });
+
+  it('start again when the dialog goes without a close event (removed, or its open attribute taken away)', () => {
+    vi.useFakeTimers();
+    const modals: unknown[] = [dialog({ left: 0, top: 0, right: 400, bottom: 800 })];
+    page(modals);
+    const card = { ...element({ left: 20, top: 100, right: 380, bottom: 400 }), isConnected: true };
+    const woke = vi.fn();
+    clock += 20; vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    whenUncovered(card as unknown as Element, woke);
+    clock += 300; vi.advanceTimersByTime(300);
+    expect(woke).not.toHaveBeenCalled();
+    modals.length = 0;
+    clock += 300; vi.advanceTimersByTime(300);
+    expect(woke).toHaveBeenCalledTimes(1);
+    clock += 1000; vi.advanceTimersByTime(1000);
+    expect(woke).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 });

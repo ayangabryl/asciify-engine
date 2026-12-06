@@ -78,6 +78,9 @@ jobs:
       - name: Element sources (with and without HTML-in-Canvas)
         run: npm run test:element
 
+      - name: React bindings in a page
+        run: npm run test:react
+
       - name: GPU text export (every mode against the CPU path)
         run: npm run test:gpu-text
 

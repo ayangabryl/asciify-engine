@@ -4,7 +4,7 @@ import { createStableFluid, type FieldProgram, type StableFluid } from './field-
 import { createMipReader } from './field-readback';
 import { createFieldMeasure, forgetFieldMeasure, type FieldMeasure } from './field-measure';
 import {
-  ambientFactor, cancelFieldFrame, coveredByModal, fieldContext, markShared, observeSize, observeView, requestFieldFrame, watchDialogClose, watchFonts, watchMotionPreference, watchPointer, watchVisibility,
+  ambientFactor, cancelFieldFrame, coveredByModal, whenUncovered, fieldContext, markShared, observeSize, observeView, requestFieldFrame, watchDialogClose, watchFonts, watchMotionPreference, watchPointer, watchVisibility,
   type FieldClient, type PointerClient, type SharedAtlas,
 } from './field-gl';
 import { FrameScale, trackGlState } from './field-gl';
@@ -1201,9 +1201,10 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u1f(gl, at.uFxTime, time);
   }
   setEffects(effects);
+  const resumeUncovered = () => { dirty = true; wake(); };
   const frame = (now: number) => {
     raf = false;
-    if (!drawable()) return;
+    if (!drawable()) { if (visible && !readyPending && !destroyed && coveredByModal(canvas)) whenUncovered(canvas, resumeUncovered); return; }
     const frameBegan = performance.now();
     const elapsed = (now - last) / 1000;
     const dt = Math.min(1 / 30, Math.max(1 / 480, elapsed));
@@ -1388,6 +1389,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const decodeBlob = async (blob: Blob | HTMLImageElement): Promise<Loaded> => {
     const full = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
     const natural: [number, number] = [full.width, full.height];
+    // An <img> keeps its full size, as it did when the element itself was drawn: only its decoding moves off the thread.
+    if (typeof HTMLImageElement !== 'undefined' && blob instanceof HTMLImageElement) return { element: full, owned: true, natural };
     // Larger images are scaled down to what the cells can show; the field samples a mip level near one texel per cell.
     const scale = fieldSourceScale(full.width, full.height, width, height, layout.height, settings.fit);
     if (scale === 1) return { element: full, owned: true, natural };
@@ -1412,7 +1415,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     if (typeof input !== 'string') {
       if (input instanceof HTMLImageElement) {
         // An <img> that has never been painted (hidden while the field draws it, below the fold) would be decoded on first
-        // use: in the upload, on the main thread, at full size. decode() does it off the thread; the bitmap is scaled to the cells.
+        // use: in the upload, on the main thread. decode() and a bitmap do it off the thread.
         if (!input.complete) await input.decode();
         else await input.decode().catch(() => {});
         if (typeof createImageBitmap === 'function' && input.naturalWidth) {
@@ -1553,7 +1556,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     },
     redraw() {
       if (destroyed || lost || failed || !width) return;
-      if (!readyPending && coveredByModal(canvas)) { dirty = true; return; }
+      if (!readyPending && coveredByModal(canvas)) { dirty = true; whenUncovered(canvas, resumeUncovered); return; }
       try {
         // This frame is now on the canvas: the frame loop need not draw it again (a kit surface redraws each frame it paints).
         // Before the first frame, programs still compiling in parallel are not waited for: the loop draws as soon as they link.

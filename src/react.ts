@@ -5,11 +5,11 @@
  *
  * ```tsx
  * import { useAsciify } from 'asciify-engine/react';
- * import { glyphOdometer } from 'asciify-engine/kit';
+ * import { odometer } from 'asciify-engine/kit';
  *
  * function Price({ value }: { value: number }) {
- *   const [ref] = useAsciify(glyphOdometer, { value });
- *   return <span ref={ref}>{value}</span>;
+ *   const [ref] = useAsciify(odometer, { value });
+ *   return <span ref={ref} />;
  * }
  * ```
  */
@@ -20,8 +20,8 @@ export interface AsciifyHandle {
   destroy(): void;
   update?(options: never): void;
 }
-/** A kit function, `background`, `mountGlyphField`, or your own: mounts on an element with options and returns a handle. */
-export type AsciifyMount<O, H extends AsciifyHandle> = (element: HTMLElement, options: O) => H;
+/** A kit function, `background`, `mountGlyphField` (on a canvas), or your own: mounts on an element with options and returns a handle. */
+export type AsciifyMount<O, H extends AsciifyHandle, E extends HTMLElement = HTMLElement> = (element: E, options: O) => H;
 
 type Options = Record<string, unknown>;
 
@@ -30,8 +30,8 @@ type Options = Record<string, unknown>;
  * options (onChange, onSubmit …) are passed as stable wrappers that call the latest one, so a new callback each render
  * never remounts or re-updates the component.
  */
-export function createAsciifyBinding<O, H extends AsciifyHandle>(mount: AsciifyMount<O, H>, onHandle?: (handle: H | null) => void) {
-  let element: HTMLElement | null = null, handle: H | null = null;
+export function createAsciifyBinding<O, H extends AsciifyHandle, E extends HTMLElement = HTMLElement>(mount: AsciifyMount<O, H, E>, onHandle?: (handle: H | null) => void) {
+  let element: E | null = null, handle: H | null = null;
   let latest: Options = {}, sent: Options = {};
   const wrappers = new Map<string, (...args: unknown[]) => unknown>();
   const wrap = (key: string) => {
@@ -57,7 +57,7 @@ export function createAsciifyBinding<O, H extends AsciifyHandle>(mount: AsciifyM
     if (was) { was.destroy(); onHandle?.(null); }
   };
   return {
-    attach(next: HTMLElement | null) {
+    attach(next: E | null) {
       if (next === element) return;
       stop();
       element = next;
@@ -80,31 +80,34 @@ export function createAsciifyBinding<O, H extends AsciifyHandle>(mount: AsciifyM
 }
 
 /**
- * Mounts `mount` (a kit function such as `glyphOdometer`, `background`, `mountGlyphField` …) on the element the returned ref
- * is given. Options that change are sent through the handle's `update()`; a different `mount` function, or a different
- * element, mounts again. Returns the ref and the handle (null until mounted, and on the server).
+ * Mounts `mount` (a kit function such as `odometer`, `background`, `mountGlyphField` …) on the element the returned ref
+ * is given. Options that change are sent through the handle's `update()`; a different element mounts again. The function is
+ * read when the element mounts, so an inline arrow is fine; to switch to another component, give the element a new `key`.
+ * Returns the ref and the handle (null until mounted, and on the server).
  */
-export function useAsciify<O, H extends AsciifyHandle>(mount: AsciifyMount<O, H>, options?: O): [RefCallback<HTMLElement>, H | null] {
-  const [element, setElement] = useState<HTMLElement | null>(null);
+export function useAsciify<O, H extends AsciifyHandle, E extends HTMLElement = HTMLElement>(mount: AsciifyMount<O, H, E>, options?: O): [RefCallback<E>, H | null] {
+  const [element, setElement] = useState<E | null>(null);
   const [handle, setHandle] = useState<H | null>(null);
-  const binding = useRef<ReturnType<typeof createAsciifyBinding<O, H>> | null>(null);
+  const binding = useRef<ReturnType<typeof createAsciifyBinding<O, H, E>> | null>(null);
   const latest = useRef(options);
   latest.current = options;
-  const ref = useCallback((node: HTMLElement | null) => setElement(node), []);
+  const mounter = useRef(mount);
+  mounter.current = mount;
+  const ref = useCallback((node: E | null) => setElement(node), []);
   useEffect(() => {
     if (!element) return;
-    const own = createAsciifyBinding(mount, setHandle);
+    const own = createAsciifyBinding<O, H, E>((el, o) => mounter.current(el, o), setHandle);
     binding.current = own;
     own.set(latest.current);
     own.attach(element);
     return () => { own.detach(); if (binding.current === own) binding.current = null; };
-  }, [element, mount]);
+  }, [element]);
   useEffect(() => { binding.current?.set(options); });
   return [ref, handle];
 }
 
 export type AsciifyProps<O, H extends AsciifyHandle> = HTMLAttributes<HTMLElement> & {
-  /** The kit function to mount, such as `background` or `glyphOdometer`. */
+  /** The kit function to mount, such as `background` or `odometer`. */
   mount: AsciifyMount<O, H>;
   options?: O;
   /** The element to render. Default `div`. */

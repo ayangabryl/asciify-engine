@@ -1,5 +1,5 @@
 import type { BackgroundContext, BackgroundRun } from '../background';
-import { boxIn, coveredByModal, isDark, prefersReduced, resolveColor, styleKeeper, watchDialogClose } from '../core';
+import { boxIn, coveredByModal, isDark, prefersReduced, resolveColor, styleKeeper, watchDialogClose, whenUncovered } from '../core';
 
 /** What a canvas template is drawn with each frame. */
 export interface TemplateFrame {
@@ -91,7 +91,8 @@ export function mountCanvas(context: BackgroundContext, draw: TemplateDraw, warm
   };
   const tick = (now: number) => {
     raf = 0;
-    if (destroyed || paused || !visible || (typeof document !== 'undefined' && document.hidden) || coveredByModal(host)) { last = previous = 0; return; }
+    if (destroyed || paused || !visible || (typeof document !== 'undefined' && document.hidden)) { last = previous = 0; return; }
+    if (coveredByModal(host)) { last = previous = 0; whenUncovered(host, resume); return; }
     const rest = still(), s = context.settings();
     // On high-refresh screens a heavy template draws every other frame, so scrolling keeps the full rate.
     const gap = previous ? now - previous : 17;

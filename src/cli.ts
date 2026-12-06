@@ -372,7 +372,7 @@ async function welcome() {
 
 async function main(argv: string[]) {
   // `asciify-engine mcp`: a Model Context Protocol server on stdio (a file called mcp in this folder is still a picture).
-  if ((argv[0] === 'mcp' && argv.length === 1 && !existsSync('mcp')) || (argv.length === 1 && argv[0] === '--mcp')) { await serveMcp(VERSION); return; }
+  if (argv.length === 1 && (argv[0] === '--mcp' || (argv[0] === 'mcp' && !(existsSync('mcp') && statSync('mcp').isFile())))) { await serveMcp(VERSION); return; }
   const o = parseArgs(argv);
   if (o.help) { out.write(helpText(out.isTTY ? Math.max(60, Math.min(terminalSize().columns, 100)) : 80, styleFor(out))); return; }
   if (o.version) { out.write(`${VERSION}\n`); return; }
