@@ -2,6 +2,13 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.39.1 (2026-12-06)
+
+### Fixed
+
+- `fixDiagram` lines up an ASCII table (`+----+`) across its header rule: the rule was read as the table's bottom, so a body cell that needed widening widened only the body. Boxes stacked one under another stay apart.
+- An `<img>` field source is read again from its file only when it is on the page's own origin, which a Content-Security-Policy of `'self'` allows; another origin's image is read from the element, with no second request and no CORS or `connect-src` needed. A page that refuses the request (`connect-src 'none'`) sees one refusal, and the element is used from then on.
+
 ## 4.39.0 (2026-12-06)
 
 ### Added

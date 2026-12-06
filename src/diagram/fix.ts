@@ -53,7 +53,11 @@ function frames(grid: string[][]): Frame[] {
       for (let k = r + 1; k < grid.length && bottom < 0; k++) {
         const near = nearest(grid[k], c, 3, ch => isV(ch) || has(LJ, ch) || has(BL, ch) || ch === '+');
         if (near < 0) break;
-        if (has(BL, grid[k][near]) && (isH(grid[k][near + 1]) || has(TU, grid[k][near + 1] ?? ''))) bottom = k;
+        if (has(BL, grid[k][near]) && (isH(grid[k][near + 1]) || has(TU, grid[k][near + 1] ?? ''))) {
+          // An ASCII rule (+----+) with a row of cells right under it is a table's inner rule, not its bottom.
+          const below = grid[k][near] === '+' && k + 1 < grid.length ? nearest(grid[k + 1], c, 3, isV) : -1;
+          if (below < 0) bottom = k;
+        }
       }
       if (bottom > r) found.push({ top: r, bottom, left: c, right });
     }
