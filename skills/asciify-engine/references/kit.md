@@ -279,7 +279,7 @@ const orb = statusOrb(el, { poster: '/stills/orb-dark.webp' });
 
 // A header "Characters" menu: re-skins every glyph field at once.
 setGlobalLook({ charset: ' .:-=+YCIFSA#@' });
-setGlobalLook({ style: 'lego' });          // any of the Studio's 24 styles, KIT_STYLES
+setGlobalLook({ style: 'lego' });          // any of KIT_STYLES, the Studio's 24 field-drawn styles
 setGlobalLook(null); // each field gets its own characters back
 const off = subscribeGlobalLook(look => menu.value = look?.charset ?? '');
 
@@ -287,7 +287,7 @@ const off = subscribeGlobalLook(look => menu.value = look?.charset ?? '');
 orb.update({ ink: '--brand', look: { cellSize: 6 } });
 ```
 
-`setGlobalLook({ style })` takes one of the Studio's 24 render styles (`KIT_STYLES`, typed `KitStyle`, in `STUDIO_STYLES` order). Glyph-like styles (`ascii`, `blocks`, `braille`, `lines`, `cross`, `diagonal`, `diamond`, `mixed`) bring their ramp, which a `charset` beside them overrides; `dots` is the halftone mark; the rest (`pixel`, `mosaic`, `lego`, `voxel`, `disco`, `dither`, `hex`, `led`, `cmyk`, `stipple`, `engraving`, `crosshatch`, `woodblock`, `risograph`, `pointillism`) switch the field's `mark` and keep each field's own charset, which decides the cells left blank. Unknown styles and empty charsets are dropped. Dot fields skip the look, except backgrounds such as `swell` that are made to take characters. `setGlobalLook(null)` gives each field its own mark and characters back.
+`setGlobalLook({ style })` takes one of the Studio's 24 field-drawn render styles (`KIT_STYLES`, typed `KitStyle`, in `STUDIO_STYLES` order; the 21 line, colour and screen styles of 4.40 are the Studio's own). Glyph-like styles (`ascii`, `blocks`, `braille`, `lines`, `cross`, `diagonal`, `diamond`, `mixed`) bring their ramp, which a `charset` beside them overrides; `dots` is the halftone mark; the rest (`pixel`, `mosaic`, `lego`, `voxel`, `disco`, `dither`, `hex`, `led`, `cmyk`, `stipple`, `engraving`, `crosshatch`, `woodblock`, `risograph`, `pointillism`) switch the field's `mark` and keep each field's own charset, which decides the cells left blank. Unknown styles and empty charsets are dropped. Dot fields skip the look, except backgrounds such as `swell` that are made to take characters. `setGlobalLook(null)` gives each field its own mark and characters back.
 
 `setGlobalLook({ charset })` balances the set's weight against classic ASCII: block and solid sets draw smaller glyphs so they keep detail, sets without light glyphs (binary) ease off, and faint sets (minimal, braille, code) draw larger, bolder glyphs; tones are untouched. A look applies to every glyph field, live or released (an `inlay` field such as `ocean` keeps its tiles and takes the characters), except dot and other drawn marks (they take a component's own `charset` instead), fields whose own `charset` holds letters (a word or a brand, such as `wordmark`; the named sets, `fish` and `kanji` among them, are ramps and do take it), fields created with `globalLook: false` (use it for a locked region), and components given their own `charset`. An empty `charset` keeps each field's own. `getGlobalLook()` reads the current look, so `subscribeGlobalLook` pairs with React's `useSyncExternalStore`.
 

@@ -2,6 +2,21 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.40.0 (2026-12-06)
+
+### Added
+
+- **21 Studio styles** (`STUDIO_EXTRA_STYLES`, in `STUDIO_STYLES`, 45 in all), drawn a cell at a time and sharing hover, motion, masks, effects and export:
+  - lines that join across cells: `topography` (contours of the tone, every fifth heavier), `flow`, `truchet`, `schematic`, `sketch`, `neon`, `neongrid`, `lattice`;
+  - colour: `thermal`, `cyanotype`, `duotone`, `warhol`, `lofi`;
+  - screen: `keycap`, `isometric`, `comic`, `posterize`, `mezzotint`, `pixelsort`, `anaglyph`, `glitch`.
+  The colour and glyph styles use the Studio's characters, so every character set works with them.
+- **GPU field finishes:** `post.vignette` (fades toward the edges over light and dark pages alike), `post.glitch` (bands slip sideways with a colour split), `post.dust` (film dust in the ink) and `post.tint` with `tintAmount` and `tintBlend` (`color`, `multiply`, `screen`, `overlay`). Off by default.
+
+### Changed
+
+- The Studio's browser test samples the develop motion after its hold.
+
 ## 4.39.1 (2026-12-06)
 
 ### Fixed

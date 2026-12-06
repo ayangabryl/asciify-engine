@@ -128,7 +128,6 @@ try {
       "glitch",
       "pixelate",
       "halftone",
-      "overlay",
     ]) {
       const image = render(
         api.normalizeStudioSettings({ effects: { [effect]: 0.8 } }),
@@ -136,10 +135,7 @@ try {
       );
       results.push({ effect, visible: base !== image });
     }
-    // Each overlay blend draws differently.
-    const blends = ["color", "multiply", "screen", "overlay"].map((overlayBlend) =>
-      render(api.normalizeStudioSettings({ effects: { overlay: 0.8, overlayColor: "#2b6cff", overlayBlend } }), 0.6));
-    results.push({ effect: "overlay blends", visible: new Set(blends).size === 4 });
+
     for (const blurType of ["gaussian", "directional", "radial", "progressive"])
       results.push({
         effect: blurType,

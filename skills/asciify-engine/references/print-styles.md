@@ -61,3 +61,20 @@ Compiled screen directions and texture buffers are reused. No per-cell canvas, s
 Dense live print rendering costs more than the sample count alone: Pointillism draws four strokes per cell, Crosshatch up to three screens, and Woodblock emits carved polygons. Start with 12,000 cells, retain adaptive quality for motion, and measure the real device. High-resolution still exports can use a larger explicit budget. Keep the same reference pixel ratio/grid for preview and export.
 
 The regression suite checks geometry, normalization, scaling, deterministic texture, composition caching and every hover/motion path. CPU geometry timings exclude actual Canvas drawing, decoding, GPU work and browser frame pacing. Visual output, browser export and mobile frame-rate acceptance are still unverified; do not claim competitor parity or guaranteed FPS from these tests.
+
+## Line, colour and screen styles (4.40)
+
+`STUDIO_EXTRA_STYLES` (`value`, `label`, `description`; `isStudioExtraStyle(style)`) adds 21 styles to `STUDIO_STYLES`, drawn a
+cell at a time like the print styles and sharing hover, motion, masks, source shaping, effects and export:
+
+- **Lines that join across cells:** `topography` (contours of the tone, every fifth heavier), `flow` (strokes along the edges,
+  drifting through flat areas), `truchet` (quarter-circle tiles turned to the picture), `schematic` (edges as a blueprint on a
+  drafting grid), `sketch` (pencil outlines and hatching), `neon` (edges as glowing tubes), `neongrid`, `lattice`.
+- **Colour:** `thermal`, `cyanotype`, `duotone` (the Studio's characters over a palette-tinted ground), `warhol` (the picture
+  four times in pop inks), `lofi` (sixteen colours, jittering rows).
+- **Screen:** `keycap` (each cell a key, its legend a character), `isometric` (columns as tall as the tone), `comic`,
+  `posterize`, `mezzotint`, `pixelsort`, `anaglyph` (red and cyan by depth), `glitch`.
+
+The colour and glyph styles use the Studio's `charset`, so any character set works with them. They are the Studio's own:
+`KIT_STYLES` (the header look of kit fields) keeps the 24 the GPU field draws.
+

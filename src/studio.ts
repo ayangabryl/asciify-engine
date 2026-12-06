@@ -10,6 +10,8 @@ export * from './studio/text';
 export * from './studio/characters';
 export * from './studio/curves';
 export * from './studio/print-model';
+export { STUDIO_EXTRA_STYLES, STUDIO_EXTRA_STYLE_IDS, isStudioExtraStyle } from './studio/extra-styles';
+export type { StudioExtraStyle } from './studio/extra-styles';
 export { STUDIO_WARPS, MAX_STUDIO_WARPS, normalizeStudioWarps } from './studio/warps';
 export type { StudioWarp, StudioWarpType, StudioWarpEdge } from './studio/warps';
 export * from './studio/project-model';
