@@ -99,6 +99,16 @@
         "types": "./dist/kit.d.cts",
         "default": "./dist/kit.cjs"
       }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      },
+      "require": {
+        "types": "./dist/react.d.cts",
+        "default": "./dist/react.cjs"
+      }
     }
   },
   "files": [
@@ -180,13 +190,24 @@
     "type": "git",
     "url": "git+https://github.com/ayangabryl/asciify-engine.git"
   },
+  "peerDependencies": {
+    "react": ">=17"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "@types/react": "^18.3.32",
     "figlet": "^1.11.0",
     "gifenc": "^1.0.3",
     "gifuct-js": "^2.1.2",
     "mediabunny": "^1.56.0",
     "playwright": "1.63.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "terser": "^5.46.0",
     "tsup": "^8.4.0",
     "typescript": "~5.8.3",

@@ -3,7 +3,9 @@
  * runtimes (OG images, CLIs, emails, READMEs, server-rendered pages) as well as the browser. Importing it never touches the page.
  */
 export { toAsciiGrid, glyphInk, ASCII_SYMBOLS } from './headless/grid';
-export type { AsciiPixels, AsciiGridOptions, AsciiGrid } from './headless/grid';
+export type { AsciiPixels, AsciiGridOptions, AsciiGrid, AsciiGlyphs } from './headless/grid';
+export { measureGlyphs } from './headless/measure-glyphs';
+export type { MeasureGlyphsOptions } from './headless/measure-glyphs';
 export { imageToAsciiGrid } from './headless/image';
 export type { AsciiImageSource } from './headless/image';
 export { createAsciiGpu, imageToAsciiGridGPU } from './headless/gpu-main';
