@@ -38,6 +38,8 @@ const bundle = await build({ entryPoints: [path.join(here, 'page.js')], bundle: 
 const files = (await fs.readdir(imageDir)).filter(f => /\.(png|jpe?g)$/i.test(f)).sort();
 const server = http.createServer(async (req, res) => {
   if (req.url === '/page.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle.outputFiles[0].contents); return; }
+  // page.js draws every renderer's text in DejaVu Sans Mono loaded from the repository's fonts.
+  if (req.url.startsWith('/fonts/')) { res.setHeader('Content-Type', 'font/ttf'); res.end(await fs.readFile(path.join(here, '../tests/visual/fonts', path.basename(req.url)))); return; }
   const name = decodeURIComponent(req.url.replace(/^\/img\//, ''));
   if (files.includes(name)) { res.end(await fs.readFile(path.join(imageDir, name))); return; }
   res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000"><script type="module" src="/page.js"></script>');
