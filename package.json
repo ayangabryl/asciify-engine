@@ -60,6 +60,16 @@
         "default": "./dist/decode.cjs"
       }
     },
+    "./diagram": {
+      "import": {
+        "types": "./dist/diagram.d.ts",
+        "default": "./dist/diagram.js"
+      },
+      "require": {
+        "types": "./dist/diagram.d.cts",
+        "default": "./dist/diagram.cjs"
+      }
+    },
     "./hover": {
       "import": {
         "types": "./dist/hover.d.ts",

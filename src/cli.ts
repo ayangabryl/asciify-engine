@@ -20,6 +20,7 @@ import { encodeGif, encodePng, encodeVideo, rasterize, rgbOf } from './cli/raste
 import { Player, terminalBackground, terminalColors, terminalIsLight, terminalSize, wait } from './cli/terminal';
 import { BANNER_FONTS, figletBanner } from './cli/banner';
 import { serveMcp } from './cli/mcp';
+import { fixDiagram } from './diagram/fix';
 
 /* asciify-engine on the command line: see `asciify-engine --help`. */
 
@@ -363,6 +364,19 @@ async function skill() {
   return text.replace(/\]\((?!https?:|#|\/)([^)]+)\)/g, (_, link: string) => `](${join(folder, link)})`);
 }
 
+/** --fix: a box-drawing diagram from a file or standard input, lined up, to standard output or -o. */
+async function fix(o: CliOptions) {
+  const input = o.inputs[0] ?? '-';
+  if (input === '-' && process.stdin.isTTY) throw new CliError('--fix reads a diagram from a file or standard input: asciify-engine --fix diagram.txt, or pbpaste | asciify-engine --fix.');
+  let source: string;
+  if (input === '-') { const chunks: Buffer[] = []; for await (const chunk of process.stdin) chunks.push(chunk as Buffer); source = Buffer.concat(chunks).toString('utf8'); }
+  else { if (!existsSync(input)) throw new CliError(`No such file: ${input}`); source = await readFile(input, 'utf8'); }
+  const { text, changed, boxes } = fixDiagram(source.replace(/\n$/, ''));
+  if (o.output) { await mkdir(dirname(o.output), { recursive: true }); await writeFile(o.output, `${text}\n`); wrote(o.output, `${changed} line${changed === 1 ? '' : 's'} lined up`); }
+  else out.write(`${text}\n`);
+  if (!o.output) note(boxes ? `${changed} line${changed === 1 ? '' : 's'} lined up in ${boxes} box${boxes === 1 ? '' : 'es'}.` : 'No boxes or tables found; the text is unchanged.');
+}
+
 /** Run on its own in a terminal: the mark, and how to start. */
 async function welcome() {
   const style = styleFor(out), { columns, rows } = terminalSize();
@@ -377,6 +391,7 @@ async function main(argv: string[]) {
   if (o.help) { out.write(helpText(out.isTTY ? Math.max(60, Math.min(terminalSize().columns, 100)) : 80, styleFor(out))); return; }
   if (o.version) { out.write(`${VERSION}\n`); return; }
   if (o.skill) { out.write(await skill()); return; }
+  if (o.fix) { await fix(o); return; }
   if (!o.inputs.length && !o.text && !o.webcam) {
     if (!process.stdin.isTTY) o.inputs.push('-');
     else if (out.isTTY) { await welcome(); return; }

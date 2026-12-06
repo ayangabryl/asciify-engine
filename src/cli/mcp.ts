@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { MODEL_SHAPES } from '../model/shapes';
 import { CHARACTER_SETS } from '../studio/characters';
 import { BANNER_FONTS } from './banner';
+import { box, fixDiagram, table, tree, type BorderStyle } from '../diagram';
 
 /*
  * `asciify-engine mcp`: the engine as a Model Context Protocol server over stdio, for agents (Claude, Cursor, VS Code …).
@@ -74,6 +75,59 @@ const TOOLS = [
         format: { type: 'string', enum: ['text', 'svg', 'html', 'png', 'module'], description: 'Default text.' },
         output: { type: 'string', description: 'Write to this file instead.' },
         ink: { type: 'string', description: 'A colour, or several comma-separated for a gradient across the banner (svg, html, png).' },
+      },
+    },
+  },
+  {
+    name: 'asciify_fix_diagram',
+    title: 'Line up a box-drawing diagram',
+    description: 'Lines up a box-drawing or ASCII (+--+) diagram whose edges wander, as diagrams written by language models do: rows pushed '
+      + 'out by emoji or CJK characters (two columns each), right edges a space short or long, borders a dash off, in boxes, nested '
+      + 'boxes, boxes side by side and tables. Text is never cut. Run it on any diagram before showing it.',
+    inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string', description: 'The diagram.' } } },
+  },
+  {
+    name: 'asciify_table',
+    title: 'A text table that lines up',
+    description: 'Rows as a text table whose columns line up, measuring CJK and emoji by the columns they take. Borders: single, rounded, double, heavy, ascii, none, or markdown (a GitHub table).',
+    inputSchema: {
+      type: 'object',
+      required: ['rows'],
+      properties: {
+        rows: { type: 'array', items: { type: 'array', items: { type: ['string', 'number', 'boolean', 'null'] } }, description: 'Rows of cells; the first is the header.' },
+        header: { type: 'boolean', description: 'The first row is a header. Default true.' },
+        border: { type: 'string', enum: ['single', 'rounded', 'double', 'heavy', 'ascii', 'none', 'markdown'], description: 'Default single.' },
+        align: { type: 'string', enum: ['left', 'center', 'right'], description: 'For every column. Default: numbers right, the rest left.' },
+        maxColumnWidth: number('Wrap cells wider than this many columns.', 4, 400),
+      },
+    },
+  },
+  {
+    name: 'asciify_box',
+    title: 'Text in a box',
+    description: 'Text in a box drawn with box-drawing characters, edges in line whatever it holds, with an optional title in its top border.',
+    inputSchema: {
+      type: 'object',
+      required: ['text'],
+      properties: {
+        text: { type: 'string', description: 'What goes inside; newlines start new lines.' },
+        title: { type: 'string' },
+        border: { type: 'string', enum: ['rounded', 'single', 'double', 'heavy', 'ascii'], description: 'Default rounded.' },
+        width: number('Wrap the text to this many columns.', 4, 400),
+        align: { type: 'string', enum: ['left', 'center', 'right'] },
+      },
+    },
+  },
+  {
+    name: 'asciify_tree',
+    title: 'A file tree',
+    description: 'A tree drawn with ├── └──, from a list of paths (["src/a.ts", "src/b/c.ts"]) or a nested object.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'string' }, description: 'Paths, / between folders.' },
+        object: { type: 'object', description: 'A nested object instead: { "src": { "a.ts": null } }.' },
+        style: { type: 'string', enum: ['unicode', 'ascii'] },
       },
     },
   },
@@ -198,6 +252,31 @@ async function call(name: string, input: Json): Promise<ToolResult> {
   switch (name) {
     case 'asciify_image': return imageTool(input);
     case 'asciify_text': return textTool(input);
+    case 'asciify_fix_diagram': {
+      if (typeof input.text !== 'string') return failure('Give `text`, the diagram.');
+      const fixed = fixDiagram(input.text);
+      return text(fixed.text);
+    }
+    case 'asciify_table': {
+      if (!Array.isArray(input.rows) || !input.rows.every(Array.isArray)) return failure('Give `rows`, an array of rows, each an array of cells.');
+      return text(table(input.rows as (string | number | boolean | null)[][], {
+        header: input.header !== false, border: (input.border as BorderStyle | 'markdown') ?? 'single',
+        ...(typeof input.align === 'string' ? { align: input.align as 'left' | 'center' | 'right' } : {}),
+        ...(typeof input.maxColumnWidth === 'number' ? { maxColumnWidth: input.maxColumnWidth } : {}),
+      }));
+    }
+    case 'asciify_box': {
+      if (typeof input.text !== 'string') return failure('Give `text`, what goes inside.');
+      return text(box(input.text, {
+        border: (input.border as BorderStyle) ?? 'rounded', ...(typeof input.title === 'string' ? { title: input.title } : {}),
+        ...(typeof input.width === 'number' ? { width: input.width } : {}), ...(typeof input.align === 'string' ? { align: input.align as 'left' | 'center' | 'right' } : {}),
+      }));
+    }
+    case 'asciify_tree': {
+      const source = Array.isArray(input.paths) ? (input.paths as string[]) : input.object && typeof input.object === 'object' ? (input.object as Record<string, unknown>) : null;
+      if (!source) return failure('Give `paths` (a list of paths) or `object` (a nested object).');
+      return text(tree(source, { style: input.style === 'ascii' ? 'ascii' : 'unicode' }));
+    }
     case 'asciify_options': return optionsTool();
     case 'asciify_docs': return docsTool(input);
     default: throw Object.assign(new Error(`Unknown tool: ${name}`), { code: -32602 });
@@ -222,7 +301,7 @@ export async function serveMcp(version: string) {
             protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: 'asciify-engine', title: 'asciify-engine', version },
-            instructions: 'ASCII art from images, GIFs, video, 3D models and text, plus the asciify-engine reference for building ASCII components and backgrounds into websites. Call asciify_options for valid values.',
+            instructions: 'ASCII art from images, GIFs, video, 3D models and text; text diagrams, tables, boxes and trees that line up, and a fixer for diagrams whose edges wander; and the asciify-engine reference for building ASCII components and backgrounds into websites. Call asciify_options for valid values.',
           });
           return;
         }

@@ -65,6 +65,8 @@ export interface CliOptions {
   version: boolean;
   /** Print the agent skill. */
   skill: boolean;
+  /** Line up a box-drawing diagram read from the input (a file or standard input). */
+  fix: boolean;
 }
 
 
@@ -75,7 +77,7 @@ export class CliError extends Error {}
 
 /** Every flag the command reads, for "did you mean". */
 const FLAGS = [
-  '--help', '--version', '--skill', '--output', '--format', '--width', '--columns', '--height', '--rows', '--cell-aspect', '--mode', '--shape', '--tone',
+  '--help', '--version', '--skill', '--fix', '--output', '--format', '--width', '--columns', '--height', '--rows', '--cell-aspect', '--mode', '--shape', '--tone',
   '--braille', '--half', '--quad', '--sextant', '--charset', '--color', '--colour', '--no-color', '--no-colour', '--mono', '--256', '--truecolor',
   '--light', '--dark', '--dither', '--contrast', '--brightness', '--gamma', '--invert', '--relief', '--threshold', '--flip', '--crop', '--start', '--frame', '--fps',
   '--frames', '--loop', '--no-loop', '--once', '--still', '--spin', '--yaw', '--pitch', '--zoom', '--fov', '--up', '--shade', '--paint', '--outline',
@@ -103,7 +105,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     fps: null, frames: null, loop: null, still: false, start: null, frame: null,
     spin: null, yaw: null, pitch: null, zoom: null, fov: null, up: null, shade: null, paint: null, outline: null,
     fontSize: null, title: null, background: null, ink: null, ramp: null, darkInk: null,
-    text: null, font: null, webcam: false, help: false, version: false, skill: false,
+    text: null, font: null, webcam: false, help: false, version: false, skill: false, fix: false,
   };
   const args = [...argv];
   const value = (flag: string) => {
@@ -135,6 +137,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '-h': case '--help': o.help = true; break;
       case '-v': case '--version': o.version = true; break;
       case '--skill': o.skill = true; break;
+      case '--fix': o.fix = true; break;
       case '-o': case '--output': o.output = value(arg); break;
       case '-f': case '--format': {
         const f = value(arg) as CliFormat;
