@@ -68,10 +68,19 @@ export const DEFAULT_FIELD_LANTERN: FieldLanternOptions = { radius: 0.13, streng
  * Finishing passes, all on the GPU and all off by default. `bloom` lights the ground around bright characters with their own
  * colour (0–2), spread over about `bloomRadius` cells; `scanlines` darkens two thin bands a text row (0–1); `grain` is film
  * grain that changes every frame (0–1); `chroma` splits red and blue toward the edges (0–1); `curvature` bows the picture as
- * a CRT tube does (0–1).
+ * a CRT tube does (0–1). From 4.40: `vignette` fades the field toward its edges (0–1); `glitch` slips bands of rows sideways
+ * with a colour split, a few times a second (0–1); `dust` scatters specks and hairs of the ink that drift like film dust
+ * (0–1); `tint` is a colour laid over the characters (a hex colour such as `#ff6a3d`, '' for none) at `tintAmount` (0–1), by `tintBlend`:
+ * `color` keeps each character's lightness and takes the tint's hue, `multiply`, `screen` or `overlay`.
  */
-export interface FieldPostOptions { bloom: number; bloomRadius: number; scanlines: number; grain: number; chroma: number; curvature: number }
-export const DEFAULT_FIELD_POST: FieldPostOptions = { bloom: 0, bloomRadius: 2, scanlines: 0, grain: 0, chroma: 0, curvature: 0 };
+export type FieldTintBlend = 'color' | 'multiply' | 'screen' | 'overlay';
+export interface FieldPostOptions {
+  bloom: number; bloomRadius: number; scanlines: number; grain: number; chroma: number; curvature: number;
+  vignette: number; glitch: number; dust: number; tint: string; tintAmount: number; tintBlend: FieldTintBlend;
+}
+export const DEFAULT_FIELD_POST: FieldPostOptions = {
+  bloom: 0, bloomRadius: 2, scanlines: 0, grain: 0, chroma: 0, curvature: 0, vignette: 0, glitch: 0, dust: 0, tint: '', tintAmount: 0, tintBlend: 'color',
+};
 
 /** Matches the studio's Trail hover settings, so a look moves between renderers unchanged. */
 export interface FieldTrailOptions {
@@ -451,6 +460,12 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
       grain: clamp(input.post?.grain, 0, 1, base.post.grain),
       chroma: clamp(input.post?.chroma, 0, 1, base.post.chroma),
       curvature: clamp(input.post?.curvature, 0, 1, base.post.curvature),
+      vignette: clamp(input.post?.vignette, 0, 1, base.post.vignette),
+      glitch: clamp(input.post?.glitch, 0, 1, base.post.glitch),
+      dust: clamp(input.post?.dust, 0, 1, base.post.dust),
+      tint: typeof input.post?.tint === 'string' ? input.post.tint.trim() : base.post.tint,
+      tintAmount: clamp(input.post?.tintAmount, 0, 1, base.post.tintAmount),
+      tintBlend: input.post?.tintBlend === 'multiply' || input.post?.tintBlend === 'screen' || input.post?.tintBlend === 'overlay' || input.post?.tintBlend === 'color' ? input.post.tintBlend : base.post.tintBlend,
     },
     scope: input.scope === undefined ? base.scope : normalizeHoverScope(input.scope),
     tap: input.tap === 'ring' || input.tap === 'none' || input.tap === 'surface' ? input.tap : base.tap,

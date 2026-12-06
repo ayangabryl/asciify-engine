@@ -135,6 +135,7 @@ try {
       );
       results.push({ effect, visible: base !== image });
     }
+
     for (const blurType of ["gaussian", "directional", "radial", "progressive"])
       results.push({
         effect: blurType,
@@ -243,7 +244,8 @@ try {
         results.push({
           style,
           type,
-          visible: render(s, 0.1) !== render(s, 3.5),
+          // 'reform' is the develop motion now, which holds the print still for its first 7 s, then fades it: sampled at 9.5 s.
+          visible: render(s, 0.1) !== render(s, type === "reform" ? 9.5 : 3.5),
         });
       }
     return results;

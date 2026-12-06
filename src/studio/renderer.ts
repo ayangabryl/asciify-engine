@@ -5,6 +5,7 @@ import { SourceDenoiser } from './denoise';
 import { SourceWarpProcessor } from './warps';
 import { isStudioPrintStyle } from './print-model';
 import { createPrintPainter } from './print-renderer';
+import { createExtraPainter, isStudioExtraStyle } from './extra-styles';
 import { hasAmbientMotion, hasPatternMotion } from './activity';
 import { WIDE_FONT, isWideGlyph } from './characters';
 import { sampleAmbient, scaleMotion, motionSource, isLightMotion } from '../surface/ambient-motion';
@@ -278,6 +279,7 @@ export function createStudioRendererCore(
   const sampled = [0, 0, 0, 0];
   let toneLookup = createColorLookups(state.color);
   let printPainter = createPrintPainter(state.print);
+  const extraPainter = createExtraPainter();
   const denoiser = new SourceDenoiser(state.color.denoise);
   const warper = new SourceWarpProcessor(state.warps,state.warpEdge);
   const maxDimension = studioMaxDimension(limits.maxDimension),
@@ -503,6 +505,7 @@ export function createStudioRendererCore(
         const ringInk = rings && accent[0] * .299 + accent[1] * .587 + accent[2] * .114 < 90 ? [214, 214, 214] : accent;
         const glyphMode = state.style === "ascii" || !!ramps[state.style];
         const printStyle = isStudioPrintStyle(state.style) ? state.style : null;
+        const extraStyle = isStudioExtraStyle(state.style) ? state.style : null;
         const font = Math.max(3, Math.round(ch * 0.92)),
           aw = Math.ceil(cell + 4),
           ah = Math.ceil(ch + 4);
@@ -564,6 +567,10 @@ export function createStudioRendererCore(
         ac.font = `${font}px monospace`;
         ac.textBaseline = "middle";
         ac.textAlign = "center";
+        if (extraStyle) extraPainter.begin(ac, {
+          pixels, cols, rows, cell, ch, time, colorMode: state.colorMode, ink: state.ink, chars,
+          levelLow: state.color.levels !== "none" ? levelLow : 0, levelSpan: state.color.levels !== "none" ? levelSpan : 1,
+        }, extraStyle);
         for (let y = 0; y < rows; y++)
           for (let x = 0; x < cols; x++) {
             let sx = x,
@@ -617,10 +624,10 @@ export function createStudioRendererCore(
             } else glyphLum = lum;
             if (ring) { lum = glyphLum = Math.max(lum, .1 + ring * .45); }
             alpha = (motion !== "none" ? ambient[3] : 1) * sampled[3] / 255 * (1 - fade) * (ring ? .3 + ring * .45 : 1);
-            if (!glyphMode && !printStyle && state.colorMode === "accent" && state.style !== "cmyk") alpha *= lum;
+            if (!glyphMode && !printStyle && !extraStyle && state.colorMode === "accent" && state.style !== "cmyk") alpha *= lum;
             // With one ink, density alone carries tone and a lit subject flattens into a uniform wash. Auto levels
             // let brightness carry it too: quiet glyphs in the shadows, full ink on the lights.
-            else if (autoTone && state.colorMode === "accent") alpha *= 0.32 + 0.68 * Math.pow(lum, levelGamma);
+            else if (autoTone && state.colorMode === "accent" && !extraStyle) alpha *= 0.32 + 0.68 * Math.pow(lum, levelGamma);
             ac.globalAlpha = alpha;
             const toneDelta = (lum - sourceLum) * 255;
             let ink: string;
@@ -638,7 +645,9 @@ export function createStudioRendererCore(
                   ? `rgb(${Math.round(lum * 255)},${Math.round(lum * 255)},${Math.round(lum * 255)})`
                   : state.ink;
             ac.fillStyle = ink;
-            if (printStyle) {
+            if (extraStyle) {
+              extraPainter.paint(ac, extraStyle, x, y, px, py, glyphLum, ink);
+            } else if (printStyle) {
               printPainter.paint(ac, printStyle, x, y, px, py, cell, lum, ink,
                 state.colorMode === 'gray' ? lum * 255 : r + toneDelta,
                 state.colorMode === 'gray' ? lum * 255 : g + toneDelta,
@@ -752,6 +761,7 @@ export function createStudioRendererCore(
               }
             }
           }
+        if (extraStyle) extraPainter.end(ac, extraStyle);
       }
       art.ctx.globalAlpha = 1;
       if (dots) {

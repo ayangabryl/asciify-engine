@@ -25,7 +25,38 @@ two synthetic pictures), then run **once** on 20 photos never used for anything 
 cardinal, convertible, duck, freckles, highway, knight, listener, movement, palms, pine, profile, rain, river, singer,
 skater, sprinter, swimmer, trumpeter, waterfall. Those 20 are now used; further tuning needs a new held-out set.
 
-## Text renderers, 20 unseen photos (SSIM close / far)
+## On Linux (CI), the numbers the public claims use
+
+The same 20 photos and the same method, run by `.github/workflows/bench.yml` on Ubuntu with Chromium, the repository's
+DejaVu fonts, jp2a 1.3.2 and chafa 1.18.1 from apt, and no GPU (the GPU renderers draw in software). Linux draws DejaVu's
+strokes lighter than macOS, which matters most for the built-in table.
+
+| Renderer (Linux) | Photos close / far | Line art | Type |
+|---|---|---|---|
+| **asciify-engine shape, font measured** | **0.562 / 0.894** | **0.858 / 0.884** | **0.893 / 0.886** |
+| asciify-engine shape, built-in table (Node) | 0.501 / 0.824 | 0.830 / 0.873 | 0.889 / 0.880 |
+| asciify-engine GPU text | 0.502 / 0.821 | 0.822 / 0.865 | 0.873 / 0.864 |
+| aalib.js | 0.469 / 0.857 | 0.798 / 0.842 | 0.860 / 0.871 |
+| three.js AsciiEffect | 0.390 / 0.813 | 0.717 / 0.631 | 0.843 / 0.813 |
+| naive ramp | 0.366 / 0.771 | 0.741 / 0.718 | 0.821 / 0.821 |
+| ascii.rest (shade) | 0.349 / 0.787 | 0.676 / 0.844 | 0.709 / 0.846 |
+| devault-ascii (Classic) | 0.352 / 0.749 | 0.725 / 0.823 | 0.807 / 0.856 |
+| ascii-magic.com (characters) | 0.285 / 0.551 | 0.701 / 0.582 | 0.851 / 0.832 |
+
+- With the font measured: ahead of aalib on both measures on 17 of 20 photos (behind at a distance on duck, profile and
+  swimmer), of three.js and ascii-magic.com on 19, of every other text renderer on 20.
+- With the built-in table: ahead of aalib on both on 7 of 20; ahead close up, behind at a distance (0.824 vs 0.857). Node
+  has no font to measure: measure once in a browser and pass the table there too.
+- Command line, plain characters at the same grid (`bench/cli-compare.mjs`): asciify-engine shape 0.501 / 0.824 on photos,
+  tone 0.489 / 0.844; jp2a 0.418 / 0.772; chafa 0.406 / 0.709. One of the engine's two modes is best on 39 of the 44
+  picture-and-distance cases; chafa is ahead on line art (0.846 close) and type (0.895 / 0.897) where the engine's best are
+  0.830 and 0.889 / 0.911 (tone at a distance).
+- GPU, in software rendering: the glyph field (`sample: 'shape'`) 0.441 / 0.849 on photos against 2025.unseen.co's pass at
+  neutral settings 0.621 / 0.776: ahead at a distance, behind close up. On a real GPU (below) the two are level close up.
+
+## macOS (the first run)
+
+### Text renderers, 20 unseen photos (SSIM close / far)
 
 | Renderer | Photos close | Photos far | Lines close | Lines far | Type close | Type far |
 |---|---|---|---|---|---|---|
@@ -69,7 +100,7 @@ average on both. On line art and type it is ahead of every renderer close up and
 | trumpeter | 0.700 / 0.615 | 0.907 / 0.848 |
 | waterfall | 0.584 / 0.424 | 0.944 / 0.899 |
 
-## Pixel renderers (GPU), 20 unseen photos
+### Pixel renderers (GPU), 20 unseen photos
 
 | Renderer | Close | Far |
 |---|---|---|
@@ -89,7 +120,7 @@ ahead of every hero as shipped.
 - **duck**: a bright, low-contrast subject on white; aalib's far score is higher (0.922 vs 0.893).
 - **The built-in table** loses to aalib at a distance on duck, rain, singer, swimmer and trumpeter: Node has no font to
   measure. Measure once in a browser and pass the table in Node too (it is plain data).
-- **One machine.** Chromium on macOS; font rendering on Linux and Windows differs, which is what `measureGlyphs` is for. A
-  Linux run in CI is still to do.
+- **Platforms differ.** The macOS and Linux runs disagree most for the built-in table (14 of 20 against aalib on macOS, 7 of
+  20 on Linux), which is what `measureGlyphs` is for. Windows is not measured.
 - **Speed and flicker were not re-measured**: that stage stopped at the harness's memory cap. The code they measure did not
   change (the curve is one multiply), so the November numbers stand.

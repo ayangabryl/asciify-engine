@@ -4,6 +4,7 @@ import { MOTION_STYLES, resolveMotion, type AmbientMotion } from '../surface/amb
 import { normalizeStudioCurves, type StudioCurves } from './curves';
 import { normalizeStudioWarps, type StudioWarp, type StudioWarpEdge } from './warps';
 import { DEFAULT_STUDIO_PRINT, STUDIO_PRINT_STYLE_IDS, isStudioPrintStyle, normalizeStudioPrint, type StudioPrintSettings } from './print-model';
+import { STUDIO_EXTRA_STYLE_IDS } from './extra-styles';
 /** Serializable, media-independent editing state. No DOM work at import time. */
 export const STUDIO_STYLES = [
   "ascii",
@@ -25,6 +26,7 @@ export const STUDIO_STYLES = [
   "led",
   "cmyk",
   ...STUDIO_PRINT_STYLE_IDS,
+  ...STUDIO_EXTRA_STYLE_IDS,
 ] as const;
 export type StudioStyle = (typeof STUDIO_STYLES)[number];
 export const DITHER_ALGORITHMS = [

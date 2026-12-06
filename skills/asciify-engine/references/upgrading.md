@@ -160,3 +160,10 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
   `graphemes` ([diagram.md](diagram.md)).
 - **`--fix`** on the command line, and the MCP tools `asciify_fix_diagram`, `asciify_table`, `asciify_box`, `asciify_tree`.
 - Nothing else changed: no option, output or look of 4.38 is different.
+
+## 4.40: 21 Studio styles, four field finishes
+
+- **`STUDIO_STYLES` has 45 entries.** A selector that lists them all (or a `Record<StudioStyle, …>`) gains the 21 of
+  `STUDIO_EXTRA_STYLES`; `KIT_STYLES` keeps its 24.
+- **Field `post`** takes `vignette`, `glitch`, `dust`, `tint`, `tintAmount` and `tintBlend`. Nothing changes until they are set.
+

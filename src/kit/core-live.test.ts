@@ -10,6 +10,7 @@ import { background } from './background';
 import { swell } from './backgrounds/swell';
 import { KIT_STYLES, balanceCharset, getFieldBudget, getGlobalLook, inkWeight, setFieldBudget, setGlobalLook, subscribeGlobalLook } from './core-live';
 import { STUDIO_STYLES } from '../studio/model';
+import { STUDIO_EXTRA_STYLE_IDS } from '../studio/extra-styles';
 import { FakeElement, FakeStyle, fakeField, useFakeDom } from './fake-dom-2a';
 
 const { env, advance, flush, element, as, canvases } = useFakeDom(mount, support);
@@ -483,8 +484,8 @@ describe('global look', () => {
     for (const h of [orb, dots, word, kept, late]) h.destroy();
   });
 
-  it('offers every Studio render style, each as a mark the field draws', () => {
-    expect(Object.keys(KIT_STYLES)).toEqual([...STUDIO_STYLES]);
+  it('offers every Studio render style the field draws, each as a mark (the line, colour and screen styles are the Studio\'s own)', () => {
+    expect(Object.keys(KIT_STYLES)).toEqual(STUDIO_STYLES.filter(style => !(STUDIO_EXTRA_STYLE_IDS as readonly string[]).includes(style)));
     expect(KIT_STYLES.ascii).toEqual({ mark: 'glyph', charset: ' .:-=+*#%@' });
     expect(KIT_STYLES.dots.mark).toBe('dot');
     expect(KIT_STYLES.lego.mark).toBe('lego');

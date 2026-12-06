@@ -58,6 +58,8 @@ const CASES = {
     ['<canvas style="display:block;width:440px;height:260px"></canvas>', `f.mountGlyphField(el, { source: '${img}', mark: '${mark}', hover: 'lantern' })`, [[100, 100], [300, 160]], 40]])),
   'field shape': ['<canvas style="display:block;width:440px;height:260px"></canvas>', `f.mountGlyphField(el, { source: '${img}', sample: 'shape', charset: f.FIELD_PHOTO_CHARSET, cellSize: 12, glyphScale: 1, hover: 'fluid' })`, [[100, 100], [300, 160]], 40],
   'field post': ['<canvas style="display:block;width:440px;height:260px"></canvas>', `f.mountGlyphField(el, { source: '${img}', charset: f.FIELD_PHOTO_CHARSET, cellSize: 10, glyphScale: 1, color: 'source', hover: 'none', post: { bloom: 0.7, scanlines: 0.4, chroma: 0.5, curvature: 0.3 } })`, null, 40],
+  // 4.40's finishes: vignette, glitch, dust and a tint (on a frozen clock, so the glitch bands and specks hold still).
+  'field finish': ['<canvas style="display:block;width:440px;height:260px"></canvas>', `f.mountGlyphField(el, { source: '${img}', charset: f.FIELD_PHOTO_CHARSET, cellSize: 10, glyphScale: 1, hover: 'none', post: { vignette: 0.8, glitch: 0.9, dust: 1, tint: '#ff6a3d', tintAmount: 0.8 } })`, null, 40],
   'field scene': ['<canvas style="display:block;width:440px;height:260px"></canvas>', `f.mountGlyphField(el, { scene: 'waves', hover: 'none' })`, null, 40],
 };
 

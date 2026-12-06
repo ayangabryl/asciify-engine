@@ -26,9 +26,9 @@ const lines = text => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g,
 const TOOLS = {
   'asciify-engine (shape)': (file, c, r) => spawnSync(process.execPath, [cli, file, '-w', String(c), '-H', String(r), '--no-color'], { encoding: 'utf8' }).stdout,
   'asciify-engine (tone)': (file, c, r) => spawnSync(process.execPath, [cli, file, '-w', String(c), '-H', String(r), '--no-color', '--tone'], { encoding: 'utf8' }).stdout,
-  ...(has('jp2a') ? { 'jp2a 1.1 (--background=dark)': (file, c, r) => spawnSync('jp2a', [`--size=${c}x${r}`, '--background=dark', file], { encoding: 'utf8' }).stdout } : {}),
+  ...(has('jp2a') ? { 'jp2a (--background=dark)': (file, c, r) => spawnSync('jp2a', [`--size=${c}x${r}`, '--background=dark', file], { encoding: 'utf8' }).stdout } : {}),
   ...(has('chafa') ? {
-    'chafa 1.14 (ASCII symbols)': (file, c, r) => spawnSync('chafa', ['-f', 'symbols', '--symbols', 'ascii', '-c', 'none', '-s', `${c}x${r}`, '--stretch', '--animate', 'off', file], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm' } }).stdout,
+    'chafa (ASCII symbols)': (file, c, r) => spawnSync('chafa', ['-f', 'symbols', '--symbols', 'ascii', '-c', 'none', '-s', `${c}x${r}`, '--stretch', '--animate', 'off', file], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm' } }).stdout,
   } : {}),
 };
 

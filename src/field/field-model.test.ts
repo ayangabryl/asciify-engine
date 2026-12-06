@@ -217,3 +217,17 @@ describe('text-shaped clear map', () => {
     expect(rasterClearMap([{ left: 0, top: 0, width: 10, height: 10 }], { ...box, width: 0 }, 10, 5).every(v => v === 0)).toBe(true);
   });
 });
+
+describe('finishing passes from 4.40', () => {
+  it('reads vignette, glitch, dust and a tint, clamped, with defaults off', () => {
+    const off = normalizeFieldSettings({});
+    expect(off.post).toMatchObject({ vignette: 0, glitch: 0, dust: 0, tint: '', tintAmount: 0, tintBlend: 'color' });
+    const on = normalizeFieldSettings({ post: { vignette: 2, glitch: 0.5, dust: -1, tint: ' #ff6a3d ', tintAmount: 0.7, tintBlend: 'screen' } });
+    expect(on.post).toMatchObject({ vignette: 1, glitch: 0.5, dust: 0, tint: '#ff6a3d', tintAmount: 0.7, tintBlend: 'screen' });
+    expect(normalizeFieldSettings({ post: { tintBlend: 'hue' as never } }).post.tintBlend).toBe('color');
+  });
+  it('keeps the earlier passes as they were', () => {
+    expect(normalizeFieldSettings({ post: { bloom: 1, scanlines: 0.5 } }).post).toMatchObject({ bloom: 1, scanlines: 0.5, grain: 0, chroma: 0, curvature: 0 });
+  });
+});
+

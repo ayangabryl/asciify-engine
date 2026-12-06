@@ -721,7 +721,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   };
 
   let pixelMark = -1, pixelPost = false;
-  const postOn = (s: GlyphFieldSettings) => s.post.bloom > 0 || s.post.scanlines > 0 || s.post.grain > 0 || s.post.chroma > 0 || s.post.curvature > 0;
+  const postOn = (s: GlyphFieldSettings) => s.post.bloom > 0 || s.post.scanlines > 0 || s.post.grain > 0 || s.post.chroma > 0 || s.post.curvature > 0
+    || s.post.vignette > 0 || s.post.glitch > 0 || s.post.dust > 0 || (s.post.tintAmount > 0 && !!s.post.tint);
   function buildPrograms() {
     if (cellProgram && !shared) gl.deleteProgram(cellProgram.program);
     if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
@@ -956,7 +957,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     const playingVideo = source instanceof HTMLVideoElement && !source.paused && !source.ended;
     if (playingVideo) return true;
     if (reduced()) return false;
-    return (!source && settings.scene !== 'none') || settings.drift > 0 || settings.post.grain > 0 || effects.some(effect => effect.animate);
+    return (!source && settings.scene !== 'none') || settings.drift > 0 || settings.post.grain > 0 || settings.post.glitch > 0 || settings.post.dust > 0 || effects.some(effect => effect.animate);
   };
 
   const stepFluid = (dt: number, now: number) => {
@@ -1165,6 +1166,9 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, target.glow ?? sourceTexture); u1i(gl, p.uGlow, 10);
     u4f(gl, p.uPost, target.glow ? post.bloom : 0, post.bloomRadius, post.scanlines, post.grain);
     u4f(gl, p.uPost2, post.chroma, post.curvature, time, 2);
+    const tint = post.tint ? parseFieldColor(post.tint) : null;
+    u4f(gl, p.uPost3, post.vignette, post.glitch, post.dust, tint ? post.tintAmount : 0);
+    u4f(gl, p.uTint, tint?.[0] ?? 0, tint?.[1] ?? 0, tint?.[2] ?? 0, ['color', 'multiply', 'screen', 'overlay'].indexOf(post.tintBlend));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (shared) host!.present(view!, width, height);
   };
