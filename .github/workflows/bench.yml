@@ -46,11 +46,14 @@ jobs:
           ls photos/webp | wc -l
 
       - name: Renderers
-        run: node bench/compare.mjs --images photos/webp --out bench-renderers.json | tee bench-renderers.log
+        run: |
+          set -o pipefail
+          node bench/compare.mjs --images photos/webp --out bench-renderers.json | tee bench-renderers.log
 
       - name: Command lines (jp2a, chafa)
         run: |
           jp2a --version | head -1; chafa --version | head -1
+          set -o pipefail
           node bench/cli-compare.mjs --images photos/png --out bench-cli.json | tee bench-cli.log
 
       - name: Summary
