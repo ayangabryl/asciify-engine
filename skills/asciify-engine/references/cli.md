@@ -159,8 +159,15 @@ claude mcp add asciify -- npx -y asciify-engine mcp
 | --- | --- |
 | `asciify_image` | An image, GIF, video, 3D model, URL, built-in shape or base64 attachment to ASCII: text (default), SVG, HTML, JSON, a splash module, a PNG returned as an image, or any format written to `output`. Takes the flags' options: `columns`, `rows`, `mode`, `charset`, `color`, `light`, `invert`, `contrast`, `brightness`, `gamma`, `frame`, `frames`, `ink`, `background`. |
 | `asciify_text` | A FIGlet banner in any of the 31 fonts. |
+| `asciify_fix_diagram` (4.39) | Lines up a box-drawing diagram whose edges wander ([diagram.md](diagram.md)). |
+| `asciify_table`, `asciify_box`, `asciify_tree` (4.39) | A table, a box or a file tree that lines up, CJK and emoji included. |
 | `asciify_options` | The modes, named character sets, fonts, formats, built-in shapes and documentation topics. |
 | `asciify_docs` | A page of this reference by topic (`skill`, `kit`, `components`, `headless`, `cli` …). |
 
 Each tool runs the command itself, so it does exactly what the same flags do. Video needs ffmpeg on the machine, as on the
 command line.
+
+## Diagrams (4.39)
+
+`--fix [file]` lines up a box-drawing diagram read from a file or standard input and writes it to standard output (or `-o`):
+`pbpaste | npx asciify-engine --fix`. See [diagram.md](diagram.md).

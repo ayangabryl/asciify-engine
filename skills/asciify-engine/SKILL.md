@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.38.0"
+  tested-engine: "4.39.0"
   updated: "2026-11-06"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.38.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **4.39.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -67,6 +67,7 @@ Most web requests are a feeling ("make the loading state feel alive", "a calm ba
 | Their own UI (a card, a form, a view) drawn in characters, live, for a transition or a hover | `elementSource` from `/kit` as a `live` field source ([kit.md](references/kit.md#elementsource-433-experimental)) |
 | ASCII on a server, at the edge or in a terminal: OG images, emails, CLI banners, READMEs, bots | `toAsciiGrid` from `asciify-engine/headless` ([headless.md](references/headless.md)) |
 | A picture, GIF, video or 3D model someone attached or linked, as text for a reply, ANSI for a terminal, SVG, or an animated SVG for a README | The `asciify-engine` command ([convert-attachments.md](references/convert-attachments.md), [cli.md](references/cli.md)) |
+| A text diagram, table, box or file tree for a reply, a README or a terminal, or lining up a diagram whose edges wander | `asciify-engine/diagram` (`fixDiagram`, `table`, `box`, `tree`), `npx asciify-engine --fix`, or the MCP tools ([diagram.md](references/diagram.md)), 4.39 |
 | ASCII art tools for an agent or IDE (Claude, Cursor, VS Code) without writing code | `npx asciify-engine mcp`, an MCP server ([cli.md](references/cli.md#as-an-mcp-server-438)), 4.38 |
 | Text art whose tones must hold in a particular font, size or screen | `measureGlyphs()` then `glyphs` on `/headless` ([headless.md](references/headless.md#the-font-the-text-is-shown-in-measureglyphs-438)), 4.38 |
 | A 3D model (glTF/GLB, OBJ, STL, PLY) as ASCII in code, or a live hero on a page | `asciify-engine/model`, `modelSource` ([model.md](references/model.md)) |
@@ -237,7 +238,9 @@ Legacy `CHARSETS`, `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESE
 
 ## Version notes
 
-What each release added, from 4.2 to 4.38, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+What each release added, from 4.2 to 4.39, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+
+4.39 adds `asciify-engine/diagram`: boxes, tables and trees that line up with CJK and emoji in them, and `fixDiagram` (also `--fix` and the MCP tool `asciify_fix_diagram`), which lines up box-drawing diagrams whose edges wander. Run a diagram through it before showing it ([diagram.md](references/diagram.md)).
 
 4.38 measures the display font (`measureGlyphs`, then `glyphs` on `/headless`) so shape mode's tones stay true, darkens shape mode's mid tones a little (looks changed), adds `asciify-engine mcp` (the engine as MCP tools) and `asciify-engine/react` (`useAsciify`, `<Asciify>`), thirteen named character sets, and stops fields behind a full-screen modal dialog.
 

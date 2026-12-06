@@ -229,6 +229,8 @@ function fixture(name) {
     case 'obj': return Buffer.from(obj);
     case 'stl': return stl();
     case 'ply': return Buffer.from(ply());
+    // A diagram for --fix, its right edge pushed out by an emoji.
+    case 'txt': return Buffer.from('┌──────────┐\n│ 🚀 Ship   │\n└──────────┘\n');
     default: return { error: `no fixture for ${base || name}: add one to tests/skill-commands.mjs` };
   }
 }

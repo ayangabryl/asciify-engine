@@ -153,3 +153,10 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
   and start again when it closes. A small dialog that leaves a field in view does not stop it.
 - **`<img>` sources decode off the main thread**, like URL sources: the first frame of such a field can arrive a frame later
   than before.
+
+## 4.39: text diagrams that line up
+
+- **`asciify-engine/diagram`** (new entry): `box`, `table`, `tree` and `fixDiagram`, plus `textWidth`, `padTo`, `wrap` and
+  `graphemes` ([diagram.md](diagram.md)).
+- **`--fix`** on the command line, and the MCP tools `asciify_fix_diagram`, `asciify_table`, `asciify_box`, `asciify_tree`.
+- Nothing else changed: no option, output or look of 4.38 is different.
