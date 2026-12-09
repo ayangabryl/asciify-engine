@@ -48,6 +48,8 @@ export { pageDissolve } from './kit/page-dissolve';
 export { flood } from './kit/flood';
 export { waveTransition, WAVE_PALETTES, WAVE_TRANSITION_DEFAULTS } from './kit/wave-transition';
 export type { WaveTransitionOptions, WaveTransitionHandle, WaveDirection, WavePalette, WaveMark } from './kit/wave-transition';
+export { wrappedField, WRAPPED_PALETTES, WRAPPED_STYLES, WRAPPED_FINISHES, WRAPPED_FIELD_DEFAULTS } from './kit/wrapped-field';
+export type { WrappedFieldOptions, WrappedFieldHandle, WrappedStyle, WrappedFinish, WrappedPalette } from './kit/wrapped-field';
 export { dotMatrix, pixelIcon, DOT_MATRIX_CHARACTERS } from './kit/dot-matrix';
 export type { DotMatrixOptions, PixelIconName } from './kit/dot-matrix';
 export { cursorTrail } from './kit/cursor-trail';

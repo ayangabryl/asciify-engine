@@ -900,25 +900,46 @@ const style = ditherPatternCss({
 
 `ditherPatternSvg(options)` returns the raw `<svg>` markup; `ditherPatternDataUri(options)` returns a `data:image/svg+xml;charset=utf-8,...` URI safe to drop into any CSS `background-image` or Tailwind arbitrary value. All three run identically on the server (SSR/edge) and in the browser.
 
-## waveTransition (4.47)
+## waveTransition (4.48)
 
-A continuous 60 fps HiDPI WebGL2 liquid-glass optical wave transition for screens, cards, tabs, and theme switches. Captures both outgoing and incoming real DOM views (including typography, `object-fit` photography, gradients, and embedded canvases), then bends, blurs, and chromatically disperses the outgoing surface seamlessly into the incoming view with Snell refraction and dual-rim Fresnel caustics — zero empty frames, zero dependencies:
+A continuous 60 fps HiDPI WebGL2 Asciify optical wave transition for screens, cards, tabs, and theme switches. Captures both outgoing and incoming real DOM views at 2× DPR with exact alphabetic baseline and line-width calibration (zero text/layout shift), then bends and crystallizes the outgoing surface into crisp Retina ASCII glyphs, 64-level Bayer 8×8 print dither, blue noise, halftone dots, or crystal glass along a curved Snell-refracted wavefront — zero empty frames, zero dependencies:
 
 ```ts
 import { waveTransition } from 'asciify-engine/kit';
 
 const wave = waveTransition(panel, {
   direction: 'horizontal', // 'horizontal' | 'vertical' | 'radial'
-  palette: 'prism',        // 'glass' | 'prism' | 'brass' | 'cobalt' | 'ember' | 'ink' | string[]
-  mark: 'glass',           // 'glass' (default) | 'bayer' | 'blue-noise' | 'glyph' | 'dot'
-  duration: 920,
-  refraction: 0.8,
-  blur: 0.7,
-  chromatic: 0.72,
-  bloom: 0.55,
+  palette: 'ink',          // 'ink' | 'cyanotype' | 'vermilion' | 'brass' | 'phosphor' | 'glass' | 'prism' | string[]
+  mark: 'ascii',           // 'ascii' (default) | 'bayer' | 'blue-noise' | 'glass' | 'dot'
+  charset: ' .·:-=+*#%@',
+  cellSize: 8.5,
+  duration: 900,
+  refraction: 0.78,
+  blur: 0.58,
+  chromatic: 0.36,
 });
 
 await wave.swap(() => setView('studio'), { direction: 'radial', origin: button });
 ```
 
 Add `data-wave-ignore` to any pinned overlay inside the container to exclude it from capture. Ahead of and behind the wave, your HTML remains real, selectable, and screen-reader accessible. Swaps queue cleanly; under `prefers-reduced-motion: reduce` or without WebGL2, `render()` runs immediately with zero flash.
+
+## wrappedField (4.48)
+
+A Spotify Wrapped-inspired 60 fps HiDPI WebGL2 procedural shader rendered in Asciify ASCII glyphs, 64-level Bayer 8×8 dither, 45° lithographic halftone dots, or liquid ribbons with etched ASCII contours — with real-time Web Audio / synthetic BPM beat reactivity and interactive seismic shockwaves:
+
+```ts
+import { wrappedField } from 'asciify-engine/kit';
+
+const fx = wrappedField(hero, {
+  style: 'topographic',    // 'topographic' | 'ribbon' | 'zine'
+  finish: 'ascii',         // 'ascii' | 'bayer' | 'halftone' | 'hybrid'
+  palette: 'wrapped-acid', // 'wrapped-acid' | 'wrapped-solar' | 'editorial-ink' | 'cyanotype' | 'riso-vermilion' | 'phosphor' | string[]
+  bpm: 116,                // musical pulse even without audio (or pass `audio: audioEl | stream | analyser`)
+  clear: headlineEl,       // quiet safe zone behind real HTML typography
+});
+
+fx.pulse(0.5, 0.5);        // launch an expanding seismic ring
+```
+
+Pauses automatically when off screen (`lazy: true`), renders a crisp still frame under `prefers-reduced-motion: reduce`, and cleans up all GPU and Web Audio resources on `destroy()`.

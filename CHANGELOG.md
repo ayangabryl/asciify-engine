@@ -2,6 +2,16 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.48.0 (2026-12-09)
+
+### Added
+
+- **Spotify Wrapped-inspired audio/beat-reactive ASCII & dither shader (`wrappedField`, `WRAPPED_PALETTES`, `WRAPPED_STYLES`, `WRAPPED_FINISHES` in `asciify-engine/kit`)**: 60 fps HiDPI WebGL2 procedural shader with three sculptural compositions (`topographic` seismic contour landscapes, `ribbon` nested FBM liquid folds, and `zine` kinetic optical-art moiré), four live Asciify finishes (`ascii` Retina glyph atlas, `bayer` 64-level ordered print dither, `halftone` 45° lithographic dot screen, and `hybrid` liquid ribbons with etched ASCII contours), six curated 5-stop palettes (`wrapped-acid`, `wrapped-solar`, `editorial-ink`, `cyanotype`, `riso-vermilion`, `phosphor`), live Web Audio `AnalyserNode` / `MediaStream` / `HTMLMediaElement` bass-mid-treble reactivity + synthetic `bpm` pulse mode, interactive pointer ripples, `pulse(x, y)` seismic shockwaves, `clear` headline safe zone, and automatic off-screen / reduced-motion handling.
+
+### Looks changed
+
+- **Asciify-native Retina ASCII font-atlas wave & 0.0px text calibration in `waveTransition` (`asciify-engine/kit`)**: `waveTransition` now defaults to `mark: 'ascii'` and `palette: 'ink'` (with `cyanotype`, `vermilion`, `brass`, `phosphor`, `glass`, and `prism` presets + custom `charset` and `cellSize`), crystallizing the curved Snell-refracted wavefront into razor-sharp Retina monospace ASCII glyphs over a smooth per-pixel refracted substrate with zero rectangular tiling. Fixed start/end DOM-to-Canvas text shifts by calibrating `captureElementToCanvas` to exact `alphabetic` baselines (`fontBoundingBoxAscent`/`fontBoundingBoxDescent`), per-line DOM `Range` width matching, inline SVG `Path2D` painting, and swap-duration container height locking.
+
 ## 4.47.0 (2026-12-09)
 
 ### Looks changed

@@ -1,8 +1,18 @@
 import { handle, isDark, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
 
 export type WaveDirection = 'horizontal' | 'vertical' | 'radial';
-export type WavePalette = 'glass' | 'prism' | 'brass' | 'cobalt' | 'ember' | 'ink' | string[];
-export type WaveMark = 'glass' | 'bayer' | 'blue-noise' | 'glyph' | 'dot';
+export type WavePalette =
+  | 'ink'
+  | 'cyanotype'
+  | 'vermilion'
+  | 'brass'
+  | 'phosphor'
+  | 'glass'
+  | 'prism'
+  | 'cobalt'
+  | 'ember'
+  | string[];
+export type WaveMark = 'ascii' | 'bayer' | 'blue-noise' | 'glass' | 'glyph' | 'dot';
 
 export interface WaveTransitionOptions extends KitOptions {
   /** Wave sweep geometry across the container. Default `'horizontal'`. */
@@ -10,33 +20,39 @@ export interface WaveTransitionOptions extends KitOptions {
   /** Reverse sweep direction (right-to-left or bottom-to-top). Default `false`. */
   reverse?: boolean;
   /**
-   * Caustic tint & chromatic sheen along the refracting liquid crest:
-   * `'prism'` (iridescent optical dispersion), `'glass'` (pure crystal optics), `'brass'`, `'cobalt'`,
-   * `'ember'`, `'ink'`, or 2–6 CSS colours. Default `'prism'`.
+   * Ink & caustic palette along the refracting liquid crest:
+   * `'ink'` (Asciify editorial carbon/silver/bone), `'cyanotype'`, `'vermilion'`, `'brass'`,
+   * `'phosphor'`, `'glass'`, `'prism'`, `'cobalt'`, `'ember'`, or 2–6 CSS colours. Default `'ink'`.
    */
   palette?: WavePalette;
   /**
    * Surface finish inside the liquid wave crest:
-   * `'glass'` (pure smooth liquid lens with micro-grain), `'bayer'` (sub-pixel 64-level Bayer8 caustic shimmer),
-   * `'blue-noise'` (pattern-free photonic sparkle), `'glyph'` (fine luminous micro-glyph rim), or `'dot'`.
-   * Default `'glass'`.
+   * `'ascii'` (HiDPI monospace ASCII glyph refraction from the live font atlas — default),
+   * `'bayer'` (64-level ordered Bayer 8×8 halftone refraction),
+   * `'blue-noise'` (pattern-free photonic dither grain),
+   * `'glass'` (pure smooth crystal liquid lens),
+   * `'glyph'` (alias for `'ascii'`), or `'dot'` (micro-halftone dot screen).
    */
   mark?: WaveMark;
-  /** Total wave sweep duration in ms. Default `920`. */
+  /** Custom density-ordered character ramp for `'ascii'` / `'glyph'` marks. Default `' .·:-=+*#%@'`. */
+  charset?: string;
+  /** Character cell pitch in CSS pixels for `'ascii'` / `'glyph'` marks (7–18). Default `10`. */
+  cellSize?: number;
+  /** Total wave sweep duration in ms. Default `900`. */
   duration?: number;
-  /** Width of the refractive lens swell (0.14–0.5). Default `0.28`. */
+  /** Width of the refractive lens swell (0.14–0.5). Default `0.26`. */
   band?: number;
   /** Curvature bow of the wavefront for horizontal/vertical sweeps (0–0.45). Default `0.24`. */
   curvature?: number;
-  /** Organic liquid flow along the wavefront (0–1). Default `0.45`. */
+  /** Organic liquid flow along the wavefront (0–1). Default `0.42`. */
   turbulence?: number;
-  /** Snell's-law UV refraction bend strength (0–1). Default `0.8`. */
+  /** Snell's-law UV refraction bend strength (0–1). Default `0.78`. */
   refraction?: number;
-  /** Progressive directional optical blur inside the wave swell (0–1). Default `0.7`. */
+  /** Progressive directional optical blur inside the wave swell (0–1). Default `0.58`. */
   blur?: number;
-  /** Physical RGB Cauchy chromatic dispersion strength (0–1). Default `0.72`. */
+  /** Physical RGB Cauchy chromatic dispersion strength (0–1). Default `0.36`. */
   chromatic?: number;
-  /** Specular Fresnel caustic highlight glow along the wave rim (0–1). Default `0.55`. */
+  /** Specular Fresnel caustic highlight glow along the wave rim (0–1). Default `0.46`. */
   bloom?: number;
   /** Default origin for `'radial'` sweeps (an element or CSS pixel coordinates). */
   origin?: HTMLElement | { x: number; y: number } | null;
@@ -44,9 +60,10 @@ export interface WaveTransitionOptions extends KitOptions {
 
 export interface WaveTransitionHandle extends KitHandle<WaveTransitionOptions> {
   /**
-   * Captures the outgoing view, swaps to the incoming view via `render()`, and runs a continuous
-   * 60 fps HiDPI WebGL2 liquid-refraction shader that bends, blurs, and chromatically disperses
-   * the outgoing surface seamlessly into the incoming one — with zero blank frames.
+   * Captures the outgoing view at Retina DPR with exact DOM baseline calibration,
+   * swaps to the incoming view via `render()`, and runs a continuous 60 fps HiDPI WebGL2
+   * liquid-refraction shader that crystallizes into ASCII glyphs or Bayer8/blue-noise ink
+   * along the curved wavefront — zero blank frames, zero layout shift.
    */
   swap(
     render: () => void | Promise<void>,
@@ -56,13 +73,34 @@ export interface WaveTransitionHandle extends KitHandle<WaveTransitionOptions> {
       origin?: HTMLElement | { x: number; y: number } | null;
       palette?: WavePalette;
       mark?: WaveMark;
+      charset?: string;
     },
   ): Promise<void>;
   readonly busy: boolean;
 }
 
-/** Curated optical caustic sheen palettes (deep refraction glow → specular rim highlight). */
+/** Curated Asciify editorial & optical palettes (deep ink → mid tone → specular crest). */
 export const WAVE_PALETTES = {
+  ink: {
+    dark: ['#262522', '#b8b3a8', '#f6f3ec'],
+    light: ['#141312', '#524e47', '#f4f1ea'],
+  },
+  cyanotype: {
+    dark: ['#0f2d5e', '#589be8', '#e3f1ff'],
+    light: ['#0b2554', '#2e6ec2', '#dceeff'],
+  },
+  vermilion: {
+    dark: ['#7d1f11', '#e8582a', '#ffe9db'],
+    light: ['#6b190d', '#d9451c', '#fae8dc'],
+  },
+  brass: {
+    dark: ['#6e522c', '#ccaa6a', '#fff6e4'],
+    light: ['#594120', '#a88342', '#faf0db'],
+  },
+  phosphor: {
+    dark: ['#0b3b21', '#2fd474', '#dcffea'],
+    light: ['#09301b', '#1c9e54', '#d6f7e4'],
+  },
   glass: {
     dark: ['#9fb4cc', '#d8e4f2', '#ffffff'],
     light: ['#6c7a8c', '#b7c4d4', '#ffffff'],
@@ -70,10 +108,6 @@ export const WAVE_PALETTES = {
   prism: {
     dark: ['#5b46e8', '#d94899', '#ff9f4a', '#fff6dc'],
     light: ['#4f3cd9', '#cc3385', '#eb7a28', '#fff2cc'],
-  },
-  brass: {
-    dark: ['#785a32', '#c8a05d', '#f2dcb0', '#fff9ec'],
-    light: ['#6b4e29', '#b88f4c', '#e6c88e', '#fff6e3'],
   },
   cobalt: {
     dark: ['#1d4ea8', '#5298f0', '#b8deff', '#f5faff'],
@@ -85,19 +119,23 @@ export const WAVE_PALETTES = {
   },
 } as const;
 
+const DEFAULT_CHARSET = ' .·:-=+*#%@';
+
 const DEFAULTS = {
   direction: 'horizontal' as WaveDirection,
   reverse: false,
-  palette: 'prism' as WavePalette,
-  mark: 'glass' as WaveMark,
-  duration: 920,
-  band: 0.28,
+  palette: 'ink' as WavePalette,
+  mark: 'ascii' as WaveMark,
+  charset: DEFAULT_CHARSET,
+  cellSize: 8.5,
+  duration: 900,
+  band: 0.26,
   curvature: 0.24,
-  turbulence: 0.45,
-  refraction: 0.8,
-  blur: 0.7,
-  chromatic: 0.72,
-  bloom: 0.55,
+  turbulence: 0.42,
+  refraction: 0.78,
+  blur: 0.58,
+  chromatic: 0.36,
+  bloom: 0.46,
 };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -114,11 +152,13 @@ void main() {
 }`;
 
 /**
- * High-DPI optical liquid-refraction transition shader:
- * - Analytical curved SDF wavefront with smooth multi-octave liquid flow (zero jagged stepping)
+ * High-DPI Asciify optical liquid-refraction shader:
+ * - Analytical curved SDF wavefront with smooth 3-octave FBM flow
  * - Snell's-law surface-normal UV bending on BOTH outgoing (uFrom) and incoming (uTo) textures
- * - 7-tap directional progressive optical blur + physical RGB Cauchy chromatic dispersion
- * - Fresnel caustic edge glow + optional sub-pixel 64-level Bayer8 / Blue-Noise / Micro-Glyph crest sheen
+ * - 7-tap progressive optical blur + restrained RGB Cauchy chromatic dispersion
+ * - Crisp Retina monospace ASCII font-atlas crystallization (mark == 0), 64-level Bayer8 print
+ *   refraction (mark == 1), pattern-free Blue Noise (mark == 2), pure Liquid Glass (mark == 3),
+ *   or angled Halftone Dot Screen (mark == 4) — all zero blank frames, zero shift.
  */
 const FRAG = `#version 300 es
 precision highp float;
@@ -127,7 +167,9 @@ out vec4 outColor;
 
 uniform sampler2D uFrom;
 uniform sampler2D uTo;
+uniform sampler2D uAtlas;
 uniform vec2 uRes;
+uniform float uDpr;
 uniform float uProgress;    // 0.0 -> 1.0 raw time
 uniform float uTime;
 uniform int uDir;           // 0 = horizontal, 1 = vertical, 2 = radial
@@ -140,12 +182,13 @@ uniform float uRefraction;
 uniform float uBlur;
 uniform float uChromatic;
 uniform float uBloom;
-uniform int uMark;          // 0=glass, 1=bayer, 2=blue-noise, 3=glyph, 4=dot
+uniform int uMark;          // 0=ascii/glyph, 1=bayer, 2=blue-noise, 3=glass, 4=dot
+uniform float uCellPx;      // physical pixels per ASCII cell
+uniform float uGlyphCount;  // number of glyphs in uAtlas
 uniform vec3 uTintA;
 uniform vec3 uTintB;
 uniform vec3 uTintC;
 
-// Smooth 2D value noise for silky liquid wave undulation
 float hash21(vec2 p) {
   p = fract(p * vec2(234.34, 435.345));
   p += dot(p, p + 34.23);
@@ -190,67 +233,46 @@ float ign(vec2 px) {
   return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
 
-// Micro-glyph optical glint pattern inside the refracted rim (for mark == 3)
-float microGlyph(vec2 px, float tone) {
-  vec2 cell = floor(px / 5.0);
-  vec2 f = fract(px / 5.0) - 0.5;
-  float h = hash21(cell);
-  float crossMark = max(
-    smoothstep(0.16, 0.04, abs(f.x)) * smoothstep(0.42, 0.25, abs(f.y)),
-    smoothstep(0.16, 0.04, abs(f.y)) * smoothstep(0.42, 0.25, abs(f.x))
-  );
-  float dotMark = smoothstep(0.28, 0.1, length(f));
-  float m = mix(dotMark, crossMark, step(0.45, h));
-  return m * step(0.32, tone + h * 0.35);
-}
-
-// Cinematic quintic S-curve with gentle anticipation and graceful deceleration across the full duration
 float waveEase(float t) {
   float x = clamp(t, 0.0, 1.0);
-  // Quintic smootherstep sits centered at t=0.5 with silky zero-jerk entry and exit
   return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
 }
 
-// Signed distance from the moving curved wavefront (negative = incoming revealed, positive = outgoing ahead)
 float waveSdf(vec2 uv, float travel) {
   float aspect = uRes.x / max(1.0, uRes.y);
   if (uDir == 2) {
     vec2 d = (uv - uOrigin) * vec2(aspect, 1.0);
     float dist = length(d);
-    // Max possible distance to farthest corner in aspect space
     vec2 c0 = (vec2(0.0, 0.0) - uOrigin) * vec2(aspect, 1.0);
     vec2 c1 = (vec2(1.0, 0.0) - uOrigin) * vec2(aspect, 1.0);
     vec2 c2 = (vec2(0.0, 1.0) - uOrigin) * vec2(aspect, 1.0);
     vec2 c3 = (vec2(1.0, 1.0) - uOrigin) * vec2(aspect, 1.0);
     float maxR = max(max(length(c0), length(c1)), max(length(c2), length(c3)));
     float ang = atan(d.y, d.x);
-    float organic = (fbm(vec2(cos(ang) * 1.4 + uTime * 0.9, sin(ang) * 1.4 - uTime * 0.7)) - 0.5) * 0.14 * uTurbulence;
-    float front = -uBand * 0.9 + travel * (maxR + uBand * 2.1);
+    float organic = (fbm(vec2(cos(ang) * 1.4 + uTime * 0.9, sin(ang) * 1.4 - uTime * 0.7)) - 0.5) * 0.13 * uTurbulence;
+    float front = -uBand * 0.95 + travel * (maxR + uBand * 2.15);
     return (dist + organic * maxR) - front;
   }
 
   float primary = uDir == 1 ? (uReverse > 0.5 ? 1.0 - uv.y : uv.y) : (uReverse > 0.5 ? 1.0 - uv.x : uv.x);
   float crossAxis = uDir == 1 ? uv.x : uv.y;
-  // Smooth convex glass lens bow across the perpendicular axis
   float bow = uCurvature * (1.0 - 4.0 * (crossAxis - 0.5) * (crossAxis - 0.5));
-  float flow = (fbm(vec2(crossAxis * 2.6, uTime * 0.85)) - 0.5) * 0.13 * uTurbulence
-             + sin(crossAxis * 6.28318 + uTime * 2.4) * 0.016 * uTurbulence;
+  float flow = (fbm(vec2(crossAxis * 2.6, uTime * 0.85)) - 0.5) * 0.12 * uTurbulence
+             + sin(crossAxis * 6.28318 + uTime * 2.3) * 0.014 * uTurbulence;
   float front = -uBand * 1.05 + travel * (1.0 + uBand * 2.35 + uCurvature * 0.55);
-  return (primary - bow * 0.6 + flow) - front;
+  return (primary - bow * 0.58 + flow) - front;
 }
 
-// Directional 7-tap progressive blur + physical RGB Cauchy dispersion
 vec3 sampleDispersed(sampler2D tex, vec2 uv, vec2 dirVec, float blurAmt, float chromaAmt) {
-  vec2 clampedDir = dirVec;
   vec3 acc = vec3(0.0);
   float wSum = 0.0;
   for (int i = -3; i <= 3; i++) {
     float fi = float(i) / 3.0;
     float w = exp(-fi * fi * 2.4);
-    vec2 bOff = clampedDir * fi * blurAmt;
-    vec2 uvR = clamp(uv + bOff + clampedDir * (chromaAmt * 1.25), 0.001, 0.999);
+    vec2 bOff = dirVec * fi * blurAmt;
+    vec2 uvR = clamp(uv + bOff + dirVec * (chromaAmt * 1.2), 0.001, 0.999);
     vec2 uvG = clamp(uv + bOff, 0.001, 0.999);
-    vec2 uvB = clamp(uv + bOff - clampedDir * (chromaAmt * 1.05), 0.001, 0.999);
+    vec2 uvB = clamp(uv + bOff - dirVec * (chromaAmt * 1.05), 0.001, 0.999);
     acc.r += texture(tex, uvR).r * w;
     acc.g += texture(tex, uvG).g * w;
     acc.b += texture(tex, uvB).b * w;
@@ -259,100 +281,167 @@ vec3 sampleDispersed(sampler2D tex, vec2 uv, vec2 dirVec, float blurAmt, float c
   return acc / max(0.001, wSum);
 }
 
+float sampleGlyph(float idx, vec2 cellUv) {
+  float g = clamp(floor(idx + 0.5), 0.0, max(1.0, uGlyphCount - 1.0));
+  vec2 atlasUv = vec2((g + clamp(cellUv.x, 0.02, 0.98)) / max(1.0, uGlyphCount), clamp(cellUv.y, 0.02, 0.98));
+  return texture(uAtlas, atlasUv).a;
+}
+
 void main() {
-  // Flip Y so uv.y = 0 at top matches DOM/Canvas2D coordinate space
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
   float travel = waveEase(uProgress);
 
-  // Smooth bell envelope so start (t=0) and end (t=1) have literally zero distortion
+  // Exact zero-distortion endpoints at t == 0 and t == 1
+  if (uProgress <= 0.0005) {
+    outColor = vec4(texture(uFrom, uv).rgb, 1.0);
+    return;
+  }
+  if (uProgress >= 0.9995) {
+    outColor = vec4(texture(uTo, uv).rgb, 1.0);
+    return;
+  }
+
   float env = sin(3.14159265 * clamp(uProgress, 0.0, 1.0));
   env = pow(max(0.0, env), 0.55);
 
-  // Dynamic band width swells gracefully in mid-flight and tightens smoothly at entry/exit
   float sigma = max(0.036, uBand * (0.58 + 0.42 * env));
   float sd = waveSdf(uv, travel);
 
-  // Finite-difference optical surface normal of the wave front
   vec2 eps = vec2(2.0 / max(1.0, uRes.x), 2.0 / max(1.0, uRes.y));
   float sdX = waveSdf(uv + vec2(eps.x, 0.0), travel) - waveSdf(uv - vec2(eps.x, 0.0), travel);
   float sdY = waveSdf(uv + vec2(0.0, eps.y), travel) - waveSdf(uv - vec2(0.0, eps.y), travel);
   vec2 grad = vec2(sdX, sdY);
-  float gLen = max(1e-5, length(grad));
-  vec2 N = grad / gLen;
+  vec2 N = grad / max(1e-5, length(grad));
 
-  // Height profile of the convex liquid glass wave lens (peaks smoothly at sd == 0)
   float normD = sd / sigma;
   float swell = exp(-normD * normD * 2.45) * env;
-  // First derivative of the Gaussian hill gives the sculpted Snell refraction slope
   float slope = (-2.0 * normD * exp(-normD * normD * 2.1)) * env;
+  float mixT = smoothstep(sigma * 0.44, -sigma * 0.44, sd);
 
-  // Sculpted transition mask: crisp liquid boundary, never muddy fog
-  float mixT = smoothstep(sigma * 0.42, -sigma * 0.42, sd);
-
-  // Snell's-law refraction offsets + convex lens pull
   float aspect = uRes.x / max(1.0, uRes.y);
   vec2 aspectFix = vec2(1.0 / max(0.5, aspect), 1.0);
-  float refractMag = uRefraction * 0.068;
+  float refractMag = uRefraction * 0.064;
   vec2 bendDir = N * aspectFix;
 
-  // Outgoing compresses and bends along the leading glass meniscus; incoming stretches cleanly into place
-  vec2 uvFrom = clamp(uv - bendDir * (slope * refractMag * 1.2 + swell * refractMag * 0.48), 0.001, 0.999);
-  vec2 uvTo   = clamp(uv + bendDir * (slope * refractMag * 1.02 - swell * refractMag * 0.36), 0.001, 0.999);
-
-  // Convex lens magnification right along the crest
-  vec2 centerPull = (uv - 0.5) * (-0.024 * swell * uRefraction);
+  vec2 uvFrom = clamp(uv - bendDir * (slope * refractMag * 1.15 + swell * refractMag * 0.44), 0.001, 0.999);
+  vec2 uvTo   = clamp(uv + bendDir * (slope * refractMag * 1.0 - swell * refractMag * 0.34), 0.001, 0.999);
+  vec2 centerPull = (uv - 0.5) * (-0.02 * swell * uRefraction);
   uvFrom = clamp(uvFrom + centerPull, 0.001, 0.999);
   uvTo   = clamp(uvTo + centerPull * 0.72, 0.001, 0.999);
 
-  float blurAmt = uBlur * 0.016 * swell;
-  float chromaAmt = uChromatic * 0.017 * (abs(slope) * 0.95 + swell * 0.55);
+  float blurAmt = uBlur * 0.014 * swell;
+  float chromaAmt = uChromatic * 0.014 * (abs(slope) * 0.95 + swell * 0.5);
 
-  vec3 colFrom = swell > 0.006
+  vec3 colFrom = swell > 0.005
     ? sampleDispersed(uFrom, uvFrom, bendDir, blurAmt, chromaAmt)
     : texture(uFrom, uv).rgb;
-  vec3 colTo = swell > 0.006
+  vec3 colTo = swell > 0.005
     ? sampleDispersed(uTo, uvTo, bendDir, blurAmt, chromaAmt)
     : texture(uTo, uv).rgb;
 
   vec3 col = mix(colFrom, colTo, mixT);
-
-  // Sculpted Fresnel specular meniscus + subtle iridescent ribbon along the liquid lens slope
-  float leadRim = exp(-pow((normD - 0.24) * 3.8, 2.0)) * env;
-  float trailRim = exp(-pow((normD + 0.28) * 3.1, 2.0)) * env;
-  float coreGlow = pow(swell, 2.1);
-  float causticWave = 0.5 + 0.5 * sin((uv.x * 8.0 + uv.y * 6.5) + uTime * 2.8 + fbm(uv * 4.5) * 3.8);
-
-  vec3 spectral = mix(uTintA, uTintB, clamp(0.5 - normD * 0.75 + causticWave * 0.18, 0.0, 1.0));
-  vec3 specWhite = mix(spectral, uTintC, 0.62);
-
-  // Clean optical glow: luminous specular sheen on dark grounds, crisp chromatic tint on light paper
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  float darkBoost = mix(1.0, 0.45, smoothstep(0.35, 0.88, luma));
-  vec3 sheen = spectral * (trailRim * 0.34 + coreGlow * 0.22 * (0.75 + 0.25 * causticWave))
-             + specWhite * (leadRim * 0.52);
-  // Subtle chromatic glaze on bright paper so the liquid ribbon stays visible over white/bone surfaces too
-  vec3 lightGlaze = mix(col, mix(col, spectral, 0.22), (leadRim * 0.55 + trailRim * 0.35) * uBloom * smoothstep(0.45, 0.92, luma));
-  col = lightGlaze + sheen * uBloom * darkBoost;
 
-  // Optional ultra-fine high-DPI Asciify photonic micro-dither / micro-glyph shimmer inside the caustic crest
+  float leadRim = exp(-pow((normD - 0.22) * 3.8, 2.0)) * env;
+  float trailRim = exp(-pow((normD + 0.26) * 3.1, 2.0)) * env;
   float rim = max(leadRim, trailRim * 0.85);
-  if (uMark > 0 && swell > 0.04) {
-    vec2 px = gl_FragCoord.xy;
-    float glint = 0.0;
-    if (uMark == 1) {
-      float b = bayer8(ivec2(floor(px / 2.0)));
-      glint = step(b, rim * 0.82 + coreGlow * 0.24) * rim;
-    } else if (uMark == 2) {
-      float n = ign(floor(px / 1.5) + uTime * 41.0);
-      glint = step(n, rim * 0.76 + coreGlow * 0.22) * rim;
-    } else if (uMark == 3) {
-      glint = microGlyph(px, rim * 0.92) * rim;
-    } else if (uMark == 4) {
-      vec2 f = fract(px / 4.0) - 0.5;
-      glint = smoothstep(0.36 * rim, 0.08, length(f)) * rim;
-    }
-    col = mix(col, min(vec3(1.0), col + specWhite * 0.52 + vec3(0.08)), glint * 0.44);
-  } else if (swell > 0.02) {
+  float coreGlow = pow(swell, 1.9);
+  float causticWave = 0.5 + 0.5 * sin((uv.x * 7.5 + uv.y * 6.0) + uTime * 2.6 + fbm(uv * 4.2) * 3.4);
+
+  vec3 spectral = mix(uTintA, uTintB, clamp(0.5 - normD * 0.72 + causticWave * 0.16, 0.0, 1.0));
+  vec3 specHi = mix(spectral, uTintC, 0.62);
+
+  if (uMark == 0 && swell > 0.015) {
+    // ASCIIFY SIGNATURE: refracted liquid wavefront crystallizes into crisp Retina monospace glyphs
+    // Uses smooth per-pixel refracted substrate (ZERO rectangular mosaic tiles!) with razor-sharp atlas glyphs
+    vec2 cellDim = vec2(max(5.5, uCellPx * 0.62), max(7.5, uCellPx * 1.04));
+    vec2 fragTop = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    vec2 cellId = floor(fragTop / cellDim);
+    vec2 cellUv = fract(fragTop / cellDim);
+    vec2 cellCenterUv = clamp(((cellId + 0.5) * cellDim) / uRes, 0.001, 0.999);
+
+    vec2 cUvFrom = clamp(cellCenterUv - bendDir * (slope * refractMag * 1.15 + swell * refractMag * 0.44) + centerPull, 0.001, 0.999);
+    vec2 cUvTo   = clamp(cellCenterUv + bendDir * (slope * refractMag * 1.0 - swell * refractMag * 0.34) + centerPull * 0.72, 0.001, 0.999);
+    vec3 cCol = mix(texture(uFrom, cUvFrom).rgb, texture(uTo, cUvTo).rgb, mixT);
+    float cLuma = dot(cCol, vec3(0.2126, 0.7152, 0.0722));
+
+    vec2 texel = cellDim / uRes;
+    float lumR = dot(mix(texture(uFrom, clamp(cUvFrom + vec2(texel.x, 0.0), 0.001, 0.999)).rgb,
+                         texture(uTo,   clamp(cUvTo   + vec2(texel.x, 0.0), 0.001, 0.999)).rgb, mixT), vec3(0.2126, 0.7152, 0.0722));
+    float lumD = dot(mix(texture(uFrom, clamp(cUvFrom + vec2(0.0, texel.y), 0.001, 0.999)).rgb,
+                         texture(uTo,   clamp(cUvTo   + vec2(0.0, texel.y), 0.001, 0.999)).rgb, mixT), vec3(0.2126, 0.7152, 0.0722));
+    float edgeBoost = clamp((abs(cLuma - lumR) + abs(cLuma - lumD)) * 2.1, 0.0, 0.65);
+
+    // Smooth per-pixel ground polarity so edges never tile into hard checkerboard blocks
+    float smoothLight = smoothstep(0.46, 0.72, luma);
+    float tonalDensity = mix(cLuma, 1.0 - cLuma, smoothLight);
+    float ripple = (hash21(cellId + floor(uTime * 11.0)) - 0.5) * 0.16 * rim;
+    float glyphTone = clamp(tonalDensity * 0.78 + edgeBoost * 0.55 + swell * 0.34 + ripple, 0.12, 0.98);
+    float glyphIdx = glyphTone * (uGlyphCount - 1.0);
+
+    vec2 gShift = bendDir * (uChromatic * 0.15 * (abs(slope) + 0.32));
+    float gR = sampleGlyph(glyphIdx, cellUv + gShift);
+    float gG = sampleGlyph(glyphIdx, cellUv);
+    float gB = sampleGlyph(glyphIdx, cellUv - gShift);
+    vec3 gMask = vec3(gR, gG, gB);
+
+    // Continuous smooth refracted substrate (never blocky cCol!) softened gently so glyphs float with gallery contrast
+    vec3 darkSub = mix(col * 0.36, uTintA * 0.25, 0.42);
+    vec3 lightSub = mix(col, vec3(0.962, 0.950, 0.922), 0.38);
+    vec3 substrate = mix(darkSub, lightSub, smoothLight);
+
+    // Crisp luminous editorial glyphs on dark, crisp carbon/print glyphs on bright paper
+    vec3 darkGlyphInk = mix(mix(col * 1.18 + 0.16, uTintB, 0.58), uTintC, clamp(leadRim * 0.75 + edgeBoost * 0.35, 0.0, 1.0));
+    vec3 lightGlyphInk = mix(uTintA, col * 0.28, 0.2);
+    vec3 glyphInk = mix(darkGlyphInk, lightGlyphInk, smoothLight);
+
+    vec3 asciiCol = substrate * (1.0 - gMask * 0.9) + glyphInk * gMask;
+    float asciiWeight = smoothstep(0.05, 0.52, swell);
+    col = mix(col, asciiCol, asciiWeight * 0.92);
+    col += specHi * (leadRim * 0.2 * uBloom * mix(1.0, 0.2, smoothLight));
+  } else if (uMark == 1 && swell > 0.015) {
+    // 64-LEVEL BAYER 8x8 ORDERED PRINT REFRACTION
+    vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
+    float b = bayer8(ivec2(floor(px / 1.5)));
+    float isLight = smoothstep(0.42, 0.66, luma);
+    float bit = step(b, clamp(luma * 0.94 + (leadRim * 0.14 - trailRim * 0.08), 0.02, 0.98));
+    vec3 inkDark = mix(col * 0.24, uTintA * 0.45, 0.45);
+    vec3 inkLight = mix(col * 1.15 + 0.08, uTintC, 0.48);
+    vec3 ditherCol = mix(inkDark, inkLight, bit);
+    float dWeight = smoothstep(0.06, 0.5, swell);
+    col = mix(col, ditherCol, dWeight * 0.86);
+    col += specHi * (leadRim * 0.26 * uBloom * mix(1.0, 0.3, isLight));
+  } else if (uMark == 2 && swell > 0.015) {
+    // PATTERN-FREE BLUE NOISE / IGN PHOTONIC GRAIN REFRACTION
+    vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
+    float n = ign(floor(px * 1.25) + uTime * 37.0);
+    float bit = step(n, clamp(luma + (leadRim * 0.14 - 0.05), 0.02, 0.98));
+    vec3 ditherCol = mix(mix(col * 0.22, uTintA * 0.4, 0.45), mix(col * 1.12 + 0.08, uTintC, 0.45), bit);
+    col = mix(col, ditherCol, smoothstep(0.06, 0.5, swell) * 0.82);
+    col += specHi * (leadRim * 0.24 * uBloom * mix(1.0, 0.3, smoothstep(0.4, 0.85, luma)));
+  } else if (uMark == 4 && swell > 0.015) {
+    // ANGLED LITHOGRAPHIC HALFTONE DOT SCREEN REFRACTION
+    vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
+    float c45 = 0.70710678;
+    vec2 rot = mat2(c45, -c45, c45, c45) * px;
+    vec2 f = fract(rot / 4.5) - 0.5;
+    float r = length(f);
+    float isLight = smoothstep(0.45, 0.65, luma);
+    float dotRadius = mix(sqrt(clamp(luma, 0.0, 1.0)) * 0.58, sqrt(clamp(1.0 - luma, 0.0, 1.0)) * 0.58, isLight);
+    float dotMask = smoothstep(dotRadius + 0.06, dotRadius - 0.06, r);
+    vec3 htCol = mix(
+      mix(col * 0.25, mix(col * 1.15 + 0.1, uTintC, 0.4), dotMask),
+      mix(mix(col, vec3(0.96, 0.95, 0.92), 0.2), uTintA, dotMask),
+      isLight
+    );
+    col = mix(col, htCol, smoothstep(0.06, 0.5, swell) * 0.86);
+  } else if (swell > 0.01) {
+    // PURE CRYSTAL LIQUID GLASS (mark == 3)
+    float darkBoost = mix(1.0, 0.42, smoothstep(0.35, 0.88, luma));
+    vec3 sheen = spectral * (trailRim * 0.3 + coreGlow * 0.2 * (0.75 + 0.25 * causticWave))
+               + specHi * (leadRim * 0.46);
+    vec3 lightGlaze = mix(col, mix(col, spectral, 0.2), (leadRim * 0.5 + trailRim * 0.3) * uBloom * smoothstep(0.45, 0.92, luma));
+    col = lightGlaze + sheen * uBloom * darkBoost;
     col += (ign(gl_FragCoord.xy) - 0.5) * (1.2 / 255.0) * swell;
   }
 
@@ -417,19 +506,41 @@ function applyTextTransform(text: string, transform: string): string {
   return text;
 }
 
+/** Builds a razor-sharp 2x Retina monospace ASCII glyph atlas canvas for the WebGL2 fragment shader. */
+function buildGlyphAtlasCanvas(charset: string): { canvas: HTMLCanvasElement; count: number } {
+  const chars = Array.from(charset && charset.length >= 2 ? charset : DEFAULT_CHARSET);
+  const cell = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = cell * chars.length;
+  canvas.height = cell;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `500 ${Math.round(cell * 0.74)}px "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], i * cell + cell * 0.5, cell * 0.52);
+    }
+  }
+  return { canvas, count: chars.length };
+}
+
 /**
- * Zero-dependency Retina DOM-to-Canvas compositor.
- * Paints background fills, gradients, borders, <img> (with object-fit & CSS filters),
- * live <canvas> elements, and Range-measured exact wrapped typography into a crisp texture.
+ * Zero-dependency Retina DOM-to-Canvas compositor with exact alphabetic baseline & line-width calibration.
+ * Eliminates vertical/horizontal text jumps when handing off between real DOM and the WebGL2 wave overlay.
  */
 function captureElementToCanvas(
   root: HTMLElement,
   target: HTMLCanvasElement,
   dpr: number,
+  fixedW?: number,
+  fixedH?: number,
 ): boolean {
   const rootRect = root.getBoundingClientRect();
-  const w = Math.max(1, Math.round(rootRect.width));
-  const h = Math.max(1, Math.round(rootRect.height));
+  const w = Math.max(1, Math.round(fixedW ?? rootRect.width));
+  const h = Math.max(1, Math.round(fixedH ?? rootRect.height));
   const pw = Math.max(2, Math.round(w * dpr));
   const ph = Math.max(2, Math.round(h * dpr));
   if (target.width !== pw || target.height !== ph) {
@@ -443,7 +554,6 @@ function captureElementToCanvas(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  // Inherit opaque backdrop from nearest ancestor so transparent containers never flash white
   let backdrop = '#0d0d0c';
   let cur: HTMLElement | null = root;
   while (cur) {
@@ -475,21 +585,18 @@ function captureElementToCanvas(
     ctx.save();
     ctx.globalAlpha *= clamp01(opacity);
 
-    // Clip overflowing children cleanly (essential for object-fit: cover media frames & rounded cards)
     const clips = el !== root && (cs.overflow === 'hidden' || cs.overflow === 'clip' || cs.overflowX === 'hidden' || radius > 1);
     if (clips) {
       roundedRectPath(ctx, x, y, r.width, r.height, radius);
       ctx.clip();
     }
 
-    // 1. Element background fill
     if (isVisibleBg(cs.backgroundColor)) {
       roundedRectPath(ctx, x, y, r.width, r.height, radius);
       ctx.fillStyle = cs.backgroundColor;
       ctx.fill();
     }
 
-    // 2. Simple linear-gradient background (supports vertical/horizontal editorial fades)
     if (cs.backgroundImage && cs.backgroundImage.startsWith('linear-gradient(')) {
       const colors = cs.backgroundImage.match(/rgba?\([^)]+\)|#[0-9a-f]{3,8}/gi);
       if (colors && colors.length >= 2) {
@@ -504,7 +611,6 @@ function captureElementToCanvas(
       }
     }
 
-    // 3. Borders (top divider lines & pills)
     const bt = parseFloat(cs.borderTopWidth) || 0;
     const bl = parseFloat(cs.borderLeftWidth) || 0;
     if (bt > 0 && bl > 0 && isVisibleBg(cs.borderTopColor)) {
@@ -517,7 +623,33 @@ function captureElementToCanvas(
       ctx.fillRect(x, y, r.width, bt);
     }
 
-    // 4. Images (preserving object-fit: cover / contain, CSS filter & mix-blend-mode)
+    // Inline SVG icons (arrows, glyphs inside buttons) painted synchronously via Path2D
+    if (el.tagName.toLowerCase() === 'svg' && typeof Path2D === 'function') {
+      const vb = (el.getAttribute('viewBox') || '0 0 24 24').trim().split(/[\s,]+/).map(Number);
+      const vbW = vb[2] || 24;
+      const vbH = vb[3] || 24;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(r.width / vbW, r.height / vbH);
+      ctx.strokeStyle = cs.color || '#ffffff';
+      ctx.fillStyle = cs.color || '#ffffff';
+      ctx.lineWidth = parseFloat(el.getAttribute('stroke-width') || '1.75') || 1.75;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const pathEl of Array.from(el.querySelectorAll('path'))) {
+        const d = pathEl.getAttribute('d');
+        if (!d) continue;
+        const p2d = new Path2D(d);
+        const fillAttr = pathEl.getAttribute('fill') ?? el.getAttribute('fill');
+        const strokeAttr = pathEl.getAttribute('stroke') ?? el.getAttribute('stroke');
+        if (fillAttr && fillAttr !== 'none') ctx.fill(p2d);
+        if (!strokeAttr || strokeAttr !== 'none') ctx.stroke(p2d);
+      }
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
     if (el.tagName === 'IMG') {
       const img = el as HTMLImageElement;
       if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -543,19 +675,17 @@ function captureElementToCanvas(
       }
     }
 
-    // 5. Embedded <canvas> (live WebGL2 / Studio dither canvases!)
     if (el.tagName === 'CANVAS') {
       const c = el as HTMLCanvasElement;
       if (c.width > 0 && c.height > 0) {
         try {
           ctx.drawImage(c, x, y, r.width, r.height);
         } catch {
-          // Ignore tainted canvases safely
+          // Ignore tainted canvases
         }
       }
     }
 
-    // 6. Child nodes in paint order (Text nodes + child Elements)
     for (const child of Array.from(el.childNodes)) {
       if (child.nodeType === 1) {
         paintNode(child as HTMLElement);
@@ -567,21 +697,34 @@ function captureElementToCanvas(
         const fontFamily = cs.fontFamily || 'sans-serif';
         ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`;
         ctx.fillStyle = cs.color || '#ffffff';
-        ctx.textBaseline = 'top';
-        const letterSpacing = cs.letterSpacing && cs.letterSpacing !== 'normal' ? cs.letterSpacing : '0px';
-        if ('letterSpacing' in ctx) {
-          (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = letterSpacing;
-        }
+        ctx.textBaseline = 'alphabetic';
+
+        const baseLetterSpacingPx = cs.letterSpacing && cs.letterSpacing !== 'normal'
+          ? parseFloat(cs.letterSpacing) || 0
+          : 0;
+        const setLs = (px: number) => {
+          if ('letterSpacing' in ctx) {
+            (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${px}px`;
+          }
+        };
+        setLs(baseLetterSpacingPx);
 
         if (range) {
-          // Split wrapped lines precisely by measuring character-by-character Range Y breaks
-          const lines: { text: string; left: number; top: number }[] = [];
+          interface LineSeg {
+            text: string;
+            left: number;
+            right: number;
+            top: number;
+            bottom: number;
+          }
+          const lines: LineSeg[] = [];
           let lineStart = 0;
           let lastTop = Number.NaN;
           let lineLeft = x;
+          let lineRight = x;
+          let lineBottom = y + fontSize;
           const len = rawText.length;
 
-          // Collapse HTML whitespace as browser does while tracking indices
           for (let i = 0; i < len; i++) {
             const ch = rawText[i];
             if (ch === '\n' || ch === '\r') continue;
@@ -593,33 +736,76 @@ function captureElementToCanvas(
             if (cr.width === 0 && cr.height === 0) continue;
             if (Number.isNaN(lastTop)) {
               lastTop = cr.top;
+              lineBottom = cr.bottom;
               lineLeft = cr.left;
+              lineRight = cr.right;
               lineStart = i;
             } else if (Math.abs(cr.top - lastTop) > fontSize * 0.45) {
               const seg = rawText.slice(lineStart, i).replace(/\s+/g, ' ').trim();
-              if (seg) lines.push({ text: seg, left: lineLeft - rootRect.left, top: lastTop - rootRect.top });
+              if (seg) {
+                lines.push({
+                  text: seg,
+                  left: lineLeft - rootRect.left,
+                  right: lineRight - rootRect.left,
+                  top: lastTop - rootRect.top,
+                  bottom: lineBottom - rootRect.top,
+                });
+              }
               lastTop = cr.top;
+              lineBottom = cr.bottom;
               lineLeft = cr.left;
+              lineRight = cr.right;
               lineStart = i;
+            } else {
+              if (cr.right > lineRight) lineRight = cr.right;
+              if (cr.bottom > lineBottom) lineBottom = cr.bottom;
+              if (cr.top < lastTop) lastTop = cr.top;
             }
           }
           if (!Number.isNaN(lastTop)) {
             const seg = rawText.slice(lineStart).replace(/\s+/g, ' ').trim();
-            if (seg) lines.push({ text: seg, left: lineLeft - rootRect.left, top: lastTop - rootRect.top });
+            if (seg) {
+              lines.push({
+                text: seg,
+                left: lineLeft - rootRect.left,
+                right: lineRight - rootRect.left,
+                top: lastTop - rootRect.top,
+                bottom: lineBottom - rootRect.top,
+              });
+            }
           }
 
           for (const ln of lines) {
             const out = applyTextTransform(ln.text, cs.textTransform);
-            ctx.fillText(out, ln.left, ln.top + fontSize * 0.08);
+            setLs(baseLetterSpacingPx);
+            const m = ctx.measureText(out);
+            const domW = Math.max(0, ln.right - ln.left);
+            // Match exact browser line width (compensates for kerning/sub-pixel tracking differences)
+            if (domW > 4 && m.width > 4 && out.length > 1 && Math.abs(domW - m.width) > 0.5) {
+              const perCharDelta = (domW - m.width) / (out.length - 1);
+              if (Math.abs(perCharDelta) < fontSize * 0.25) {
+                setLs(baseLetterSpacingPx + perCharDelta);
+              }
+            }
+            // Exact CSS alphabetic baseline centered inside the browser's Range line box
+            const boxH = Math.max(1, ln.bottom - ln.top);
+            const asc = m.fontBoundingBoxAscent;
+            const desc = m.fontBoundingBoxDescent;
+            const baselineY =
+              typeof asc === 'number' && typeof desc === 'number' && asc + desc > 0
+                ? ln.top + (boxH - (asc + desc)) * 0.5 + asc
+                : ln.top + boxH * 0.78;
+            ctx.fillText(out, ln.left, baselineY);
           }
+          setLs(0);
         } else {
           const out = applyTextTransform(rawText.replace(/\s+/g, ' ').trim(), cs.textTransform);
+          ctx.textBaseline = 'top';
           ctx.fillText(out, x, y);
         }
       }
     }
 
-    // 7. Replicate subtle horizontal/vertical media fade mask on `.wv-scene-media`
     if (el.classList.contains('wv-scene-media')) {
       const fade = cs.getPropertyValue('--wv-fade').trim();
       if (fade) {
@@ -649,11 +835,15 @@ interface WaveGl {
   vao: WebGLVertexArrayObject;
   texFrom: WebGLTexture;
   texTo: WebGLTexture;
+  texAtlas: WebGLTexture;
+  glyphCount: number;
+  atlasCharset: string;
   loc: Record<string, WebGLUniformLocation | null>;
+  uploadAtlas(charset: string): void;
   destroy(): void;
 }
 
-function createWaveGl(): WaveGl | null {
+function createWaveGl(initialCharset: string): WaveGl | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.dataset.asciiWave = '';
@@ -721,35 +911,53 @@ function createWaveGl(): WaveGl | null {
   };
   const texFrom = makeTex();
   const texTo = makeTex();
-  if (!vao || !texFrom || !texTo) {
+  const texAtlas = makeTex();
+  if (!vao || !texFrom || !texTo || !texAtlas) {
     gl.deleteProgram(prog);
     return null;
   }
 
   const names = [
-    'uFrom', 'uTo', 'uRes', 'uProgress', 'uTime', 'uDir', 'uReverse', 'uOrigin',
+    'uFrom', 'uTo', 'uAtlas', 'uRes', 'uDpr', 'uProgress', 'uTime', 'uDir', 'uReverse', 'uOrigin',
     'uBand', 'uCurvature', 'uTurbulence', 'uRefraction', 'uBlur', 'uChromatic',
-    'uBloom', 'uMark', 'uTintA', 'uTintB', 'uTintC',
+    'uBloom', 'uMark', 'uCellPx', 'uGlyphCount', 'uTintA', 'uTintB', 'uTintC',
   ];
   const loc: Record<string, WebGLUniformLocation | null> = {};
   for (const n of names) loc[n] = gl.getUniformLocation(prog, n);
 
-  return {
+  const engine: WaveGl = {
     canvas,
     gl,
     prog,
     vao,
     texFrom,
     texTo,
+    texAtlas,
+    glyphCount: DEFAULT_CHARSET.length,
+    atlasCharset: '',
     loc,
+    uploadAtlas(charset: string) {
+      const next = charset && charset.length >= 2 ? charset : DEFAULT_CHARSET;
+      if (engine.atlasCharset === next) return;
+      const built = buildGlyphAtlasCanvas(next);
+      engine.atlasCharset = next;
+      engine.glyphCount = built.count;
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, built.canvas);
+    },
     destroy() {
       gl.deleteTexture(texFrom);
       gl.deleteTexture(texTo);
+      gl.deleteTexture(texAtlas);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(prog);
       canvas.remove();
     },
   };
+
+  engine.uploadAtlas(initialCharset);
+  return engine;
 }
 
 function nextPaint(): Promise<void> {
@@ -786,17 +994,18 @@ function waitImages(root: HTMLElement, maxMs = 260): Promise<void> {
 }
 
 const MARK_ID: Record<WaveMark, number> = {
-  glass: 0,
+  ascii: 0,
+  glyph: 0,
   bayer: 1,
   'blue-noise': 2,
-  glyph: 3,
+  glass: 3,
   dot: 4,
 };
 
 /**
- * Continuous HiDPI WebGL2 optical wave transition for screens, cards, tabs, and theme switches.
- * Captures outgoing & incoming DOM views cleanly, then bends, blurs, and chromatically disperses
- * the outgoing view straight into the incoming view with zero empty frames and zero dependencies.
+ * Continuous HiDPI WebGL2 Asciify optical wave transition for screens, cards, tabs, and theme switches.
+ * Captures outgoing & incoming real HTML views with exact alphabetic baseline calibration (zero shift),
+ * then bends and crystallizes them through a curved ASCII glyph / Bayer 8×8 / Blue-Noise / Glass wavefront.
  */
 export function waveTransition(
   element: HTMLElement,
@@ -823,7 +1032,7 @@ export function waveTransition(
   const ensureGl = (): WaveGl | null => {
     if (destroyed) return null;
     if (engine) return engine;
-    engine = createWaveGl();
+    engine = createWaveGl(state.current.charset);
     if (!engine) return null;
     ensurePosition();
     element.appendChild(engine.canvas);
@@ -832,7 +1041,6 @@ export function waveTransition(
     return engine;
   };
 
-  // Eagerly attach the WebGL2 overlay canvas on supported environments so first swap is instantaneous
   if (typeof document !== 'undefined') {
     ensureGl();
   }
@@ -843,17 +1051,17 @@ export function waveTransition(
   ): [[number, number, number], [number, number, number], [number, number, number]] => {
     let stops: string[];
     if (palette === 'ink') {
-      const ink = resolveColor('--ascii-ink-strong', element) ?? (dark ? '#e6e2da' : '#1b1a18');
-      stops = [ink, ink, '#ffffff'];
+      const ink = resolveColor('--ascii-ink-strong', element) ?? (dark ? '#f4f1ea' : '#141312');
+      stops = dark ? ['#242320', '#b8b3a8', ink] : [ink, '#57534c', '#f4f1ea'];
     } else if (Array.isArray(palette) && palette.length >= 2) {
       stops = palette.map((c) => resolveColor(c, element) ?? c);
     } else {
-      const preset = WAVE_PALETTES[palette as keyof typeof WAVE_PALETTES] ?? WAVE_PALETTES.prism;
+      const preset = WAVE_PALETTES[palette as keyof typeof WAVE_PALETTES] ?? WAVE_PALETTES.ink;
       stops = [...(dark ? preset.dark : preset.light)];
     }
-    const a = parseHexToVec3(stops[0] ?? '#6f42e8', [0.43, 0.26, 0.91]);
-    const b = parseHexToVec3(stops[Math.floor(stops.length * 0.5)] ?? '#e86a40', [0.91, 0.42, 0.25]);
-    const c = parseHexToVec3(stops[stops.length - 1] ?? '#fff6e0', [1, 0.96, 0.88]);
+    const a = parseHexToVec3(stops[0] ?? '#141312', [0.08, 0.075, 0.07]);
+    const b = parseHexToVec3(stops[Math.floor(stops.length * 0.5)] ?? '#9e998f', [0.62, 0.6, 0.56]);
+    const c = parseHexToVec3(stops[stops.length - 1] ?? '#f4f1ea', [0.96, 0.95, 0.92]);
     return [a, b, c];
   };
 
@@ -882,6 +1090,7 @@ export function waveTransition(
       origin?: HTMLElement | { x: number; y: number } | null;
       palette?: WavePalette;
       mark?: WaveMark;
+      charset?: string;
     },
   ) => {
     const g = ensureGl();
@@ -891,13 +1100,17 @@ export function waveTransition(
     }
 
     const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
-    const okFrom = captureElementToCanvas(element, fromCanvas, dpr);
+    const startRect = element.getBoundingClientRect();
+    const lockW = Math.max(1, Math.round(startRect.width));
+    const lockH = Math.max(1, Math.round(startRect.height));
+
+    const okFrom = captureElementToCanvas(element, fromCanvas, dpr, lockW, lockH);
     if (!okFrom) {
       await render();
       return;
     }
 
-    const { gl, prog, vao, texFrom, texTo, loc, canvas } = g;
+    const { gl, prog, vao, texFrom, texTo, texAtlas, loc, canvas } = g;
     const w = fromCanvas.width;
     const h = fromCanvas.height;
     if (canvas.width !== w || canvas.height !== h) {
@@ -905,7 +1118,10 @@ export function waveTransition(
       canvas.height = h;
     }
 
-    // Upload uFrom and show static Frame 0 immediately so the DOM swap underneath is 100% invisible
+    const o = state.current;
+    const charset = override?.charset ?? o.charset;
+    g.uploadAtlas(charset);
+
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texFrom);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fromCanvas);
@@ -913,7 +1129,6 @@ export function waveTransition(
     gl.bindTexture(gl.TEXTURE_2D, texTo);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fromCanvas);
 
-    const o = state.current;
     const dir = override?.direction ?? o.direction;
     const dirId = dir === 'vertical' ? 1 : dir === 'radial' ? 2 : 0;
     const rev = (override?.reverse ?? o.reverse) ? 1 : 0;
@@ -922,14 +1137,24 @@ export function waveTransition(
     const [ox, oy] = originNorm(override?.origin ?? o.origin);
     const [tA, tB, tC] = resolveTints(palette, isDark(element));
     const duration = Math.max(240, o.duration);
+    const cellPx = clamp(o.cellSize, 7, 18) * dpr;
 
     const drawFrame = (progress: number, elapsedSec: number) => {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.useProgram(prog);
       gl.bindVertexArray(vao);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texFrom);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texTo);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+
       gl.uniform1i(loc.uFrom, 0);
       gl.uniform1i(loc.uTo, 1);
+      gl.uniform1i(loc.uAtlas, 2);
       gl.uniform2f(loc.uRes, canvas.width, canvas.height);
+      gl.uniform1f(loc.uDpr, dpr);
       gl.uniform1f(loc.uProgress, progress);
       gl.uniform1f(loc.uTime, elapsedSec);
       gl.uniform1i(loc.uDir, dirId);
@@ -943,11 +1168,16 @@ export function waveTransition(
       gl.uniform1f(loc.uChromatic, clamp01(o.chromatic));
       gl.uniform1f(loc.uBloom, clamp01(o.bloom));
       gl.uniform1i(loc.uMark, MARK_ID[mark] ?? 0);
+      gl.uniform1f(loc.uCellPx, cellPx);
+      gl.uniform1f(loc.uGlyphCount, g.glyphCount);
       gl.uniform3f(loc.uTintA, tA[0], tA[1], tA[2]);
       gl.uniform3f(loc.uTintB, tB[0], tB[1], tB[2]);
       gl.uniform3f(loc.uTintC, tC[0], tC[1], tC[2]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
+
+    const prevMinHeight = element.style.minHeight;
+    element.style.minHeight = `${lockH}px`;
 
     if (!canvas.isConnected || canvas.parentElement !== element) {
       element.appendChild(canvas);
@@ -960,6 +1190,7 @@ export function waveTransition(
       await render();
     } catch (err) {
       canvas.style.display = 'none';
+      element.style.minHeight = prevMinHeight;
       delete element.dataset.wave;
       throw err;
     }
@@ -970,8 +1201,7 @@ export function waveTransition(
     await waitImages(element, 260);
     if (destroyed) return;
 
-    // Capture incoming view underneath the opaque Frame-0 overlay
-    captureElementToCanvas(element, toCanvas, dpr);
+    captureElementToCanvas(element, toCanvas, dpr, lockW, lockH);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, texTo);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, toCanvas);
@@ -998,6 +1228,7 @@ export function waveTransition(
 
     if (!destroyed) {
       canvas.style.display = 'none';
+      element.style.minHeight = prevMinHeight;
       delete element.dataset.wave;
     }
   };
@@ -1017,6 +1248,7 @@ export function waveTransition(
           origin?: HTMLElement | { x: number; y: number } | null;
           palette?: WavePalette;
           mark?: WaveMark;
+          charset?: string;
         },
       ) {
         pending++;

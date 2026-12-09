@@ -1,0 +1,899 @@
+import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
+
+export type WrappedStyle = 'topographic' | 'ribbon' | 'zine';
+export type WrappedFinish = 'ascii' | 'bayer' | 'halftone' | 'hybrid';
+export type WrappedPalette =
+  | 'wrapped-acid'
+  | 'wrapped-solar'
+  | 'editorial-ink'
+  | 'cyanotype'
+  | 'riso-vermilion'
+  | 'phosphor'
+  | string[];
+
+export interface WrappedFieldOptions extends KitOptions {
+  /** Procedural composition: `'topographic'` (seismic contour landscape), `'ribbon'` (domain-warped fluid ribbons), or `'zine'` (kinetic optical mixtape). Default `'topographic'`. */
+  style?: WrappedStyle;
+  /** Surface rendering finish: `'ascii'` (HiDPI monospace glyphs), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), or `'hybrid'` (liquid ribbons + etched ASCII contours). Default `'ascii'`. */
+  finish?: WrappedFinish;
+  /** 5-stop curated palette or custom array of 3–5 CSS hex/rgb stops (ground → midtones → highlight). Default `'wrapped-acid'`. */
+  palette?: WrappedPalette;
+  /** Character ramp for `'ascii'` and `'hybrid'` finishes (empty → dense). Default `' .·:-=+*#%@'`. */
+  charset?: string;
+  /** Character or dither cell size in CSS pixels (6–18). Default `10`. */
+  cellSize?: number;
+  /** Animation speed multiplier (0 holds still). Default `1`. */
+  speed?: number;
+  /** Synthetic musical beat pulse in BPM when no live audio stream is attached (`0` disables). Default `116`. */
+  bpm?: number;
+  /** Optional live audio source (`HTMLMediaElement`, `MediaStream`, or Web Audio `AnalyserNode`) driving bass/mid/treble reactivity. */
+  audio?: HTMLMediaElement | MediaStream | AnalyserNode | null;
+  /** Audio / beat reactivity strength (0–1). Default `0.65`. */
+  reactivity?: number;
+  /** Interactive pointer ripple & click shockwaves. Default `true`. */
+  interactive?: boolean;
+  /** Optional safe quiet zone behind an overlay headline (`HTMLElement` or `true` for center vignette). Default `false`. */
+  clear?: HTMLElement | boolean;
+  /** Pause automatically while scrolled off screen. Default `true`. */
+  lazy?: boolean;
+}
+
+export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
+  /** Fires an expanding seismic shockwave pulse at normalized `[0..1, 0..1]` or container center. */
+  pulse(x?: number, y?: number): void;
+  /** Feeds external audio energy `(bass, mid, treble)` in `[0..1]` for custom audio pipelines. */
+  setAudioLevels(bass: number, mid?: number, treble?: number): void;
+}
+
+/** Curated 5-stop Spotify Wrapped & Asciify editorial palettes (ground → shadow → mid → accent → peak). */
+export const WRAPPED_PALETTES = {
+  'wrapped-acid': ['#07080a', '#1638f5', '#f02997', '#1ed760', '#f4f7ec'],
+  'wrapped-solar': ['#0b090a', '#4c1dff', '#ff4f17', '#ffcb2e', '#fff8e6'],
+  'editorial-ink': ['#f4f1ea', '#d6cfc2', '#8f887b', '#383530', '#121110'],
+  cyanotype: ['#061124', '#10346e', '#2d76d6', '#8ec7fa', '#f0f7ff'],
+  'riso-vermilion': ['#140907', '#7a190e', '#e8481e', '#f5ac6e', '#fcf3e8'],
+  phosphor: ['#040906', '#0b381e', '#17a354', '#69ff9f', '#e8fff0'],
+} as const;
+
+export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine'];
+export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['ascii', 'bayer', 'halftone', 'hybrid'];
+
+const DEFAULT_CHARSET = ' .·:-=+*#%@';
+
+const DEFAULTS = {
+  style: 'topographic' as WrappedStyle,
+  finish: 'ascii' as WrappedFinish,
+  palette: 'wrapped-acid' as WrappedPalette,
+  charset: DEFAULT_CHARSET,
+  cellSize: 10,
+  speed: 1,
+  bpm: 116,
+  audio: null as WrappedFieldOptions['audio'],
+  reactivity: 0.65,
+  interactive: true,
+  clear: false as HTMLElement | boolean,
+  lazy: true,
+};
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+const VERT = `#version 300 es
+precision highp float;
+const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+out vec2 vUv;
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+/**
+ * Spotify Wrapped-caliber procedural WebGL2 shader rendered in Asciify ASCII, Bayer 8x8, Halftone, or Hybrid:
+ * - Style 0 (topographic): 2-pass domain-warped seismic elevation with concentric contour & index isolines
+ * - Style 1 (ribbon): nested FBM liquid-ribbon fold mesh with iridescent depth sheen
+ * - Style 2 (zine): overlapping kinetic orbital plates with optical-art exclusion/moiré contours
+ * - Full bass/mid/treble audio & synthetic BPM beat reactivity + interactive pointer & click shockwaves
+ */
+const FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+
+uniform sampler2D uAtlas;
+uniform vec2 uRes;
+uniform float uDpr;
+uniform float uTime;
+uniform int uStyle;         // 0 = topographic, 1 = ribbon, 2 = zine
+uniform int uFinish;        // 0 = ascii, 1 = bayer, 2 = halftone, 3 = hybrid
+uniform float uCellPx;
+uniform float uGlyphCount;
+uniform float uBass;        // 0..1
+uniform float uMid;         // 0..1
+uniform float uTreble;      // 0..1
+uniform vec2 uPointer;      // normalized 0..1 top-left
+uniform float uPointerOn;   // 0..1 smooth presence
+uniform vec3 uPulse;        // xy = normalized origin, z = age in seconds (< 0 inactive)
+uniform vec4 uClear;        // xy = center, zw = half-size (w <= 0 inactive)
+uniform vec3 uPal[5];
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(234.34, 435.345));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.54;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 4; i++) {
+    v += a * vnoise(p);
+    p = rot * p * 2.02 + vec2(13.7, 27.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float bayer8(ivec2 p) {
+  int x = p.x & 7;
+  int y = p.y & 7;
+  int v = 0;
+  for (int i = 0; i < 3; i++) {
+    int xb = (x >> i) & 1;
+    int yb = (y >> i) & 1;
+    v = (v << 2) | (((xb ^ yb) << 1) | yb);
+  }
+  return (float(v) + 0.5) / 64.0;
+}
+
+float ign(vec2 px) {
+  return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 samplePalette(float t) {
+  float x = clamp(t, 0.0, 1.0) * 4.0;
+  int i = int(floor(x));
+  float f = fract(x);
+  if (i <= 0) return mix(uPal[0], uPal[1], f);
+  if (i == 1) return mix(uPal[1], uPal[2], f);
+  if (i == 2) return mix(uPal[2], uPal[3], f);
+  if (i == 3) return mix(uPal[3], uPal[4], f);
+  return uPal[4];
+}
+
+vec3 samplePaletteQuantized(float t, float threshold) {
+  float x = clamp(t, 0.0, 1.0) * 4.0;
+  int i = int(floor(x));
+  float f = fract(x);
+  int pick = f > threshold ? min(4, i + 1) : clamp(i, 0, 4);
+  if (pick == 0) return uPal[0];
+  if (pick == 1) return uPal[1];
+  if (pick == 2) return uPal[2];
+  if (pick == 3) return uPal[3];
+  return uPal[4];
+}
+
+float sampleGlyph(float idx, vec2 cellUv) {
+  float g = clamp(floor(idx + 0.5), 0.0, max(1.0, uGlyphCount - 1.0));
+  vec2 atlasUv = vec2((g + clamp(cellUv.x, 0.03, 0.97)) / max(1.0, uGlyphCount), clamp(cellUv.y, 0.03, 0.97));
+  return texture(uAtlas, atlasUv).a;
+}
+
+// Evaluates (elevation/colorIndex 0..1, contourLineMask 0..1, shockHighlight 0..1)
+vec3 evalWrappedField(vec2 uv) {
+  float aspect = uRes.x / max(1.0, uRes.y);
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+  float t = uTime * 0.28;
+
+  // Interactive pointer lens swell + expanding click shockwave ring
+  vec2 ptr = (uPointer - 0.5) * vec2(aspect, 1.0);
+  float ptrDist = length(p - ptr);
+  float ptrWave = uPointerOn * exp(-ptrDist * ptrDist * 5.5) * (0.28 + 0.14 * sin(ptrDist * 18.0 - uTime * 4.2));
+
+  float shock = 0.0;
+  if (uPulse.z >= 0.0 && uPulse.z < 2.2) {
+    vec2 po = (uPulse.xy - 0.5) * vec2(aspect, 1.0);
+    float d = length(p - po);
+    float radius = uPulse.z * 1.15;
+    float ring = exp(-pow((d - radius) * 11.0, 2.0)) * exp(-uPulse.z * 1.45);
+    shock = ring;
+    p += normalize(p - po + vec2(1e-4)) * (-ring * 0.09);
+  }
+
+  float bassWarp = 1.0 + uBass * 0.42;
+  float midShift = uMid * 0.26;
+
+  if (uStyle == 0) {
+    // SPOTIFY WRAPPED 2026: Flowing seismic topographic contour landscape
+    vec2 q = vec2(
+      fbm(p * 1.55 + vec2(t * 0.7, -t * 0.45)),
+      fbm(p * 1.55 + vec2(-t * 0.55 + 4.1, t * 0.65 + 1.9))
+    );
+    vec2 r = vec2(
+      fbm(p * 1.9 + 1.45 * q * bassWarp + vec2(1.7, 9.2) + t * 0.35),
+      fbm(p * 1.9 + 1.45 * q * bassWarp + vec2(8.3, 2.8) - t * 0.3)
+    );
+    float elev = fbm(p * 1.75 + 1.25 * r) + ptrWave * 0.45 + shock * 0.55;
+    elev = clamp(elev * 1.24 - 0.12 + midShift * 0.25, 0.0, 1.0);
+
+    // Concentric topographic isolines + heavier every-5th index contour
+    float freq = 13.5 + uBass * 2.2;
+    float bands = elev * freq;
+    float f = abs(fract(bands - 0.5) - 0.5) * 2.0;
+    float majorF = abs(fract(bands * 0.2 - 0.5) - 0.5) * 2.0;
+    float minorLine = 1.0 - smoothstep(0.08, 0.24, f);
+    float majorLine = 1.0 - smoothstep(0.025, 0.09, majorF);
+    float contour = clamp(minorLine * 0.72 + majorLine * 0.95 + shock * 0.65, 0.0, 1.0);
+    return vec3(elev, contour, clamp(majorLine * 0.6 + shock + uTreble * 0.25 * minorLine, 0.0, 1.0));
+  }
+
+  if (uStyle == 1) {
+    // SPOTIFY WRAPPED 2024-2025: Nested domain-warped liquid hyperloop ribbons
+    vec2 q = vec2(
+      fbm(p * 1.35 + vec2(t * 0.85, t * 0.35)),
+      fbm(p * 1.35 + vec2(-t * 0.4 + 5.2, t * 0.75 + 1.3))
+    );
+    vec2 r = vec2(
+      fbm(p * 1.65 + 2.35 * q * bassWarp + vec2(t * 0.5, -t * 0.4)),
+      fbm(p * 1.65 + 2.35 * q * bassWarp + vec2(-t * 0.45 + 3.1, t * 0.55 + 7.4))
+    );
+    float fold = sin((p.x * 2.4 + p.y * 1.7) + dot(r, vec2(4.2, -3.6)) * bassWarp + t * 1.5);
+    float ribbonVal = clamp(0.5 + 0.46 * fold + (q.x - 0.5) * 0.35 + ptrWave * 0.5 + shock * 0.45, 0.0, 1.0);
+    float ridge = pow(max(0.0, 1.0 - abs(fold)), 4.5);
+    return vec3(ribbonVal, clamp(ridge + shock * 0.7, 0.0, 1.0), clamp(ridge * 0.85 + shock + uTreble * 0.2, 0.0, 1.0));
+  }
+
+  // Style 2: SPOTIFY WRAPPED 2025 ZINE: Kinetic orbital exclusion plates & optical moiré
+  vec2 c1 = vec2(sin(t * 1.3) * 0.38, cos(t * 1.1) * 0.28);
+  vec2 c2 = vec2(cos(t * 0.9 + 2.1) * 0.42, sin(t * 1.2 + 1.4) * 0.32);
+  vec2 c3 = vec2(sin(t * 0.7 - 1.2) * 0.28, cos(t * 0.8 + 2.6) * 0.36);
+  float d1 = length(p - c1);
+  float d2 = length(p - c2);
+  float d3 = length(p - c3);
+  float w1 = sin(d1 * (16.0 + uBass * 5.0) - uTime * 2.2);
+  float w2 = sin(d2 * (14.0 + uMid * 4.0) + uTime * 1.7);
+  float moire = abs(w1 - w2) * 0.5;
+  float plate = smoothstep(0.62, 0.14, d1) * 0.5 + smoothstep(0.58, 0.12, d2) * 0.5 + smoothstep(0.5, 0.1, d3) * 0.45;
+  float val = clamp(mix(plate, moire, 0.46) + ptrWave * 0.45 + shock * 0.5, 0.0, 1.0);
+  float edge = smoothstep(0.72, 0.96, moire) + shock * 0.7;
+  return vec3(val, clamp(edge, 0.0, 1.0), clamp(edge * 0.7 + shock + uTreble * 0.3, 0.0, 1.0));
+}
+
+void main() {
+  vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+
+  // Quiet clear-zone mask so overlaid real HTML headlines keep razor contrast on both dark & light paper
+  float clearMask = 1.0;
+  if (uClear.w > 0.001) {
+    vec2 d = abs(uv - uClear.xy) / max(vec2(0.01), uClear.zw);
+    float boxDist = length(max(d - vec2(0.76), vec2(0.0)));
+    clearMask = mix(0.06, 1.0, smoothstep(0.0, 0.85, boxDist));
+  }
+
+  vec3 ground = uPal[0];
+  float groundLuma = dot(ground, vec3(0.2126, 0.7152, 0.0722));
+  float isLight = step(0.5, groundLuma);
+
+  if (uFinish == 0) {
+    // 0: FULL-COLOR / EDITORIAL HiDPI ASCII GLYPH FIELD
+    vec2 cellDim = vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
+    vec2 fragTop = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    vec2 cellId = floor(fragTop / cellDim);
+    vec2 cellUv = fract(fragTop / cellDim);
+    vec2 cellUvNorm = clamp(((cellId + 0.5) * cellDim) / uRes, 0.001, 0.999);
+
+    vec3 f = evalWrappedField(cellUvNorm);
+    float val = f.x;
+    float contour = f.y;
+    float accent = f.z;
+
+    // Color mapped from wrapped 5-stop palette, lifted vibrantly along seismic ridges & beats
+    float colorT = clamp(val * 0.82 + contour * 0.32 + accent * 0.2, 0.06, 1.0);
+    vec3 glyphCol = mix(samplePalette(colorT), uPal[4], accent * 0.32);
+    vec3 subCol = mix(ground, samplePalette(clamp(val * 0.55, 0.0, 1.0)), (isLight > 0.5 ? 0.08 : 0.16) * clearMask);
+
+    float density = clamp((uStyle == 0 ? (val * 0.54 + contour * 0.72) : (val * 0.78 + contour * 0.44)) * (0.14 + 0.86 * clearMask), 0.04, 0.99);
+    float gIdx = density * (uGlyphCount - 1.0);
+    float gAlpha = sampleGlyph(gIdx, cellUv);
+
+    float chroma = (0.04 + uTreble * 0.08 + accent * 0.08) * (1.0 - isLight * 0.7);
+    float gR = sampleGlyph(gIdx, cellUv + vec2(chroma, 0.0));
+    float gB = sampleGlyph(gIdx, cellUv - vec2(chroma, 0.0));
+    vec3 gMask = vec3(gR, gAlpha, gB);
+
+    vec3 col = mix(subCol, glyphCol, gMask * (0.28 + 0.72 * clearMask));
+    outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    return;
+  }
+
+  vec3 f = evalWrappedField(uv);
+  float val = f.x;
+  float contour = f.y;
+  float accent = f.z;
+  float tCol = clamp(val * 0.88 + contour * 0.22 + accent * 0.12, 0.0, 1.0);
+
+  if (uFinish == 1) {
+    // 1: 64-LEVEL ORDERED BAYER 8x8 WRAPPED PRINT DITHER
+    float pitch = max(1.5, uCellPx * 0.22);
+    vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
+    float b = bayer8(ivec2(floor(px / pitch)));
+    vec3 qCol = samplePaletteQuantized(tCol, b);
+    vec3 col = mix(ground, qCol, clearMask);
+    outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    return;
+  }
+
+  if (uFinish == 2) {
+    // 2: 45-DEGREE LITHOGRAPHIC HALFTONE DOT SCREEN
+    float pitch = max(4.0, uCellPx * 0.62);
+    vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
+    float c45 = 0.70710678;
+    vec2 rot = mat2(c45, -c45, c45, c45) * px;
+    vec2 cell = floor(rot / pitch);
+    vec2 local = fract(rot / pitch) - 0.5;
+    float r = length(local);
+    float rad = sqrt(clamp(tCol * clearMask * clearMask, 0.0, 0.98)) * 0.56;
+    float dotMask = smoothstep(rad + 0.06, rad - 0.06, r) * smoothstep(0.05, 0.25, clearMask);
+    vec3 inkCol = samplePalette(clamp(tCol * 0.92 + 0.16, 0.18, 1.0));
+    vec3 bgCol = mix(ground, samplePalette(tCol * 0.45), 0.16 * clearMask);
+    vec3 col = mix(bgCol, inkCol, dotMask);
+    outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    return;
+  }
+
+  // 3: HYBRID — Sculpted liquid ribbons + razor-sharp ASCII & Bayer grain etched onto the contour ridges!
+  vec3 smoothCol = samplePalette(clamp(val * 0.84 + 0.04, 0.0, 1.0));
+  vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
+  float grain = (ign(px + uTime * 29.0) - 0.5) * 0.045;
+  smoothCol += grain;
+
+  vec2 cellDim = vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
+  vec2 fragTop = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 cellId = floor(fragTop / cellDim);
+  vec2 cellUv = fract(fragTop / cellDim);
+  vec2 cellUvNorm = clamp(((cellId + 0.5) * cellDim) / uRes, 0.001, 0.999);
+  vec3 cf = evalWrappedField(cellUvNorm);
+
+  float gIdx = clamp((cf.y * 0.78 + cf.z * 0.35 + cf.x * 0.25), 0.1, 0.98) * (uGlyphCount - 1.0);
+  float gAlpha = sampleGlyph(gIdx, cellUv);
+  float ridgeMask = smoothstep(0.18, 0.72, cf.y + cf.z * 0.45);
+  vec3 ridgeInk = mix(uPal[3], uPal[4], clamp(cf.z + 0.35, 0.0, 1.0));
+  vec3 col = mix(smoothCol, ridgeInk, gAlpha * ridgeMask * 0.88);
+  col = mix(ground, col, clearMask);
+  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+function parseCssColor(css: string, fallback: [number, number, number]): [number, number, number] {
+  const s = css.trim();
+  const m6 = /^#([0-9a-f]{6})$/i.exec(s);
+  if (m6) {
+    const n = parseInt(m6[1], 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+  const m3 = /^#([0-9a-f]{3})$/i.exec(s);
+  if (m3) {
+    const h = m3[1];
+    return [
+      parseInt(h[0] + h[0], 16) / 255,
+      parseInt(h[1] + h[1], 16) / 255,
+      parseInt(h[2] + h[2], 16) / 255,
+    ];
+  }
+  const mRgb = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(s);
+  if (mRgb) {
+    return [Number(mRgb[1]) / 255, Number(mRgb[2]) / 255, Number(mRgb[3]) / 255];
+  }
+  return fallback;
+}
+
+function buildAtlas(charset: string): { canvas: HTMLCanvasElement; count: number } {
+  const chars = Array.from(charset && charset.length >= 2 ? charset : DEFAULT_CHARSET);
+  const cell = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = cell * chars.length;
+  canvas.height = cell;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 ${Math.round(cell * 0.74)}px "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], i * cell + cell * 0.5, cell * 0.52);
+    }
+  }
+  return { canvas, count: chars.length };
+}
+
+const STYLE_ID: Record<WrappedStyle, number> = {
+  topographic: 0,
+  ribbon: 1,
+  zine: 2,
+};
+
+const FINISH_ID: Record<WrappedFinish, number> = {
+  ascii: 0,
+  bayer: 1,
+  halftone: 2,
+  hybrid: 3,
+};
+
+function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, number, number][] {
+  const raw = Array.isArray(palette) && palette.length >= 2
+    ? palette.map((c) => resolveColor(c, el) ?? c)
+    : [...(WRAPPED_PALETTES[palette as keyof typeof WRAPPED_PALETTES] ?? WRAPPED_PALETTES['wrapped-acid'])];
+
+  const out: [number, number, number][] = [];
+  for (let i = 0; i < 5; i++) {
+    const idx = Math.round((i / 4) * (raw.length - 1));
+    out.push(parseCssColor(raw[idx] ?? '#1ed760', [0.12, 0.84, 0.38]));
+  }
+  return out;
+}
+
+/**
+ * Spotify Wrapped-caliber procedural WebGL2 shader rendered in Asciify ASCII glyphs,
+ * 64-level Bayer 8×8 dither, 45° halftone dots, or liquid-contour hybrid — with real-time
+ * Web Audio / synthetic BPM beat reactivity and interactive seismic shockwaves.
+ */
+export function wrappedField(
+  element: HTMLElement,
+  options: WrappedFieldOptions = {},
+): WrappedFieldHandle {
+  const state = { current: { ...DEFAULTS, ...options } };
+  let destroyed = false;
+  let paused = false;
+  let visible = true;
+  let rafId = 0;
+  let simTime = 0;
+  let lastNow = 0;
+
+  let ptrX = 0.5;
+  let ptrY = 0.5;
+  let ptrTargetOn = 0;
+  let ptrOn = 0;
+
+  let pulseX = 0.5;
+  let pulseY = 0.5;
+  let pulseAge = -1;
+
+  let extBass = 0;
+  let extMid = 0;
+  let extTreble = 0;
+  let hasExternalLevels = false;
+
+  let analyser: AnalyserNode | null = null;
+  let audioCtx: AudioContext | null = null;
+  let ownedCtx = false;
+  let freqBuf: Uint8Array<ArrayBuffer> | null = null;
+  let boundAudio: WrappedFieldOptions['audio'] = null;
+
+  let canvas: HTMLCanvasElement | null = null;
+  let gl: WebGL2RenderingContext | null = null;
+  let prog: WebGLProgram | null = null;
+  let vao: WebGLVertexArrayObject | null = null;
+  let texAtlas: WebGLTexture | null = null;
+  let glyphCount = DEFAULT_CHARSET.length;
+  let atlasCharset = '';
+  const loc: Record<string, WebGLUniformLocation | null> = {};
+
+  let ro: ResizeObserver | null = null;
+  let io: IntersectionObserver | null = null;
+
+  const reduced = () => !!(state.current.reducedMotion ?? prefersReduced());
+
+  const uploadAtlas = (charset: string) => {
+    if (!gl || !texAtlas) return;
+    const next = charset && charset.length >= 2 ? charset : DEFAULT_CHARSET;
+    if (atlasCharset === next) return;
+    const built = buildAtlas(next);
+    atlasCharset = next;
+    glyphCount = built.count;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, built.canvas);
+  };
+
+  const syncAudioSource = (src: WrappedFieldOptions['audio']) => {
+    if (src === boundAudio) return;
+    boundAudio = src;
+    if (ownedCtx && audioCtx) {
+      audioCtx.close().catch(() => {});
+      audioCtx = null;
+      ownedCtx = false;
+    }
+    analyser = null;
+    freqBuf = null;
+    if (!src || typeof window === 'undefined') return;
+    if ('getByteFrequencyData' in src && typeof src.getByteFrequencyData === 'function') {
+      analyser = src;
+      freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      return;
+    }
+    const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+      ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    try {
+      audioCtx = new AC();
+      ownedCtx = true;
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.78;
+      if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
+        const node = audioCtx.createMediaStreamSource(src);
+        node.connect(analyser);
+      } else if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
+        const node = audioCtx.createMediaElementSource(src);
+        node.connect(analyser);
+        analyser.connect(audioCtx.destination);
+      }
+      freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    } catch {
+      analyser = null;
+    }
+  };
+
+  const syncSize = () => {
+    if (!canvas) return;
+    const rect = element.getBoundingClientRect();
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const pw = Math.max(2, Math.round(rect.width * dpr));
+    const ph = Math.max(2, Math.round(rect.height * dpr));
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+  };
+
+  const readClearRect = (): [number, number, number, number] => {
+    const clr = state.current.clear;
+    if (!clr) return [0.5, 0.5, 0, 0];
+    if (clr === true) return [0.5, 0.5, 0.34, 0.24];
+    const host = element.getBoundingClientRect();
+    const b = clr.getBoundingClientRect();
+    if (host.width < 1 || host.height < 1 || b.width < 1 || b.height < 1) return [0.5, 0.5, 0, 0];
+    return [
+      (b.left + b.width * 0.5 - host.left) / host.width,
+      (b.top + b.height * 0.5 - host.top) / host.height,
+      (b.width * 0.5) / host.width,
+      (b.height * 0.5) / host.height,
+    ];
+  };
+
+  const renderFrame = (dtSec: number) => {
+    if (!gl || !prog || !vao || !canvas || !texAtlas || gl.isContextLost()) return;
+    const o = state.current;
+    uploadAtlas(o.charset);
+
+    const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const react = clamp01(o.reactivity);
+
+    let bass = 0;
+    let mid = 0;
+    let treble = 0;
+
+    if (analyser && freqBuf) {
+      analyser.getByteFrequencyData(freqBuf);
+      const n = freqBuf.length;
+      let bSum = 0;
+      let mSum = 0;
+      let tSum = 0;
+      const bEnd = Math.max(1, Math.floor(n * 0.12));
+      const mEnd = Math.max(bEnd + 1, Math.floor(n * 0.45));
+      for (let i = 0; i < bEnd; i++) bSum += freqBuf[i];
+      for (let i = bEnd; i < mEnd; i++) mSum += freqBuf[i];
+      for (let i = mEnd; i < n; i++) tSum += freqBuf[i];
+      bass = (bSum / (bEnd * 255)) * react;
+      mid = (mSum / ((mEnd - bEnd) * 255)) * react;
+      treble = (tSum / (Math.max(1, n - mEnd) * 255)) * react;
+    } else if (hasExternalLevels) {
+      bass = clamp01(extBass) * react;
+      mid = clamp01(extMid) * react;
+      treble = clamp01(extTreble) * react;
+    } else if (o.bpm > 0 && !reduced()) {
+      const beatPhase = (simTime * (o.bpm / 60)) % 1;
+      const kick = Math.exp(-beatPhase * 6.8);
+      const groove = 0.5 + 0.5 * Math.sin(simTime * (o.bpm / 60) * Math.PI);
+      const hat = Math.exp(-(((beatPhase * 2) % 1) * 9.0));
+      bass = kick * 0.85 * react;
+      mid = groove * 0.55 * react;
+      treble = hat * 0.5 * react;
+    }
+
+    ptrOn += (ptrTargetOn - ptrOn) * Math.min(1, dtSec * 8);
+    if (pulseAge >= 0) {
+      pulseAge += dtSec;
+      if (pulseAge > 2.3) pulseAge = -1;
+    }
+
+    const stops = resolveFiveStops(o.palette, element);
+    const clr = readClearRect();
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(prog);
+    gl.bindVertexArray(vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+
+    gl.uniform1i(loc.uAtlas, 0);
+    gl.uniform2f(loc.uRes, canvas.width, canvas.height);
+    gl.uniform1f(loc.uDpr, dpr);
+    gl.uniform1f(loc.uTime, simTime);
+    gl.uniform1i(loc.uStyle, STYLE_ID[o.style] ?? 0);
+    gl.uniform1i(loc.uFinish, FINISH_ID[o.finish] ?? 0);
+    gl.uniform1f(loc.uCellPx, clamp(o.cellSize, 6, 18) * dpr);
+    gl.uniform1f(loc.uGlyphCount, glyphCount);
+    gl.uniform1f(loc.uBass, bass);
+    gl.uniform1f(loc.uMid, mid);
+    gl.uniform1f(loc.uTreble, treble);
+    gl.uniform2f(loc.uPointer, ptrX, ptrY);
+    gl.uniform1f(loc.uPointerOn, o.interactive ? ptrOn : 0);
+    gl.uniform3f(loc.uPulse, pulseX, pulseY, pulseAge);
+    gl.uniform4f(loc.uClear, clr[0], clr[1], clr[2], clr[3]);
+    const flat = new Float32Array(15);
+    for (let i = 0; i < 5; i++) {
+      flat[i * 3] = stops[i][0];
+      flat[i * 3 + 1] = stops[i][1];
+      flat[i * 3 + 2] = stops[i][2];
+    }
+    gl.uniform3fv(loc.uPal, flat);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
+  const loop = (now: number) => {
+    if (destroyed || paused || !visible) {
+      rafId = 0;
+      return;
+    }
+    const dt = lastNow ? Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000)) : 0.016;
+    lastNow = now;
+    if (!reduced()) {
+      simTime += dt * Math.max(0, state.current.speed);
+    }
+    renderFrame(dt);
+    if (!reduced() && (state.current.speed > 0 || pulseAge >= 0 || ptrOn > 0.01)) {
+      rafId = requestAnimationFrame(loop);
+    } else {
+      rafId = 0;
+    }
+  };
+
+  const kickLoop = () => {
+    if (destroyed || paused || !visible || !gl) return;
+    if (reduced()) {
+      renderFrame(0);
+      return;
+    }
+    if (!rafId && typeof requestAnimationFrame === 'function') {
+      lastNow = 0;
+      rafId = requestAnimationFrame(loop);
+    }
+  };
+
+  const onPointerMove = (e: PointerEvent) => {
+    if (!state.current.interactive) return;
+    const r = element.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    ptrX = clamp01((e.clientX - r.left) / r.width);
+    ptrY = clamp01((e.clientY - r.top) / r.height);
+    ptrTargetOn = 1;
+    kickLoop();
+  };
+
+  const onPointerLeave = () => {
+    ptrTargetOn = 0;
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (!state.current.interactive) return;
+    const r = element.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    pulseX = clamp01((e.clientX - r.left) / r.width);
+    pulseY = clamp01((e.clientY - r.top) / r.height);
+    pulseAge = 0;
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    kickLoop();
+  };
+
+  const mountGl = () => {
+    if (typeof document === 'undefined') return false;
+    const c = document.createElement('canvas');
+    c.dataset.asciiWrapped = '';
+    c.setAttribute('aria-hidden', 'true');
+    c.style.position = 'absolute';
+    c.style.inset = '0';
+    c.style.width = '100%';
+    c.style.height = '100%';
+    c.style.pointerEvents = 'none';
+    c.style.zIndex = '0';
+    c.style.borderRadius = 'inherit';
+
+    const ctx = c.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: false,
+    });
+    if (!ctx) return false;
+
+    const compile = (type: number, src: string) => {
+      const sh = ctx.createShader(type);
+      if (!sh) return null;
+      ctx.shaderSource(sh, src);
+      ctx.compileShader(sh);
+      if (!ctx.getShaderParameter(sh, ctx.COMPILE_STATUS)) {
+        ctx.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    };
+    const vs = compile(ctx.VERTEX_SHADER, VERT);
+    const fs = compile(ctx.FRAGMENT_SHADER, FRAG);
+    if (!vs || !fs) {
+      if (vs) ctx.deleteShader(vs);
+      if (fs) ctx.deleteShader(fs);
+      return false;
+    }
+    const p = ctx.createProgram();
+    if (!p) return false;
+    ctx.attachShader(p, vs);
+    ctx.attachShader(p, fs);
+    ctx.linkProgram(p);
+    ctx.deleteShader(vs);
+    ctx.deleteShader(fs);
+    if (!ctx.getProgramParameter(p, ctx.LINK_STATUS)) {
+      ctx.deleteProgram(p);
+      return false;
+    }
+
+    const v = ctx.createVertexArray();
+    const ta = ctx.createTexture();
+    if (!v || !ta) {
+      ctx.deleteProgram(p);
+      return false;
+    }
+    ctx.bindTexture(ctx.TEXTURE_2D, ta);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MIN_FILTER, ctx.LINEAR);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_MAG_FILTER, ctx.LINEAR);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_S, ctx.CLAMP_TO_EDGE);
+    ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
+
+    const names = [
+      'uAtlas', 'uRes', 'uDpr', 'uTime', 'uStyle', 'uFinish', 'uCellPx', 'uGlyphCount',
+      'uBass', 'uMid', 'uTreble', 'uPointer', 'uPointerOn', 'uPulse', 'uClear', 'uPal',
+    ];
+    for (const n of names) loc[n] = ctx.getUniformLocation(p, n);
+
+    canvas = c;
+    gl = ctx;
+    prog = p;
+    vao = v;
+    texAtlas = ta;
+
+    if (typeof getComputedStyle === 'function') {
+      const pos = getComputedStyle(element).position;
+      if (!pos || pos === 'static') element.style.position = 'relative';
+    }
+    element.insertBefore(c, element.firstChild);
+    syncSize();
+    uploadAtlas(state.current.charset);
+    syncAudioSource(state.current.audio);
+
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(() => {
+        syncSize();
+        renderFrame(0);
+      });
+      ro.observe(element);
+    }
+    if (state.current.lazy && typeof IntersectionObserver === 'function') {
+      io = new IntersectionObserver(
+        (entries) => {
+          visible = entries.some((en) => en.isIntersecting);
+          if (visible) kickLoop();
+          else if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+        },
+        { rootMargin: '120px' },
+      );
+      io.observe(element);
+    }
+
+    element.addEventListener('pointermove', onPointerMove, { passive: true });
+    element.addEventListener('pointerleave', onPointerLeave, { passive: true });
+    element.addEventListener('pointerdown', onPointerDown, { passive: true });
+
+    renderFrame(0);
+    kickLoop();
+    return true;
+  };
+
+  if (typeof document !== 'undefined') {
+    mountGl();
+  }
+
+  const surfaceShim = {
+    field: null,
+    play() {
+      paused = false;
+      kickLoop();
+    },
+    pause() {
+      paused = true;
+      if (rafId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    },
+    destroy() {},
+  } as unknown as Parameters<typeof handle>[0] extends () => infer R ? NonNullable<R> : never;
+
+  return handle(
+    () => (gl && !destroyed ? surfaceShim : null),
+    state,
+    () => {
+      syncAudioSource(state.current.audio);
+      renderFrame(0);
+      kickLoop();
+    },
+    {
+      pulse(x = 0.5, y = 0.5) {
+        pulseX = clamp01(x);
+        pulseY = clamp01(y);
+        pulseAge = 0;
+        kickLoop();
+      },
+      setAudioLevels(bass: number, mid = bass * 0.7, treble = bass * 0.5) {
+        hasExternalLevels = true;
+        extBass = bass;
+        extMid = mid;
+        extTreble = treble;
+        kickLoop();
+      },
+    },
+    () => {
+      destroyed = true;
+      if (rafId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      ro?.disconnect();
+      io?.disconnect();
+      element.removeEventListener('pointermove', onPointerMove);
+      element.removeEventListener('pointerleave', onPointerLeave);
+      element.removeEventListener('pointerdown', onPointerDown);
+      if (ownedCtx && audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      if (gl) {
+        if (texAtlas) gl.deleteTexture(texAtlas);
+        if (vao) gl.deleteVertexArray(vao);
+        if (prog) gl.deleteProgram(prog);
+      }
+      canvas?.remove();
+      canvas = null;
+      gl = null;
+    },
+  );
+}
+
+export const WRAPPED_FIELD_DEFAULTS = DEFAULTS;
