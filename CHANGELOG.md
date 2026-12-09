@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.48.1 (2026-12-09)
+
+### Looks changed
+
+- **Unbroken full-bleed clarity in `wrappedField` (`asciify-engine/kit`)**: replaced the rectangular `clear` blackout cutout with a subtle wide elliptical contour calm (`0.74 → 1.0`) so `ascii`, `bayer`, `halftone`, and `hybrid` fields flow continuously edge-to-edge with zero muddy box artifact behind overlaid typography.
+
 ## 4.48.0 (2026-12-09)
 
 ### Added

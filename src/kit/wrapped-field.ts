@@ -274,12 +274,11 @@ vec3 evalWrappedField(vec2 uv) {
 void main() {
   vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
 
-  // Quiet clear-zone mask so overlaid real HTML headlines keep razor contrast on both dark & light paper
-  float clearMask = 1.0;
+  // Optional subtle elliptical calm (NEVER a muddy rectangular hole over the shader!)
+  float calm = 1.0;
   if (uClear.w > 0.001) {
-    vec2 d = abs(uv - uClear.xy) / max(vec2(0.01), uClear.zw);
-    float boxDist = length(max(d - vec2(0.76), vec2(0.0)));
-    clearMask = mix(0.06, 1.0, smoothstep(0.0, 0.85, boxDist));
+    vec2 ed = (uv - uClear.xy) / max(vec2(0.08), uClear.zw * 2.1);
+    calm = mix(0.74, 1.0, smoothstep(0.0, 1.35, length(ed)));
   }
 
   vec3 ground = uPal[0];
@@ -296,15 +295,14 @@ void main() {
 
     vec3 f = evalWrappedField(cellUvNorm);
     float val = f.x;
-    float contour = f.y;
-    float accent = f.z;
+    float contour = f.y * calm;
+    float accent = f.z * calm;
 
-    // Color mapped from wrapped 5-stop palette, lifted vibrantly along seismic ridges & beats
     float colorT = clamp(val * 0.82 + contour * 0.32 + accent * 0.2, 0.06, 1.0);
     vec3 glyphCol = mix(samplePalette(colorT), uPal[4], accent * 0.32);
-    vec3 subCol = mix(ground, samplePalette(clamp(val * 0.55, 0.0, 1.0)), (isLight > 0.5 ? 0.08 : 0.16) * clearMask);
+    vec3 subCol = mix(ground, samplePalette(clamp(val * 0.55, 0.0, 1.0)), isLight > 0.5 ? 0.08 : 0.16);
 
-    float density = clamp((uStyle == 0 ? (val * 0.54 + contour * 0.72) : (val * 0.78 + contour * 0.44)) * (0.14 + 0.86 * clearMask), 0.04, 0.99);
+    float density = clamp((uStyle == 0 ? (val * 0.54 + contour * 0.72) : (val * 0.78 + contour * 0.44)) * calm, 0.06, 0.99);
     float gIdx = density * (uGlyphCount - 1.0);
     float gAlpha = sampleGlyph(gIdx, cellUv);
 
@@ -313,15 +311,15 @@ void main() {
     float gB = sampleGlyph(gIdx, cellUv - vec2(chroma, 0.0));
     vec3 gMask = vec3(gR, gAlpha, gB);
 
-    vec3 col = mix(subCol, glyphCol, gMask * (0.28 + 0.72 * clearMask));
+    vec3 col = mix(subCol, glyphCol, gMask * (0.72 + 0.28 * calm));
     outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     return;
   }
 
   vec3 f = evalWrappedField(uv);
   float val = f.x;
-  float contour = f.y;
-  float accent = f.z;
+  float contour = f.y * calm;
+  float accent = f.z * calm;
   float tCol = clamp(val * 0.88 + contour * 0.22 + accent * 0.12, 0.0, 1.0);
 
   if (uFinish == 1) {
@@ -329,8 +327,7 @@ void main() {
     float pitch = max(1.5, uCellPx * 0.22);
     vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
     float b = bayer8(ivec2(floor(px / pitch)));
-    vec3 qCol = samplePaletteQuantized(tCol, b);
-    vec3 col = mix(ground, qCol, clearMask);
+    vec3 col = samplePaletteQuantized(tCol * mix(0.86, 1.0, calm), b);
     outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     return;
   }
@@ -341,13 +338,12 @@ void main() {
     vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
     float c45 = 0.70710678;
     vec2 rot = mat2(c45, -c45, c45, c45) * px;
-    vec2 cell = floor(rot / pitch);
     vec2 local = fract(rot / pitch) - 0.5;
     float r = length(local);
-    float rad = sqrt(clamp(tCol * clearMask * clearMask, 0.0, 0.98)) * 0.56;
-    float dotMask = smoothstep(rad + 0.06, rad - 0.06, r) * smoothstep(0.05, 0.25, clearMask);
+    float rad = sqrt(clamp(tCol * mix(0.75, 1.0, calm), 0.02, 0.98)) * 0.56;
+    float dotMask = smoothstep(rad + 0.06, rad - 0.06, r);
     vec3 inkCol = samplePalette(clamp(tCol * 0.92 + 0.16, 0.18, 1.0));
-    vec3 bgCol = mix(ground, samplePalette(tCol * 0.45), 0.16 * clearMask);
+    vec3 bgCol = mix(ground, samplePalette(tCol * 0.45), 0.14);
     vec3 col = mix(bgCol, inkCol, dotMask);
     outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     return;
@@ -356,7 +352,7 @@ void main() {
   // 3: HYBRID — Sculpted liquid ribbons + razor-sharp ASCII & Bayer grain etched onto the contour ridges!
   vec3 smoothCol = samplePalette(clamp(val * 0.84 + 0.04, 0.0, 1.0));
   vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
-  float grain = (ign(px + uTime * 29.0) - 0.5) * 0.045;
+  float grain = (ign(px + uTime * 29.0) - 0.5) * 0.042;
   smoothCol += grain;
 
   vec2 cellDim = vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
@@ -368,10 +364,9 @@ void main() {
 
   float gIdx = clamp((cf.y * 0.78 + cf.z * 0.35 + cf.x * 0.25), 0.1, 0.98) * (uGlyphCount - 1.0);
   float gAlpha = sampleGlyph(gIdx, cellUv);
-  float ridgeMask = smoothstep(0.18, 0.72, cf.y + cf.z * 0.45);
+  float ridgeMask = smoothstep(0.18, 0.72, cf.y + cf.z * 0.45) * calm;
   vec3 ridgeInk = mix(uPal[3], uPal[4], clamp(cf.z + 0.35, 0.0, 1.0));
   vec3 col = mix(smoothCol, ridgeInk, gAlpha * ridgeMask * 0.88);
-  col = mix(ground, col, clearMask);
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
