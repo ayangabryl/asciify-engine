@@ -27,6 +27,8 @@ export interface Simulation {
 export interface SimSpec {
   id: string; name: string; description: string;
   cellSize: number; speed?: number; charset: string; opacity?: number;
+  /** Default mark when neither `mark` nor `charset` is specified. Default `'glyph'`. */
+  mark?: 'glyph' | 'dot';
   /** Grid cells per CSS pixel along the long side, before the cap. Default 1/3. */
   detail?: number;
   create(seed: number): Simulation;
@@ -83,7 +85,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   const effectOf = cursorEffects();
   const look = (): GlyphFieldOptions => {
       const s = context.settings();
-      const mark = markOf(s, 'glyph'), effect = effectOf(s);
+      const mark = markOf(s, spec.mark ?? 'glyph'), effect = effectOf(s);
       return {
         color: 'ink', shade: 0, background: 'transparent', levels: 'none', blend: 'on', maxPixelRatio: 2, hover: 'none',
         ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? spec.charset, ...glyphCells(s) }),

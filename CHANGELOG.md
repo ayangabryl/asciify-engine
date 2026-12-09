@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.0.1 (2026-12-10)
+
+### Fixed
+
+- **Fully flexible `topographic`, `ribbon`, and `zine` background presets (`asciify-engine/backgrounds`, `asciify-engine/kit`)**: rebuilt all three as native transparent `simPreset()` GPU simulations so they seamlessly inherit light/dark page themes, any custom `palette` / hex `ink`, all 23 character sets (`charset`), `mark` (`glyph`, `dot`, `bayer`, Studio render styles), `texture` (`ramp` / `letters`), custom `cursor` / `defineHover()` physics, headline `clear` zones, CPU 2D fallback, and universal optional `audio` / `bpm` reactivity instead of rendering rigid opaque shader backgrounds.
+
 ## 5.0.0 (2026-12-10)
 
 ### Added
