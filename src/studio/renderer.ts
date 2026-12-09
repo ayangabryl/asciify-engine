@@ -17,6 +17,7 @@ import {
   type StudioSettings,
 } from "./model";
 import { ditherPixels, noise, rgb } from "./dither";
+import { createStudioGpuDither, isGpuDitherAlgorithm, type StudioGpuDither } from "./dither-gpu";
 import { createStudioFinish } from "./finish";
 import { WaterSurface, hoverTone, marksGround } from "../surface/water-surface";
 import { buildHoverGuide, scopeWeight, type HoverGuide } from "../surface/hover-guide";
@@ -254,6 +255,7 @@ export function createStudioRendererCore(
   let inkCoverage: number[] | null = null, inkLookup: Uint8Array | null = null, inkKey = "";
   let finish: ReturnType<typeof createStudioFinish> | undefined;
   let marks: DotMarks | null | undefined;
+  let gpuDither: StudioGpuDither | null | undefined;
   let state = normalizeStudioSettings(settings),
     revision = 0,
     prepared = "",
@@ -445,52 +447,67 @@ export function createStudioRendererCore(
       let dots: DotMarks | null = null;
       if (isDither) {
         const stableDither = stableComposition;
-        if (!stableDither || ditherCacheKey !== key) {
-          if (motionPixels.length !== pixels.length) motionPixels = new Uint8ClampedArray(pixels.length);
-          const data = motionPixels;
-          data.set(pixels);
-          if (live || motion !== "none") {
-            for (let y = 0; y < rows; y++)
-              for (let x = 0; x < cols; x++) {
-                const u = x / cols,
-                  v = y / rows;
-                let sx = x,
-                  sy = y,
-                  energy = 0,
-                  shift = 0,
-                  alpha = 1;
-                if (live) {
-                  flow.sample(u, v, field);
-                  const weight = guide ? guideCells[y * cols + x] : 1;
-                  sx -= field[0] * weight * cols;
-                  sy -= field[1] * weight * rows;
-                  if (effect === "reveal") alpha = 1 - .72 * Math.min(1, field[2] * weight);
-                  else if (effect === "repel") alpha = 1 + Math.max(-1, field[2]) * weight;
-                  else energy = field[2] / 3 * weight;
-                }
-                const toneIndex = (y * cols + x) * 4;
-                sampleAmbient(motion, u, v, phase, ambient, (pixels[toneIndex]*.299+pixels[toneIndex+1]*.587+pixels[toneIndex+2]*.114)/255, cues ?? undefined, (y * cols + x) * PHOTO_CUE_STRIDE);
-                scaleMotion(ambient, motionAmount);
-                if (ambient[0] || ambient[1]) { motionSource(ambient, sx, sy, cols, rows, moved); sx = moved[0]; sy = moved[1]; }
-                shift = ambient[2];
-                alpha *= ambient[3];
-                // Sub-cell advection must interpolate; rounding creates visible stepping.
-                const i = (y * cols + x) * 4;
-                samplePixel(pixels,cols,rows,sx,sy,sampled);
-                for (let c = 0; c < 3; c++) {
-                  const tone = sampled[c] / 255;
-                  let value = hoverTone(effect, tone, energy) + shift;
-                  data[i + c] = value * 255;
-                }
-                data[i + 3] = sampled[3] * alpha;
-              }
+        let drewGpuDither = false;
+        if (media.video && !live && motion === "none" && isGpuDitherAlgorithm(state.dither.algorithm)) {
+          if (gpuDither === undefined) gpuDither = createStudioGpuDither();
+          if (gpuDither) {
+            sample.ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), cols, rows), 0, 0);
+            if (gpuDither.render(sample.canvas, cols, rows, state.dither, time)) {
+              art.ctx.imageSmoothingEnabled = false;
+              art.ctx.drawImage(gpuDither.canvas, 0, 0, w, h);
+              ditherCacheKey = "";
+              drewGpuDither = true;
+            }
           }
-          ditherPixels(data, cols, rows, state.dither, time);
-          sample.ctx.putImageData(new ImageData(data, cols, rows), 0, 0);
-          ditherCacheKey = stableDither ? key : "";
         }
-        art.ctx.imageSmoothingEnabled = false;
-        art.ctx.drawImage(sample.canvas, 0, 0, w, h);
+        if (!drewGpuDither) {
+          if (!stableDither || ditherCacheKey !== key) {
+            if (motionPixels.length !== pixels.length) motionPixels = new Uint8ClampedArray(pixels.length);
+            const data = motionPixels;
+            data.set(pixels);
+            if (live || motion !== "none") {
+              for (let y = 0; y < rows; y++)
+                for (let x = 0; x < cols; x++) {
+                  const u = x / cols,
+                    v = y / rows;
+                  let sx = x,
+                    sy = y,
+                    energy = 0,
+                    shift = 0,
+                    alpha = 1;
+                  if (live) {
+                    flow.sample(u, v, field);
+                    const weight = guide ? guideCells[y * cols + x] : 1;
+                    sx -= field[0] * weight * cols;
+                    sy -= field[1] * weight * rows;
+                    if (effect === "reveal") alpha = 1 - .72 * Math.min(1, field[2] * weight);
+                    else if (effect === "repel") alpha = 1 + Math.max(-1, field[2]) * weight;
+                    else energy = field[2] / 3 * weight;
+                  }
+                  const toneIndex = (y * cols + x) * 4;
+                  sampleAmbient(motion, u, v, phase, ambient, (pixels[toneIndex]*.299+pixels[toneIndex+1]*.587+pixels[toneIndex+2]*.114)/255, cues ?? undefined, (y * cols + x) * PHOTO_CUE_STRIDE);
+                  scaleMotion(ambient, motionAmount);
+                  if (ambient[0] || ambient[1]) { motionSource(ambient, sx, sy, cols, rows, moved); sx = moved[0]; sy = moved[1]; }
+                  shift = ambient[2];
+                  alpha *= ambient[3];
+                  // Sub-cell advection must interpolate; rounding creates visible stepping.
+                  const i = (y * cols + x) * 4;
+                  samplePixel(pixels,cols,rows,sx,sy,sampled);
+                  for (let c = 0; c < 3; c++) {
+                    const tone = sampled[c] / 255;
+                    let value = hoverTone(effect, tone, energy) + shift;
+                    data[i + c] = value * 255;
+                  }
+                  data[i + 3] = sampled[3] * alpha;
+                }
+            }
+            ditherPixels(data, cols, rows, state.dither, time);
+            sample.ctx.putImageData(new ImageData(data, cols, rows), 0, 0);
+            ditherCacheKey = stableDither ? key : "";
+          }
+          art.ctx.imageSmoothingEnabled = false;
+          art.ctx.drawImage(sample.canvas, 0, 0, w, h);
+        }
       } else {
         // Round marks (Pointillism's pigments, Stipple, LED emitters, Dots) are filled on the GPU when the host can (a
         // worker): tens of thousands of fills a frame, each a CSS colour string, are more than Canvas 2D draws in a display frame.
@@ -954,6 +971,8 @@ export function createStudioRendererCore(
       finish?.destroy();
       marks?.destroy();
       marks = undefined;
+      gpuDither?.destroy();
+      gpuDither = undefined;
       warper.clear();
       denoiser.configure(0);
       for (const s of [

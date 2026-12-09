@@ -2,6 +2,8 @@
 export * from './studio/model';
 export * from './studio/presets';
 export { createStudioRenderer, studioSourceSize, studioLevels, studioToneGamma, inkIndexLookup } from './studio/renderer';
+export { createStudioGpuDither, isGpuDitherAlgorithm } from './studio/dither-gpu';
+export type { StudioGpuDither } from './studio/dither-gpu';
 export type { StudioSource } from './studio/renderer';
 export * from './studio/media';
 export * from './studio/export';

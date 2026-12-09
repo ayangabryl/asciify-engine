@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.45.0"
+  tested-engine: "4.46.0"
   updated: "2026-12-09"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.45.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **4.46.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -54,6 +54,7 @@ Most web requests are a feeling ("make the loading state feel alive", "a calm ba
 
 | The user wants | Use |
 | --- | --- |
+| An optical curved dither/glyph wave transition between views, themes, tabs or screens (horizontal, vertical or radial, with chromatic dispersion) | `waveTransition` from `asciify-engine/kit` (4.46) |
 | A zero-WebGL SVG or CSS dither texture fill for buttons, badges, cards or static backgrounds (`bayer4`, `bayer8`, `blue-noise`, `halftone`, `lines`, `dots`) | `ditherPatternSvg`, `ditherPatternDataUri`, `ditherPatternCss` from `asciify-engine/kit` (4.45) |
 | A UI component in characters: button loading, status, toasts, tabs, pills, odometer, chart, AI thinking and streaming, transitions, sign-in, pricing, 404; event-site pieces (scrambling headers and headlines, morphing hatched heroes, dithered glows, a dotted globe, two-tone photos, assembling wordmarks, a spray cursor); an ASCII ocean of swimming creatures; interactive backgrounds visitors stir, grow and ripple | `asciify-engine/kit` ([applying-asciify.md](references/applying-asciify.md), [components.md](references/components.md), [kit.md](references/kit.md)) |
 | Any of the above in a React or Next.js app | `useAsciify(kitFunction, options)` or `<Asciify mount={…}>` from `asciify-engine/react` ([kit.md](references/kit.md#react-438)), 4.38 |
@@ -239,9 +240,9 @@ Legacy `CHARSETS`, `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESE
 
 ## Version notes
 
-What each release added, from 4.2 to 4.45, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
+What each release added, from 4.2 to 4.46, and what to check in an older install: [upgrading.md](references/upgrading.md). Check that the installed version exports an API before using it.
 
-4.45 adds perceptual OKLab palette matching (`dither.colorSpace: 'oklab'`) and Hilbert-curve Riemersma dithering (`algorithm: 'riemersma'`, 19 algorithms total) to `/studio`, plus zero-WebGL SVG/CSS dither fills (`ditherPatternSvg`, `ditherPatternDataUri`, `ditherPatternCss`) in `/kit`. 4.44 adds linear-light γ 2.2 dithering (`dither.linear`), serpentine error diffusion (`dither.serpentine`), editorial palettes (`paper`, `cyanotype`, `vermilion`), GPU `blue-noise` mark, and 64-level `bayer8` in WebGL2. 4.43 adds `/terminal` (DEC Mode 2026 animations + `.cast` → animated SVG/GIF) and `/live` (per-cell live-coding API).
+4.46 adds `waveTransition` (`WAVE_PALETTES`) to `/kit` for curved, chromatic dither/glyph wave transitions across real HTML views (horizontal, vertical, radial) and a WebGL2 60fps video dither fast-path (`createStudioGpuDither`) with OKLab + linear γ 2.2 in GLSL inside `/studio`. 4.45 adds perceptual OKLab palette matching (`dither.colorSpace: 'oklab'`) and Hilbert-curve Riemersma dithering (`algorithm: 'riemersma'`, 19 algorithms total) to `/studio`, plus zero-WebGL SVG/CSS dither fills (`ditherPatternSvg`, `ditherPatternDataUri`, `ditherPatternCss`) in `/kit`. 4.44 adds linear-light γ 2.2 dithering (`dither.linear`), serpentine error diffusion (`dither.serpentine`), editorial palettes (`paper`, `cyanotype`, `vermilion`), GPU `blue-noise` mark, and 64-level `bayer8` in WebGL2. 4.43 adds `/terminal` (DEC Mode 2026 animations + `.cast` → animated SVG/GIF) and `/live` (per-cell live-coding API).
 
 4.40 adds 21 Studio styles (topography, flow, truchet, schematic, sketch, neon, keycap, isometric, thermal, cyanotype, duotone, pop art, comic, pixel sort, anaglyph, glitch and more; [print-styles.md](references/print-styles.md#line-colour-and-screen-styles-440)) and four finishing passes on the GPU field: `post.vignette`, `glitch`, `dust` and a `tint` ([glyph-field.md](references/glyph-field.md)). 4.41 makes them read on a light ground and counts text widths by Unicode 17. 4.42 gives each of them a look in [looks.md](references/looks.md) and draws `sketch` as a pencil does.
 

@@ -899,3 +899,23 @@ const style = ditherPatternCss({
 ```
 
 `ditherPatternSvg(options)` returns the raw `<svg>` markup; `ditherPatternDataUri(options)` returns a `data:image/svg+xml;charset=utf-8,...` URI safe to drop into any CSS `background-image` or Tailwind arbitrary value. All three run identically on the server (SSR/edge) and in the browser.
+
+## waveTransition (4.46)
+
+An optical, fluidly curved dither or glyph wave that sweeps across any view, card, tab panel, or full screen to swap real HTML states with chromatic dispersion and bloom along its leading crest:
+
+```ts
+import { waveTransition } from 'asciify-engine/kit';
+
+const wave = waveTransition(panel, {
+  direction: 'horizontal', // 'horizontal' | 'vertical' | 'radial'
+  palette: 'brass',        // 'prism' | 'brass' | 'cobalt' | 'ember' | 'ink' | string[]
+  mark: 'bayer',           // 'bayer' | 'blue-noise' | 'glyph' | 'dot'
+  duration: 760,
+  chromatic: 0.65,
+});
+
+await wave.swap(() => setView('studio'), { direction: 'radial', origin: button });
+```
+
+Ahead of and behind the crest, your HTML stays crisp and interactive. Swaps queue cleanly; under `prefers-reduced-motion: reduce` or without WebGL2, `render()` runs immediately with zero flash.

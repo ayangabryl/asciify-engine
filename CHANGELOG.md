@@ -2,6 +2,13 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.46.0 (2026-12-09)
+
+### Added
+
+- **Optical wave transition (`waveTransition`, `WAVE_PALETTES` in `asciify-engine/kit`)**: curved, fluidly rippled refractive wave transition across real HTML views with horizontal, vertical, and radial geometries, chromatic dispersion + bloom crest (`prism`, `brass`, `cobalt`, `ember`, `ink`, or custom stops), selectable `bayer` / `blue-noise` / `glyph` / `dot` render marks, spring-smooth settle, and automatic instant fallback under `prefers-reduced-motion` or missing WebGL2.
+- **WebGL2 GPU video dither accelerator (`createStudioGpuDither`, `isGpuDitherAlgorithm` in `asciify-engine/studio`)**: accelerates ordered, 64×64 Void-and-Cluster blue noise, halftone, line, and radial video dithering onto WebGL2 at 60 fps with full linear-light γ 2.2 and perceptual OKLab palette matching directly in GLSL while preserving exact deterministic CPU output for stills and error diffusion.
+
 ## 4.45.0 (2026-12-09)
 
 ### Added
