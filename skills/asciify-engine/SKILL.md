@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.46.0"
+  tested-engine: "4.47.0"
   updated: "2026-12-09"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.46.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **4.47.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -54,7 +54,7 @@ Most web requests are a feeling ("make the loading state feel alive", "a calm ba
 
 | The user wants | Use |
 | --- | --- |
-| An optical curved dither/glyph wave transition between views, themes, tabs or screens (horizontal, vertical or radial, with chromatic dispersion) | `waveTransition` from `asciify-engine/kit` (4.46) |
+| A HiDPI WebGL2 liquid-glass optical wave transition between views, themes, tabs or screens (Snell refraction, progressive optical blur, RGB Cauchy dispersion, optional fine Bayer8/blue-noise/micro-glyph crest sheen; horizontal, vertical or radial) | `waveTransition` from `asciify-engine/kit` (4.47) |
 | A zero-WebGL SVG or CSS dither texture fill for buttons, badges, cards or static backgrounds (`bayer4`, `bayer8`, `blue-noise`, `halftone`, `lines`, `dots`) | `ditherPatternSvg`, `ditherPatternDataUri`, `ditherPatternCss` from `asciify-engine/kit` (4.45) |
 | A UI component in characters: button loading, status, toasts, tabs, pills, odometer, chart, AI thinking and streaming, transitions, sign-in, pricing, 404; event-site pieces (scrambling headers and headlines, morphing hatched heroes, dithered glows, a dotted globe, two-tone photos, assembling wordmarks, a spray cursor); an ASCII ocean of swimming creatures; interactive backgrounds visitors stir, grow and ripple | `asciify-engine/kit` ([applying-asciify.md](references/applying-asciify.md), [components.md](references/components.md), [kit.md](references/kit.md)) |
 | Any of the above in a React or Next.js app | `useAsciify(kitFunction, options)` or `<Asciify mount={…}>` from `asciify-engine/react` ([kit.md](references/kit.md#react-438)), 4.38 |

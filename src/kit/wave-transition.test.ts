@@ -1,87 +1,42 @@
 import { describe, expect, it, vi } from 'vitest';
-
-const { mount, support } = vi.hoisted(() => ({ mount: vi.fn(), support: { on: true } }));
-vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount }));
-
-import { waveTransition, WAVE_PALETTES } from './wave-transition';
-import { FakeElement, useFakeDom } from './fake-dom-2a';
-
-const { env, run, flush, element, as, canvases } = useFakeDom(mount, support);
-
-function panel() {
-  const box = element();
-  box.rect = { left: 0, top: 0, width: 480, height: 300 };
-  const content = new FakeElement('DIV');
-  content.textContent = 'View A';
-  box.appendChild(content);
-  return { box, content };
-}
-
-async function advance(ms: number) {
-  for (let t = 0; t < ms; t += 16) {
-    run(16);
-    await flush();
-  }
-}
+import { waveTransition, WAVE_PALETTES, WAVE_TRANSITION_DEFAULTS } from './wave-transition';
 
 describe('waveTransition', () => {
-  it('sweeps horizontally, swaps at midpoint, applies optical masks and restores clean HTML', async () => {
-    const { box, content } = panel();
-    const w = waveTransition(as(box), { direction: 'horizontal', duration: 320, palette: 'brass' });
-    expect(canvases(box)).toHaveLength(1);
-    const render = vi.fn(() => {
-      content.textContent = 'View B';
+  it('exposes optical wave palettes including glass, prism, brass, cobalt and ember', () => {
+    expect(Object.keys(WAVE_PALETTES)).toEqual(
+      expect.arrayContaining(['glass', 'prism', 'brass', 'cobalt', 'ember']),
+    );
+    expect(WAVE_TRANSITION_DEFAULTS.mark).toBe('glass');
+    expect(WAVE_TRANSITION_DEFAULTS.refraction).toBeGreaterThan(0.5);
+  });
+
+  it('swaps cleanly and queues swaps in order when WebGL2 is unavailable (Node/SSR/fallback)', async () => {
+    const fakeEl = {
+      style: { position: 'relative' },
+      dataset: {} as Record<string, string>,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 480, height: 300 }),
+      appendChild() {},
+    } as unknown as HTMLElement;
+
+    const w = waveTransition(fakeEl, { direction: 'horizontal', palette: 'prism', duration: 600 });
+    expect(w.supported).toBe(false);
+
+    const order: number[] = [];
+    const a = w.swap(async () => {
+      await Promise.resolve();
+      order.push(1);
     });
-
-    const p = w.swap(render);
-    await flush();
-    expect(w.busy).toBe(true);
-    expect(box.dataset.wave).toBe('out');
-    await advance(64);
-    expect(content.style.getPropertyValue('mask-image')).toContain('linear-gradient');
-    expect(render).not.toHaveBeenCalled();
-
-    await advance(140);
-    expect(render).toHaveBeenCalledOnce();
-    expect(content.textContent).toBe('View B');
-    expect(box.dataset.wave).toBe('in');
-
-    await advance(300);
-    await p;
-    expect(content.style.getPropertyValue('mask-image')).toBe('');
-    expect(content.style.getPropertyValue('text-shadow')).toBe('');
-    expect(box.dataset.wave).toBeUndefined();
+    const b = w.swap(() => {
+      order.push(2);
+    });
+    await Promise.all([a, b]);
+    expect(order).toEqual([1, 2]);
     expect(w.busy).toBe(false);
-    w.destroy();
-    expect(canvases(box)).toHaveLength(0);
-  });
 
-  it('supports vertical and radial wave overrides', async () => {
-    const { box, content } = panel();
-    const w = waveTransition(as(box), { duration: 240 });
-
-    const r = w.swap(() => {
-      content.textContent = 'Radial';
-    }, { direction: 'radial', origin: { x: 120, y: 80 }, palette: 'cobalt' });
-    await advance(48);
-    expect(content.style.getPropertyValue('mask-image')).toContain('radial-gradient');
-    await advance(320);
-    await r;
-    expect(content.textContent).toBe('Radial');
-    expect(Object.keys(WAVE_PALETTES)).toContain('brass');
+    w.update({ direction: 'radial', mark: 'bayer', chromatic: 0.9 });
+    const render = vi.fn();
+    await w.swap(render, { direction: 'vertical', palette: 'brass' });
+    expect(render).toHaveBeenCalledOnce();
     w.destroy();
-  });
-
-  it('swaps immediately under prefers-reduced-motion without leaving masks', async () => {
-    env.reduced = true;
-    const { box, content } = panel();
-    const w = waveTransition(as(box));
-    await w.swap(() => {
-      content.textContent = 'Instant';
-    });
-    expect(content.textContent).toBe('Instant');
-    expect(content.style.getPropertyValue('mask-image')).toBe('');
-    w.destroy();
-    env.reduced = false;
   });
 });

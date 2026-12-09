@@ -900,22 +900,25 @@ const style = ditherPatternCss({
 
 `ditherPatternSvg(options)` returns the raw `<svg>` markup; `ditherPatternDataUri(options)` returns a `data:image/svg+xml;charset=utf-8,...` URI safe to drop into any CSS `background-image` or Tailwind arbitrary value. All three run identically on the server (SSR/edge) and in the browser.
 
-## waveTransition (4.46)
+## waveTransition (4.47)
 
-An optical, fluidly curved dither or glyph wave that sweeps across any view, card, tab panel, or full screen to swap real HTML states with chromatic dispersion and bloom along its leading crest:
+A continuous 60 fps HiDPI WebGL2 liquid-glass optical wave transition for screens, cards, tabs, and theme switches. Captures both outgoing and incoming real DOM views (including typography, `object-fit` photography, gradients, and embedded canvases), then bends, blurs, and chromatically disperses the outgoing surface seamlessly into the incoming view with Snell refraction and dual-rim Fresnel caustics — zero empty frames, zero dependencies:
 
 ```ts
 import { waveTransition } from 'asciify-engine/kit';
 
 const wave = waveTransition(panel, {
   direction: 'horizontal', // 'horizontal' | 'vertical' | 'radial'
-  palette: 'brass',        // 'prism' | 'brass' | 'cobalt' | 'ember' | 'ink' | string[]
-  mark: 'bayer',           // 'bayer' | 'blue-noise' | 'glyph' | 'dot'
-  duration: 760,
-  chromatic: 0.65,
+  palette: 'prism',        // 'glass' | 'prism' | 'brass' | 'cobalt' | 'ember' | 'ink' | string[]
+  mark: 'glass',           // 'glass' (default) | 'bayer' | 'blue-noise' | 'glyph' | 'dot'
+  duration: 920,
+  refraction: 0.8,
+  blur: 0.7,
+  chromatic: 0.72,
+  bloom: 0.55,
 });
 
 await wave.swap(() => setView('studio'), { direction: 'radial', origin: button });
 ```
 
-Ahead of and behind the crest, your HTML stays crisp and interactive. Swaps queue cleanly; under `prefers-reduced-motion: reduce` or without WebGL2, `render()` runs immediately with zero flash.
+Add `data-wave-ignore` to any pinned overlay inside the container to exclude it from capture. Ahead of and behind the wave, your HTML remains real, selectable, and screen-reader accessible. Swaps queue cleanly; under `prefers-reduced-motion: reduce` or without WebGL2, `render()` runs immediately with zero flash.

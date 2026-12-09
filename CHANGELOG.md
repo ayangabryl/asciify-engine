@@ -2,6 +2,16 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.47.0 (2026-12-09)
+
+### Looks changed
+
+- **HiDPI WebGL2 liquid-glass optical refraction in `waveTransition` (`asciify-engine/kit`)**: replaced the 2D mask wipe with a continuous dual-texture WebGL2 fragment shader that composites both the outgoing and incoming DOM views at up to 2× DPR (including backgrounds, gradients, borders, `<img>` with `object-fit`/filters/`mix-blend-mode`, live `<canvas>`, and exact wrapped typography) and sweeps a curved analytical liquid-glass wavefront straight across them with zero blank frames. Features Snell's-law surface-normal UV refraction bending on both views, 7-tap progressive directional optical blur, physical RGB Cauchy chromatic dispersion, dual-rim Fresnel specular caustics (calibrated for both dark obsidian and bright paper grounds), and quintic smootherstep motion.
+
+### Added
+
+- **`mark: 'glass'` (new default) and `palette: 'glass'` on `waveTransition` (`asciify-engine/kit`)**: pure crystal liquid optics with 1-bit anti-banding micro-dither, alongside optional razor-fine 2px photonic crest finishes (`'bayer'`, `'blue-noise'`, `'glyph'`, `'dot'`), plus `refraction` and `blur` tuning knobs and `data-wave-ignore` support for pinned overlays.
+
 ## 4.46.0 (2026-12-09)
 
 ### Added
