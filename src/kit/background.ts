@@ -15,6 +15,8 @@ export type BackgroundMark = 'glyph' | 'dot';
 export type BackgroundTexture = 'ramp' | 'letters';
 /** A named ramp from the engine's character sets, `'dots'`, or your own characters from empty to dense. */
 export type BackgroundCharset = keyof typeof CHARACTER_SETS | 'dots' | (string & {});
+/** Optional Web Audio or synthetic BPM driver shared across all 18 background presets (off by default). */
+export type BackgroundAudio = false | null | HTMLMediaElement | MediaStream | AnalyserNode | { bpm: number; reactivity?: number };
 
 export interface BackgroundOptions extends KitOptions {
   /** The background to draw, imported by name: `import { background, aurora } from 'asciify-engine/kit'`. */
@@ -80,6 +82,8 @@ export interface BackgroundOptions extends KitOptions {
    * passes. `false` leaves the element plain there, as before 4.34. A `poster` stands in instead when you give one. Default true.
    */
   cpuFallback?: boolean;
+  /** Optional audio or BPM pulse reactivity (`false` by default — zero unsolicited audio UI or sampling). */
+  audio?: BackgroundAudio;
 }
 
 /** Content rects to keep clear, in viewport CSS px, or a function that returns them. */
@@ -105,6 +109,8 @@ export interface BackgroundSettings {
   look: GlyphFieldOptions | undefined;
   /** Whether to draw on the CPU where there is no hardware WebGL2. */
   cpuFallback: boolean;
+  /** Optional audio / BPM reactivity driver (false when disabled). */
+  audio: BackgroundAudio;
 }
 
 /** What `background()` hands a preset when it mounts. Settings and ink are read live, so `update()` needs no remount. */
@@ -200,6 +206,7 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       text: o.text?.trim() || 'ASCIIFY',
       look: o.look,
       cpuFallback: o.cpuFallback !== false,
+      audio: o.audio ?? false,
     };
   };
   const ink = (dark: boolean) => {
@@ -258,6 +265,67 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
 
   run = mount(false);
 
+  // Optional universal BPM / Web Audio beat driver for field-driven presets (zero overhead when audio is false).
+  let beatTimer: ReturnType<typeof setInterval> | null = null;
+  let audioRaf = 0;
+  let audioCtx: AudioContext | null = null;
+  const stopAudioDriver = () => {
+    if (beatTimer !== null) { clearInterval(beatTimer); beatTimer = null; }
+    if (audioRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(audioRaf); audioRaf = 0; }
+    if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = null; }
+  };
+  const syncAudioDriver = () => {
+    stopAudioDriver();
+    const src = state.current.audio;
+    if (destroyed || paused || still() || !src || !run?.field) return;
+    if (typeof src === 'object' && 'bpm' in src && src.bpm > 0) {
+      const intervalMs = Math.max(180, Math.round(60_000 / Math.min(240, src.bpm)));
+      const strength = num(src.reactivity, 0.55, 0.1, 1);
+      beatTimer = setInterval(() => {
+        if (!destroyed && !paused && run?.field) run.field.pulse({ strength });
+      }, intervalMs);
+      return;
+    }
+    if (typeof src === 'object' && typeof requestAnimationFrame === 'function') {
+      let analyser: AnalyserNode | null = null;
+      if ('getByteFrequencyData' in src && typeof src.getByteFrequencyData === 'function') {
+        analyser = src;
+      } else if (typeof AudioContext !== 'undefined') {
+        try {
+          audioCtx = new AudioContext();
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 128;
+          if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
+            const node = audioCtx.createMediaElementSource(src);
+            node.connect(analyser);
+            analyser.connect(audioCtx.destination);
+          } else if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
+            audioCtx.createMediaStreamSource(src).connect(analyser);
+          }
+        } catch { analyser = null; }
+      }
+      if (!analyser) return;
+      const bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      let prevBass = 0, lastHit = 0;
+      const watch = (now: number) => {
+        if (destroyed || paused || !analyser || !run?.field) return;
+        audioRaf = requestAnimationFrame(watch);
+        analyser.getByteFrequencyData(bins);
+        let sum = 0;
+        const n = Math.max(1, Math.min(8, bins.length));
+        for (let i = 0; i < n; i++) sum += bins[i];
+        const bass = sum / (n * 255);
+        if (bass > 0.52 && bass - prevBass > 0.08 && now - lastHit > 160) {
+          lastHit = now;
+          run.field.pulse({ strength: Math.min(1, bass) });
+        }
+        prevBass = bass * 0.7 + prevBass * 0.3;
+      };
+      audioRaf = requestAnimationFrame(watch);
+    }
+  };
+  syncAudioDriver();
+
   const handle: BackgroundHandle = {
     get supported() { return !!run && !destroyed; },
     get field() { return destroyed ? null : run?.field ?? null; },
@@ -268,17 +336,19 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       if ('poster' in rest) picture = rest.poster;
       state.current = framed(mergeOptions(state.current, rest));
       if (rest.poster && state.current.poster) setPosterSource(state, rest.poster);
-      if (preset && preset !== state.current.preset) { setPreset(preset); return; }
+      if (preset && preset !== state.current.preset) { setPreset(preset); syncAudioDriver(); return; }
       if (!run) return;
       run.canvas.style.opacity = opacity();
       run.refresh();
+      if ('audio' in rest) syncAudioDriver();
     },
-    play() { if (destroyed || !paused) return; paused = false; run?.play(); },
-    pause() { if (destroyed) return; paused = true; run?.pause(); },
-    setPreset,
+    play() { if (destroyed || !paused) return; paused = false; run?.play(); syncAudioDriver(); },
+    pause() { if (destroyed) return; paused = true; run?.pause(); stopAudioDriver(); },
+    setPreset(next) { setPreset(next); syncAudioDriver(); },
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      stopAudioDriver();
       for (const entry of leaving) { clearTimeout(entry.timer); entry.run.destroy(); swapped = true; }
       leaving.clear();
       run?.destroy();

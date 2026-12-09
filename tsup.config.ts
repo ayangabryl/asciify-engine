@@ -16,6 +16,14 @@ const sharedField = (file: (format: string) => string) => ({
   },
 });
 
+const sharedKit = () => ({
+  name: 'v5-shared-kit',
+  setup(build: { initialOptions: { outExtension?: Record<string, string> }; onResolve(options: { filter: RegExp }, callback: () => { path: string; external: boolean }): void }) {
+    const ext = build.initialOptions.outExtension?.['.js'] === '.cjs' ? 'cjs' : 'js';
+    build.onResolve({ filter: /^\.\/kit$/ }, () => ({ path: `./kit.${ext}`, external: true }));
+  },
+});
+
 // `import source from './x?worker-source'` inlines x, bundled and minified, as a script string: the Studio starts its
 // render worker from a Blob URL, so hosts need no worker file, bundler plugin or extra request.
 const workerSource = {
@@ -99,7 +107,7 @@ export default defineConfig([
     entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
@@ -110,6 +118,7 @@ export default defineConfig([
         build({ ...shared, config: false, entry: { 'field-worker': 'src/field/field-worker-source.ts' }, format: ['esm'], sourcemap: false }),
         build({ ...shared, config: false, entry: ['src/kit.ts'], format: ['cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedField(ext => `./field.${ext}`)] }),
         build({ ...kitEsm, config: false }),
+        build({ ...shared, config: false, entry: ['src/backgrounds.ts', 'src/components.ts'], format: ['esm', 'cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedKit()] }),
         // React bindings: React is the one import allowed, and only here; marked for the client in frameworks that split.
         build({ ...shared, config: false, entry: { react: 'src/react.ts' }, format: ['esm', 'cjs'], external: ['react'] }),
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.

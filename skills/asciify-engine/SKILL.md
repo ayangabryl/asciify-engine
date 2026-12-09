@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "4.48.1"
-  updated: "2026-12-09"
+  tested-engine: "5.0.0"
+  updated: "2026-12-10"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **4.48.1**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **5.0.0**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -19,7 +19,7 @@ Use the published `asciify-engine` npm package. Tested against **4.48.1**. Check
 npm install asciify-engine@latest
 ```
 
-Entries: the `asciify-engine` command for files (a chat reply, a terminal, an SVG or GIF for a README, including `.cast` asciinema recordings); `/kit` for interface components and backgrounds, one call each; `asciify-engine` and `/core` for media and text conversion on a page; `/headless` for pixels to text with no DOM (servers, edge, terminals); `/decode` for image files to pixels with no dependencies; `/diagram` for boxes, tables, trees and aligning AI-drawn diagrams; `/terminal` for flicker-free accessible terminal animations and asciicast → animated SVG/GIF; `/live` for per-cell live-coding character programs; `/model` for 3D models to ASCII; `/hover` for the website hovers and living-image motion; `/studio` for art styles, looks and export; `/field` for raw GPU character fields; `/react` for React and Next.js bindings. Each optional entry loads only when imported. The engine has no dependencies; GIF decoding loads its decoder when a GIF API is called.
+Entries: `asciify-engine` (root quickstart + unified `CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`); `/backgrounds` for all 18 curated generative canvases (atmospheric, editorial `topographic`/`ribbon`/`zine`, and simulations with optional `audio`/`bpm`); `/components` for drop-in UI primitives, `silkVeil` content-aware image reveals, `waveTransition`, and zero-WebGL SVG dither; `/studio` for art styles, 19 OKLab dither engines, looks, and export; `/react` and `/terminal` for framework and CLI bindings; plus full backward-compatible entries (`/kit`, `/core`, `/field`, `/hover`, `/headless`, `/model`, `/decode`, `/diagram`, `/live`). Each optional entry loads only when imported. The engine has zero runtime dependencies.
 
 ## Asciify an attachment
 
@@ -54,8 +54,9 @@ Most web requests are a feeling ("make the loading state feel alive", "a calm ba
 
 | The user wants | Use |
 | --- | --- |
-| A Spotify Wrapped-style audio/beat-reactive topographic, liquid-ribbon, or zine shader rendered in HiDPI ASCII glyphs, 64-level Bayer 8×8 dither, 45° halftone, or hybrid contours | `wrappedField` from `asciify-engine/kit` (4.48) |
-| A zero-shift HiDPI WebGL2 ASCII/dither optical wave transition between views, themes, tabs or screens (Retina ASCII glyph atlas, 64-level Bayer 8×8, Blue Noise, Halftone, or Liquid Glass; horizontal, vertical or radial) | `waveTransition` from `asciify-engine/kit` (4.48) |
+| A content-aware 3D-warped micro-dot, ASCII, Braille, or Bayer dither Silk Veil for AI image generation (`generating -> refining -> done`), inpainting/upscaling, progressive image reveals, or interactive photo hover | `silkVeil` from `asciify-engine/components` (5.0) |
+| Any of the 18 curated generative backgrounds including `topographic`, `ribbon`, `zine`, `halo`, `swell`, `caustics`, `fluid`, or simulations with optional `audio` / `bpm` reactivity | `background` + preset from `asciify-engine/backgrounds` (5.0) |
+| A zero-shift HiDPI WebGL2 ASCII/dither optical wave transition between views, themes, tabs or screens (Retina ASCII glyph atlas, 64-level Bayer 8×8, Blue Noise, Halftone, or Liquid Glass; horizontal, vertical or radial) | `waveTransition` from `asciify-engine/components` (5.0) |
 | A zero-WebGL SVG or CSS dither texture fill for buttons, badges, cards or static backgrounds (`bayer4`, `bayer8`, `blue-noise`, `halftone`, `lines`, `dots`) | `ditherPatternSvg`, `ditherPatternDataUri`, `ditherPatternCss` from `asciify-engine/kit` (4.45) |
 | A UI component in characters: button loading, status, toasts, tabs, pills, odometer, chart, AI thinking and streaming, transitions, sign-in, pricing, 404; event-site pieces (scrambling headers and headlines, morphing hatched heroes, dithered glows, a dotted globe, two-tone photos, assembling wordmarks, a spray cursor); an ASCII ocean of swimming creatures; interactive backgrounds visitors stir, grow and ripple | `asciify-engine/kit` ([applying-asciify.md](references/applying-asciify.md), [components.md](references/components.md), [kit.md](references/kit.md)) |
 | Any of the above in a React or Next.js app | `useAsciify(kitFunction, options)` or `<Asciify mount={…}>` from `asciify-engine/react` ([kit.md](references/kit.md#react-438)), 4.38 |

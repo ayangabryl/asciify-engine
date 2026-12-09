@@ -2,6 +2,14 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.0.0 (2026-12-10)
+
+### Added
+
+- **Content-aware Silk Veil (`silkVeil`, `analyzeContentPixels` in `asciify-engine/components` and `asciify-engine/kit`)**: real-time Sobel edge + gradient + perceptual luminance + perimeter color analyzer draping a curvilinear 3D-warped lattice over any photograph with automatic ambient halo bleed and feathered edges. Adapts cleanly across `'dots'` (micro-dot caustic veil), `'ascii'` (any named or custom character set), `'braille'`, `'blocks'`, and `'dither'` (64-level Bayer 8×8 wave crests), with full lifecycle states (`generating` → `refining` → `done`), pointer wake/ripple physics, click shockwaves, and optional Web Audio / BPM reactivity.
+- **Engine v5 module reorganization (`asciify-engine/backgrounds`, `asciify-engine/components`, and unified taxonomy on `asciify-engine`)**: cleanly separates all 18 curated backgrounds (`asciify-engine/backgrounds`) from all UI primitives & transitions (`asciify-engine/components`), and exports canonical grouped registries (`CHARSETS`/`CHARSET_GROUPS`, `STYLES`/`STYLE_GROUPS`, `HOVERS`/`HOVER_GROUPS`, `PALETTES`/`PALETTE_GROUPS`, `BACKGROUND_GROUPS`) from the root entry with 100% backward-compatible shims for `/kit`, `/core`, `/field`, `/hover`, `/studio`, `/headless`, `/model`, `/decode`, `/diagram`, `/react`, `/terminal`, and `/live`.
+- **Editorial backgrounds unified in `background()` (`topographic`, `ribbon`, `zine`) + universal optional `audio` / `bpm` reactivity across all 18 presets**: `topographic`, `ribbon`, and `zine` are now first-class `BackgroundPreset` exports registered in `BACKGROUND_IDS` and `mountBackground()` with `audio: false` by default and optional `audio: HTMLMediaElement | MediaStream | AnalyserNode | { bpm, reactivity }` supported uniformly across every background preset.
+
 ## 4.48.1 (2026-12-09)
 
 ### Looks changed

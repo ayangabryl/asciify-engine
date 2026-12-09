@@ -1,0 +1,81 @@
+/**
+ * Engine v5 — All 18 curated generative backgrounds (atmospheric, editorial, simulation),
+ * universal optional audio / BPM reactivity, JSON/element mounting, and custom preset/hover authoring.
+ */
+export {
+  background,
+  backgroundCharset,
+  mountBackground,
+  parseBackgroundConfig,
+  loadBackground,
+  defineAsciifyBackground,
+  defineBackground,
+  defineHover,
+  BACKGROUND_IDS,
+  // Atmospheric (8)
+  halo,
+  swell,
+  drift,
+  caustics,
+  contour,
+  mesh,
+  constellation,
+  cascade,
+  // Editorial (5)
+  topographic,
+  ribbon,
+  zine,
+  interference,
+  wordField,
+  // Simulation (5)
+  fluid,
+  ripple,
+  estuary,
+  capillary,
+  shockwave,
+  // Shared global look & budget controls
+  setFieldBudget,
+  getFieldBudget,
+  setGlobalLook,
+  getGlobalLook,
+  subscribeGlobalLook,
+  wrappedField,
+  WRAPPED_PALETTES,
+  WRAPPED_STYLES,
+  WRAPPED_FINISHES,
+  WRAPPED_FIELD_DEFAULTS,
+} from './kit';
+
+export type {
+  BackgroundOptions,
+  BackgroundHandle,
+  BackgroundPreset,
+  BackgroundContext,
+  BackgroundRun,
+  BackgroundSettings,
+  BackgroundCursor,
+  BackgroundCharset,
+  BackgroundMark,
+  BackgroundTexture,
+  BackgroundClearRects,
+  BackgroundAudio,
+  BackgroundConfig,
+  ParsedBackgroundConfig,
+  ConfiguredBackground,
+  MountBackgroundOptions,
+  BackgroundSource,
+  AsciifyBackgroundElement,
+  BackgroundSpec,
+  SceneBackgroundSpec,
+  SimulationBackgroundSpec,
+  BackgroundSimulation,
+  GlobalLook,
+  WrappedFieldOptions,
+  WrappedFieldHandle,
+  WrappedStyle,
+  WrappedFinish,
+  WrappedPalette,
+} from './kit';
+
+export { BACKGROUND_GROUPS } from './taxonomy';
+export type { BackgroundGroupName, CuratedBackgroundId } from './taxonomy';

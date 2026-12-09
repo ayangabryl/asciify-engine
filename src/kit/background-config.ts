@@ -122,6 +122,9 @@ const LOADERS: Record<string, () => Promise<BackgroundPreset>> = {
   estuary: () => import('./backgrounds/estuary').then(m => m.estuary),
   capillary: () => import('./backgrounds/capillary').then(m => m.capillary),
   shockwave: () => import('./backgrounds/shockwave').then(m => m.shockwave),
+  topographic: () => import('./backgrounds/topographic').then(m => m.topographic),
+  ribbon: () => import('./backgrounds/ribbon').then(m => m.ribbon),
+  zine: () => import('./backgrounds/zine').then(m => m.zine),
 };
 // `wordField` calls itself `field` (its id on the site).
 const ALIASES: Record<string, string> = { field: 'wordField', 'word-field': 'wordField' };

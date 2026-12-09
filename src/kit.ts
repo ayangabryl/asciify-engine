@@ -17,6 +17,8 @@ export { tabs } from './kit/tabs';
 export type { TabsOptions, TabsHandle } from './kit/tabs';
 export { imageGenerate } from './kit/image-generate';
 export type { ImageGenerateOptions, ImageGenerateHandle, ImageUpdate, ImageStream, GenerateState } from './kit/image-generate';
+export { silkVeil, analyzeContentPixels } from './kit/silk-veil';
+export type { SilkVeilOptions, SilkVeilHandle, SilkVeilMode, SilkVeilState, SilkVeilHover, SilkVeilClick, SilkVeilAudio, ContentField } from './kit/silk-veil';
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';
@@ -93,7 +95,7 @@ export { pullRefresh } from './kit/pull-refresh';
 export type { PullRefreshOptions, PullRefreshHandle, PullState } from './kit/pull-refresh';
 // backgrounds
 export { background, backgroundCharset } from './kit/background';
-export type { BackgroundOptions, BackgroundHandle, BackgroundPreset, BackgroundContext, BackgroundRun, BackgroundSettings, BackgroundCursor, BackgroundCharset, BackgroundMark, BackgroundTexture, BackgroundClearRects } from './kit/background';
+export type { BackgroundOptions, BackgroundHandle, BackgroundPreset, BackgroundContext, BackgroundRun, BackgroundSettings, BackgroundCursor, BackgroundCharset, BackgroundMark, BackgroundTexture, BackgroundClearRects, BackgroundAudio } from './kit/background';
 // Backgrounds as data: a JSON config, presets loaded by id, an element, and your own presets.
 export { mountBackground, parseBackgroundConfig, loadBackground, BACKGROUND_IDS } from './kit/background-config';
 export type { BackgroundConfig, ParsedBackgroundConfig, ConfiguredBackground, MountBackgroundOptions, BackgroundSource } from './kit/background-config';
@@ -119,6 +121,10 @@ export { constellation } from './kit/backgrounds/constellation';
 export { capillary } from './kit/backgrounds/capillary';
 export { estuary } from './kit/backgrounds/estuary';
 export { shockwave } from './kit/backgrounds/shockwave';
+// Editorial graphic compositions: 64-level Bayer topographic contours, liquid folded ribbons, and 45° halftone zines.
+export { topographic } from './kit/backgrounds/topographic';
+export { ribbon } from './kit/backgrounds/ribbon';
+export { zine } from './kit/backgrounds/zine';
 // Retired (@deprecated): still exported so existing code runs, hidden from the site and docs.
 export { aurora } from './kit/backgrounds/aurora';
 export { halftone } from './kit/backgrounds/halftone';
