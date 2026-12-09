@@ -59,15 +59,7 @@ precision highp sampler2D;
 uniform sampler2D uSource, uFluid;
 uniform vec2 uResolution, uCell;
 uniform float uCount, uBlend;
-// Exact 64-level 8x8 ordered Bayer threshold (bit-interleave recurrence, zero texture overhead) and Jimenez Interleaved Gradient Noise (pattern-free blue-noise spectrum).
-float bayer8(ivec2 p){
-  int x=p.x&7,y=p.y&7;
-  int q0=(((x&1)^(y&1))<<1)|(y&1);
-  int q1=((((x>>1)&1)^((y>>1)&1))<<1)|((y>>1)&1);
-  int q2=((((x>>2)&1)^((y>>2)&1))<<1)|((y>>2)&1);
-  return (float((q0<<4)|(q1<<2)|q2)+.5)/64.;
-}
-float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+const float BAYER[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
 uniform vec3 uRamp[6];
 uniform float uRampCount;
 // The gradient map: the tone run through the ramp's stops, evenly spaced, faintest first.

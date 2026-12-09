@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.44.1 (2026-12-09)
+
+### Fixed
+
+- Restored `BAYER[16]` declaration in `fieldCellShaderBase` (`asciify-engine/field`) for ordered glyph blending while keeping 64-level `bayer8` and pattern-free `blue-noise` in `FIELD_COMPOSITE`.
+
 ## 4.44.0 (2026-12-09)
 
 ### Added

@@ -50,6 +50,7 @@ describe('glyph field programs', () => {
     expect(FIELD_MARKS.indexOf('inlay')).toBe(17);
     expect(FIELD_MARKS.indexOf('bayer')).toBe(19);
     expect(FIELD_MARKS.indexOf('blue-noise')).toBe(20);
+    expect(cell).toContain('const float BAYER[16]=');
     expect(FIELD_COMPOSITE).toContain('float bayer8(ivec2 p)');
     expect(FIELD_COMPOSITE).toContain('float ign(vec2 p)');
   });
