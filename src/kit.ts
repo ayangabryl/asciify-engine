@@ -62,6 +62,8 @@ export { ditherGradient, DITHER_RAMPS } from './kit/dither-gradient';
 export type { DitherGradientOptions, DitherGradientHandle, DitherLight } from './kit/dither-gradient';
 export { ditherImage } from './kit/dither-image';
 export type { DitherImageOptions, DitherImageHandle } from './kit/dither-image';
+export { ditherPatternSvg, ditherPatternDataUri, ditherPatternCss } from './kit/dither-pattern';
+export type { DitherPatternOptions, DitherPatternKind, DitherPatternStyle } from './kit/dither-pattern';
 export type { PageDissolveOptions, PageDissolveHandle } from './kit/page-dissolve';
 export type { FloodOptions, FloodHandle } from './kit/flood';
 export { swipeDeck } from './kit/swipe-deck';

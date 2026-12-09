@@ -10,7 +10,7 @@ Releases follow [semantic versioning](https://semver.org):
 - **Minor** (4.43.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
 - **Major** (5.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
 
-The public API is everything exported from the package's entry points (`asciify-engine`, `/core`, `/headless`, `/model`, `/decode`, `/field`, `/hover`, `/studio`, `/kit`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
+The public API is everything exported from the package's entry points (`asciify-engine`, `/core`, `/headless`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/field`, `/hover`, `/studio`, `/kit`, `/react`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
 
 ### Experimental APIs
 

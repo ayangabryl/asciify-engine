@@ -879,3 +879,23 @@ pills.forEach(pill => (pill.onclick = () => bg.setPreset(modes[pill.dataset.mode
 Retired presets are still exported, marked `@deprecated`, so code that imports them keeps running unchanged; they are no longer shown on the site or in these docs. Move to the closest current one: `halftone` → `drift` with `mark: 'dot'` (`cellSize: 14`), `dna` and `voidWell` → `halo`, `circuit` and `stars` → `constellation`, `aurora`, `fire`, `silk` and `veil` → `mesh`, `grid`, `weave` and `moire` → `interference`, `morph` and `noise` → `mesh`, `pulse` → `ripple`, `rain` → `cascade`, `terrain`, `dune` and `etch` → `contour`, `facet` → `caustics`, `wave` → `swell`. The retired canvas presets draw on a 2D canvas and also take `accent` and `dither`.
 
 Your own preset is an object with `id`, `name`, `description`, `cellSize`, `speed`, `cursor` and `mount(context)`; `mountCanvas(context, draw)` runs a 2D template with the same clock and pointer as the built-ins.
+
+## Zero-WebGL SVG/CSS dither patterns (4.45)
+
+For subtle tactile surfaces — badges, card backplates, dividers, buttons, or static print textures — where a WebGL canvas would be overkill, generate repeatable pixel-crisp SVG tiles with zero DOM access and zero runtime JavaScript on the page:
+
+```ts
+import { ditherPatternCss, ditherPatternDataUri, ditherPatternSvg } from 'asciify-engine/kit';
+
+const style = ditherPatternCss({
+  kind: 'blue-noise', // 'bayer4' | 'bayer8' | 'blue-noise' | 'halftone' | 'lines' | 'dots'
+  density: 0.35,      // 0..1 ink coverage
+  ink: '#171717',
+  paper: 'transparent',
+  scale: 2,           // integer CSS pixels per pattern cell
+  opacity: 0.14,
+});
+// Spread into React/inline CSS: { backgroundImage, backgroundSize, backgroundRepeat, imageRendering }
+```
+
+`ditherPatternSvg(options)` returns the raw `<svg>` markup; `ditherPatternDataUri(options)` returns a `data:image/svg+xml;charset=utf-8,...` URI safe to drop into any CSS `background-image` or Tailwind arbitrary value. All three run identically on the server (SSR/edge) and in the browser.

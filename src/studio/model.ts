@@ -49,6 +49,7 @@ export const DITHER_ALGORITHMS = [
   "diagonal-lines",
   "radial",
   "blue-noise",
+  "riemersma",
 ] as const;
 export type DitherAlgorithm = (typeof DITHER_ALGORITHMS)[number];
 export const BLEND_MODES = [
@@ -193,7 +194,7 @@ export interface StudioSettings {
     motion: "none" | "drift" | "shimmer";
     speed: number;
     direction?: number;
-    colorSpace?: "rgb" | "luminance";
+    colorSpace?: "rgb" | "luminance" | "oklab";
     /** Dither and diffuse quantization error in linear light (IEC sRGB EOTF) for physically accurate midtones. Default false for legacy compatibility. */
     linear?: boolean;
     /** Alternate error-diffusion scan direction every row (boustrophedon) to eliminate diagonal streaks. Default false for legacy compatibility. */
@@ -437,7 +438,7 @@ export function normalizeStudioSettings(input: unknown = {}): StudioSettings {
       motion: choice(h.motion, ["none", "drift", "shimmer"], "none"),
       speed: n(h.speed, 1, 0.1, 3),
       direction: n(h.direction, 45, -180, 180),
-      colorSpace: choice(h.colorSpace, ["rgb", "luminance"] as const, "rgb"),
+      colorSpace: choice(h.colorSpace, ["rgb", "luminance", "oklab"] as const, "rgb"),
       linear: h.linear === true,
       serpentine: h.serpentine === true,
     },

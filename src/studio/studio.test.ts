@@ -295,3 +295,33 @@ it('matches physical light coverage in linear-light mode and round-trips linear/
   const settings = normalizeStudioSettings({ style: 'dither', dither: { algorithm: 'atkinson', linear: true, serpentine: true, palette: 'paper' } });
   expect(parseStudioSettings(serializeStudioSettings(settings))).toEqual(settings);
 });
+
+it('supports OKLab perceptual color matching and Riemersma Hilbert-curve dithering', () => {
+  // Riemersma walks a 2D Hilbert curve, stays within palette, preserves alpha, and is deterministic.
+  const grad = new Uint8ClampedArray(24 * 24 * 4);
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 24; x++) {
+      const i = (y * 24 + x) * 4;
+      const v = Math.round(((x + y) / 46) * 255);
+      grad[i] = v; grad[i + 1] = v; grad[i + 2] = v; grad[i + 3] = x === 0 && y === 0 ? 0 : 255;
+    }
+  }
+  const a = grad.slice(), b = grad.slice();
+  const cfg = normalizeStudioSettings({ dither: { algorithm: 'riemersma', palette: 'paper', linear: true, colorSpace: 'oklab' } }).dither;
+  ditherPixels(a, 24, 24, cfg);
+  ditherPixels(b, 24, 24, cfg);
+  expect(a).toEqual(b);
+  expect(a[3]).toBe(0);
+  const allowed = new Set(STUDIO_PALETTES.paper.map(c => rgb(c).join(',')));
+  let dark = 0, light = 0;
+  for (let i = 4; i < a.length; i += 4) {
+    expect(allowed.has(`${a[i]},${a[i + 1]},${a[i + 2]}`)).toBe(true);
+    if (a[i] < 128) dark++; else light++;
+  }
+  expect(dark).toBeGreaterThan(80);
+  expect(light).toBeGreaterThan(80);
+
+  // OKLab round-trips cleanly through project serialization.
+  const s = normalizeStudioSettings({ style: 'dither', dither: { algorithm: 'riemersma', colorSpace: 'oklab', linear: true, palette: 'vermilion' } });
+  expect(parseStudioSettings(serializeStudioSettings(s))).toEqual(s);
+});

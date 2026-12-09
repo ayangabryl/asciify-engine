@@ -2,6 +2,14 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.45.0 (2026-12-09)
+
+### Added
+
+- **Perceptual OKLab palette matching (`asciify-engine/studio`)**: `dither.colorSpace: 'oklab'` maps pixels and palettes through Björn Ottosson's OKLab perceptual color space for accurate chromaticity and lightness matching in multi-color dithering (blue noise, error diffusion, Bayer, halftone, and Riemersma).
+- **Riemersma (Hilbert-curve) dithering (`asciify-engine/studio`)**: added `'riemersma'` to `DITHER_ALGORITHMS` (19 algorithms total), traversing the image along a space-filling Hilbert curve with a 16-entry exponential error-history ring buffer to eliminate directional banding and grid seams.
+- **Zero-WebGL SVG/CSS dither pattern generator (`asciify-engine/kit`)**: added `ditherPatternSvg`, `ditherPatternDataUri`, and `ditherPatternCss` for crisp, repeatable SVG/CSS dither fills (`bayer4`, `bayer8`, `blue-noise`, `halftone`, `lines`, `dots`) with zero GPU contexts, zero runtime JS on the page, and SSR safety.
+
 ## 4.44.1 (2026-12-09)
 
 ### Fixed

@@ -1,5 +1,5 @@
 import type { StudioSettings } from './model';
-const stationaryPatterns = new Set(['none','floyd-steinberg','atkinson','stucki','sierra','sierra-lite','burkes','jarvis']);
+const stationaryPatterns = new Set(['none','floyd-steinberg','atkinson','stucki','sierra','sierra-lite','burkes','jarvis','riemersma']);
 
 /** Hidden settings for another style must not keep a static preview awake. */
 export function hasPatternMotion(settings: StudioSettings) {

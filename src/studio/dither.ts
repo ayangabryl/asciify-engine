@@ -36,6 +36,30 @@ const SRGB_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) => {
 const CUBE_SRGB = [0, 51, 102, 153, 204, 255] as const;
 const CUBE_LINEAR = Float64Array.from(CUBE_SRGB, v => SRGB_TO_LINEAR[v]);
 
+/** Exact Björn Ottosson OKLab perceptual color transform from 0..255 linear RGB. */
+function linear255ToOklab(r: number, g: number, b: number): [number, number, number] {
+  const lr = Math.max(0, r / 255);
+  const lg = Math.max(0, g / 255);
+  const lb = Math.max(0, b / 255);
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  return [
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  ];
+}
+
+function srgbToLinear255(v: number): number {
+  if (v <= 0) return 0;
+  if (v >= 255) return 255;
+  const idx = v | 0;
+  const frac = v - idx;
+  if (idx >= 255) return 255;
+  return SRGB_TO_LINEAR[idx] + (SRGB_TO_LINEAR[idx + 1] - SRGB_TO_LINEAR[idx]) * frac;
+}
+
 function nearestCubeLinear(v: number): number {
   let best = 0;
   let bestDist = Math.abs(v - CUBE_LINEAR[0]);
@@ -54,6 +78,46 @@ function blueNoiseCubeLinear(v: number, step: number): number {
   const span = CUBE_LINEAR[lo + 1] - CUBE_LINEAR[lo];
   const frac = span > 0 ? (v - CUBE_LINEAR[lo]) / span : 0;
   return frac >= step ? lo + 1 : lo;
+}
+
+// Riemersma (CompuPhase) 16-entry exponential error history weights normalized to unit sum.
+const RIEMERSMA_SIZE = 16;
+const RIEMERSMA_WEIGHTS = (() => {
+  const w = new Float64Array(RIEMERSMA_SIZE);
+  const ratio = 1 / 16;
+  let sum = 0;
+  for (let i = 0; i < RIEMERSMA_SIZE; i++) {
+    const v = ratio ** (i / (RIEMERSMA_SIZE - 1));
+    w[i] = v;
+    sum += v;
+  }
+  for (let i = 0; i < RIEMERSMA_SIZE; i++) w[i] /= sum;
+  return w;
+})();
+
+/** Iterative Hilbert curve distance -> (x, y) in a power-of-two square `n x n`. */
+function hilbertD2XY(n: number, d: number, out: [number, number]) {
+  let t = d;
+  let x = 0;
+  let y = 0;
+  for (let s = 1; s < n; s <<= 1) {
+    const rx = 1 & (t >> 1);
+    const ry = 1 & (t ^ rx);
+    if (ry === 0) {
+      if (rx === 1) {
+        x = s - 1 - x;
+        y = s - 1 - y;
+      }
+      const tmp = x;
+      x = y;
+      y = tmp;
+    }
+    x += s * rx;
+    y += s * ry;
+    t >>= 2;
+  }
+  out[0] = x;
+  out[1] = y;
 }
 
 const kernels: Partial<Record<DitherAlgorithm, [number, number, number][]>> = {
@@ -131,7 +195,7 @@ export const rgb = (hex: string) => [
   parseInt(hex.slice(3, 5), 16),
   parseInt(hex.slice(5, 7), 16),
 ];
-/** In-place palette quantization with optional linear-light accuracy and serpentine error diffusion. */
+/** In-place palette quantization supporting linear-light accuracy, serpentine error diffusion, OKLab matching, and Riemersma Hilbert-curve dithering. */
 export function ditherPixels(
   data: Uint8ClampedArray,
   width: number,
@@ -143,10 +207,12 @@ export function ditherPixels(
   const linear = options.linear === true;
   const serpentine = options.serpentine === true;
   const blueNoise = algorithm === 'blue-noise';
+  const riemersma = algorithm === 'riemersma';
   const orderedSize = algorithm.startsWith("bayer") ? Number(algorithm.slice(5)) : 0;
   const ordered = orderedTables.get(orderedSize);
   const orderedMask = orderedSize - 1;
   const luminanceMapping = options.colorSpace === "luminance";
+  const oklabMapping = options.colorSpace === "oklab";
   const colors =
     options.palette === "custom"
       ? options.colors
@@ -155,8 +221,10 @@ export function ditherPixels(
   const paletteWork = linear
     ? paletteSrgb.map(c => [SRGB_TO_LINEAR[c[0]], SRGB_TO_LINEAR[c[1]], SRGB_TO_LINEAR[c[2]]])
     : paletteSrgb;
+  const paletteOklab = oklabMapping
+    ? paletteSrgb.map(c => linear255ToOklab(SRGB_TO_LINEAR[c[0]], SRGB_TO_LINEAR[c[1]], SRGB_TO_LINEAR[c[2]]))
+    : null;
   const kernel = kernels[algorithm];
-  const errors = kernel ? new Float32Array(width * 3 * 3) : null;
   const shift = options.motion === "drift" ? time * options.speed * 3 : 0;
   const direction = (options.direction ?? 45) * Math.PI / 180;
   const dx = Math.round(Math.cos(direction) * shift);
@@ -170,6 +238,144 @@ export function ditherPixels(
     options.motion === "shimmer"
       ? Math.sin(time * options.speed * 2) * 0.15
       : 0;
+
+  const pickColor = (
+    r: number,
+    g: number,
+    b: number,
+    blueThreshold: number,
+    out: [number, number, number, number, number, number],
+  ) => {
+    if (!paletteWork.length) {
+      if (linear) {
+        if (blueNoise) {
+          const step = Math.max(0, Math.min(1, .5 + (blueThreshold - .5) * amount));
+          const ir = blueNoiseCubeLinear(r, step);
+          const ig = blueNoiseCubeLinear(g, step);
+          const ib = blueNoiseCubeLinear(b, step);
+          out[0] = CUBE_SRGB[ir]; out[1] = CUBE_SRGB[ig]; out[2] = CUBE_SRGB[ib];
+          out[3] = CUBE_LINEAR[ir]; out[4] = CUBE_LINEAR[ig]; out[5] = CUBE_LINEAR[ib];
+        } else {
+          const ir = nearestCubeLinear(r);
+          const ig = nearestCubeLinear(g);
+          const ib = nearestCubeLinear(b);
+          out[0] = CUBE_SRGB[ir]; out[1] = CUBE_SRGB[ig]; out[2] = CUBE_SRGB[ib];
+          out[3] = CUBE_LINEAR[ir]; out[4] = CUBE_LINEAR[ig]; out[5] = CUBE_LINEAR[ib];
+        }
+      } else if (blueNoise) {
+        const step = Math.max(0, Math.min(1, .5 + (blueThreshold - .5) * amount));
+        out[0] = out[3] = Math.floor(r / 51 + 1 - step) * 51;
+        out[1] = out[4] = Math.floor(g / 51 + 1 - step) * 51;
+        out[2] = out[5] = Math.floor(b / 51 + 1 - step) * 51;
+      } else {
+        out[0] = out[3] = Math.round(r / 51) * 51;
+        out[1] = out[4] = Math.round(g / 51) * 51;
+        out[2] = out[5] = Math.round(b / 51) * 51;
+      }
+      return;
+    }
+
+    let best = Infinity;
+    let second = Infinity, bestIndex = 0, secondIndex = 0;
+    let labL = 0, labA = 0, labB = 0;
+    const tone = r * wr + g * wg + b * wb;
+    if (paletteOklab) {
+      [labL, labA, labB] = linear
+        ? linear255ToOklab(r, g, b)
+        : linear255ToOklab(srgbToLinear255(r), srgbToLinear255(g), srgbToLinear255(b));
+    }
+    for (let pi = 0; pi < paletteWork.length; pi++) {
+      let d: number;
+      if (paletteOklab) {
+        const pl = paletteOklab[pi];
+        d = (labL - pl[0]) ** 2 + (labA - pl[1]) ** 2 + (labB - pl[2]) ** 2;
+      } else if (luminanceMapping) {
+        d = (tone - paletteLuma[pi]) ** 2;
+      } else {
+        const c = paletteWork[pi];
+        d = (r - c[0]) ** 2 * wr + (g - c[1]) ** 2 * wg + (b - c[2]) ** 2 * wb;
+      }
+      if (d < best) {
+        if (blueNoise) { second = best; secondIndex = bestIndex; }
+        best = d;
+        bestIndex = pi;
+      } else if (blueNoise && d < second) {
+        second = d; secondIndex = pi;
+      }
+    }
+    let chosen = bestIndex;
+    if (blueNoise && amount > 0 && Number.isFinite(second)) {
+      if (paletteOklab) {
+        const p0 = paletteOklab[bestIndex], p1 = paletteOklab[secondIndex];
+        const dl = p1[0] - p0[0], da = p1[1] - p0[1], db = p1[2] - p0[2];
+        const denom = dl * dl + da * da + db * db;
+        const proj = (labL - p0[0]) * dl + (labA - p0[1]) * da + (labB - p0[2]) * db;
+        const mix = denom ? Math.max(0, Math.min(1, proj / denom * amount)) : 0;
+        if (blueThreshold < mix) chosen = secondIndex;
+      } else {
+        const base = paletteWork[bestIndex];
+        const target = paletteWork[secondIndex];
+        const dr = target[0] - base[0], dg = target[1] - base[1], db = target[2] - base[2];
+        const dl = paletteLuma[secondIndex] - paletteLuma[bestIndex];
+        const denominator = luminanceMapping ? dl * dl : dr * dr * wr + dg * dg * wg + db * db * wb;
+        const projection = luminanceMapping ? (tone - paletteLuma[bestIndex]) * dl :
+          (r - base[0]) * dr * wr + (g - base[1]) * dg * wg + (b - base[2]) * db * wb;
+        const mix = denominator ? Math.max(0, Math.min(1, projection / denominator * amount)) : 0;
+        if (blueThreshold < mix) chosen = secondIndex;
+      }
+    }
+    const srgbOut = paletteSrgb[chosen];
+    const workOut = paletteWork[chosen];
+    out[0] = srgbOut[0]; out[1] = srgbOut[1]; out[2] = srgbOut[2];
+    out[3] = workOut[0]; out[4] = workOut[1]; out[5] = workOut[2];
+  };
+
+  const picked: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
+
+  if (riemersma) {
+    let side = 1;
+    const maxDim = Math.max(width, height);
+    while (side < maxDim) side <<= 1;
+    const total = side * side;
+    const histR = new Float64Array(RIEMERSMA_SIZE);
+    const histG = new Float64Array(RIEMERSMA_SIZE);
+    const histB = new Float64Array(RIEMERSMA_SIZE);
+    let head = 0;
+    const baseOffset = (phase + (0.5 - threshold)) * 128;
+    const pt: [number, number] = [0, 0];
+    for (let d = 0; d < total; d++) {
+      hilbertD2XY(side, d, pt);
+      const x = pt[0], y = pt[1];
+      if (x >= width || y >= height) continue;
+      const i = (y * width + x) * 4;
+      if (data[i + 3] === 0) continue;
+      let er = 0, eg = 0, eb = 0;
+      for (let k = 0; k < RIEMERSMA_SIZE; k++) {
+        const idx = (head - 1 - k + RIEMERSMA_SIZE) & (RIEMERSMA_SIZE - 1);
+        const w = RIEMERSMA_WEIGHTS[k];
+        er += histR[idx] * w;
+        eg += histG[idx] * w;
+        eb += histB[idx] * w;
+      }
+      const srcR = linear ? SRGB_TO_LINEAR[data[i]] : data[i];
+      const srcG = linear ? SRGB_TO_LINEAR[data[i + 1]] : data[i + 1];
+      const srcB = linear ? SRGB_TO_LINEAR[data[i + 2]] : data[i + 2];
+      const r = srcR + baseOffset + er * amount;
+      const g = srcG + baseOffset + eg * amount;
+      const b = srcB + baseOffset + eb * amount;
+      pickColor(r, g, b, 0, picked);
+      data[i] = picked[0];
+      data[i + 1] = picked[1];
+      data[i + 2] = picked[2];
+      histR[head] = r - picked[3];
+      histG[head] = g - picked[4];
+      histB[head] = b - picked[5];
+      head = (head + 1) & (RIEMERSMA_SIZE - 1);
+    }
+    return;
+  }
+
+  const errors = kernel ? new Float32Array(width * 3 * 3) : null;
   for (let y = 0; y < height; y++) {
     const reverse = Boolean(kernel && serpentine && (y & 1) === 1);
     const dir = reverse ? -1 : 1;
@@ -202,81 +408,19 @@ export function ditherPixels(
       const r = srcR + offset + (errors?.[ex] ?? 0),
         g = srcG + offset + (errors?.[ex + 1] ?? 0),
         b = srcB + offset + (errors?.[ex + 2] ?? 0);
-      let cr = 0, cg = 0, cb = 0;
-      let qr = 0, qg = 0, qb = 0;
-      if (!paletteWork.length) {
-        if (linear) {
-          if (blueNoise) {
-            const step = Math.max(0, Math.min(1, .5 + (blueThreshold - .5) * amount));
-            const ir = blueNoiseCubeLinear(r, step);
-            const ig = blueNoiseCubeLinear(g, step);
-            const ib = blueNoiseCubeLinear(b, step);
-            cr = CUBE_SRGB[ir]; cg = CUBE_SRGB[ig]; cb = CUBE_SRGB[ib];
-            qr = CUBE_LINEAR[ir]; qg = CUBE_LINEAR[ig]; qb = CUBE_LINEAR[ib];
-          } else {
-            const ir = nearestCubeLinear(r);
-            const ig = nearestCubeLinear(g);
-            const ib = nearestCubeLinear(b);
-            cr = CUBE_SRGB[ir]; cg = CUBE_SRGB[ig]; cb = CUBE_SRGB[ib];
-            qr = CUBE_LINEAR[ir]; qg = CUBE_LINEAR[ig]; qb = CUBE_LINEAR[ib];
-          }
-        } else if (blueNoise) {
-          const step = Math.max(0, Math.min(1, .5 + (blueThreshold - .5) * amount));
-          cr = qr = Math.floor(r / 51 + 1 - step) * 51;
-          cg = qg = Math.floor(g / 51 + 1 - step) * 51;
-          cb = qb = Math.floor(b / 51 + 1 - step) * 51;
-        } else {
-          cr = qr = Math.round(r / 51) * 51;
-          cg = qg = Math.round(g / 51) * 51;
-          cb = qb = Math.round(b / 51) * 51;
-        }
-      } else {
-        let best = Infinity;
-        let second = Infinity, bestIndex = 0, secondIndex = 0;
-        const tone = r * wr + g * wg + b * wb;
-        for (let pi = 0; pi < paletteWork.length; pi++) {
-          const c = paletteWork[pi];
-          const d = luminanceMapping ? (tone - paletteLuma[pi]) ** 2 :
-            (r - c[0]) ** 2 * wr +
-            (g - c[1]) ** 2 * wg +
-            (b - c[2]) ** 2 * wb;
-          if (d < best) {
-            if (blueNoise) { second = best; secondIndex = bestIndex; }
-            best = d;
-            bestIndex = pi;
-          } else if (blueNoise && d < second) {
-            second = d; secondIndex = pi;
-          }
-        }
-        let chosen = bestIndex;
-        if (blueNoise && amount > 0 && Number.isFinite(second)) {
-          // Mix the two closest palette entries by projection, rather than
-          // adding arbitrary RGB noise. This preserves monochrome coverage.
-          const base = paletteWork[bestIndex];
-          const target = paletteWork[secondIndex];
-          const dr = target[0] - base[0], dg = target[1] - base[1], db = target[2] - base[2];
-          const dl = paletteLuma[secondIndex] - paletteLuma[bestIndex];
-          const denominator = luminanceMapping ? dl * dl : dr * dr * wr + dg * dg * wg + db * db * wb;
-          const projection = luminanceMapping ? (tone - paletteLuma[bestIndex]) * dl :
-            (r - base[0]) * dr * wr + (g - base[1]) * dg * wg + (b - base[2]) * db * wb;
-          const mix = denominator ? Math.max(0, Math.min(1, projection / denominator * amount)) : 0;
-          if (blueThreshold < mix) chosen = secondIndex;
-        }
-        [cr, cg, cb] = paletteSrgb[chosen];
-        [qr, qg, qb] = paletteWork[chosen];
-      }
-      data[i] = cr;
-      data[i + 1] = cg;
-      data[i + 2] = cb;
+      pickColor(r, g, b, blueThreshold, picked);
+      data[i] = picked[0];
+      data[i + 1] = picked[1];
+      data[i + 2] = picked[2];
       if (errors && kernel) {
         errors[ex] = errors[ex + 1] = errors[ex + 2] = 0;
         for (const [kdx, kdy, weight] of kernel) {
           const nx = x + kdx * dir;
           if (nx < 0 || nx >= width || y + kdy >= height) continue;
           const j = (((y + kdy) % 3) * width + nx) * 3;
-          errors[j] += (r - qr) * weight * amount;
-          errors[j + 1] += (g - qg) * weight * amount;
-          errors[j + 2] += (b - qb) * weight * amount;
+          errors[j] += (r - picked[3]) * weight * amount;
+          errors[j + 1] += (g - picked[4]) * weight * amount;
+          errors[j + 2] += (b - picked[5]) * weight * amount;
         }
       }
     }
