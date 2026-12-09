@@ -261,3 +261,37 @@ it('propagates Floyd–Steinberg error forward along a row', () => {
   ditherPixels(pixels,4,1,normalizeStudioSettings({dither:{algorithm:'floyd-steinberg',palette:'custom',colors:['#000000','#ffffff']}}).dither);
   expect([pixels[0],pixels[4],pixels[8],pixels[12]]).toEqual([255,0,255,0]);
 });
+
+it('matches physical light coverage in linear-light mode and round-trips linear/serpentine settings', () => {
+  const fill = (v: number) => {
+    const buf = new Uint8ClampedArray(32 * 32 * 4);
+    for (let i = 0; i < buf.length; i += 4) { buf[i] = buf[i + 1] = buf[i + 2] = v; buf[i + 3] = 255; }
+    return buf;
+  };
+  const whiteShare = (buf: Uint8ClampedArray) => {
+    let lit = 0;
+    for (let i = 0; i < buf.length; i += 4) if (buf[i] > 127) lit++;
+    return lit / (buf.length / 4);
+  };
+  // sRGB 128 is ~21.6% physical light; linear-light Floyd-Steinberg should land near ~0.22 white coverage,
+  // whereas nonlinear sRGB lands near ~0.50.
+  const linearBuf = fill(128);
+  const srgbBuf = fill(128);
+  const base = { algorithm: 'floyd-steinberg' as const, palette: 'custom', colors: ['#000000', '#ffffff'] };
+  ditherPixels(linearBuf, 32, 32, normalizeStudioSettings({ dither: { ...base, linear: true } }).dither);
+  ditherPixels(srgbBuf, 32, 32, normalizeStudioSettings({ dither: { ...base, linear: false } }).dither);
+  expect(whiteShare(linearBuf)).toBeGreaterThan(0.16);
+  expect(whiteShare(linearBuf)).toBeLessThan(0.28);
+  expect(whiteShare(srgbBuf)).toBeGreaterThan(0.42);
+  expect(whiteShare(srgbBuf)).toBeLessThan(0.58);
+
+  // Serpentine alternates odd-row scan direction compared to raster-only error diffusion.
+  const serpBuf = fill(140);
+  const rasterBuf = fill(140);
+  ditherPixels(serpBuf, 16, 8, normalizeStudioSettings({ dither: { ...base, serpentine: true } }).dither);
+  ditherPixels(rasterBuf, 16, 8, normalizeStudioSettings({ dither: { ...base, serpentine: false } }).dither);
+  expect(serpBuf).not.toEqual(rasterBuf);
+
+  const settings = normalizeStudioSettings({ style: 'dither', dither: { algorithm: 'atkinson', linear: true, serpentine: true, palette: 'paper' } });
+  expect(parseStudioSettings(serializeStudioSettings(settings))).toEqual(settings);
+});

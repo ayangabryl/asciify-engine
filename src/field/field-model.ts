@@ -18,12 +18,13 @@ export type FieldScene = typeof FIELD_SCENES[number];
  * the print marks (`stipple`, `engraving`, `crosshatch`, `woodblock`, `risograph`, `pointillism`) carry the tone in their size.
  * `inlay` sets each character into a gapped tile whose shade follows the tone, dark letters in light tiles; faint cells keep
  * only a speck of a character and empty cells a hairline grid, so shapes read as solid inlaid bodies with frayed edges.
- * `tick` lays a smooth wash in the ink under a fine screen of short upright ticks, a printed glow. `bayer` draws one gapped square a
- * cell, empty, half or full by a 4x4 ordered threshold (`dotScale` sets the square's share of the cell).
+ * `tick` lays a smooth wash in the ink under a fine screen of short upright ticks stepped by an 8x8 Bayer screen, a printed glow.
+ * `bayer` draws one gapped square a cell, empty, half or full by an 8x8 (64-level) ordered threshold (`dotScale` sets the square's share of the cell).
+ * `blue-noise` draws a pattern-free 1-bit perceptual dither per cell using Interleaved Gradient Noise with no repeating grid artifacts.
  * Every mark but `dot` leaves empty the cells the charset would leave blank.
  */
 export const FIELD_MARKS = ['glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk',
-  'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer'] as const;
+  'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise'] as const;
 export type FieldMark = typeof FIELD_MARKS[number];
 /**
  * An area the field keeps quiet, so content above it stays readable. Coordinates are fractions of the field,

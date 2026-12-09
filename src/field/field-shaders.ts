@@ -59,7 +59,15 @@ precision highp sampler2D;
 uniform sampler2D uSource, uFluid;
 uniform vec2 uResolution, uCell;
 uniform float uCount, uBlend;
-const float BAYER[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+// Exact 64-level 8x8 ordered Bayer threshold (bit-interleave recurrence, zero texture overhead) and Jimenez Interleaved Gradient Noise (pattern-free blue-noise spectrum).
+float bayer8(ivec2 p){
+  int x=p.x&7,y=p.y&7;
+  int q0=(((x&1)^(y&1))<<1)|(y&1);
+  int q1=((((x>>1)&1)^((y>>1)&1))<<1)|((y>>1)&1);
+  int q2=((((x>>2)&1)^((y>>2)&1))<<1)|((y>>2)&1);
+  return (float((q0<<4)|(q1<<2)|q2)+.5)/64.;
+}
+float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 uniform vec3 uRamp[6];
 uniform float uRampCount;
 // The gradient map: the tone run through the ramp's stops, evenly spaced, faintest first.
@@ -534,7 +542,15 @@ uniform vec4 uPost, uPost2;
 uniform vec4 uPost3, uTint;
 uniform sampler2D uGlow;
 out vec4 outColor;
-const float BAYER[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+// Exact 64-level 8x8 ordered Bayer threshold (bit-interleave recurrence, zero texture overhead) and Jimenez Interleaved Gradient Noise (pattern-free blue-noise spectrum).
+float bayer8(ivec2 p){
+  int x=p.x&7,y=p.y&7;
+  int q0=(((x&1)^(y&1))<<1)|(y&1);
+  int q1=((((x>>1)&1)^((y>>1)&1))<<1)|((y>>1)&1);
+  int q2=((((x>>2)&1)^((y>>2)&1))<<1)|((y>>2)&1);
+  return (float((q0<<4)|(q1<<2)|q2)+.5)/64.;
+}
+float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 uniform vec3 uRamp[6];
 uniform float uRampCount;
 // The gradient map: the tone run through the ramp's stops, evenly spaced, faintest first.
@@ -648,10 +664,8 @@ vec4 drawAt(vec2 frag){
       rgb=q.y<.35?mix(rgb,vec3(1.),.1+grain*.25):q.y>.65?rgb*.75:rgb;
     } else if(uMark==18){
       // Tick: a printed glow. A smooth wash carries the light; over it every cell holds one short upright tick whose strength
-      // steps through four levels by a 4x4 ordered threshold, so the mid tones read as a crisp dither of ticks that brightens
-      // toward the light and melts into the wash at its core. With a ramp the wash runs through it and the ticks sit a step up.
-      ivec2 b=ivec2(mod(cell,4.));
-      float th=(BAYER[b.y*4+b.x]+.5)/16.;
+      // steps through four levels by a 64-level 8x8 ordered Bayer threshold, so mid tones read as a silky printed screen that melts into the core.
+      float th=bayer8(ivec2(cell));
       float tw=max(1.,floor(uPitch.x*.28+.5)),tl=max(2.,floor(uPitch.y*.46+.5));
       vec2 lo=floor(c-vec2(tw,tl)*.5);
       float bar=box(p,lo,lo+vec2(tw,tl));
@@ -665,18 +679,22 @@ vec4 drawAt(vec2 frag){
       rgb=a>0.?(T*at+W*aw*(1.-at))/a:W;
       coverage=a;
     } else if(uMark==19){
-      // Bayer: one gapped square a cell, on or off by a 4x4 ordered threshold at two strengths, so a picture steps through
-      // empty, half and full squares in the brand's tones, as pixel-dithered art does.
-      ivec2 b=ivec2(mod(cell,4.));
-      float th=(BAYER[b.y*4+b.x]+.5)/16.,g=max(1.,floor(min(uPitch.x,uPitch.y)*(1.-uDotScale)+.5));
+      // Bayer: one gapped square a cell, on or off by a 64-level 8x8 ordered threshold at two strengths, so a picture steps smoothly
+      // through empty, half and full squares in the brand's tones without coarse 4x4 grid blocks.
+      float th=bayer8(ivec2(cell)),g=max(1.,floor(min(uPitch.x,uPitch.y)*(1.-uDotScale)+.5));
       float lvl=tone>.5+th*.5?1.:tone>th*.5?.5:0.;
       // An empty cell keeps a small faint square, so the ground reads as a dot grid that the picture fills.
       vec2 d=floor(c-max(1.,floor(min(uPitch.x,uPitch.y)*.3))*.5);
       coverage=lvl>0.?box(p,vec2(0.),uPitch-g)*lvl:box(p,d,d+max(1.,floor(min(uPitch.x,uPitch.y)*.3)))*.35;
+    } else if(uMark==20){
+      // Blue noise: pattern-free 1-bit perceptual dither using Interleaved Gradient Noise, free of repeating Bayer crosshatch.
+      float th=ign(cell);
+      float g=uDotScale>=.98?0.:max(1.,floor(min(uPitch.x,uPitch.y)*(1.-uDotScale)+.5));
+      coverage=tone>th?(g>0.?box(p,vec2(0.),uPitch-g):1.):0.;
     } else if(uMark==7){
-      // Dither: an ordered 4x4 Bayer screen at about five dots a cell, lit where the cell's tone passes the threshold.
-      ivec2 b=ivec2(mod(floor(frag/max(1.,floor(side/5.))),4.));
-      coverage=tone>(BAYER[b.y*4+b.x]+.5)/16.?1.:0.;
+      // Dither: a fine 64-level 8x8 Bayer screen at about five dots a cell, lit where the cell's tone passes the threshold.
+      ivec2 b=ivec2(floor(frag/max(1.,floor(side/5.))));
+      coverage=tone>bayer8(b)?1.:0.;
     } else if(uMark==8){
       // Hex: a flat-topped hexagon filling the cell.
       vec2 h=abs((local-c)/(uPitch*.49));

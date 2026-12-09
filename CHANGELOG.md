@@ -2,6 +2,18 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 4.44.0 (2026-12-09)
+
+### Added
+
+- **Linear-light & serpentine dithering (`asciify-engine/studio`)**: `dither.linear` enables IEC sRGB EOTF linear-light quantization via a precomputed 256-entry LUT across all 18 algorithms for physically accurate shadow and midtone coverage; `dither.serpentine` alternates error-diffusion row scan direction with mirrored kernels to eliminate diagonal streaks in Floyd–Steinberg, Atkinson, Stucki, Sierra, Burkes and Jarvis while preserving exact legacy output when omitted.
+- **Editorial print palettes (`STUDIO_PALETTES`)**: added `paper` (1-bit ink on warm bone), `cyanotype` (4-tone Prussian blue), and `vermilion` (3-tone risograph vermilion on cream).
+- **GPU Blue Noise mark (`asciify-engine/field`)**: added `'blue-noise'` to `FIELD_MARKS` (`mark: 'blue-noise'`) using Interleaved Gradient Noise for pattern-free 1-bit perceptual GPU dithering at 60fps across `mountGlyphField`, `ditherImage`, and `background()`.
+
+### Changed
+
+- **64-level 8×8 Bayer in WebGL2 (`asciify-engine/field`)**: upgraded the GPU `bayer`, `dither`, and `tick` (`ditherGradient`) marks from a 16-level 4×4 Bayer table to an exact bit-interleaved 64-level 8×8 Bayer screen (`bayer8`), eliminating coarse 4×4 crosshatch blocks across gradients and photography.
+
 ## 4.43.0 (2026-12-06)
 
 ### Added

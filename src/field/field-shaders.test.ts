@@ -48,6 +48,10 @@ describe('glyph field programs', () => {
     expect(FIELD_COMPOSITE).toContain('uniform vec4 uFade;');
     expect(draw).toContain("settings.glyphOrder === 'scatter' && settings.mark === 'glyph' ? 2 : 0");
     expect(FIELD_MARKS.indexOf('inlay')).toBe(17);
+    expect(FIELD_MARKS.indexOf('bayer')).toBe(19);
+    expect(FIELD_MARKS.indexOf('blue-noise')).toBe(20);
+    expect(FIELD_COMPOSITE).toContain('float bayer8(ivec2 p)');
+    expect(FIELD_COMPOSITE).toContain('float ign(vec2 p)');
   });
   it('generates every scene in its own branch of the cell pass, and keeps every scene a setting', () => {
     const cell = fieldCellShader(false);

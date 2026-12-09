@@ -121,6 +121,9 @@ export const STUDIO_PALETTES: Record<string, readonly string[]> = {
   forest: ["#101f1b", "#355747", "#87a16f", "#e4e3ba"],
   ocean: ["#071b33", "#17577f", "#3fa7a4", "#d9efde"],
   newsprint: ["#191919", "#666666", "#aaaaaa", "#eee9df"],
+  paper: ["#121110", "#f4f1ea"],
+  cyanotype: ["#0b1b34", "#214678", "#6f97c4", "#f1efe8"],
+  vermilion: ["#171311", "#d64424", "#f4efe6"],
   custom: ["#0b0b0a", "#e6e3da"],
 };
 export interface StudioMask {
@@ -191,6 +194,10 @@ export interface StudioSettings {
     speed: number;
     direction?: number;
     colorSpace?: "rgb" | "luminance";
+    /** Dither and diffuse quantization error in linear light (IEC sRGB EOTF) for physically accurate midtones. Default false for legacy compatibility. */
+    linear?: boolean;
+    /** Alternate error-diffusion scan direction every row (boustrophedon) to eliminate diagonal streaks. Default false for legacy compatibility. */
+    serpentine?: boolean;
   };
   mask: { enabled: boolean; invert: boolean; shapes: StudioMask[] };
   lights: StudioLight[];
@@ -277,6 +284,8 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
     speed: 1,
     direction: 45,
     colorSpace: "rgb",
+    linear: false,
+    serpentine: false,
   },
   mask: { enabled: false, invert: false, shapes: [] },
   lights: [],
@@ -429,6 +438,8 @@ export function normalizeStudioSettings(input: unknown = {}): StudioSettings {
       speed: n(h.speed, 1, 0.1, 3),
       direction: n(h.direction, 45, -180, 180),
       colorSpace: choice(h.colorSpace, ["rgb", "luminance"] as const, "rgb"),
+      linear: h.linear === true,
+      serpentine: h.serpentine === true,
     },
     mask: {
       enabled: m.enabled === true,
