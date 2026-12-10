@@ -161,4 +161,34 @@ describe('streamText', () => {
     s.destroy();
     expect(reply.textContent).toBe('Edge ready');
   });
+
+  it('streams phototypeset ink and shutter transitions with inlineCode spans and zero gibberish', async () => {
+    support.on = false;
+    const reply = dom.element('P');
+    const s = streamText(asElement(reply), { transition: 'ink', inlineCode: true, roll: 60, stagger: 8 });
+    expect(s.supported).toBe(true);
+    s.write('Moved to `ring::');
+    s.write('hmac` in ');
+    s.write('`verify.rs`.');
+    expect(s.text).toBe('Moved to ring::hmac in verify.rs.');
+    const codes = reply.querySelectorAll('code');
+    expect(codes).toHaveLength(2);
+    expect(codes[0].className).toBe('ascii-stream-code');
+    expect(codes[0].textContent).toBe('ring::hmac');
+    expect(codes[1].textContent).toBe('verify.rs');
+    const done = s.done();
+    dom.advance(400);
+    dom.settle();
+    await done;
+    expect(s.state).toBe('done');
+    s.reset();
+    s.update({ transition: 'shutter' });
+    s.write('Crisp shutter.');
+    const done2 = s.done();
+    dom.advance(400);
+    dom.settle();
+    await done2;
+    expect(s.text).toBe('Crisp shutter.');
+    s.destroy();
+  });
 });

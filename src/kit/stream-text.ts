@@ -4,9 +4,10 @@ import { injectStyle } from './capture';
 import { resolveCharset } from '../studio/characters';
 
 export type StreamState = 'idle' | 'streaming' | 'done' | 'stopped';
+export type StreamTextTransition = 'flicker' | 'roll' | 'decode' | 'ink' | 'shutter';
 
 export interface StreamTextOptions extends KitOptions {
-  /** A block caret after the last character: bright while writing, dim at rest. Default true. */
+  /** A precision optical caret after the last character: luminous while writing, calm at rest. Default true. */
   caret?: boolean;
   /** Ms a token's first character flickers before it resolves; each following character takes `stagger` ms more. Defaults 60 and 18. */
   settle?: number;
@@ -16,18 +17,22 @@ export interface StreamTextOptions extends KitOptions {
   /** Reasoning lines `reasoning()` keeps in view above the reply; older ones scroll up and fade. Default 2. */
   reasoningLines?: number;
   /**
-   * How characters land, set at creation.
+   * How characters land.
+   * - `ink`: flagship phototypeset optical exposure — real characters materialize seamlessly through a luminous pearl wavefront and precision laser beam caret with zero gibberish or layout shift.
+   * - `shutter`: crisp aperture scanline reveal (`clip-path`) with a specular leading edge, inspired by native GPU text renderers.
+   * - `decode`: refined Swiss optical Braille/ASCII micro-glyph frontier with zero highlight boxes and zero layout shift.
    * - `flicker`: a glyph cell flickers in a GPU overlay, then resolves into the letter.
    * - `roll`: each character rolls up through glyphs in a GPU overlay and settles on the crisp letter.
-   * - `decode`: razor-crisp Retina optical ASCII/Braille/Block/Kanji write-head cipher directly on native DOM spans with a live animated glyph caret (zero blur, zero layout shift, works with or without WebGL2).
    * Default `flicker`.
    */
-  transition?: 'flicker' | 'roll' | 'decode';
-  /** Accent color for the luminous optical write-head wavefront & kinetic caret under `transition: 'decode'`. */
+  transition?: StreamTextTransition;
+  /** Render backtick-wrapped tokens (`` `code` ``) inside styled inline `<code>` spans that flow through the same optical wavefront. Default false. */
+  inlineCode?: boolean;
+  /** Accent color for the luminous optical write-head wavefront & precision caret under native transitions (`ink`, `shutter`, `decode`). */
   headColor?: string;
   /** Custom trailing caret glyph at rest under `transition: 'decode'` (default `'▌'`). */
   caretGlyph?: string;
-  /** Ms one character rolls under `transition: 'roll'` or decodes under `transition: 'decode'`; each next character starts `stagger` ms later. Default 300. */
+  /** Ms one character exposes/decodes/rolls; each next character starts `stagger` ms later. Default 300. */
   roll?: number;
   /** Glyphs a character rolls or decodes through. Default `#%*+=-:`, or the `charset`'s characters when one is given. */
   glyphs?: string;
@@ -48,7 +53,7 @@ export interface StreamTextHandle extends KitHandle<StreamTextOptions> {
   readonly text: string;
 }
 
-const DEFAULTS = { caret: true, settle: 60, stagger: 18, reasoningLines: 2, transition: 'flicker' as 'flicker' | 'roll' | 'decode', roll: 300, glyphs: '#%*+=-:', headColor: '', caretGlyph: '▌' };
+const DEFAULTS = { caret: true, settle: 60, stagger: 18, reasoningLines: 2, transition: 'flicker' as StreamTextTransition, inlineCode: false, roll: 300, glyphs: '#%*+=-:', headColor: '', caretGlyph: '▌' };
 const rolled = new Map<string, string[]>();
 /** The glyphs a roll or decode wavefront runs through: the `charset`'s, when one is given, else `glyphs`. Split by code point, so kanji roll whole. */
 const rollGlyphs = (o: { glyphs: string; charset?: string }) => {
@@ -68,27 +73,39 @@ const CSS = `
 :where(.ascii-reasoning li[data-new]){opacity:0}
 @media (prefers-reduced-motion: reduce){:where(.ascii-reasoning, .ascii-reasoning li){transition:none}}
 `;
-const DECODE_CSS = `
-:where([data-ascii-head]){font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;transition:color 140ms ease,opacity 140ms ease,background-color 140ms ease}
-:where([data-ascii-head="2"]){color:var(--ascii-stream-head,currentColor);background:color-mix(in srgb,var(--ascii-stream-head,currentColor) 16%,transparent);border-radius:3px;opacity:1;text-shadow:0 0 12px color-mix(in srgb,var(--ascii-stream-head,currentColor) 48%,transparent)}
-:where([data-ascii-head="1"]){color:var(--ascii-stream-head,currentColor);opacity:.82}
-:where(.ascii-stream-caret){display:inline-block;margin-left:.22em;font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;color:var(--ascii-stream-head,currentColor);line-height:1;user-select:none;pointer-events:none;transition:opacity 180ms ease}
-:where(.ascii-stream-caret[data-idle]){opacity:.46;animation:ascii-stream-caret-idle 1.45s ease-in-out infinite}
-@keyframes ascii-stream-caret-idle{0%,100%{opacity:.18}50%{opacity:.66}}
-@media (prefers-reduced-motion: reduce){:where(.ascii-stream-caret[data-idle]){animation:none;opacity:.45}}
+const NATIVE_CSS = `
+:where([data-ascii-ink]){transition:color 220ms ${EASE},opacity 160ms ease,filter 170ms ${EASE},text-shadow 220ms ease}
+:where([data-ascii-ink="3"]){opacity:.44;filter:blur(1.1px);color:var(--ascii-stream-head,#ffffff);text-shadow:0 0 12px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 56%,transparent)}
+:where([data-ascii-ink="2"]){opacity:1;filter:blur(0px);color:var(--ascii-stream-head,#ffffff);text-shadow:0 0 10px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 36%,transparent)}
+:where([data-ascii-ink="1"]){opacity:.97;color:color-mix(in srgb,var(--ascii-stream-head,#ffffff) 38%,currentColor);text-shadow:none}
+:where([data-ascii-shutter]){display:inline-block;transition:clip-path 135ms ${EASE},color 200ms ${EASE},opacity 120ms ease,text-shadow 200ms ease}
+:where([data-ascii-shutter="2"]){clip-path:inset(0 65% 0 0);opacity:.54;color:var(--ascii-stream-head,#ffffff)}
+:where([data-ascii-shutter="1"]){clip-path:inset(0 0 0 0);opacity:1;color:var(--ascii-stream-head,#ffffff);text-shadow:0 0 10px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 34%,transparent)}
+:where([data-ascii-head]){transition:color 160ms ${EASE},opacity 140ms ease,text-shadow 160ms ease}
+:where([data-ascii-head="2"]){color:var(--ascii-stream-head,#ffffff);opacity:.92;text-shadow:0 0 9px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 38%,transparent)}
+:where([data-ascii-head="1"]){color:color-mix(in srgb,var(--ascii-stream-head,#ffffff) 44%,currentColor);opacity:.92}
+:where(.ascii-stream-code){font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;font-size:.85em;padding:.08em .38em;border-radius:5px;background:color-mix(in srgb,currentColor 7%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 11%,transparent);letter-spacing:-.01em;white-space:nowrap}
+:where(.ascii-stream-caret){display:inline-block;user-select:none;pointer-events:none;transition:opacity 200ms ease}
+:where(.ascii-stream-caret[data-kind="beam"]){width:1.5px;height:1.06em;margin-left:.16em;vertical-align:-.14em;border-radius:999px;background:linear-gradient(180deg,color-mix(in srgb,var(--ascii-stream-head,#ffffff) 22%,transparent) 0%,var(--ascii-stream-head,#ffffff) 20%,var(--ascii-stream-head,#ffffff) 80%,color-mix(in srgb,var(--ascii-stream-head,#ffffff) 22%,transparent) 100%);box-shadow:0 0 9px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 62%,transparent)}
+:where(.ascii-stream-caret[data-kind="glyph"]){margin-left:.2em;font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;font-size:.88em;color:var(--ascii-stream-head,#ffffff);line-height:1}
+:where(.ascii-stream-caret[data-idle]){opacity:.38;animation:ascii-stream-caret-idle 1.6s ease-in-out infinite}
+@keyframes ascii-stream-caret-idle{0%,100%{opacity:.12}50%{opacity:.52}}
+@media (prefers-reduced-motion: reduce){:where([data-ascii-ink],[data-ascii-shutter],[data-ascii-head]){transition:none;filter:none;clip-path:none}:where(.ascii-stream-caret[data-idle]){animation:none;opacity:.38}}
 `;
-const CARET_BRAILLE = ['⣿', '⣷', '⣯', '⣟', '⡿', '⢿', '⣻', '⣽'];
-const CARET_BLOCKS = ['█', '▓', '▒', '▓'];
-const CARET_ASCII = ['∗', '+', '×', '*'];
+const CARET_BRAILLE = ['⠁', '⠃', '⠇', '⡇', '⣇', '⣧', '⣷', '⣿', '⣷', '⣧', '⣇', '⡇', '⠇', '⠃'];
+const CARET_BLOCKS = ['▏', '▎', '▍', '▌', '▍', '▎'];
+const CARET_ASCII = ['·', ':', '+', '∗', '+', ':'];
 const REST_TONE = 0.7, FLICKER_MS = 48;
+const isNativeTransition = (t: StreamTextTransition | undefined) => t === 'ink' || t === 'shutter' || t === 'decode';
 
-interface Char { span: HTMLElement; target: string; from: number; at: number; seed: number }
+interface Char { span: HTMLElement; target: string; from: number; at: number; seed: number; mode: StreamTextTransition }
 
 /** The kit's poster, which the element keeps when its own children are replaced. */
 const posterOf = (element: HTMLElement) => [...element.children].filter(c => c.tagName === 'IMG' && (c as HTMLElement).dataset?.asciiPoster !== undefined);
 /**
- * Streamed text with a glyph write head: each token lands as flickering character cells that resolve into letters left
- * to right, with a block caret after the last one. The real text is in the DOM all along, for selection and screen readers.
+ * Streamed text with an optical write head: supports flagship phototypeset exposure (`ink`), aperture scanline (`shutter`),
+ * refined Swiss micro-glyph frontier (`decode`), and GPU cell overlays (`flicker`, `roll`). Real text lives in the DOM
+ * from the first frame for selection and screen readers.
  */
 export function streamText(element: HTMLElement, options: StreamTextOptions = {}): StreamTextHandle {
   const state = { current: { ...DEFAULTS, ...options } };
@@ -96,6 +113,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
   let phase: StreamState = 'idle', text = '', pending: Char[] = [], last: HTMLElement | null = null, tokens = 0;
   let finish: (() => void) | null = null, finished: Promise<void> | null = null;
   let surface: Surface | null = null;
+  let activeCode: HTMLElement | null = null;
   const metrics = () => {
     const style = getComputedStyle(element), size = parseFloat(style.fontSize) || 15, lh = parseFloat(style.lineHeight);
     const line = Number.isFinite(lh) && lh > 0 ? lh : size * 1.5;
@@ -104,11 +122,11 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     return { size, line, ch: line / 2, cw: Math.max(2, Math.round(size * 0.44)) };
   };
   const rolling = state.current.transition === 'roll';
-  const decoding = state.current.transition === 'decode';
+  const native = isNativeTransition(state.current.transition);
   let decodeRaf = 0;
   let caretEl: HTMLElement | null = null;
   const syncHeadColor = () => {
-    if (!decoding) return;
+    if (!native) return;
     if (state.current.headColor) element.style.setProperty('--ascii-stream-head', state.current.headColor);
     else element.style.removeProperty('--ascii-stream-head');
   };
@@ -119,7 +137,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     return CARET_ASCII;
   };
   const ensureCaret = () => {
-    if (!decoding || !state.current.caret || typeof document === 'undefined') return null;
+    if (!native || !state.current.caret || typeof document === 'undefined') return null;
     if (!caretEl) {
       caretEl = document.createElement('span');
       caretEl.className = 'ascii-stream-caret';
@@ -129,21 +147,28 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     return caretEl;
   };
   const syncCaret = (now: number) => {
-    if (!decoding) return;
+    if (!native) return;
     if (!state.current.caret || phase === 'idle') { caretEl?.remove(); return; }
     const el = ensureCaret();
     if (!el) return;
-    if (phase === 'streaming' || pending.length > 0) {
+    const active = phase === 'streaming' || pending.length > 0;
+    const useGlyph = active && state.current.transition === 'decode';
+    el.setAttribute('data-kind', useGlyph ? 'glyph' : 'beam');
+    if (active) {
       el.removeAttribute('data-idle');
-      const frames = caretFrames();
-      el.textContent = frames[Math.floor(now / 65) % frames.length];
+      if (useGlyph) {
+        const frames = caretFrames();
+        el.textContent = frames[Math.floor(now / 65) % frames.length];
+      } else {
+        el.textContent = '';
+      }
     } else {
       el.setAttribute('data-idle', '');
-      el.textContent = state.current.caretGlyph || '▌';
+      el.textContent = '';
     }
   };
-  if (decoding && typeof document !== 'undefined') {
-    injectStyle('ascii-kit-stream-decode', DECODE_CSS);
+  if (native && typeof document !== 'undefined') {
+    injectStyle('ascii-kit-stream-native', NATIVE_CSS);
     syncHeadColor();
   }
   const look = (): GlyphFieldOptions => {
@@ -204,6 +229,8 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
   const land = (char: Char) => {
     if (char.span.textContent !== char.target) char.span.textContent = char.target;
     char.span.removeAttribute('data-ascii-head');
+    char.span.removeAttribute('data-ascii-ink');
+    char.span.removeAttribute('data-ascii-shutter');
     char.span.style.removeProperty('color');
     char.span.style.removeProperty('opacity');
   };
@@ -215,7 +242,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     syncCaret(kitNow(state));
   };
   const kickDecode = () => {
-    if (!decoding || decodeRaf || typeof requestAnimationFrame !== 'function') return;
+    if (!native || decodeRaf || typeof requestAnimationFrame !== 'function') return;
     const step = () => {
       decodeRaf = 0;
       const now = kitNow(state);
@@ -225,22 +252,24 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
         pending = [];
       } else {
         const glyphs = rollGlyphs(state.current);
-        const tick = Math.floor(now / 42);
+        const tick = Math.floor(now / 46);
         pending = pending.filter(char => {
           if (now >= char.at) { land(char); return false; }
           const p = clamp((now - char.from) / Math.max(1, char.at - char.from));
-          if (p <= 0) {
-            char.span.setAttribute('data-ascii-head', '2');
-            char.span.textContent = glyphs[Math.floor(hash(tick, char.seed) * glyphs.length)] ?? char.target;
-          } else if (p < 0.62) {
-            char.span.setAttribute('data-ascii-head', '2');
-            char.span.textContent = glyphs[Math.floor(hash(tick + Math.floor(p * 6), char.seed) * glyphs.length)] ?? char.target;
-          } else if (p < 0.88) {
-            char.span.setAttribute('data-ascii-head', '1');
-            char.span.textContent = glyphs[Math.floor(hash(tick + 3, char.seed + 7) * glyphs.length)] ?? char.target;
+          if (char.mode === 'ink') {
+            if (p < 0.2) char.span.setAttribute('data-ascii-ink', '3');
+            else if (p < 0.68) char.span.setAttribute('data-ascii-ink', '2');
+            else char.span.setAttribute('data-ascii-ink', '1');
+          } else if (char.mode === 'shutter') {
+            char.span.setAttribute('data-ascii-shutter', p < 0.22 ? '2' : '1');
           } else {
-            char.span.setAttribute('data-ascii-head', '1');
-            char.span.textContent = char.target;
+            if (p < 0.36) {
+              char.span.setAttribute('data-ascii-head', '2');
+              char.span.textContent = glyphs[Math.floor(hash(tick + Math.floor(p * 4), char.seed) * glyphs.length)] ?? char.target;
+            } else {
+              char.span.setAttribute('data-ascii-head', '1');
+              char.span.textContent = char.target;
+            }
           }
           return true;
         });
@@ -300,7 +329,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     return pending.length > 0;
   };
 
-  if (!decoding) surface = mountSurface({
+  if (!native) surface = mountSurface({
     host: element,
     look,
     ink: () => state.current.ink ?? getComputedStyle(element).color,
@@ -350,44 +379,77 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
   const write = (token: string) => {
     if (!token) return;
     begin();
-    text += token;
-    const add = (node: Node) => {
-      if (decoding && caretEl && caretEl.parentElement === element) element.insertBefore(node, caretEl);
+    const o = state.current;
+    const addRoot = (node: Node) => {
+      if (native && caretEl && caretEl.parentElement === element) element.insertBefore(node, caretEl);
       else element.appendChild(node);
     };
-    if (!surface && !decoding) { add(document.createTextNode(token)); return; }
-    const now = kitNow(state), o = state.current, still = decoding ? !!(o.reducedMotion ?? prefersReduced()) : surface!.still();
-    const glyphs = decoding ? rollGlyphs(o) : null;
+    const appendInto = (node: Node) => {
+      if (activeCode) activeCode.appendChild(node);
+      else addRoot(node);
+    };
+    if (!surface && !native) { text += token; addRoot(document.createTextNode(token)); return; }
+    const now = kitNow(state), still = native ? !!(o.reducedMotion ?? prefersReduced()) : surface!.still();
+    const mode = o.transition;
+    const glyphs = mode === 'decode' ? rollGlyphs(o) : null;
     let j = 0;
-    for (const part of token.match(/\s+|\S/g) ?? []) {
-      if (/^\s/.test(part)) { add(document.createTextNode(part)); continue; }
+    const pushPart = (part: string) => {
+      if (/^\s/.test(part)) { appendInto(document.createTextNode(part)); return; }
       const span = document.createElement('span');
       span.textContent = part;
       if (!still) {
-        if (decoding) {
+        if (native) {
           const after = pending.length ? pending[pending.length - 1].from + o.stagger : now;
           const from = Math.max(now, after);
           const seed = tokens * 31 + j;
-          span.setAttribute('data-ascii-head', '2');
-          span.textContent = glyphs?.[Math.floor(hash(0, seed) * glyphs.length)] ?? part;
-          pending.push({ span, target: part, from, at: from + o.roll, seed });
+          if (mode === 'ink') {
+            span.setAttribute('data-ascii-ink', '3');
+          } else if (mode === 'shutter') {
+            span.setAttribute('data-ascii-shutter', '2');
+          } else {
+            span.setAttribute('data-ascii-head', '2');
+            span.textContent = glyphs?.[Math.floor(hash(0, seed) * glyphs.length)] ?? part;
+          }
+          pending.push({ span, target: part, from, at: from + o.roll, seed, mode });
         } else if (rolling) {
           // Each character starts a stagger after the one before it, counted from the last still rolling, so tokens flow on.
           const after = pending.length ? pending[pending.length - 1].from + o.stagger : now;
           const from = Math.max(now, after);
           span.style.setProperty('opacity', '0');
-          pending.push({ span, target: part, from, at: from + o.roll, seed: tokens * 31 + j });
+          pending.push({ span, target: part, from, at: from + o.roll, seed: tokens * 31 + j, mode });
         } else {
           span.style.setProperty('color', 'transparent');
-          pending.push({ span, target: part, from: now, at: now + o.settle + j * o.stagger, seed: tokens * 31 + j });
+          pending.push({ span, target: part, from: now, at: now + o.settle + j * o.stagger, seed: tokens * 31 + j, mode });
         }
       }
-      add(span);
+      appendInto(span);
       last = span;
       j++;
+    };
+    if (o.inlineCode && token.includes('`')) {
+      const pieces = token.split('`');
+      pieces.forEach((seg, idx) => {
+        if (idx > 0) {
+          if (activeCode) {
+            activeCode = null;
+          } else {
+            const code = document.createElement('code');
+            code.className = 'ascii-stream-code';
+            addRoot(code);
+            activeCode = code;
+          }
+        }
+        if (seg) {
+          text += seg;
+          for (const part of seg.match(/\s+|\S/g) ?? []) pushPart(part);
+        }
+      });
+    } else {
+      text += token;
+      for (const part of token.match(/\s+|\S/g) ?? []) pushPart(part);
     }
     tokens++;
-    if (decoding) {
+    if (native) {
       ensureCaret();
       syncCaret(now);
       kickDecode();
@@ -400,8 +462,8 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     if (finished) return finished;
     if (phase !== 'streaming') return Promise.resolve();
     finished = new Promise<void>(resolve => { finish = resolve; });
-    if ((!surface && !decoding) || !pending.length) settleAll();
-    else if (decoding) kickDecode();
+    if ((!surface && !native) || !pending.length) settleAll();
+    else if (native) kickDecode();
     else surface?.kick();
     return finished;
   };
@@ -422,7 +484,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     reasoning,
     reset() {
       if (decodeRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(decodeRaf); decodeRaf = 0; }
-      pending = []; text = ''; last = null; tokens = 0;
+      pending = []; text = ''; last = null; tokens = 0; activeCode = null;
       tail?.remove(); tail = list = null;
       caretEl?.remove();
       finish?.(); finish = null; finished = null;
@@ -437,12 +499,12 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     if (decodeRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(decodeRaf); decodeRaf = 0; }
     finish?.(); finish = null;
     tail?.remove(); tail = list = null;
-    caretEl?.remove(); caretEl = null;
+    caretEl?.remove(); caretEl = null; activeCode = null;
     element.style.removeProperty('--ascii-stream-head');
     element.removeAttribute('aria-busy');
     if (text) element.textContent = text; else element.replaceChildren(...original);
   });
-  if (decoding) {
+  if (native) {
     let alive = true;
     const origDestroy = result.destroy;
     Object.defineProperty(result, 'supported', { get: () => alive, enumerable: true, configurable: true });

@@ -78,15 +78,33 @@ describe('thinking', () => {
     t.destroy();
   });
 
-  it('mounts and cleans up the optical reasoning indicator matrix across all 4 styles', async () => {
-    const reply = dom.element(), ind = dom.element('SPAN');
-    const t = thinking(asElement(reply), { indicator: asElement(ind), style: 'braille', accent: '#d2f5ea', reducedMotion: true });
+  it('mounts and cleans up the optical reasoning field across all styles with specular shimmer and live thought whispers', async () => {
+    const reply = dom.element(), ind = dom.element('SPAN'), label = dom.element('SPAN'), thoughtEl = dom.element('P');
+    const t = thinking(asElement(reply), {
+      label: asElement(label),
+      indicator: asElement(ind),
+      thought: asElement(thoughtEl),
+      style: 'pulse',
+      accent: '#ffffff',
+      shimmer: true,
+    });
+    expect(t.supported).toBe(true);
     expect(dom.canvases(ind)).toHaveLength(1);
+    expect(label.attributes.get('data-ascii-thinking')).toBe('true');
+    t.thought('Checking zero-copy HMAC buffer path…');
+    expect(thoughtEl.textContent).toBe('Checking zero-copy HMAC buffer path…');
+    t.update({ style: 'matrix' });
+    t.update({ style: 'spectrum' });
+    t.update({ style: 'scan' });
+    t.update({ style: 'braille' });
     t.update({ style: 'lattice' });
     t.update({ style: 'wave' });
     t.update({ style: 'orbit' });
+    t.update({ reducedMotion: true });
     await t.stream('Verified.');
     expect(t.state).toBe('done');
+    expect(label.attributes.has('data-ascii-thinking')).toBe(false);
+    expect(thoughtEl.textContent).toBe('');
     t.destroy();
     expect(dom.canvases(ind)).toHaveLength(0);
   });

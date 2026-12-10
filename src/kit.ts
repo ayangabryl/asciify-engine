@@ -84,7 +84,7 @@ export type { ToastStackOptions, ToastStackHandle, Toast } from './kit/toast-sta
 export { thinking } from './kit/thinking';
 export type { ThinkingOptions, ThinkingHandle, ThinkingState, ThinkingIndicatorStyle } from './kit/thinking';
 export { streamText } from './kit/stream-text';
-export type { StreamTextOptions, StreamTextHandle, StreamState } from './kit/stream-text';
+export type { StreamTextOptions, StreamTextHandle, StreamState, StreamTextTransition } from './kit/stream-text';
 export { compare } from './kit/compare';
 export type { CompareOptions, CompareHandle } from './kit/compare';
 export { accordion } from './kit/accordion';

@@ -1,19 +1,24 @@
 import type { GlyphFieldOptions } from '../field';
 import { clamp, handle, hash, house, kitNow, mountSurface, prefersReduced, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { injectStyle } from './capture';
 import { resolveCharset } from '../studio/characters';
 
 export type ThinkingState = 'thinking' | 'streaming' | 'done';
-export type ThinkingIndicatorStyle = 'braille' | 'lattice' | 'wave' | 'orbit';
+export type ThinkingIndicatorStyle = 'pulse' | 'matrix' | 'spectrum' | 'scan' | 'braille' | 'lattice' | 'wave' | 'orbit';
 
 export interface ThinkingOptions extends KitOptions {
-  /** The status element: `Thinking…` while a wave of rolling characters runs through it, then `Thought for 2s`. */
+  /** The status element: `Thinking…` while reasoning (with optical specular shimmer when `indicator` is mounted), then `Thought for 2s`. */
   label?: HTMLElement | null;
-  /** Optional host element for Asciify's HiDPI optical reasoning matrix (`braille`, `lattice`, `wave`, or `orbit`) that pulses while thinking and crystallizes cleanly when settled. */
+  /** Optional host element for Asciify's HiDPI optical reasoning field (`pulse`, `matrix`, `spectrum`, `scan`, plus legacy aliases `braille`, `lattice`, `wave`, `orbit`) — adapts seamlessly from inline badges to full-width edge-feathered darkroom ribbons. */
   indicator?: HTMLElement | null;
-  /** Optical style for `indicator`. Default `'braille'`. */
+  /** Optional host element for live rolling chain-of-thought whispers pushed via `handle.thought(line)`. */
+  thought?: HTMLElement | null;
+  /** Optical style for `indicator`. Default `'pulse'`. */
   style?: ThinkingIndicatorStyle;
   /** Optional luminous peak accent for `indicator` wave crests (CSS color). */
   accent?: string;
+  /** Specular light sweep across `label` while thinking (used when `indicator` is mounted). Default true. */
+  shimmer?: boolean;
   /** The status texts. */
   labels?: { thinking?: string; done?: (seconds: number) => string };
   /** Start thinking at once. Default true; false waits for `think()`. */
@@ -37,16 +42,22 @@ export interface ThinkingOptions extends KitOptions {
 export interface ThinkingHandle extends KitHandle<ThinkingOptions> {
   /** Clears the answer and thinks again, as for Regenerate. */
   think(): void;
+  /** Updates the live rolling thought whisper inside `thought` while reasoning. */
+  thought(line: string): void;
   /** Writes the answer, word by word, as the label settles. Pass a string or an async iterable of chunks. Resolves when it has settled. */
   stream(text: string | AsyncIterable<string>): Promise<void>;
   readonly state: ThinkingState;
 }
 
-const DEFAULTS = { start: true, stagger: 38, roll: 520, wave: 55, glyphs: '#%*+=-:', style: 'braille' as ThinkingIndicatorStyle, accent: '' };
+const DEFAULTS = { start: true, stagger: 38, roll: 520, wave: 55, glyphs: '#%*+=-:', style: 'pulse' as ThinkingIndicatorStyle, accent: '', shimmer: true };
 const BRAILLE_RAMP = ['⠀', '⠁', '⠃', '⠇', '⡇', '⣇', '⣧', '⣷', '⣿'];
-const LATTICE_RAMP = ['·', ':', '-', '=', '+', '∗', '#'];
-const WAVE_RAMP = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-const ORBIT_RAMP = ['·', ':', '+', '∗', '@'];
+const SHIMMER_CSS = `
+:where([data-ascii-thinking="true"]){background:linear-gradient(105deg,var(--ascii-think-base,rgb(164 166 176 / 0.58)) 28%,var(--ascii-think-shine,#ffffff) 50%,var(--ascii-think-base,rgb(164 166 176 / 0.58)) 72%);background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent !important;animation:ascii-think-shimmer 2.1s linear infinite}
+@keyframes ascii-think-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+:where([data-ascii-thought]){transition:opacity 110ms cubic-bezier(.2,0,.2,1)}
+:where([data-ascii-thought="swap"]){opacity:0}
+@media (prefers-reduced-motion: reduce){:where([data-ascii-thinking="true"]){animation:none;background:none;-webkit-background-clip:border-box;background-clip:border-box;color:inherit !important}:where([data-ascii-thought]){transition:none}}
+`;
 const rolled = new Map<string, string[]>();
 /** The glyphs a roll runs through: the `charset`'s, when one is given, else `glyphs`. Split by code point, so kanji roll whole. */
 const rollGlyphs = (o: { glyphs: string; charset?: string }) => {
@@ -70,11 +81,26 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
   const original = [...element.childNodes];
   const host = state.current.label ?? null;
   const indicatorHost = state.current.indicator ?? null;
+  const thoughtHost = state.current.thought ?? null;
   const labelOriginal = host ? [...host.childNodes] : [];
+  const thoughtOriginal = thoughtHost ? [...thoughtHost.childNodes] : [];
   let phase: ThinkingState = 'done', took = 0, started = 0, settledAt = -1e9, run = 0, written = '';
   let surface: Surface | null = null;
+  let thoughtTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // HiDPI Retina 2D optical reasoning matrix (`braille | lattice | wave | orbit`) mounted inside `indicator`.
+  if ((indicatorHost || thoughtHost) && typeof document !== 'undefined') {
+    injectStyle('ascii-kit-thinking-shimmer', SHIMMER_CSS);
+  }
+
+  const syncShimmer = () => {
+    if (!host || !indicatorHost) return;
+    if (state.current.accent) host.style.setProperty('--ascii-think-shine', state.current.accent);
+    else host.style.removeProperty('--ascii-think-shine');
+    if (phase === 'thinking' && state.current.shimmer !== false && !quiet()) host.setAttribute('data-ascii-thinking', 'true');
+    else host.removeAttribute('data-ascii-thinking');
+  };
+
+  // HiDPI Retina 2D optical reasoning field (`pulse | matrix | spectrum | scan`) mounted inside `indicator`.
   let indCanvas: HTMLCanvasElement | null = null, indCtx: CanvasRenderingContext2D | null = null, indRaf = 0;
   let indSettle = state.current.start ? 0 : 1, indLast = 0;
   const paintIndicator = (now: number) => {
@@ -87,7 +113,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     indLast = now;
     const active = phase === 'thinking' && !quiet();
     const targetSettle = active ? 0 : 1;
-    indSettle += (targetSettle - indSettle) * (1 - Math.exp(-dt * (active ? 8 : 4.2)));
+    indSettle += (targetSettle - indSettle) * (1 - Math.exp(-dt * (active ? 7.5 : 4.2)));
     if (Math.abs(targetSettle - indSettle) < 0.003) indSettle = targetSettle;
 
     const ctx = indCtx;
@@ -95,107 +121,169 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     ctx.clearRect(0, 0, w, h);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const ink = state.current.ink || (typeof getComputedStyle === 'function' ? getComputedStyle(indicatorHost).color : '') || '#d4d4d8';
-    const accent = state.current.accent || '#f8f7f3';
+    const ink = state.current.ink || (typeof getComputedStyle === 'function' ? getComputedStyle(indicatorHost).color : '') || '#a1a1aa';
+    const accent = state.current.accent || '#f8f8fb';
     const t = now / 1000;
-    const style = state.current.style ?? 'braille';
+    const rawStyle = state.current.style ?? 'pulse';
+    const style = rawStyle === 'braille' ? 'pulse' : rawStyle === 'lattice' ? 'matrix' : rawStyle === 'wave' ? 'spectrum' : rawStyle === 'orbit' ? 'scan' : rawStyle;
     const liveAmt = 1 - indSettle;
+    const wide = w >= 100;
+    const feather = (u: number) => (wide ? smoothstep(0, 0.14, u) * smoothstep(1, 0.86, u) : 1);
 
-    if (style === 'braille') {
-      const cols = Math.max(4, Math.min(7, Math.round(w / 9))), rows = h >= 20 ? 2 : 1;
+    if (style === 'pulse') {
+      const pitch = wide ? 9.5 : 8.5;
+      const cols = Math.max(4, Math.min(48, Math.floor(w / pitch)));
+      const rows = h >= 34 ? 3 : h >= 20 ? 2 : 1;
       const cw = w / cols, ch = h / rows;
-      const fs = Math.max(11, Math.min(14, ch * 1.02));
+      const fs = Math.max(10.5, Math.min(13.5, ch * 0.98));
       ctx.font = `500 ${fs}px "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace`;
       const cx = (cols - 1) / 2, cy = (rows - 1) / 2;
-      const fx1 = cx + Math.cos(t * 2.2) * (cols * 0.36);
-      const fy1 = cy + Math.sin(t * 1.7) * (rows * 0.35);
-      const fx2 = cx - Math.sin(t * 1.9 + 1.1) * (cols * 0.34);
-      const fy2 = cy + Math.cos(t * 2.4) * (rows * 0.32);
+      const sweep1 = 0.5 + 0.36 * Math.sin(t * 1.45);
+      const sweep2 = 0.5 - 0.32 * Math.cos(t * 1.05 + 0.7);
       for (let r = 0; r < rows; r++) {
+        const midRow = Math.abs(r - cy) < 0.6;
         for (let c = 0; c < cols; c++) {
-          const d1 = Math.hypot(c - fx1, (r - fy1) * 1.4);
-          const d2 = Math.hypot(c - fx2, (r - fy2) * 1.4);
-          const wave = 0.5 + 0.5 * Math.sin(c * 1.05 - t * 4.4 + Math.sin(r * 1.6 + t * 2.1));
-          const focus = Math.exp(-d1 * d1 * 0.42) * 0.92 + Math.exp(-d2 * d2 * 0.48) * 0.72;
-          const liveE = clamp(wave * 0.44 + focus * 0.76, 0.14, 1);
-          const dc = Math.hypot((c - cx) / Math.max(1, cols * 0.38), (r - cy) * 1.2);
-          const calmE = Math.exp(-dc * dc * 1.6) * 0.68 + 0.22;
+          const u = (c + 0.5) / cols;
+          const edge = feather(u);
+          const d1 = (u - sweep1) / 0.19;
+          const d2 = (u - sweep2) / 0.24;
+          const ripple = 0.5 + 0.5 * Math.sin(u * 14.5 - t * 3.8 + r * 1.15);
+          const harmonic = 0.5 + 0.5 * Math.cos(u * 8.5 + t * 2.2 - r * 0.85);
+          const packet = Math.exp(-d1 * d1) * 0.92 + Math.exp(-d2 * d2) * 0.52;
+          const liveE = clamp((ripple * 0.32 + harmonic * 0.18 + packet * 0.72) * (0.35 + 0.65 * edge), 0.04, 1);
+          const dc = Math.abs(u - 0.5) / 0.32;
+          const calmE = midRow ? (Math.exp(-dc * dc) * 0.36 + 0.1) * edge : 0;
           const e = liveE * liveAmt + calmE * indSettle;
+          if (e < 0.06) continue;
           const idx = Math.min(BRAILLE_RAMP.length - 1, Math.max(1, Math.round(e * (BRAILLE_RAMP.length - 1))));
-          const hot = e > 0.58;
+          const hot = e > 0.68 && liveAmt > 0.12;
           ctx.fillStyle = hot ? accent : ink;
-          ctx.globalAlpha = clamp(0.42 + e * 0.58, 0.36, 1);
+          ctx.globalAlpha = clamp((0.14 + e * 0.86) * edge, 0, 1);
+          if (hot) {
+            ctx.shadowColor = accent;
+            ctx.shadowBlur = 7 * (e - 0.62);
+          } else if (ctx.shadowBlur) {
+            ctx.shadowBlur = 0;
+          }
           ctx.fillText(BRAILLE_RAMP[idx], (c + 0.5) * cw, (r + 0.5) * ch + 0.5);
         }
       }
-    } else if (style === 'lattice') {
-      const cols = Math.max(5, Math.min(9, Math.round(w / 8.5))), rows = h >= 20 ? 2 : 1;
-      const cw = w / cols, ch = h / rows;
-      const fs = Math.max(9, Math.min(12.5, ch * 0.86));
-      ctx.font = `500 ${fs}px "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace`;
-      const cx = (cols - 1) / 2, cy = (rows - 1) / 2;
+      ctx.shadowBlur = 0;
+    } else if (style === 'matrix') {
+      const pitchX = wide ? 8.2 : 7;
+      const pitchY = wide ? 7.6 : 6.8;
+      const cols = Math.max(5, Math.min(52, Math.floor(w / pitchX)));
+      const rows = Math.max(2, Math.min(5, Math.floor((h - 4) / pitchY)));
+      const padX = (w - (cols - 1) * pitchX) / 2;
+      const padY = (h - (rows - 1) * pitchY) / 2;
+      const cy = (rows - 1) / 2;
+      const beamX = 0.5 + 0.38 * Math.sin(t * 1.6);
+      const beamY = cy + Math.sin(t * 2.1) * Math.max(0.4, cy * 0.65);
       for (let r = 0; r < rows; r++) {
+        const midRow = Math.abs(r - cy) < 0.55;
         for (let c = 0; c < cols; c++) {
-          const w1 = Math.sin((c - cx) * 0.95 - t * 4.2 + r * 0.8);
-          const w2 = Math.cos((c - cx) * 0.65 + t * 2.8 - r * 1.1);
-          const liveE = clamp(0.5 + 0.5 * (w1 * 0.58 + w2 * 0.42), 0, 1);
-          const center = Math.abs(c - cx) < 0.75;
-          const calmE = center ? 0.82 : 0.12;
+          const u = cols > 1 ? c / (cols - 1) : 0.5;
+          const edge = feather(u);
+          const dx = (u - beamX) / 0.16;
+          const dy = (r - beamY) / Math.max(1, rows * 0.45);
+          const focus = Math.exp(-(dx * dx + dy * dy * 0.7));
+          const wave = 0.5 + 0.5 * Math.sin(u * 12 - t * 4.2 + r * 0.7);
+          const liveE = clamp((focus * 0.92 + wave * 0.34) * edge, 0.08, 1);
+          const dc = Math.abs(u - 0.5) / 0.36;
+          const calmE = midRow ? (0.18 + 0.28 * Math.exp(-dc * dc)) * edge : 0.05 * edge;
           const e = liveE * liveAmt + calmE * indSettle;
-          const idx = Math.min(LATTICE_RAMP.length - 1, Math.floor(e * LATTICE_RAMP.length));
-          const chGlyph = indSettle > 0.85 && center && r === 0 ? '∗' : LATTICE_RAMP[idx];
-          ctx.fillStyle = (e > 0.66 || (indSettle > 0.8 && center)) ? accent : ink;
-          ctx.globalAlpha = clamp(0.24 + e * 0.76, 0.22, 1);
+          if (e < 0.05) continue;
+          const rad = (0.65 + e * 1.35) * (wide ? 1 : 0.88);
+          const hot = e > 0.56 && liveAmt > 0.12;
+          ctx.fillStyle = hot ? accent : ink;
+          ctx.globalAlpha = clamp((0.2 + e * 0.8) * edge, 0, 1);
+          if (hot) {
+            ctx.shadowColor = accent;
+            ctx.shadowBlur = 6 * (e - 0.55);
+          } else if (ctx.shadowBlur) {
+            ctx.shadowBlur = 0;
+          }
+          ctx.beginPath();
+          ctx.arc(padX + c * pitchX, padY + r * pitchY, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.shadowBlur = 0;
+    } else if (style === 'spectrum') {
+      const pitch = wide ? 5.6 : 4.8;
+      const cols = Math.max(7, Math.min(68, Math.floor(w / pitch)));
+      const padX = (w - (cols - 1) * pitch) / 2;
+      const barW = wide ? 1.6 : 1.4;
+      const maxH = h * 0.74;
+      const crest = 0.5 + 0.35 * Math.sin(t * 1.55);
+      for (let c = 0; c < cols; c++) {
+        const u = cols > 1 ? c / (cols - 1) : 0.5;
+        const edge = feather(u);
+        const bell = Math.exp(-Math.pow((u - 0.5) / 0.38, 2));
+        const dCrest = (u - crest) / 0.18;
+        const h1 = 0.5 + 0.5 * Math.sin(u * 18 - t * 4.8);
+        const h2 = 0.5 + 0.5 * Math.sin(u * 29 + t * 2.9);
+        const h3 = 0.5 + 0.5 * Math.cos(u * 11 - t * 2.1);
+        const liveE = clamp((h1 * 0.44 + h2 * 0.3 + h3 * 0.26) * (0.28 + 0.72 * bell) + Math.exp(-dCrest * dCrest) * 0.42 * edge, 0.08, 1);
+        const calmE = (0.06 + 0.08 * bell) * edge;
+        const e = liveE * liveAmt + calmE * indSettle;
+        const bh = Math.max(1.5, e * maxH);
+        const hot = e > 0.66 && liveAmt > 0.15;
+        ctx.fillStyle = hot ? accent : ink;
+        ctx.globalAlpha = clamp((0.18 + e * 0.82) * edge, 0, 1);
+        if (hot) {
+          ctx.shadowColor = accent;
+          ctx.shadowBlur = 6 * (e - 0.6);
+        } else if (ctx.shadowBlur) {
+          ctx.shadowBlur = 0;
+        }
+        const x = padX + c * pitch - barW / 2;
+        const y = (h - bh) / 2;
+        ctx.fillRect(x, y, barW, bh);
+      }
+      ctx.shadowBlur = 0;
+    } else {
+      // 'scan' / 'orbit': anisotropic bidirectional phosphor beam over calibrated precision lattice
+      const pitch = wide ? 10 : 8;
+      const cols = Math.max(5, Math.min(44, Math.floor(w / pitch)));
+      const rows = h >= 32 ? 3 : h >= 20 ? 2 : 1;
+      const cw = w / cols, ch = h / rows;
+      const fs = Math.max(9.5, Math.min(12.5, ch * 0.85));
+      ctx.font = `500 ${fs}px "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace`;
+      const cy = (rows - 1) / 2;
+      const phaseAngle = t * 1.75;
+      const beamU = 0.5 + 0.39 * Math.sin(phaseAngle);
+      const dir = Math.cos(phaseAngle) >= 0 ? 1 : -1;
+      const centerCol = Math.floor(cols / 2);
+      for (let r = 0; r < rows; r++) {
+        const midRow = Math.abs(r - cy) < 0.6;
+        for (let c = 0; c < cols; c++) {
+          const u = (c + 0.5) / cols;
+          const edge = feather(u);
+          const signed = (u - beamU) * dir;
+          // Crisp leading front, graceful phosphor persistence trail behind the beam
+          const spread = signed > 0 ? 0.055 : 0.2;
+          const rowAtten = 1 - Math.abs(r - cy) * 0.28;
+          const beamE = Math.exp(-Math.pow(signed / spread, 2)) * rowAtten;
+          const liveE = clamp(0.14 + beamE * 0.9, 0.08, 1);
+          const isCenter = c === centerCol && midRow;
+          const calmE = midRow ? (isCenter ? 0.94 : 0.16 * edge) : 0;
+          const e = liveE * liveAmt + calmE * indSettle;
+          if (e < 0.08) continue;
+          const chGlyph = (e > 0.78 || (indSettle > 0.72 && isCenter)) ? '∗' : e > 0.44 ? '+' : '·';
+          const hot = e > 0.62 || (indSettle > 0.72 && isCenter);
+          ctx.fillStyle = hot ? accent : ink;
+          ctx.globalAlpha = clamp((0.18 + e * 0.82) * edge, 0, 1);
+          if (hot && liveAmt > 0.12) {
+            ctx.shadowColor = accent;
+            ctx.shadowBlur = 7;
+          } else if (ctx.shadowBlur) {
+            ctx.shadowBlur = 0;
+          }
           ctx.fillText(chGlyph, (c + 0.5) * cw, (r + 0.5) * ch + 0.5);
         }
       }
-    } else if (style === 'wave') {
-      const cols = Math.max(5, Math.min(9, Math.round(w / 7.5)));
-      const cw = w / cols;
-      const fs = Math.max(10, Math.min(15, h * 0.76));
-      ctx.font = `500 ${fs}px "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace`;
-      const cx = (cols - 1) / 2;
-      for (let c = 0; c < cols; c++) {
-        const env = 1 - Math.abs(c - cx) / Math.max(1, cols * 0.62);
-        const h1 = 0.5 + 0.5 * Math.sin(c * 0.85 - t * 5.2);
-        const h2 = 0.5 + 0.5 * Math.sin(c * 1.45 + t * 3.1);
-        const liveE = clamp((h1 * 0.6 + h2 * 0.4) * (0.45 + 0.55 * env), 0.08, 1);
-        const calmE = Math.abs(c - cx) < 0.8 ? 0.28 : 0.1;
-        const e = liveE * liveAmt + calmE * indSettle;
-        const idx = Math.min(WAVE_RAMP.length - 1, Math.floor(e * WAVE_RAMP.length));
-        ctx.fillStyle = e > 0.65 && liveAmt > 0.15 ? accent : ink;
-        ctx.globalAlpha = clamp(0.32 + e * 0.68, 0.28, 1);
-        ctx.fillText(WAVE_RAMP[idx], (c + 0.5) * cw, h * 0.54);
-      }
-    } else {
-      // 'orbit': 3D projected rotating ASCII orbital knot
-      const pts: { x: number; y: number; z: number }[] = [];
-      const count = 14;
-      const rx = w * 0.36, ry = h * 0.34;
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * Math.PI * 2 + t * (1.8 + 0.8 * liveAmt);
-        const x0 = Math.cos(a), y0 = Math.sin(a) * 0.55, z0 = Math.sin(a * 2 + t * 1.4) * 0.55 * liveAmt;
-        const tilt = 0.65 * liveAmt;
-        const y1 = y0 * Math.cos(tilt) - z0 * Math.sin(tilt);
-        const z1 = y0 * Math.sin(tilt) + z0 * Math.cos(tilt);
-        const scale = 1 / (2.2 - z1 * 0.7);
-        pts.push({ x: w * 0.5 + x0 * rx * scale * 2.1, y: h * 0.5 + y1 * ry * scale * 2.2, z: z1 });
-      }
-      pts.sort((a, b) => a.z - b.z);
-      ctx.font = `500 ${Math.max(8.5, Math.min(11.5, h * 0.52))}px "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace`;
-      for (const p of pts) {
-        const depth = clamp((p.z + 0.9) / 1.8, 0, 1);
-        const idx = Math.min(ORBIT_RAMP.length - 1, Math.floor(depth * ORBIT_RAMP.length));
-        ctx.fillStyle = depth > 0.68 ? accent : ink;
-        ctx.globalAlpha = (0.24 + depth * 0.76) * (0.42 + 0.58 * liveAmt);
-        ctx.fillText(ORBIT_RAMP[idx], p.x, p.y + 0.5);
-      }
-      if (indSettle > 0.2) {
-        ctx.font = `600 ${Math.max(11, Math.min(14, h * 0.68))}px "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace`;
-        ctx.fillStyle = accent;
-        ctx.globalAlpha = indSettle * 0.92;
-        ctx.fillText('∗', w * 0.5, h * 0.54);
-      }
+      ctx.shadowBlur = 0;
     }
     ctx.globalAlpha = 1;
     return active || Math.abs(targetSettle - indSettle) > 0.004;
@@ -305,6 +393,27 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
   }
 
   const words = document.createElement('span');
+  const setThought = (line: string) => {
+    if (!thoughtHost) return;
+    if (thoughtTimer) { clearTimeout(thoughtTimer); thoughtTimer = null; }
+    if (!line) {
+      thoughtHost.removeAttribute('data-ascii-thought');
+      thoughtHost.textContent = '';
+      return;
+    }
+    if (quiet() || !thoughtHost.textContent) {
+      thoughtHost.setAttribute('data-ascii-thought', 'live');
+      thoughtHost.textContent = line;
+      return;
+    }
+    thoughtHost.setAttribute('data-ascii-thought', 'swap');
+    thoughtTimer = setTimeout(() => {
+      thoughtTimer = null;
+      if (!thoughtHost) return;
+      thoughtHost.textContent = line;
+      thoughtHost.setAttribute('data-ascii-thought', 'live');
+    }, 95);
+  };
   const think = () => {
     run++;
     phase = 'thinking';
@@ -314,6 +423,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     element.replaceChildren(words);
     element.setAttribute('aria-busy', 'true');
     setLabel(state.current.labels?.thinking ?? thinkingLabel, false);
+    syncShimmer();
     state.current.onState?.('thinking', 0);
     surface?.kick();
     kickIndicator();
@@ -349,7 +459,10 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
       firstAt = kitNow(state);
       took = Math.max(1, Math.round((firstAt - started) / 1000));
       setLabel((state.current.labels?.done ?? doneLabel)(took), true);
+      syncShimmer();
+      setThought('');
       state.current.onState?.('streaming', took);
+      kickIndicator();
     };
     const feed = (chunk: string, last: boolean) => {
       pending += chunk;
@@ -372,6 +485,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     if (id !== run) return;
     phase = 'done';
     element.setAttribute('aria-busy', 'false');
+    syncShimmer();
     state.current.onState?.('done', took);
     surface?.kick();
     kickIndicator();
@@ -379,19 +493,29 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
 
   if (state.current.start) think();
 
-  const result = handle(() => surface, state, () => { surface?.refresh(); kickIndicator(); }, {
+  const result = handle(() => surface, state, () => { syncShimmer(); surface?.refresh(); kickIndicator(); }, {
     think,
+    thought: setThought,
     stream,
     get state() { return phase; },
   }, () => {
     run++;
+    if (thoughtTimer) { clearTimeout(thoughtTimer); thoughtTimer = null; }
     if (indRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(indRaf); indRaf = 0; }
     indCanvas?.remove(); indCanvas = null; indCtx = null;
     styles.restore();
     element.removeAttribute('aria-busy');
     if (written) element.textContent = written;
     else element.replaceChildren(...original);
-    if (host) { if (text) host.textContent = text; else host.replaceChildren(...labelOriginal); }
+    if (host) {
+      host.removeAttribute('data-ascii-thinking');
+      host.style.removeProperty('--ascii-think-shine');
+      if (text) host.textContent = text; else host.replaceChildren(...labelOriginal);
+    }
+    if (thoughtHost) {
+      thoughtHost.removeAttribute('data-ascii-thought');
+      thoughtHost.replaceChildren(...thoughtOriginal);
+    }
   });
   if (indCanvas) {
     let alive = true;

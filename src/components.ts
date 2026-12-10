@@ -92,6 +92,7 @@ export type {
   StreamTextOptions,
   StreamTextHandle,
   StreamState,
+  StreamTextTransition,
   VoiceOrbOptions,
   VoiceOrbHandle,
   VoicePalette,

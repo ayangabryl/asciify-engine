@@ -358,15 +358,15 @@ micButton.onclick = async () => { await orb.mic(); };
 Category: AI Surfaces
 
 Prompt:
-“Render [our AI streaming output] with Asciify streamText using `transition: 'decode'` so incoming tokens sweep through a razor-crisp optical ASCII, Braille, Blocks, or Kanji write-head cipher with a live animated glyph caret and zero layout shift.”
+“Render [our agent editor streaming output] with Asciify streamText using `transition: 'ink'` (or `'shutter'` / `'decode'`) and `inlineCode: true` so incoming tokens materialize natively through a luminous phototypeset optical wavefront and precision laser beam caret with zero gibberish or layout shift.”
 
 ```ts
 import { streamText } from 'asciify-engine/components';
 
 const stream = streamText(outputEl, {
-  transition: 'decode',
-  charset: 'braille', // or 'standard', 'blocks', 'kanji'
-  headColor: '#d2f5ea',
+  transition: 'ink', // 'ink' | 'shutter' | 'decode'
+  inlineCode: true,
+  headColor: '#ffffff',
   caret: true,
 });
 for await (const token of tokenStream()) stream.write(token);
@@ -377,20 +377,22 @@ await stream.done();
 Category: AI Surfaces
 
 Prompt:
-“Add an Asciify AI reasoning trace using `thinking()` with a live HiDPI optical reasoning matrix (`indicator`, style: `'braille' | 'lattice' | 'wave' | 'orbit'`) beside a collapsible monochrome agent tool log (`Read / Edit / Test`) that settles into a crisp asterisk emblem when complete.”
+“Add an Asciify agent-IDE reasoning surface using `thinking()` with a full-width edge-feathered HiDPI optical reasoning field (`indicator`, style: `'pulse' | 'matrix' | 'spectrum' | 'scan'`), native specular shimmer on the status label, and live cross-fading thought whispers (`thought`) before streaming the final answer.”
 
 ```ts
 import { thinking } from 'asciify-engine/components';
 
 const reply = thinking(answerEl, {
   label: statusLabelEl,
-  indicator: matrixHostEl,
-  style: 'braille', // 'braille' | 'lattice' | 'wave' | 'orbit'
-  accent: '#d2f5ea',
-  labels: { thinking: 'Reasoning', done: s => `Reasoned for ${s}s` },
+  indicator: opticalFieldEl,
+  thought: whisperEl,
+  style: 'pulse', // 'pulse' | 'matrix' | 'spectrum' | 'scan'
+  shimmer: true,
+  labels: { thinking: 'Reasoning', done: s => `Thought for ${s}s` },
 });
 
-await reply.stream('Switched JWT verification to Web Crypto subtle.verify with zero Node polyfills.');
+reply.thought('Checking zero-copy HMAC verification path in verify.rs…');
+await reply.stream('Switched verification to ring::hmac. Edge latency dropped to 0.38 ms.');
 ```
 
 ## Advanced: raw field

@@ -2,6 +2,18 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.16 (2026-12-10)
+
+### Added
+
+- **Agent-IDE Phototypeset Streaming (`transition: 'ink' | 'shutter'` + `inlineCode`) in `streamText()`**:
+  - `transition: 'ink'` materializes arriving tokens natively at Retina DPI through a luminous pearl optical exposure wavefront and a precision `1.5px` optical laser beam caret — zero gibberish, zero layout shift, native kerning and selection.
+  - `transition: 'shutter'` reveals tokens through a crisp horizontal aperture scanline (`clip-path`) with a specular leading edge.
+  - `inlineCode: true` streams backtick-wrapped code symbols inside theme-adaptive `<code class="ascii-stream-code">` chips directly through the active optical wavefront, while `transition: 'decode'` drops tinted highlight boxes in favor of a pure monochrome Swiss micro-glyph frontier.
+- **Full-Width HiDPI Optical Reasoning Field (`pulse | matrix | spectrum | scan`), Specular Label Shimmer & Live Thought Whispers in `thinking()`**:
+  - Upgraded `indicator` into an edge-feathered HiDPI Retina optical reasoning field spanning seamlessly across full-width agent headers or inline badges in four precision modes (`pulse` fluid Braille wave, `matrix` sub-pixel anti-aliased LED dots, `spectrum` centered vector cadence bars, and `scan` anisotropic phosphor beam lattice — keeping `braille | lattice | wave | orbit` as backward-compatible aliases).
+  - Added GPU-composited specular label shimmer (`shimmer?: boolean`) that stops instantaneously when streaming begins, plus `thought?: HTMLElement` and `handle.thought(line)` for smooth cross-fading chain-of-thought whispers before synthesis.
+
 ## 5.1.15 (2026-12-10)
 
 ### Improved
