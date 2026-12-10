@@ -18,7 +18,7 @@ export type { TabsOptions, TabsHandle } from './kit/tabs';
 export { imageGenerate } from './kit/image-generate';
 export type { ImageGenerateOptions, ImageGenerateHandle, ImageUpdate, ImageStream, GenerateState } from './kit/image-generate';
 export { silkVeil, analyzeContentPixels } from './kit/silk-veil';
-export type { SilkVeilOptions, SilkVeilHandle, SilkVeilMode, SilkVeilState, SilkVeilHover, SilkVeilClick, SilkVeilAudio, ContentField } from './kit/silk-veil';
+export type { SilkVeilOptions, SilkVeilHandle, SilkVeilMode, SilkVeilVariant, SilkVeilState, SilkVeilHover, SilkVeilClick, SilkVeilAudio, ContentField } from './kit/silk-veil';
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';
@@ -127,6 +127,8 @@ export { shockwave } from './kit/backgrounds/shockwave';
 export { topographic } from './kit/backgrounds/topographic';
 export { ribbon } from './kit/backgrounds/ribbon';
 export { zine } from './kit/backgrounds/zine';
+// Full-color WebGL2 shader backgrounds: liquid ribbons, topographic contours, orbital zines, and 35mm film grain.
+export { shaderRibbon, shaderTopo, shaderZine, shaderGrain } from './kit/backgrounds/shaders';
 // Retired (@deprecated): still exported so existing code runs, hidden from the site and docs.
 export { aurora } from './kit/backgrounds/aurora';
 export { halftone } from './kit/backgrounds/halftone';

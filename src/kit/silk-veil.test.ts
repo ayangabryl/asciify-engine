@@ -33,6 +33,10 @@ describe('silkVeil content analysis', () => {
     // Smooth 3D depth-relief mask peaks cleanly over the foreground subject vs outer background
     expect(field.depth[8 * w + 8]).toBeGreaterThan(field.depth[0]);
     expect(field.depthGradX[8 * w + 5]).toBeGreaterThan(0);
+    // Auto-detected key light origin locks near the centered bright square with warm alabaster highlight color
+    expect(field.lightOrigin[0]).toBeGreaterThan(0.4);
+    expect(field.lightOrigin[0]).toBeLessThan(0.6);
+    expect(field.lightRgb[0]).toBeGreaterThan(220);
   });
 
   it('mounts ambient backdrop, 4-edge feathered mask, and cleans up on destroy', () => {
@@ -63,8 +67,10 @@ describe('silkVeil content analysis', () => {
     expect(host.dataset.veilState).toBe('generating');
     expect(img.style.filter).toContain('blur(0.75px)');
 
-    handle.setMode('ascii', 'standard');
+    handle.setMode('ascii', 'kanji');
     handle.setMode('dither');
+    handle.setVariant('cloth');
+    handle.setVariant('lumen');
 
     handle.destroy();
     expect(host.querySelectorAll('canvas').length).toBe(0);

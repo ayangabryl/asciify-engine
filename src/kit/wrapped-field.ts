@@ -1,20 +1,21 @@
+import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
 import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
 import { attachMediaAnalyser, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
 export type WrappedStyle = 'topographic' | 'ribbon' | 'zine';
-export type WrappedFinish = 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient';
+export type WrappedFinish = 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
 export type WrappedPalette = ShaderPaletteName | string[];
 
 export interface WrappedFieldOptions extends KitOptions {
   /** Procedural composition: `'topographic'` (seismic contour landscape), `'ribbon'` (domain-warped fluid ribbons), or `'zine'` (kinetic optical mixtape). Default `'topographic'`. */
   style?: WrappedStyle;
-  /** Surface rendering finish: `'ascii'` (HiDPI monospace glyphs), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), or `'hybrid'` (liquid ribbons + etched ASCII contours). Default `'ascii'`. */
+  /** Surface rendering finish: `'ascii'` (HiDPI characters), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), `'hybrid'` (liquid ribbons + etched characters), `'gradient'` (smooth silk shader), or `'grain'` (35mm analog film grain). Default `'ascii'`. */
   finish?: WrappedFinish;
   /** 5-stop curated palette or custom array of 3–5 CSS hex/rgb stops (ground → midtones → highlight). Default `'wrapped-acid'`. */
   palette?: WrappedPalette;
-  /** Character ramp for `'ascii'` and `'hybrid'` finishes (empty → dense). Default `' .·:-=+*#%@'`. */
-  charset?: string;
-  /** Character or dither cell size in CSS pixels (6–18). Default `10`. */
+  /** Character ramp for `'ascii'` and `'hybrid'` finishes: any named `CHARACTER_SETS` key (`'kanji'`, `'katakana'`, `'braille'`, `'blocks'`, `'geometric'`, `'math'`, `'stars'`, `'standard'`, ...) or a custom string (empty → dense). Default `' .·:-=+*#%@'`. */
+  charset?: keyof typeof CHARACTER_SETS | (string & {});
+  /** Character or dither cell size in CSS pixels (6–28). Default `10`. */
   cellSize?: number;
   /** Animation speed multiplier (0 holds still). Default `1`. */
   speed?: number;
@@ -33,6 +34,8 @@ export interface WrappedFieldOptions extends KitOptions {
 }
 
 export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
+  /** Backing WebGL2 canvas element (when mounted). */
+  readonly canvas: HTMLCanvasElement | null;
   /** Fires an expanding seismic shockwave pulse at normalized `[0..1, 0..1]` or container center. */
   pulse(x?: number, y?: number): void;
   /** Feeds external audio energy `(bass, mid, treble)` in `[0..1]` for custom audio pipelines. */
@@ -43,7 +46,7 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
 export const WRAPPED_PALETTES = SHADER_PALETTES;
 
 export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine'];
-export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['ascii', 'bayer', 'halftone', 'hybrid', 'gradient'];
+export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'];
 
 const DEFAULT_CHARSET = ' .·:-=+*#%@';
 
@@ -92,9 +95,10 @@ uniform vec2 uRes;
 uniform float uDpr;
 uniform float uTime;
 uniform int uStyle;         // 0 = topographic, 1 = ribbon, 2 = zine
-uniform int uFinish;        // 0 = ascii, 1 = bayer, 2 = halftone, 3 = hybrid
+uniform int uFinish;        // 0 = ascii, 1 = bayer, 2 = halftone, 3 = hybrid, 4 = gradient, 5 = grain
 uniform float uCellPx;
 uniform float uGlyphCount;
+uniform float uWide;        // 1.0 for CJK / full-width square characters, 0.0 for monospace ASCII
 uniform float uBass;        // 0..1
 uniform float uMid;         // 0..1
 uniform float uTreble;      // 0..1
@@ -273,8 +277,10 @@ void main() {
   float isLight = step(0.5, groundLuma);
 
   if (uFinish == 0) {
-    // 0: FULL-COLOR / EDITORIAL HiDPI ASCII GLYPH FIELD
-    vec2 cellDim = vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
+    // 0: FULL-COLOR / EDITORIAL HiDPI CHARACTER FIELD (ASCII, Kanji, Katakana, Braille, Blocks, Geometric...)
+    vec2 cellDim = uWide > 0.5
+      ? vec2(max(9.0, uCellPx * 1.08), max(9.0, uCellPx * 1.08))
+      : vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
     vec2 fragTop = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
     vec2 cellId = floor(fragTop / cellDim);
     vec2 cellUv = fract(fragTop / cellDim);
@@ -337,23 +343,50 @@ void main() {
   }
 
   if (uFinish == 4) {
-    // 4: PURE SILK SHADER GRADIENT — smooth liquid audio-reactive shader gradient with contour bloom & fine film grain
+    // 4: PURE SILK SHADER GRADIENT — smooth liquid audio-reactive shader gradient with contour bloom & whisper grain
     vec3 gradCol = samplePalette(clamp(val * 0.86 + contour * 0.16 + accent * 0.1, 0.0, 1.0));
     gradCol = mix(gradCol, uPal[4], clamp(contour * 0.34 + accent * 0.42, 0.0, 0.78) * calm);
     vec2 gpx = gl_FragCoord.xy / max(1.0, uDpr);
-    gradCol += (ign(gpx + uTime * 23.0) - 0.5) * 0.032;
+    gradCol += (ign(gpx + uTime * 23.0) - 0.5) * 0.028;
     gradCol = clamp((gradCol * (2.51 * gradCol + 0.03)) / (gradCol * (2.43 * gradCol + 0.59) + 0.14), 0.0, 1.0);
     outColor = vec4(gradCol, 1.0);
     return;
   }
 
-  // 3: HYBRID — Sculpted liquid ribbons + razor-sharp ASCII & Bayer grain etched onto the contour ridges!
+  if (uFinish == 5) {
+    // 5: 35MM ANALOG FILM GRAIN — lush editorial shader folds finished in dual-frequency silver-halide film grain
+    vec3 base = samplePalette(clamp(val * 0.88 + contour * 0.14 + accent * 0.08, 0.0, 1.0));
+    base = mix(base, uPal[4], clamp(contour * 0.28 + accent * 0.36, 0.0, 0.72) * calm);
+    float vig = 1.0 - smoothstep(0.42, 1.08, length(uv - 0.5) * 1.38) * 0.24;
+    base *= vig;
+    vec2 gpx = floor(gl_FragCoord.xy / max(1.0, uDpr));
+    float frameT = floor(uTime * 16.0);
+    float fine = hash21(gpx + vec2(frameT * 17.3, frameT * 31.7)) - 0.5;
+    float coarse = hash21(floor(gpx * 0.5) + vec2(frameT * 7.1, frameT * 13.9)) - 0.5;
+    float cR = hash21(gpx + vec2(frameT * 11.3 + 41.7, 15.2)) - 0.5;
+    float cB = hash21(gpx + vec2(frameT * 19.7 + 83.1, 29.4)) - 0.5;
+    float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
+    float midCurve = 0.52 + 1.05 * (4.0 * lum * (1.0 - lum));
+    vec3 filmNoise = vec3(
+      fine * 0.145 + coarse * 0.048 + cR * 0.036,
+      fine * 0.145 + coarse * 0.048,
+      fine * 0.145 + coarse * 0.048 + cB * 0.036
+    );
+    vec3 col = base + filmNoise * midCurve;
+    col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+    outColor = vec4(col, 1.0);
+    return;
+  }
+
+  // 3: HYBRID — Sculpted liquid ribbons + razor-sharp character etching along the contour ridges!
   vec3 smoothCol = samplePalette(clamp(val * 0.84 + 0.04, 0.0, 1.0));
   vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
   float grain = (ign(px + uTime * 29.0) - 0.5) * 0.042;
   smoothCol += grain;
 
-  vec2 cellDim = vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
+  vec2 cellDim = uWide > 0.5
+    ? vec2(max(9.0, uCellPx * 1.08), max(9.0, uCellPx * 1.08))
+    : vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
   vec2 fragTop = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
   vec2 cellId = floor(fragTop / cellDim);
   vec2 cellUv = fract(fragTop / cellDim);
@@ -391,8 +424,10 @@ function parseCssColor(css: string, fallback: [number, number, number]): [number
   return fallback;
 }
 
-function buildAtlas(charset: string): { canvas: HTMLCanvasElement; count: number } {
-  const chars = Array.from(charset && charset.length >= 2 ? charset : DEFAULT_CHARSET);
+function buildAtlas(charset: string): { canvas: HTMLCanvasElement; count: number; wide: boolean } {
+  const resolved = resolveCharset(charset) ?? DEFAULT_CHARSET;
+  const chars = Array.from(resolved.length >= 2 ? resolved : DEFAULT_CHARSET);
+  const wide = chars.some(isWideGlyph);
   const cell = 64;
   const canvas = document.createElement('canvas');
   canvas.width = cell * chars.length;
@@ -403,12 +438,14 @@ function buildAtlas(charset: string): { canvas: HTMLCanvasElement; count: number
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `600 ${Math.round(cell * 0.74)}px "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.font = wide
+      ? `600 ${Math.round(cell * 0.72)}px ${WIDE_FONT}`
+      : `600 ${Math.round(cell * 0.74)}px "Geist Mono", "JetBrains Mono", "Apple Symbols", ui-monospace, SFMono-Regular, Menlo, monospace`;
     for (let i = 0; i < chars.length; i++) {
       ctx.fillText(chars[i], i * cell + cell * 0.5, cell * 0.52);
     }
   }
-  return { canvas, count: chars.length };
+  return { canvas, count: chars.length, wide };
 }
 
 const STYLE_ID: Record<WrappedStyle, number> = {
@@ -423,6 +460,7 @@ const FINISH_ID: Record<WrappedFinish, number> = {
   halftone: 2,
   hybrid: 3,
   gradient: 4,
+  grain: 5,
 };
 
 function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, number, number][] {
@@ -481,6 +519,7 @@ export function wrappedField(
   let vao: WebGLVertexArrayObject | null = null;
   let texAtlas: WebGLTexture | null = null;
   let glyphCount = DEFAULT_CHARSET.length;
+  let atlasWide = false;
   let atlasCharset = '';
   const loc: Record<string, WebGLUniformLocation | null> = {};
 
@@ -491,11 +530,12 @@ export function wrappedField(
 
   const uploadAtlas = (charset: string) => {
     if (!gl || !texAtlas) return;
-    const next = charset && charset.length >= 2 ? charset : DEFAULT_CHARSET;
+    const next = resolveCharset(charset) ?? DEFAULT_CHARSET;
     if (atlasCharset === next) return;
     const built = buildAtlas(next);
     atlasCharset = next;
     glyphCount = built.count;
+    atlasWide = built.wide;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texAtlas);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, built.canvas);
@@ -634,8 +674,9 @@ export function wrappedField(
     gl.uniform1f(loc.uTime, simTime);
     gl.uniform1i(loc.uStyle, STYLE_ID[o.style] ?? 0);
     gl.uniform1i(loc.uFinish, FINISH_ID[o.finish] ?? 0);
-    gl.uniform1f(loc.uCellPx, clamp(o.cellSize, 6, 18) * dpr);
+    gl.uniform1f(loc.uCellPx, clamp(o.cellSize, 6, 28) * dpr);
     gl.uniform1f(loc.uGlyphCount, glyphCount);
+    gl.uniform1f(loc.uWide, atlasWide ? 1 : 0);
     gl.uniform1f(loc.uBass, bass);
     gl.uniform1f(loc.uMid, mid);
     gl.uniform1f(loc.uTreble, treble);
@@ -687,6 +728,10 @@ export function wrappedField(
     if (!state.current.interactive) return;
     const r = element.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return;
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
+      ptrTargetOn = 0;
+      return;
+    }
     ptrX = clamp01((e.clientX - r.left) / r.width);
     ptrY = clamp01((e.clientY - r.top) / r.height);
     ptrTargetOn = 1;
@@ -701,6 +746,7 @@ export function wrappedField(
     if (!state.current.interactive) return;
     const r = element.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return;
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
     pulseX = clamp01((e.clientX - r.left) / r.width);
     pulseY = clamp01((e.clientY - r.top) / r.height);
     pulseAge = 0;
@@ -775,7 +821,7 @@ export function wrappedField(
     ctx.texParameteri(ctx.TEXTURE_2D, ctx.TEXTURE_WRAP_T, ctx.CLAMP_TO_EDGE);
 
     const names = [
-      'uAtlas', 'uRes', 'uDpr', 'uTime', 'uStyle', 'uFinish', 'uCellPx', 'uGlyphCount',
+      'uAtlas', 'uRes', 'uDpr', 'uTime', 'uStyle', 'uFinish', 'uCellPx', 'uGlyphCount', 'uWide',
       'uBass', 'uMid', 'uTreble', 'uPointer', 'uPointerOn', 'uPulse', 'uClear', 'uPal',
     ];
     for (const n of names) loc[n] = ctx.getUniformLocation(p, n);
@@ -817,9 +863,11 @@ export function wrappedField(
       io.observe(element);
     }
 
-    element.addEventListener('pointermove', onPointerMove, { passive: true });
-    element.addEventListener('pointerleave', onPointerLeave, { passive: true });
-    element.addEventListener('pointerdown', onPointerDown, { passive: true });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+      window.addEventListener('pointerdown', onPointerDown, { passive: true });
+      document.addEventListener('pointerleave', onPointerLeave, { passive: true });
+    }
 
     renderFrame(0);
     kickLoop();
@@ -855,6 +903,7 @@ export function wrappedField(
       kickLoop();
     },
     {
+      get canvas() { return destroyed ? null : canvas; },
       pulse(x = 0.5, y = 0.5) {
         pulseX = clamp01(x);
         pulseY = clamp01(y);
@@ -877,9 +926,11 @@ export function wrappedField(
       }
       ro?.disconnect();
       io?.disconnect();
-      element.removeEventListener('pointermove', onPointerMove);
-      element.removeEventListener('pointerleave', onPointerLeave);
-      element.removeEventListener('pointerdown', onPointerDown);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerdown', onPointerDown);
+        document.removeEventListener('pointerleave', onPointerLeave);
+      }
       if (ownedCtx && audioCtx) {
         audioCtx.close().catch(() => {});
         audioCtx = null;

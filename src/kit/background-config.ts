@@ -31,6 +31,8 @@ export interface BackgroundConfig {
   mark?: 'glyph' | 'dot';
   /** A ramp from empty to dense, or scattered letters lit by the tone. Default: the preset's own. */
   texture?: 'ramp' | 'letters';
+  /** Optional surface finish for shader presets (`'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain'`). */
+  finish?: 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
   /** Canvas opacity, 0–1. */
   opacity?: number;
   /** Ordered dither, 0–1, for the presets that tone with density. */
@@ -125,9 +127,20 @@ const LOADERS: Record<string, () => Promise<BackgroundPreset>> = {
   topographic: () => import('./backgrounds/topographic').then(m => m.topographic),
   ribbon: () => import('./backgrounds/ribbon').then(m => m.ribbon),
   zine: () => import('./backgrounds/zine').then(m => m.zine),
+  shaderRibbon: () => import('./backgrounds/shaders').then(m => m.shaderRibbon),
+  shaderTopo: () => import('./backgrounds/shaders').then(m => m.shaderTopo),
+  shaderZine: () => import('./backgrounds/shaders').then(m => m.shaderZine),
+  shaderGrain: () => import('./backgrounds/shaders').then(m => m.shaderGrain),
 };
-// `wordField` calls itself `field` (its id on the site).
-const ALIASES: Record<string, string> = { field: 'wordField', 'word-field': 'wordField' };
+// `wordField` calls itself `field` (its id on the site); shader presets also accept kebab-case ids.
+const ALIASES: Record<string, string> = {
+  field: 'wordField',
+  'word-field': 'wordField',
+  'shader-ribbon': 'shaderRibbon',
+  'shader-topo': 'shaderTopo',
+  'shader-zine': 'shaderZine',
+  'shader-grain': 'shaderGrain',
+};
 
 /** The built-in presets a config can name. Each loads on first use, so a page downloads only the ones it shows. */
 export const BACKGROUND_IDS: readonly string[] = Object.freeze(Object.keys(LOADERS));
@@ -145,7 +158,12 @@ const NUMBERS: Record<string, [number, number]> = {
 };
 const STRINGS = ['accent', 'charset', 'font', 'text', 'poster'] as const;
 const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback'] as const;
-const CHOICES: Record<string, readonly string[]> = { mark: ['glyph', 'dot'], texture: ['ramp', 'letters'], clearShape: ['oval', 'text'] };
+const CHOICES: Record<string, readonly string[]> = {
+  mark: ['glyph', 'dot'],
+  texture: ['ramp', 'letters'],
+  clearShape: ['oval', 'text'],
+  finish: ['ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'],
+};
 const KEYS = new Set(['preset', 'palette', 'cursor', 'tap', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT;
@@ -291,7 +309,7 @@ function findClear(host: HTMLElement, selector: string): HTMLElement | null {
 }
 
 // Every option a config can set, so a key left out of the next config is handed to `update()` as undefined and returns to its default.
-const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'tap', 'mark', 'texture', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
+const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'tap', 'mark', 'texture', 'finish', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
 
 /**
  * Mounts a background from a config (see `BackgroundConfig`): the data form of `background()`. The preset's code is fetched

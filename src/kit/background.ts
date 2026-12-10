@@ -3,6 +3,7 @@ import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
 import { resolveShaderPalette, shaderPaletteAccent, type ShaderPaletteName } from './shader-palettes';
+import type { WrappedFinish } from './wrapped-field';
 import type { TapStyle } from '../surface/surface-tap';
 
 /**
@@ -83,6 +84,8 @@ export interface BackgroundOptions extends KitOptions {
    * passes. `false` leaves the element plain there, as before 4.34. A `poster` stands in instead when you give one. Default true.
    */
   cpuFallback?: boolean;
+  /** Optional surface finish for shader presets (`'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain'`). */
+  finish?: WrappedFinish;
   /** Optional audio or BPM pulse reactivity (`false` by default — zero unsolicited audio UI or sampling). */
   audio?: BackgroundAudio;
 }
@@ -112,6 +115,8 @@ export interface BackgroundSettings {
   look: GlyphFieldOptions | undefined;
   /** Whether to draw on the CPU where there is no hardware WebGL2. */
   cpuFallback: boolean;
+  /** Optional surface finish for shader presets (`'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain'`). */
+  finish: WrappedFinish | undefined;
   /** Optional audio / BPM reactivity driver (false when disabled). */
   audio: BackgroundAudio;
 }
@@ -210,6 +215,7 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       text: o.text?.trim() || 'ASCIIFY',
       look: o.look,
       cpuFallback: o.cpuFallback !== false,
+      finish: o.finish,
       audio: o.audio ?? false,
     };
   };

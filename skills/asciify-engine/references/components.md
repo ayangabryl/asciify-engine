@@ -15,13 +15,15 @@ Build components in the host project's own framework, tokens, and lifecycle. In 
 Category: Reveals
 
 Prompt:
-“Wrap [our generated or featured image] with Asciify Silk Veil: a vivid content-aware 3D folding organza mesh, soft volumetric wave-lights, blurred ambient bokeh aura, adaptive 4-edge feathering, and gentle 3D perspective tilt. Let the user switch Dots, ASCII, Braille, and Bayer, or Replay.”
+“Wrap [our generated or featured image] with Asciify Silk Veil: a photo-adaptive WebGL2 3D depth relighting wave (`variant: 'lumen'`) that detects each photo's real light source, depth planes, and pixel surface normals, sweeping perspective-warped optical micro-dots, ASCII, Braille, Kanji, or Bayer 8×8 shimmer with a blurred ambient color halo, 4-edge feathering, and 3D perspective float. Include a switch to 3D organza cloth (`variant: 'cloth'`) and Replay.”
 
 ```ts
 import { silkVeil } from 'asciify-engine/components';
 
 const veil = silkVeil(stageEl, {
-  mode: 'dots',
+  variant: 'lumen',    // 'lumen' (WebGL2 depth relighting wave) | 'cloth' (3D organza folds)
+  mode: 'dots',        // 'dots' | 'ascii' | 'braille' | 'blocks' | 'dither'
+  charset: 'kanji',    // optional: any CHARACTER_SETS key or custom string for 'ascii' mode
   state: 'generating',
   contentAware: true,
   ambientBleed: true,
@@ -59,14 +61,15 @@ triggerButton.onclick = () => wave.swap(() => toggleSlide(), { direction: 'radia
 Category: Shaders
 
 Prompt:
-“Mount an Asciify audio-reactive shader behind [our hero or audio card]: switch between Topographic, Ribbon, and Zine compositions in smooth Gradient, Bayer 8x8, ASCII, or Halftone finishes with multi-stop shader palettes (`wrapped-acid`, `wrapped-solar`, `aurora`, `cyanotype`, `riso-vermilion`, `phosphor`) synced live to an `<audio>` track's Web Audio FFT.”
+“Mount an Asciify editorial shader behind [our hero or audio card]: switch between Topographic, Ribbon, and Zine compositions in smooth Gradient, 35mm Film Grain, Hybrid, Bayer 8x8, Halftone, or full-color character finishes across any Asciify character set (`standard`, `kanji`, `katakana`, `braille`, `blocks`, `geometric`), with multi-stop shader palettes (`wrapped-acid`, `wrapped-solar`, `aurora`, `cyanotype`, `riso-vermilion`, `phosphor`) synced live to an `<audio>` track's Web Audio FFT.”
 
 ```ts
 import { wrappedField } from 'asciify-engine/backgrounds';
 
 const fx = wrappedField(stageEl, {
   style: 'ribbon',
-  finish: 'gradient',
+  finish: 'grain',       // 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'
+  charset: 'kanji',      // any of 23 CHARACTER_SETS or custom string
   palette: 'wrapped-solar',
   audio: audioEl,
   reactivity: 0.9,

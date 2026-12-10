@@ -1,8 +1,11 @@
-import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
+import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 
-/** What the content-aware Silk Veil draws along its undulating 3D organza cloth folds. */
+/** What the content-aware Silk Veil draws along its depth-relighting wave or 3D cloth folds. */
 export type SilkVeilMode = 'dots' | 'ascii' | 'braille' | 'blocks' | 'dither';
+
+/** Visual engine: `'lumen'` (photo-adaptive WebGL2 3D depth relighting wave + optical micro-dot wavefront) or `'cloth'` (draping 3D organza cloth folds). */
+export type SilkVeilVariant = 'lumen' | 'cloth';
 
 /** Lifecycle phase for AI image generation, inpainting, upscaling, or progressive reveals. */
 export type SilkVeilState = 'idle' | 'generating' | 'refining' | 'done';
@@ -25,7 +28,9 @@ export type SilkVeilAudio =
 export interface SilkVeilOptions extends KitOptions {
   /** Image element to drape with the veil. Default: first `<img>` inside `element`. */
   image?: HTMLImageElement | null;
-  /** Rendering mark along 3D cloth folds: `'dots'` (pinpoint organza micro-dots), `'ascii'`, `'braille'`, `'blocks'`, or `'dither'` (64-level Bayer). Default `'dots'`. */
+  /** Visual engine: `'lumen'` (photo-adaptive WebGL2 3D depth relighting wave & optical micro-dots, default) or `'cloth'` (3D organza folds). */
+  variant?: SilkVeilVariant;
+  /** Rendering mark along the wavefront / folds: `'dots'` (optical micro-dots), `'ascii'`, `'braille'`, `'blocks'`, or `'dither'` (64-level Bayer). Default `'dots'`. */
   mode?: SilkVeilMode;
   /** Named character set (any of `CHARACTER_SETS`) or custom string for `'ascii'` mode. Default `' .·:+*#'`. */
   charset?: keyof typeof CHARACTER_SETS | (string & {});
@@ -62,6 +67,8 @@ export interface SilkVeilHandle extends KitHandle<SilkVeilOptions> {
   setState(next: SilkVeilState): void;
   /** Switches mark mode (`'dots' | 'ascii' | 'braille' | 'blocks' | 'dither'`) and optional charset on the fly. */
   setMode(mode: SilkVeilMode, charset?: SilkVeilOptions['charset']): void;
+  /** Switches between `'lumen'` (photo-adaptive WebGL2 3D depth relighting wave) and `'cloth'` (3D organza folds). */
+  setVariant(variant: SilkVeilVariant): void;
   /** Fires an expanding luminous caustic cloth ripple at normalized `[0..1, 0..1]` (default center). */
   ripple(x?: number, y?: number): void;
   /** Plays a full `generating -> refining -> done` reveal sequence (resolves on completion). */
@@ -87,6 +94,10 @@ export interface ContentField {
   readonly depthGradY: Float32Array;
   readonly rgb: Uint8ClampedArray;
   readonly ambientRgb: readonly [number, number, number];
+  /** Auto-detected normalized `[x, y]` origin of the photo's dominant key light source. */
+  readonly lightOrigin: readonly [number, number];
+  /** Auto-detected `[r, g, b]` color temperature of the photo's key highlights (0–255). */
+  readonly lightRgb: readonly [number, number, number];
 }
 
 const BRAILLE_RAMP = '⠀⠄⠆⠇⠏⠟⠿⣿';
@@ -223,6 +234,43 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     }
   }
 
+  // Auto-detect the photo's dominant light-source origin & key highlight color temperature from top-12% brightest pixels
+  let maxLuma = 0;
+  for (let i = 0; i < n; i++) if (luma[i] > maxLuma) maxLuma = luma[i];
+  const hiThresh = Math.max(0.25, maxLuma * 0.78);
+  let lxSum = 0, lySum = 0, lwSum = 0;
+  let lrSum = 0, lgSum = 0, lbSum = 0;
+  for (let y = 0; y < height; y++) {
+    const ny = (y + 0.5) / height;
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x;
+      const lv = luma[idx];
+      if (lv >= hiThresh) {
+        const w = (lv - hiThresh + 0.05) * (lv - hiThresh + 0.05);
+        lxSum += ((x + 0.5) / width) * w;
+        lySum += ny * w;
+        lrSum += rgb[idx * 3] * w;
+        lgSum += rgb[idx * 3 + 1] * w;
+        lbSum += rgb[idx * 3 + 2] * w;
+        lwSum += w;
+      }
+    }
+  }
+  const rawLx = lwSum > 0 ? lxSum / lwSum : 0.5;
+  const rawLy = lwSum > 0 ? lySum / lwSum : 0.36;
+  // Blend slightly toward interior framing so peripheral edge glare never pins the light wave off-frame
+  const lightOrigin: readonly [number, number] = [
+    clamp(rawLx * 0.76 + 0.5 * 0.24, 0.18, 0.82),
+    clamp(rawLy * 0.76 + 0.38 * 0.24, 0.16, 0.78),
+  ];
+  const lightRgb: readonly [number, number, number] = lwSum > 0
+    ? [
+        Math.round(clamp(lrSum / lwSum * 0.72 + 255 * 0.28, 160, 255)),
+        Math.round(clamp(lgSum / lwSum * 0.72 + 252 * 0.28, 160, 255)),
+        Math.round(clamp(lbSum / lwSum * 0.72 + 248 * 0.28, 160, 255)),
+      ]
+    : [248, 250, 255];
+
   const d = Math.max(1, ambCount);
   return {
     width,
@@ -236,10 +284,55 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     depthGradY,
     rgb,
     ambientRgb: [Math.round(ambR / d), Math.round(ambG / d), Math.round(ambB / d)] as const,
+    lightOrigin,
+    lightRgb,
   };
 }
 
-function sampleImageToContentField(img: HTMLImageElement, sampleW = 96, sampleH = 96): ContentField | null {
+/** Computes the exact visible source sub-rectangle of an <img> respecting CSS object-fit & object-position. */
+function computeImageCoverRect(img: HTMLImageElement): { sx: number; sy: number; sw: number; sh: number } {
+  const nw = img.naturalWidth;
+  const nh = img.naturalHeight;
+  const cw = img.offsetWidth || img.clientWidth || nw;
+  const ch = img.offsetHeight || img.clientHeight || nh;
+  if (nw < 2 || nh < 2 || cw < 2 || ch < 2) return { sx: 0, sy: 0, sw: Math.max(1, nw), sh: Math.max(1, nh) };
+
+  let fit = 'fill';
+  let posX = 0.5;
+  let posY = 0.5;
+  if (typeof getComputedStyle === 'function') {
+    const cs = getComputedStyle(img);
+    fit = cs.objectFit || 'fill';
+    const parts = (cs.objectPosition || '50% 50%').trim().split(/\s+/);
+    const parsePos = (tok: string | undefined, fallback: number) => {
+      if (!tok) return fallback;
+      if (tok === 'left' || tok === 'top') return 0;
+      if (tok === 'right' || tok === 'bottom') return 1;
+      if (tok === 'center') return 0.5;
+      if (tok.endsWith('%')) {
+        const n = parseFloat(tok);
+        return Number.isFinite(n) ? clamp01(n / 100) : fallback;
+      }
+      return fallback;
+    };
+    posX = parsePos(parts[0], 0.5);
+    posY = parsePos(parts[1], 0.5);
+  }
+  if (fit !== 'cover') return { sx: 0, sy: 0, sw: nw, sh: nh };
+
+  const natAspect = nw / nh;
+  const boxAspect = cw / ch;
+  if (natAspect > boxAspect) {
+    const sw = nh * boxAspect;
+    const sx = (nw - sw) * posX;
+    return { sx, sy: 0, sw, sh: nh };
+  }
+  const sh = nw / boxAspect;
+  const sy = (nh - sh) * posY;
+  return { sx: 0, sy, sw: nw, sh };
+}
+
+function sampleImageToContentField(img: HTMLImageElement, sampleW = 112, sampleH = 112): ContentField | null {
   if (typeof document === 'undefined' || !img.complete || img.naturalWidth < 2 || img.naturalHeight < 2) return null;
   try {
     const scratch = document.createElement('canvas');
@@ -247,7 +340,8 @@ function sampleImageToContentField(img: HTMLImageElement, sampleW = 96, sampleH 
     scratch.height = sampleH;
     const g = scratch.getContext('2d', { willReadFrequently: true });
     if (!g) return null;
-    g.drawImage(img, 0, 0, sampleW, sampleH);
+    const { sx, sy, sw, sh } = computeImageCoverRect(img);
+    g.drawImage(img, sx, sy, sw, sh, 0, 0, sampleW, sampleH);
     const data = g.getImageData(0, 0, sampleW, sampleH).data;
     return analyzeContentPixels(data, sampleW, sampleH);
   } catch {
@@ -270,8 +364,484 @@ function resolveSilkRamp(mode: SilkVeilMode, charset?: SilkVeilOptions['charset'
   return ['·'];
 }
 
+const LUMEN_VERT = `#version 300 es
+precision highp float;
+precision highp int;
+const vec2 POS[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+out vec2 vUv;
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vUv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+/**
+ * Photo-Adaptive WebGL2 3D Depth & Relighting Wave Shader (`variant: 'lumen'`):
+ * Reads the full-resolution photo + GPU depth/normal field + auto-detected key light origin,
+ * sweeping an expanding 3D volumetric light shell that physically bends over foreground subjects
+ * and architectural planes, illuminating bright surfaces in their own chromatic albedo with a
+ * perspective-warped 45° optical micro-dot / ASCII / Braille / Kanji / Bayer wavefront & film grain.
+ */
+const LUMEN_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uPhoto;
+uniform sampler2D uDepthTex;
+uniform sampler2D uAtlas;
+uniform vec2 uRes;
+uniform float uDpr;
+uniform float uTime;
+uniform float uIntensity;
+uniform float uState;        // 0 = idle/done, 1 = refining, 2 = generating
+uniform float uMode;         // 0 = dots, 1 = ascii, 2 = braille, 3 = blocks, 4 = dither
+uniform float uWide;         // 1.0 for wide CJK glyphs (Kanji/Katakana)
+uniform float uGlyphCount;
+uniform float uCellPx;
+uniform float uFeather;
+uniform float uHasPhoto;
+uniform float uHasTint;
+uniform vec3 uCustomTint;
+uniform vec4 uPhotoRect;     // xy = uv offset, zw = uv scale matching CSS object-fit: cover
+uniform vec2 uLightOrigin;   // auto-detected photo light origin (0..1)
+uniform float uOriginDepth;  // depth value at light origin
+uniform vec3 uLightRgb;      // auto-detected photo key light color (0..1)
+uniform vec2 uPointer;       // normalized pointer inside photo box
+uniform float uPointerOn;
+uniform vec3 uRipple;        // xy = origin inside photo box, z = age seconds
+uniform float uEnergy;       // optional audio/beat energy (0..1)
+
+float ign(vec2 px) {
+  return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
+float bayer8(ivec2 p) {
+  int x = p.x & 7;
+  int y = p.y & 7;
+  int v = 0;
+  for (int i = 0; i < 3; i++) {
+    int xb = (x >> i) & 1;
+    int yb = (y >> i) & 1;
+    v = (v << 2) | (((xb ^ yb) << 1) | yb);
+  }
+  return (float(v) + 0.5) / 64.0;
+}
+
+float lumaOf(vec3 c) {
+  return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float sampleAtlas(float idx, vec2 cellUv) {
+  float g = clamp(floor(idx + 0.5), 0.0, max(1.0, uGlyphCount - 1.0));
+  vec2 auv = vec2((g + clamp(cellUv.x, 0.04, 0.96)) / max(1.0, uGlyphCount), clamp(cellUv.y, 0.04, 0.96));
+  return texture(uAtlas, auv).a;
+}
+
+void main() {
+  vec2 uv = vUv;
+  float edgeMask = 1.0;
+  if (uFeather > 0.5) {
+    float ex = smoothstep(0.01, 0.14, uv.x) * smoothstep(0.01, 0.14, 1.0 - uv.x);
+    float ey = smoothstep(0.01, 0.14, uv.y) * smoothstep(0.01, 0.14, 1.0 - uv.y);
+    edgeMask = ex * ey;
+  }
+  if (edgeMask < 0.005) {
+    fragColor = vec4(0.0);
+    return;
+  }
+
+  vec2 pUv = clamp(uPhotoRect.xy + uv * uPhotoRect.zw, vec2(0.001), vec2(0.999));
+  vec3 photoCol = uHasPhoto > 0.5 ? texture(uPhoto, pUv).rgb : vec3(0.5);
+  float photoLuma = lumaOf(photoCol);
+
+  // Full-resolution pixel micro-normals + smooth structural depth plane & normal from uDepthTex
+  vec2 texel = uPhotoRect.zw / max(uRes * 0.5, vec2(64.0));
+  float lL = uHasPhoto > 0.5 ? lumaOf(texture(uPhoto, clamp(pUv - vec2(texel.x, 0.0), 0.001, 0.999)).rgb) : photoLuma;
+  float lR = uHasPhoto > 0.5 ? lumaOf(texture(uPhoto, clamp(pUv + vec2(texel.x, 0.0), 0.001, 0.999)).rgb) : photoLuma;
+  float lU = uHasPhoto > 0.5 ? lumaOf(texture(uPhoto, clamp(pUv - vec2(0.0, texel.y), 0.001, 0.999)).rgb) : photoLuma;
+  float lD = uHasPhoto > 0.5 ? lumaOf(texture(uPhoto, clamp(pUv + vec2(0.0, texel.y), 0.001, 0.999)).rgb) : photoLuma;
+
+  vec4 dTex = texture(uDepthTex, uv);
+  float depthVal = dTex.r;
+  vec2 smoothN = (dTex.gb - 0.5) * 2.0;
+  float edgeSal = dTex.a;
+
+  vec3 N = normalize(vec3(
+    -(lR - lL) * 2.4 - smoothN.x * 1.35,
+    -(lD - lU) * 2.4 - smoothN.y * 1.35,
+    0.58
+  ));
+
+  float aspect = uRes.x / max(1.0, uRes.y);
+  // Subtle organic drift of the light origin around the photo's detected key light
+  vec2 origin = uLightOrigin + vec2(sin(uTime * 0.34) * 0.04, cos(uTime * 0.27) * 0.03);
+  vec2 toPixel = (uv - origin) * vec2(aspect, 1.0);
+  // 3D depth-space distance: causes the light shell to wrap naturally across background walls, ceilings, and foreground subjects!
+  float d3 = length(vec3(toPixel, (depthVal - uOriginDepth) * 0.68));
+  vec3 lightDir = normalize(vec3(-toPixel, 0.44 + (depthVal - uOriginDepth) * 0.35));
+  float ndotl = max(dot(N, lightDir), 0.0);
+
+  // Expanding volumetric light shell wave (smooth breathing pulse cycle)
+  float pace = uState > 1.5 ? 0.30 : 0.22;
+  float cyc1 = fract(uTime * pace);
+  float r1 = mix(-0.14, 1.48, 1.0 - pow(1.0 - cyc1, 1.8));
+  float fade1 = smoothstep(0.0, 0.09, cyc1) * (1.0 - smoothstep(0.74, 1.0, cyc1));
+  float shell1 = d3 - r1;
+  float bloom1 = exp(-pow(shell1 / 0.16, 2.0)) * fade1;
+  float crest1 = exp(-pow((shell1 - 0.025) / 0.072, 2.0)) * fade1;
+
+  // Secondary harmonic echo during active 'generating' phase
+  float bloom2 = 0.0;
+  float crest2 = 0.0;
+  if (uState > 1.5) {
+    float cyc2 = fract(cyc1 + 0.48);
+    float r2 = mix(-0.14, 1.48, 1.0 - pow(1.0 - cyc2, 1.8));
+    float fade2 = smoothstep(0.0, 0.10, cyc2) * (1.0 - smoothstep(0.72, 1.0, cyc2)) * 0.72;
+    float shell2 = d3 - r2;
+    bloom2 = exp(-pow(shell2 / 0.15, 2.0)) * fade2;
+    crest2 = exp(-pow((shell2 - 0.025) / 0.068, 2.0)) * fade2;
+  }
+
+  // Click-triggered 3D depth light wave originating from the clicked surface point
+  float clickBloom = 0.0;
+  float clickCrest = 0.0;
+  if (uRipple.z >= 0.0 && uRipple.z < 2.6) {
+    vec2 rVec = (uv - uRipple.xy) * vec2(aspect, 1.0);
+    float rDepth = texture(uDepthTex, clamp(uRipple.xy, 0.01, 0.99)).r;
+    float rDist = length(vec3(rVec, (depthVal - rDepth) * 0.65));
+    float rFront = uRipple.z * 0.72;
+    float rFade = max(0.0, 1.0 - uRipple.z / 2.5);
+    float rShell = rDist - rFront;
+    clickBloom = exp(-pow(rShell / 0.13, 2.0)) * rFade * 0.95;
+    clickCrest = exp(-pow((rShell - 0.02) / 0.06, 2.0)) * rFade * 1.15;
+  }
+
+  // Interactive cursor depth-relighting spotlight
+  float ptrGlow = 0.0;
+  float ptrCrest = 0.0;
+  if (uPointerOn > 0.01) {
+    vec2 pVec = (uv - uPointer) * vec2(aspect, 1.0);
+    float pDepth = texture(uDepthTex, clamp(uPointer, 0.01, 0.99)).r;
+    float pDist = length(vec3(pVec, (depthVal - pDepth) * 0.58));
+    ptrGlow = exp(-pDist * pDist * 9.5) * uPointerOn * 0.62;
+    ptrCrest = exp(-pow((pDist - 0.16) / 0.08, 2.0)) * uPointerOn * 0.75;
+  }
+
+  float waveGain = clamp(uIntensity * (1.0 + uEnergy * 0.35), 0.0, 1.5);
+  float totalBloom = (bloom1 + bloom2) * waveGain + clickBloom + ptrGlow;
+  float totalCrest = (crest1 + crest2) * waveGain + clickCrest + ptrCrest;
+
+  // Photo-adaptive physical surface reflectance:
+  // Bright walls, highlights, white shirts, and lit planes catch radiant volumetric bloom;
+  // dark subjects stay crisp and rich while catching sculpted contour rim light!
+  float reflectance = mix(0.24, 1.22, smoothstep(0.05, 0.85, photoLuma));
+  float specResponse = mix(0.45, 1.25, pow(ndotl, 1.8)) * reflectance + edgeSal * 0.42;
+
+  // Perspective-warped 3D optical surface mark along the leading wavefront (micro-dots, ASCII, Braille, Kanji, or Bayer!)
+  vec2 warpedUv = uv + N.xy * 0.012;
+  vec2 px = warpedUv * (uRes / max(1.0, uDpr));
+  float markSignal = 0.0;
+
+  if (uMode < 0.5) {
+    // 0: Gemini / Pixel Studio 45° rotated jewel-fine optical micro-dot matrix + silver-halide sparkle grain
+    float pitch = max(2.8, uCellPx * 0.36);
+    float c45 = 0.70710678;
+    vec2 rot = mat2(c45, -c45, c45, c45) * px;
+    vec2 local = fract(rot / pitch) - 0.5;
+    float dist = length(local);
+    float dotR = mix(0.09, 0.27, clamp(totalCrest * 0.75 + photoLuma * 0.25, 0.0, 1.0));
+    float dotMask = 1.0 - smoothstep(dotR - 0.08, dotR + 0.08, dist);
+    // Fine sparkling silver-halide micro-grain bleeding off the wavefront crest into shadow
+    float grain = ign(gl_FragCoord.xy + floor(uTime * 20.0) * 19.3);
+    float sparkle = smoothstep(0.30, 0.94, grain * 0.66 + totalCrest * 0.64);
+    markSignal = dotMask * 0.76 + sparkle * 0.50;
+  } else if (uMode > 3.5) {
+    // 4: 64-level Bayer 8x8 optical dither wavefront
+    float pitch = max(1.8, uCellPx * 0.26);
+    float b = bayer8(ivec2(floor(px / pitch)));
+    markSignal = step(b, clamp(totalCrest * 0.88 + edgeSal * 0.25, 0.0, 0.98));
+  } else {
+    // 1..3: ASCII / Braille / Blocks / Kanji character matrix illuminated along the 3D depth light wave!
+    float sz = max(7.0, uCellPx);
+    vec2 cellDim = uWide > 0.5 ? vec2(sz * 1.06, sz * 1.06) : vec2(sz * 0.68, sz * 1.10);
+    vec2 cellUv = fract(px / cellDim);
+    float tone = clamp(totalCrest * 0.72 + photoLuma * 0.28 + edgeSal * 0.30, 0.08, 0.98);
+    float gIdx = tone * (uGlyphCount - 1.0);
+    markSignal = sampleAtlas(gIdx, cellUv);
+  }
+
+  // Photo-adaptive lighting color: harmonized with the photo's local albedo + key highlight temperature
+  vec3 albedoLight = mix(uLightRgb, clamp(photoCol * 1.38 + 0.18, 0.0, 1.0), 0.54);
+  if (uHasTint > 0.5) albedoLight = uCustomTint;
+  vec3 coreCol = mix(albedoLight, vec3(1.0, 0.99, 0.97), 0.48);
+  // Subtle prismatic ice-cyan optical rim on the leading wave shoulder (matching Gemini's studio wave fringe)
+  vec3 rimCol = mix(albedoLight, vec3(0.76, 0.91, 1.0), 0.34);
+
+  // Combine volumetric relighting glow + razor-crisp optical micro-dot / character wavefront
+  float glowStrength = totalBloom * specResponse * 0.58;
+  float markStrength = totalCrest * (0.48 + 0.52 * specResponse) * markSignal * 0.78;
+  float contourRim = (totalBloom * 0.38 + totalCrest * 0.58) * edgeSal * 0.50;
+
+  vec3 outRgb = coreCol * glowStrength + rimCol * markStrength + coreCol * contourRim;
+  // Soft highlight compression so bright white areas glow cinematically without harsh clipping
+  outRgb = outRgb / (1.0 + outRgb * 0.42);
+  float alpha = clamp((glowStrength + markStrength + contourRim) * edgeMask, 0.0, 0.94);
+
+  fragColor = vec4(clamp(outRgb, 0.0, 1.0) * edgeMask, alpha);
+}`;
+
+interface LumenGl {
+  canvas: HTMLCanvasElement;
+  uploadPhoto(img: HTMLImageElement, content: ContentField | null): void;
+  render(params: {
+    t: number;
+    intensity: number;
+    state: SilkVeilState;
+    mode: SilkVeilMode;
+    charset: SilkVeilOptions['charset'];
+    density?: number;
+    feather: boolean;
+    tint: SilkVeilConfig['tint'];
+    content: ContentField | null;
+    img: HTMLImageElement | null;
+    fx0: number;
+    fy0: number;
+    fW: number;
+    fH: number;
+    ptrX: number;
+    ptrY: number;
+    ptrOn: number;
+    ripX: number;
+    ripY: number;
+    ripAge: number;
+    energy: number;
+  }): void;
+  destroy(): void;
+}
+
+function buildLumenAtlas(ramp: string[]): { canvas: HTMLCanvasElement; count: number; wide: boolean } {
+  const chars = ramp.length >= 2 ? ramp : [...DEFAULT_ASCII_RAMP];
+  const wide = chars.some(isWideGlyph);
+  const cell = 64;
+  const c = document.createElement('canvas');
+  c.width = cell * chars.length;
+  c.height = cell;
+  const g = c.getContext('2d');
+  if (g) {
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = wide
+      ? `600 ${Math.round(cell * 0.72)}px ${WIDE_FONT}`
+      : `600 ${Math.round(cell * 0.74)}px "Geist Mono", "JetBrains Mono", "Apple Symbols", ui-monospace, SFMono-Regular, Menlo, monospace`;
+    for (let i = 0; i < chars.length; i++) {
+      g.fillText(chars[i], i * cell + cell * 0.5, cell * 0.52);
+    }
+  }
+  return { canvas: c, count: chars.length, wide };
+}
+
+function mountLumenGl(host: HTMLElement): LumenGl | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.setAttribute('aria-hidden', 'true');
+  c.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:2;display:block;mix-blend-mode:screen;will-change:transform;';
+  let gl: WebGL2RenderingContext | null = null;
+  try {
+    gl = c.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+  } catch {
+    return null;
+  }
+  if (!gl) return null;
+
+  const compile = (type: number, src: string) => {
+    const sh = gl!.createShader(type);
+    if (!sh) return null;
+    gl!.shaderSource(sh, src);
+    gl!.compileShader(sh);
+    if (!gl!.getShaderParameter(sh, gl!.COMPILE_STATUS)) { gl!.deleteShader(sh); return null; }
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, LUMEN_VERT);
+  const fs = compile(gl.FRAGMENT_SHADER, LUMEN_FRAG);
+  if (!vs || !fs) { if (vs) gl.deleteShader(vs); if (fs) gl.deleteShader(fs); return null; }
+  const prog = gl.createProgram();
+  if (!prog) { gl.deleteShader(vs); gl.deleteShader(fs); return null; }
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl.deleteProgram(prog); return null; }
+
+  const vao = gl.createVertexArray();
+  const makeTex = () => {
+    const t = gl!.createTexture();
+    gl!.bindTexture(gl!.TEXTURE_2D, t);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MAG_FILTER, gl!.LINEAR);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+    gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+    return t;
+  };
+  const texPhoto = makeTex();
+  const texDepth = makeTex();
+  const texAtlas = makeTex();
+  // Seed 1x1 neutral defaults so textures are always complete even before image load
+  const neutral = new Uint8Array([128, 128, 128, 255]);
+  gl.bindTexture(gl.TEXTURE_2D, texPhoto);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, neutral);
+  gl.bindTexture(gl.TEXTURE_2D, texDepth);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 0]));
+  gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, neutral);
+
+  const uNames = [
+    'uPhoto', 'uDepthTex', 'uAtlas', 'uRes', 'uDpr', 'uTime', 'uIntensity', 'uState',
+    'uMode', 'uWide', 'uGlyphCount', 'uCellPx', 'uFeather', 'uHasPhoto', 'uHasTint', 'uCustomTint',
+    'uPhotoRect', 'uLightOrigin', 'uOriginDepth', 'uLightRgb', 'uPointer', 'uPointerOn', 'uRipple', 'uEnergy',
+  ] as const;
+  const loc = Object.fromEntries(uNames.map(n => [n, gl!.getUniformLocation(prog, n)])) as Record<(typeof uNames)[number], WebGLUniformLocation | null>;
+
+  let hasPhoto = false;
+  let atlasKey = '';
+  let glyphCount = DEFAULT_ASCII_RAMP.length;
+  let atlasWide = false;
+
+  host.appendChild(c);
+
+  const uploadPhoto = (img: HTMLImageElement, content: ContentField | null) => {
+    if (!gl || gl.isContextLost()) return;
+    if (img.complete && img.naturalWidth > 1 && img.naturalHeight > 1) {
+      try {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texPhoto);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        hasPhoto = true;
+      } catch {
+        hasPhoto = false;
+      }
+    }
+    if (content) {
+      const n = content.width * content.height;
+      const packed = new Uint8Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        packed[i * 4] = Math.round(clamp01(content.depth[i]) * 255);
+        packed[i * 4 + 1] = Math.round(clamp01(content.depthGradX[i] * 0.5 + 0.5) * 255);
+        packed[i * 4 + 2] = Math.round(clamp01(content.depthGradY[i] * 0.5 + 0.5) * 255);
+        packed[i * 4 + 3] = Math.round(clamp01(content.edge[i]) * 255);
+      }
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texDepth);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, content.width, content.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, packed);
+    }
+  };
+
+  return {
+    canvas: c,
+    uploadPhoto,
+    render(p) {
+      if (!gl || gl.isContextLost() || p.fW < 2 || p.fH < 2) return;
+      const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+      c.style.left = `${p.fx0.toFixed(1)}px`;
+      c.style.top = `${p.fy0.toFixed(1)}px`;
+      c.style.width = `${p.fW.toFixed(1)}px`;
+      c.style.height = `${p.fH.toFixed(1)}px`;
+      const pw = Math.max(2, Math.round(p.fW * dpr));
+      const ph = Math.max(2, Math.round(p.fH * dpr));
+      if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+
+      if (p.mode === 'ascii' || p.mode === 'braille' || p.mode === 'blocks') {
+        const ramp = resolveSilkRamp(p.mode, p.charset);
+        const key = `${p.mode}:${ramp.join('')}`;
+        if (key !== atlasKey) {
+          const built = buildLumenAtlas(ramp);
+          atlasKey = key;
+          glyphCount = built.count;
+          atlasWide = built.wide;
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, built.canvas);
+        }
+      }
+
+      let rx = 0, ry = 0, rw = 1, rh = 1;
+      if (p.img && p.img.naturalWidth > 1 && p.img.naturalHeight > 1) {
+        const cr = computeImageCoverRect(p.img);
+        rx = cr.sx / p.img.naturalWidth;
+        ry = cr.sy / p.img.naturalHeight;
+        rw = cr.sw / p.img.naturalWidth;
+        rh = cr.sh / p.img.naturalHeight;
+      }
+
+      const lOrig = p.content?.lightOrigin ?? [0.5, 0.36];
+      const lRgb = p.content?.lightRgb ?? [248, 250, 255];
+      let originDepth = 0.55;
+      if (p.content) {
+        const ix = Math.min(p.content.width - 1, Math.max(0, Math.round(lOrig[0] * (p.content.width - 1))));
+        const iy = Math.min(p.content.height - 1, Math.max(0, Math.round(lOrig[1] * (p.content.height - 1))));
+        originDepth = p.content.depth[iy * p.content.width + ix] ?? 0.55;
+      }
+      const custom = p.tint !== 'auto' && p.tint !== 'pearl' ? parseHexColor(p.tint) : null;
+      const modeNum = p.mode === 'dots' ? 0 : p.mode === 'ascii' ? 1 : p.mode === 'braille' ? 2 : p.mode === 'blocks' ? 3 : 4;
+      const stateNum = p.state === 'generating' ? 2 : p.state === 'refining' ? 1 : 0;
+      const cellPx = p.density ?? (p.mode === 'dots' ? 9.5 : p.mode === 'dither' ? 8.5 : p.mode === 'braille' ? 10.5 : 10.0);
+
+      gl.viewport(0, 0, pw, ph);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(prog);
+      gl.bindVertexArray(vao);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texPhoto);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texDepth);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+
+      gl.uniform1i(loc.uPhoto, 0);
+      gl.uniform1i(loc.uDepthTex, 1);
+      gl.uniform1i(loc.uAtlas, 2);
+      gl.uniform2f(loc.uRes, pw, ph);
+      gl.uniform1f(loc.uDpr, dpr);
+      gl.uniform1f(loc.uTime, p.t);
+      gl.uniform1f(loc.uIntensity, p.intensity);
+      gl.uniform1f(loc.uState, stateNum);
+      gl.uniform1f(loc.uMode, modeNum);
+      gl.uniform1f(loc.uWide, atlasWide ? 1 : 0);
+      gl.uniform1f(loc.uGlyphCount, glyphCount);
+      gl.uniform1f(loc.uCellPx, cellPx);
+      gl.uniform1f(loc.uFeather, p.feather ? 1 : 0);
+      gl.uniform1f(loc.uHasPhoto, hasPhoto ? 1 : 0);
+      gl.uniform1f(loc.uHasTint, custom ? 1 : 0);
+      gl.uniform3f(loc.uCustomTint, (custom?.[0] ?? 255) / 255, (custom?.[1] ?? 252) / 255, (custom?.[2] ?? 248) / 255);
+      gl.uniform4f(loc.uPhotoRect, rx, ry, rw, rh);
+      gl.uniform2f(loc.uLightOrigin, lOrig[0], lOrig[1]);
+      gl.uniform1f(loc.uOriginDepth, originDepth);
+      gl.uniform3f(loc.uLightRgb, lRgb[0] / 255, lRgb[1] / 255, lRgb[2] / 255);
+      gl.uniform2f(loc.uPointer, p.ptrX, p.ptrY);
+      gl.uniform1f(loc.uPointerOn, p.ptrOn);
+      gl.uniform3f(loc.uRipple, p.ripX, p.ripY, p.ripAge);
+      gl.uniform1f(loc.uEnergy, p.energy);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+    destroy() {
+      if (gl) {
+        if (texPhoto) gl.deleteTexture(texPhoto);
+        if (texDepth) gl.deleteTexture(texDepth);
+        if (texAtlas) gl.deleteTexture(texAtlas);
+        if (vao) gl.deleteVertexArray(vao);
+        gl.deleteProgram(prog);
+      }
+      c.remove();
+      gl = null;
+    },
+  };
+}
+
 interface SilkVeilConfig {
   image?: HTMLImageElement | null;
+  variant: SilkVeilVariant;
   mode: SilkVeilMode;
   charset?: SilkVeilOptions['charset'];
   state: SilkVeilState;
@@ -299,6 +869,7 @@ interface SilkVeilConfig {
 export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): SilkVeilHandle {
   const cfg: SilkVeilConfig = {
     image: options.image,
+    variant: options.variant ?? 'lumen',
     mode: options.mode ?? 'dots',
     charset: options.charset,
     state: options.state ?? 'refining',
@@ -347,12 +918,28 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
   element.prepend(ambientCanvas);
   const ambCtx = ambientCanvas.getContext('2d');
 
-  // Layer 2: Ultra-crisp HiDPI 3D organza cloth overlay canvas
+  // Layer 2: Ultra-crisp HiDPI 3D organza cloth overlay canvas (2D fallback & 'cloth' variant)
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;display:block;will-change:transform;';
   element.appendChild(canvas);
   const ctx = canvas.getContext('2d');
+
+  // Layer 2b: Real-time WebGL2 Photo-Adaptive Depth & Relighting engine ('lumen' variant; lazy-mounted only when WebGL2 exists)
+  let lumenGl: LumenGl | null = null;
+  const syncLumenLayer = () => {
+    const want = cfg.variant === 'lumen';
+    if (want && !lumenGl) {
+      lumenGl = mountLumenGl(element);
+      const img = getImg();
+      if (lumenGl && img) lumenGl.uploadPhoto(img, content);
+    } else if (!want && lumenGl) {
+      lumenGl.destroy();
+      lumenGl = null;
+    }
+    canvas.style.opacity = lumenGl ? '0' : '1';
+  };
+  syncLumenLayer();
 
   // Optional Web Audio analyser wiring (zero UI clutter)
   let audioCtx: AudioContext | null = null;
@@ -459,6 +1046,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     if (!cfg.float || still) {
       img.style.transform = '';
       canvas.style.transform = '';
+      if (lumenGl) lumenGl.canvas.style.transform = '';
       ambientCanvas.style.transform = 'scale(1.12)';
       return;
     }
@@ -482,6 +1070,10 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     const tx = `perspective(1040px) translate3d(0, ${bobY.toFixed(2)}px, 0) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
     img.style.transform = tx;
     canvas.style.transform = tx;
+    if (lumenGl) {
+      lumenGl.canvas.style.transformOrigin = 'center center';
+      lumenGl.canvas.style.transform = tx;
+    }
     // Counter-parallax ambient aura gives unmistakable depth separation behind the floating frame
     const ambX = (-ry * 1.9).toFixed(1);
     const ambY = (rx * 1.6 - bobY * 0.6).toFixed(1);
@@ -494,6 +1086,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     if (cfg.contentAware || cfg.ambientBleed) {
       content = sampleImageToContentField(img);
     }
+    if (lumenGl) lumenGl.uploadPhoto(img, content);
     applyPhotoPresentation();
   };
 
@@ -555,12 +1148,44 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     const mode = cfg.mode;
     const ramp = resolveSilkRamp(mode, cfg.charset);
 
-    // Measure untransformed visual box so cloth drapes strictly across the floating photo plate
+    // Measure untransformed visual box so cloth & lumen wave stay pixel-locked to the floating photo plate
     const img = getImg();
     const fW = img && img.offsetWidth > 4 ? Math.min(width, img.offsetWidth) : width;
     const fH = img && img.offsetHeight > 4 ? Math.min(height, img.offsetHeight) : height;
     const fx0 = img && img.offsetWidth > 4 ? img.offsetLeft : (width - fW) * 0.5;
     const fy0 = img && img.offsetHeight > 4 ? img.offsetTop : (height - fH) * 0.5;
+
+    // WebGL2 Photo-Adaptive Depth & Relighting Engine ('lumen' variant)
+    if (lumenGl && cfg.variant === 'lumen') {
+      const ptrPhotoX = fW > 0 ? clamp01((pointer.smoothX * width - fx0) / fW) : 0.5;
+      const ptrPhotoY = fH > 0 ? clamp01((pointer.smoothY * height - fy0) / fH) : 0.5;
+      const ripPhotoX = fW > 0 ? clamp01((rippleState.x * width - fx0) / fW) : 0.5;
+      const ripPhotoY = fH > 0 ? clamp01((rippleState.y * height - fy0) / fH) : 0.5;
+      lumenGl.render({
+        t,
+        intensity: phaseIntensity,
+        state: cfg.state,
+        mode,
+        charset: cfg.charset,
+        density: cfg.density,
+        feather: cfg.feather,
+        tint: cfg.tint,
+        content,
+        img,
+        fx0,
+        fy0,
+        fW,
+        fH,
+        ptrX: ptrPhotoX,
+        ptrY: ptrPhotoY,
+        ptrOn: cfg.hover !== 'none' ? wakeGain : 0,
+        ripX: ripPhotoX,
+        ripY: ripPhotoY,
+        ripAge: rippleState.age,
+        energy,
+      });
+      return;
+    }
 
     // Proportional mobile & desktop scale: keeps dots jewel-fine on 390px mobile AND crisp on 1440px Retina!
     const sizeScale = clamp(Math.min(fW, fH) / 400, 0.62, 1.08);
@@ -637,7 +1262,10 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
 
     if (mode === 'ascii' || mode === 'braille' || mode === 'blocks') {
       const fontSize = Math.round(step * (mode === 'braille' ? 1.12 : 1.0));
-      ctx.font = `500 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      const wide = ramp.some(isWideGlyph);
+      ctx.font = wide
+        ? `500 ${fontSize}px ${WIDE_FONT}`
+        : `500 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
     }
@@ -887,6 +1515,12 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     draw(time);
   };
 
+  const setVariant = (variant: SilkVeilVariant) => {
+    cfg.variant = variant;
+    syncLumenLayer();
+    draw(time);
+  };
+
   const ripple = (x = 0.5, y = 0.48) => {
     rippleState.x = clamp01(x);
     rippleState.y = clamp01(y);
@@ -948,6 +1582,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     get state() { return cfg.state; },
     setState,
     setMode,
+    setVariant,
     ripple,
     replay,
     refreshContent,
@@ -956,7 +1591,9 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       if (destroyed) return;
       const audioChanged = patch.audio !== undefined && patch.audio !== cfg.audio;
       const stateChanged = patch.state !== undefined && patch.state !== cfg.state;
+      const variantChanged = patch.variant !== undefined && patch.variant !== cfg.variant;
       Object.assign(cfg, patch);
+      if (variantChanged) syncLumenLayer();
       if (audioChanged) setupAudio();
       if (stateChanged) setState(cfg.state);
       else applyPhotoPresentation();
@@ -975,6 +1612,8 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       element.removeEventListener('pointerleave', onPointerLeave);
       element.removeEventListener('click', onClick);
       img0?.removeEventListener('load', onImgLoad);
+      lumenGl?.destroy();
+      lumenGl = null;
       ambientCanvas.remove();
       canvas.remove();
       element.style.position = savedPos;

@@ -2,6 +2,13 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.10 (2026-12-10)
+
+### Added
+
+- **Photo-Adaptive WebGL2 3D Depth & Relighting Engine (`variant: 'lumen'`) in `silkVeil()`**: auto-detects each photo's real key light origin, highlight color temperature, CSS `object-fit: cover` crop box, 3D depth planes, and per-pixel surface normals, sweeping an expanding volumetric light shell that bends across foreground subjects and architectural planes with perspective-warped 45° optical micro-dots, ASCII, Braille, Kanji, or Bayer 8×8 dither and fine analog micro-grain (with `'cloth'` preserved via `variant: 'cloth'` / `setVariant()`).
+- **4 Flagship Full-Color GPU Shader Backgrounds (`shaderRibbon`, `shaderTopo`, `shaderZine`, `shaderGrain`) + `'grain'` 35mm film-grain finish**: added first-class full-color WebGL2 shader presets directly inside `background()`, `BACKGROUND_IDS`, `mountBackground()`, and `<asciify-background>`, supporting `finish: 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`, all 9 `SHADER_PALETTES`, optional `audio` / BPM reactivity, and all 23 `CHARACTER_SETS` with automatic square-cell `WIDE_FONT` rendering for Kanji and Katakana in `wrappedField()`.
+
 ## 5.1.9 (2026-12-10)
 
 ### Added

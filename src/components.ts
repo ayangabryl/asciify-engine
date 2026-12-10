@@ -74,6 +74,7 @@ export type {
   SilkVeilOptions,
   SilkVeilHandle,
   SilkVeilMode,
+  SilkVeilVariant,
   SilkVeilState,
   SilkVeilHover,
   SilkVeilClick,

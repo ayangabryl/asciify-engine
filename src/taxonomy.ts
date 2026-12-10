@@ -54,6 +54,7 @@ export const HOVERS: readonly UnifiedHoverId[] = Object.freeze([
 ]);
 
 export const BACKGROUND_GROUPS = Object.freeze({
+  shaders: Object.freeze(['shaderRibbon', 'shaderTopo', 'shaderZine', 'shaderGrain'] as const),
   atmospheric: Object.freeze(['halo', 'swell', 'drift', 'caustics', 'contour', 'mesh', 'constellation', 'cascade'] as const),
   editorial: Object.freeze(['topographic', 'ribbon', 'zine', 'interference', 'wordField'] as const),
   simulation: Object.freeze(['fluid', 'ripple', 'estuary', 'capillary', 'shockwave'] as const),

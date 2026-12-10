@@ -12,6 +12,11 @@ export {
   defineBackground,
   defineHover,
   BACKGROUND_IDS,
+  // Full-color GPU Shaders (4)
+  shaderRibbon,
+  shaderTopo,
+  shaderZine,
+  shaderGrain,
   // Atmospheric (8)
   halo,
   swell,
