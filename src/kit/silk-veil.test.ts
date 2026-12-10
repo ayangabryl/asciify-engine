@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeContentPixels } from './silk-veil';
+import { analyzeContentPixels, silkVeil } from './silk-veil';
 
 describe('silkVeil content analysis', () => {
   it('detects luminance, Sobel edges, gradients, and ambient edge color accurately', () => {
@@ -30,5 +30,44 @@ describe('silkVeil content analysis', () => {
     expect(field.edge[8 * w + 8]).toBe(0);
     // Horizontal gradient points inward (+x) on the left edge
     expect(field.gradX[8 * w + 5]).toBeGreaterThan(0);
+  });
+
+  it('mounts ambient backdrop, 4-edge feathered mask, and cleans up on destroy', () => {
+    if (typeof document === 'undefined') return;
+    const host = document.createElement('div');
+    const img = document.createElement('img');
+    host.appendChild(img);
+    document.body.appendChild(host);
+
+    const handle = silkVeil(host, {
+      mode: 'dots',
+      state: 'refining',
+      feather: true,
+      ambientBleed: true,
+      float: true,
+      reducedMotion: true,
+    });
+
+    const canvases = host.querySelectorAll('canvas');
+    expect(canvases.length).toBe(2);
+    expect(host.dataset.veilState).toBe('refining');
+    // Sharp subject in refining mode (no smearing blur)
+    expect(img.style.filter).not.toContain('blur(');
+    // 4-edge rectangular mask rather than oval vignette
+    expect(img.style.maskImage || img.style.webkitMaskImage).toContain('linear-gradient');
+
+    handle.setState('generating');
+    expect(host.dataset.veilState).toBe('generating');
+    expect(img.style.filter).toContain('blur(0.75px)');
+
+    handle.setMode('ascii', 'standard');
+    handle.setMode('dither');
+
+    handle.destroy();
+    expect(host.querySelectorAll('canvas').length).toBe(0);
+    expect(host.dataset.veilState).toBeUndefined();
+    expect(img.style.filter).toBe('');
+    expect(img.style.transform).toBe('');
+    host.remove();
   });
 });

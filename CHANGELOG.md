@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.0 (2026-12-10)
+
+### Improved
+
+- **True 3D Organza Cloth Projection & Ambient Aura in `silkVeil()` (`asciify-engine/components`, `asciify-engine/kit`)**: upgraded `silkVeil()` with a real blurred ambient backdrop canvas sampled directly from the image, 4-edge feathered rectangular masking (keeping underlying subjects crystal-sharp instead of heavily blurred), gentle 3D perspective breathing & pointer tilt parallax (`float: true`), and an ultra-fine pinpoint micro-dot / ASCII / Braille / Bayer cloth mesh where steep 3D cloth folds naturally bunch into luminous moiré ribbons across shadows and contours.
+
 ## 5.0.1 (2026-12-10)
 
 ### Fixed
