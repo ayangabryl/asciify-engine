@@ -7,6 +7,24 @@ export interface GlobePoint {
   lon: number;
 }
 
+export interface GlobeMarker extends GlobePoint {
+  /** Optional city or region label for accessible readouts and tooling. */
+  label?: string;
+  /** Optional hex accent colour for this marker's beacon and ring. */
+  color?: string;
+  /** Relative beacon scale (default 1). */
+  size?: number;
+}
+
+export interface GlobeArc {
+  from: GlobePoint;
+  to: GlobePoint;
+  /** Optional hex accent colour for this great-circle route and traveling comet pulse. */
+  color?: string;
+}
+
+export type GlobeMode = 'dots' | 'ascii' | 'braille' | 'halftone';
+
 export interface GlobeOptions extends KitOptions {
   /** Degrees a second the globe turns, eastward as the Earth does (land drifts right); negative turns it the other way, 0 holds it. Default 6. */
   speed?: number;
@@ -18,8 +36,18 @@ export interface GlobeOptions extends KitOptions {
   land?: (lat: number, lon: number) => number | boolean;
   /** Latitude and longitude lines every this many degrees; 0 for none. Default 15. */
   graticule?: number;
-  /** Places marked with a bright dot and a ring that keeps spreading from it. */
+  /** Places marked with a bright pinpoint beacon and expanding radar ring. */
   points?: GlobePoint[];
+  /** Rich markers (superset of `points` with optional `label`, `color`, and `size`). */
+  markers?: GlobeMarker[];
+  /** Explicit great-circle network arcs with animated traveling pulses. When omitted, `markers`/`points` connect in order. */
+  arcs?: GlobeArc[];
+  /** Luminous accent colour for markers, beacons, and network arcs (e.g. `'#78b7ff'`). */
+  accent?: string;
+  /** Atmospheric Fresnel rim glow intensity, 0 to 1. Default 0.8. */
+  atmosphere?: number;
+  /** High-level optical render mode: `'dots'` (crisp sphere dots), `'ascii'`, `'braille'`, or `'halftone'`. Default `'dots'`. */
+  mode?: GlobeMode;
   /** How strongly the far side's land shows through the near side's ocean, 0 to 1. Default 0.22. */
   backside?: number;
   /** The globe's diameter as a share of the element's shorter side. Default 0.92. */
@@ -29,23 +57,29 @@ export interface GlobeOptions extends KitOptions {
   /** Read to assistive technology. Without one the globe is decoration. */
   label?: string;
   /**
-   * `sphere` (default) sets the land's dots on the globe itself, in rows along the latitudes that crowd toward the rim, each square
+   * `sphere` (default) sets the land's dots on the globe itself, in rows along the latitudes that crowd toward the rim, each dot
    * sized by how squarely it faces you, with hairline latitude and longitude lines. `field` draws the globe as tones through the
    * field's marks (`look.mark`), on the screen's own grid.
    */
   dots?: 'sphere' | 'field';
-  /** For `dots: 'sphere'`: CSS pixels between neighbouring dots where the globe faces you. Default 2.4% of the radius, at least 4. */
+  /** For `dots: 'sphere'`: CSS pixels between neighbouring dots where the globe faces you. Default 2% of the radius, at least 3.2. */
   spacing?: number;
 }
 
 export interface GlobeHandle extends KitHandle<GlobeOptions> {
   /** Turns the globe until `lon` (and `lat`, when given, through the tilt) faces the viewer. */
   rotateTo(lon: number, lat?: number): void;
+  /** Smoothly focuses the camera on geographic `(lat, lon)` coordinates. */
+  focus(lat: number, lon: number): void;
+  /** Switches optical render mode live (`'dots' | 'ascii' | 'braille' | 'halftone'`). */
+  setMode(mode: GlobeMode): void;
   /** The longitude facing the viewer now. */
   readonly lon: number;
+  /** Active optical render mode. */
+  readonly mode: GlobeMode;
 }
 
-const DEFAULTS = { speed: 6, lon: -30, tilt: 18, graticule: 15, backside: 0.22, size: 0.92, drag: true, dots: 'sphere' as 'sphere' | 'field' };
+const DEFAULTS = { speed: 6, lon: -30, tilt: 18, graticule: 15, backside: 0.22, size: 0.92, drag: true, dots: 'sphere' as 'sphere' | 'field', mode: 'dots' as GlobeMode, atmosphere: 0.8 };
 const RAD = Math.PI / 180;
 const MAX_SOURCE = 320, MAX_SPHERE = 1600;
 const wrap = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
@@ -117,29 +151,42 @@ const grey = (v: number) => greys[Math.round(clamp(v) * 255)];
  * far side's land as fine faint dots, then the near side's land as round dots shaded by the light, with a soft terminator, and
  * shrinking toward the rim. Dots are batched by tone, so a frame is a handful of fills. Exported for tests.
  */
-export function globeSphereFrame(pen: CanvasRenderingContext2D, w: number, h: number, px: number, centre: number, tilt: number, size: number, dots: Float32Array, graticule: number, backside: number, spacing: number) {
+export function globeSphereFrame(pen: CanvasRenderingContext2D, w: number, h: number, px: number, centre: number, tilt: number, size: number, dots: Float32Array, graticule: number, backside: number, spacing: number, atmosphere = 0.8) {
   const R = (Math.min(w, h) / 2) * size, cx = w / 2, cy = h / 2;
   const ct = Math.cos(tilt * RAD), st = Math.sin(tilt * RAD), c0 = centre * RAD;
   // The light, in view coordinates: up, left and toward the viewer.
-  const lx = -0.48, ly = 0.52, lz = 0.71;
+  const lx = -0.45, ly = 0.54, lz = 0.71;
   // View coordinates of a latitude and longitude: x right, y up, z toward the viewer.
   const view = (lat: number, lon: number, out: number[]) => {
     const cl = Math.cos(lat), wx = cl * Math.sin(lon - c0), wy = Math.sin(lat), wz = cl * Math.cos(lon - c0);
     out[0] = wx; out[1] = wy * ct - wz * st; out[2] = wy * st + wz * ct;
   };
   const v = [0, 0, 0];
-  // The body, a faint even disc that sets the ocean apart from the ground; then the atmosphere, a thin glow just outside the rim.
-  pen.fillStyle = grey(0.03);
+  // Sculpted spherical ocean body with subtle depth shading + crisp Fresnel atmosphere rim.
+  const ocean = pen.createRadialGradient(cx - R * 0.28, cy - R * 0.3, R * 0.08, cx, cy, R);
+  ocean.addColorStop(0, grey(0.085));
+  ocean.addColorStop(0.68, grey(0.04));
+  ocean.addColorStop(0.95, grey(0.025));
+  ocean.addColorStop(1, grey(0.09 * atmosphere));
+  pen.fillStyle = ocean;
   pen.beginPath(); pen.arc(cx, cy, R, 0, Math.PI * 2); pen.fill();
-  const air = pen.createRadialGradient(cx, cy, R * 0.97, cx, cy, R * 1.09);
-  air.addColorStop(0, 'rgba(255,255,255,0.16)'); air.addColorStop(0.35, 'rgba(255,255,255,0.07)'); air.addColorStop(1, 'rgba(255,255,255,0)');
-  pen.fillStyle = air;
-  pen.beginPath(); pen.arc(cx, cy, R * 1.09, 0, Math.PI * 2); pen.arc(cx, cy, R * 0.97, 0, Math.PI * 2, true); pen.fill();
+  if (atmosphere > 0.01) {
+    const air = pen.createRadialGradient(cx, cy, R * 0.94, cx, cy, R * 1.11);
+    air.addColorStop(0, `rgba(255,255,255,${(0.24 * atmosphere).toFixed(3)})`);
+    air.addColorStop(0.32, `rgba(255,255,255,${(0.11 * atmosphere).toFixed(3)})`);
+    air.addColorStop(1, 'rgba(255,255,255,0)');
+    pen.fillStyle = air;
+    pen.beginPath(); pen.arc(cx, cy, R * 1.11, 0, Math.PI * 2); pen.arc(cx, cy, R * 0.94, 0, Math.PI * 2, true); pen.fill();
+    // Crisp specular Fresnel edge ring
+    pen.strokeStyle = `rgba(255,255,255,${(0.22 * atmosphere).toFixed(3)})`;
+    pen.lineWidth = Math.max(0.8, px * 0.75);
+    pen.beginPath(); pen.arc(cx, cy, R, 0, Math.PI * 2); pen.stroke();
+  }
   if (graticule > 0) {
     const g = graticule * RAD, seg = 3 * RAD;
     const trace = (front: boolean, tone: number) => {
       pen.strokeStyle = grey(tone);
-      pen.lineWidth = Math.max(0.6, px * 0.6);
+      pen.lineWidth = Math.max(0.55, px * 0.52);
       pen.beginPath();
       const run = (pts: (t: number) => void, from: number, to: number) => {
         let on = false;
@@ -152,12 +199,12 @@ export function globeSphereFrame(pen: CanvasRenderingContext2D, w: number, h: nu
       for (let lon = -Math.PI; lon < Math.PI - 1e-6; lon += g) run(t => view(t, lon, v), -Math.PI / 2, Math.PI / 2);
       pen.stroke();
     };
-    trace(false, 0.03);
-    trace(true, 0.085);
+    trace(false, 0.025);
+    trace(true, 0.068);
   }
-  const dot = Math.max(px * 0.6, spacing * px * 0.36);
+  const dot = Math.max(px * 0.55, spacing * px * 0.34);
   // Tone buckets: every dot of a bucket goes into one path, filled once.
-  const LEVELS = 24, buckets: number[][] = Array.from({ length: LEVELS }, () => []);
+  const LEVELS = 28, buckets: number[][] = Array.from({ length: LEVELS }, () => []);
   const add = (x: number, y: number, r: number, tone: number) => {
     buckets[Math.min(LEVELS - 1, Math.max(0, Math.round(tone * (LEVELS - 1))))].push(x, y, r);
   };
@@ -165,7 +212,7 @@ export function globeSphereFrame(pen: CanvasRenderingContext2D, w: number, h: nu
     for (let i = 0; i < dots.length; i += 2) {
       view(dots[i], dots[i + 1], v);
       if (v[2] >= 0) continue;
-      add(cx + v[0] * R, cy - v[1] * R, Math.max(px * 0.45, dot * 0.32), 0.55 * backside * (0.4 + 0.6 * -v[2]));
+      add(cx + v[0] * R, cy - v[1] * R, Math.max(px * 0.4, dot * 0.3), 0.5 * backside * (0.35 + 0.65 * -v[2]));
     }
   }
   for (let i = 0; i < dots.length; i += 2) {
@@ -173,9 +220,8 @@ export function globeSphereFrame(pen: CanvasRenderingContext2D, w: number, h: nu
     const z = v[2];
     if (z < 0) continue;
     const lambert = v[0] * lx + v[1] * ly + z * lz;
-    // A soft terminator: the night side keeps a little light, so its land still reads; the rim melts into a haze of fine dots.
-    const day = 0.22 + 0.78 * Math.min(1, Math.max(0, (lambert + 0.25) / 1.05)) ** 1.2;
-    add(cx + v[0] * R, cy - v[1] * R, dot * (0.45 + 0.55 * Math.sqrt(z)), day * (0.35 + 0.65 * z ** 0.6));
+    const day = 0.24 + 0.76 * Math.min(1, Math.max(0, (lambert + 0.28) / 1.08)) ** 1.15;
+    add(cx + v[0] * R, cy - v[1] * R, dot * (0.48 + 0.52 * Math.sqrt(z)), day * (0.38 + 0.62 * z ** 0.55));
   }
   for (let k = 0; k < LEVELS; k++) {
     const b = buckets[k];
@@ -187,61 +233,101 @@ export function globeSphereFrame(pen: CanvasRenderingContext2D, w: number, h: nu
   }
 }
 
+function hexToRgbTuple(hex: string): [number, number, number] {
+  const s = hex.trim();
+  const m6 = /^#([0-9a-f]{6})$/i.exec(s);
+  if (m6) {
+    const n = parseInt(m6[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const m3 = /^#([0-9a-f]{3})$/i.exec(s);
+  if (m3) {
+    const h = m3[1];
+    return [parseInt(h[0] + h[0], 16), parseInt(h[1] + h[1], 16), parseInt(h[2] + h[2], 16)];
+  }
+  return [255, 255, 255];
+}
+
 /**
- * The places and the routes between them: each place a bright dot in a soft halo with a ring spreading from it, and each place
- * joined to the next by a great-circle arc lifted off the surface, a short bright pulse travelling along it. Exported for tests.
+ * The places and the routes between them: each place a razor-sharp beacon pin with a clean expanding radar ring, and each route
+ * drawn as an elevated great-circle arc with a tapered luminous comet pulse travelling along it. Exported for tests.
  */
-export function globeRoutes(pen: CanvasRenderingContext2D, points: readonly GlobePoint[], centre: number, tilt: number, w: number, h: number, size: number, now: number, still: boolean) {
+export function globeRoutes(
+  pen: CanvasRenderingContext2D,
+  points: readonly GlobeMarker[],
+  centre: number,
+  tilt: number,
+  w: number,
+  h: number,
+  size: number,
+  now: number,
+  still: boolean,
+  arcs?: readonly GlobeArc[],
+  accent?: string,
+) {
   const R = (Math.min(w, h) / 2) * size, cx = w / 2, cy = h / 2;
   const ct = Math.cos(tilt * RAD), st = Math.sin(tilt * RAD), c0 = centre * RAD;
   const unit = (p: GlobePoint) => { const la = p.lat * RAD, lo = p.lon * RAD - c0; return [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)]; };
   const toView = (q: number[]) => [q[0], q[1] * ct - q[2] * st, q[1] * st + q[2] * ct];
-  // Routes first, under the places.
-  for (let i = 0; i + 1 < points.length; i++) {
-    const a = unit(points[i]), b = unit(points[i + 1]);
+  const baseRgb = accent ? hexToRgbTuple(accent) : [255, 255, 255] as [number, number, number];
+  const routeList: GlobeArc[] = arcs && arcs.length > 0
+    ? [...arcs]
+    : points.slice(0, -1).map((from, i) => ({ from, to: points[i + 1] }));
+
+  // Routes first, under the markers.
+  for (let i = 0; i < routeList.length; i++) {
+    const route = routeList[i];
+    const [ar, ag, ab] = route.color ? hexToRgbTuple(route.color) : baseRgb;
+    const a = unit(route.from), b = unit(route.to);
     const angle = Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
     if (angle < 1e-3) continue;
-    const steps = 48, lift = 0.08 + 0.22 * angle / Math.PI, pts: [number, number, boolean][] = [];
+    const steps = 56, lift = 0.08 + 0.24 * angle / Math.PI, pts: [number, number, boolean][] = [];
     for (let k = 0; k <= steps; k++) {
       const t = k / steps, s0 = Math.sin((1 - t) * angle) / Math.sin(angle), s1 = Math.sin(t * angle) / Math.sin(angle);
       const r = 1 + lift * Math.sin(Math.PI * t);
       const q = toView([(a[0] * s0 + b[0] * s1) * r, (a[1] * s0 + b[1] * s1) * r, (a[2] * s0 + b[2] * s1) * r]);
-      // Seen past the rim, or in front of the globe: drawn. Behind the globe: hidden.
       const visible = q[2] >= 0 || q[0] * q[0] + q[1] * q[1] > 1;
       pts.push([cx + q[0] * R, cy - q[1] * R, visible]);
     }
-    pen.lineWidth = Math.max(1, R * 0.006);
-    pen.strokeStyle = 'rgba(255,255,255,0.32)';
+    pen.lineWidth = Math.max(0.9, R * 0.0055);
+    pen.strokeStyle = `rgba(${ar},${ag},${ab},0.34)`;
     pen.beginPath();
     let on = false;
     for (const [x, y, visible] of pts) { if (visible) { if (on) pen.lineTo(x, y); else pen.moveTo(x, y); on = true; } else on = false; }
     pen.stroke();
     if (still) continue;
-    // The pulse: a bright stretch about a sixth of the route, travelling from one place to the next.
-    const head = ((now / 2600 + i * 0.37) % 1) * (steps + 10) - 5;
-    pen.lineWidth = Math.max(1.5, R * 0.012);
+    // Traveling comet pulse along the arc
+    const head = ((now / 2400 + i * 0.31) % 1) * (steps + 12) - 6;
+    pen.lineWidth = Math.max(1.5, R * 0.011);
     for (let k = 1; k <= steps; k++) {
       const d = head - k;
-      if (d < 0 || d > 8 || !pts[k][2] || !pts[k - 1][2]) continue;
-      pen.strokeStyle = `rgba(255,255,255,${(1 - d / 8) * 0.95})`;
+      if (d < 0 || d > 10 || !pts[k][2] || !pts[k - 1][2]) continue;
+      const tail = (1 - d / 10) ** 1.3;
+      pen.strokeStyle = `rgba(${Math.round(ar + (255 - ar) * 0.45)},${Math.round(ag + (255 - ag) * 0.45)},${Math.round(ab + (255 - ab) * 0.45)},${(tail * 0.96).toFixed(3)})`;
       pen.beginPath(); pen.moveTo(pts[k - 1][0], pts[k - 1][1]); pen.lineTo(pts[k][0], pts[k][1]); pen.stroke();
     }
   }
+
   for (const [i, point] of points.entries()) {
     const at = globeProject(point, centre, tilt, w, h, size);
     if (!at.front) continue;
-    const r = Math.max(1.5, R * 0.022), depth = 0.5 + 0.5 * at.depth;
-    const halo = pen.createRadialGradient(at.x, at.y, 0, at.x, at.y, r * 4.5);
-    halo.addColorStop(0, `rgba(255,255,255,${0.5 * depth})`); halo.addColorStop(1, 'rgba(255,255,255,0)');
+    const [mr, mg, mb] = point.color ? hexToRgbTuple(point.color) : baseRgb;
+    const scale = point.size ?? 1;
+    const r = Math.max(1.6, R * 0.015 * scale), depth = 0.55 + 0.45 * at.depth;
+    // Tight clean halo (no muddy white fog blob!)
+    const halo = pen.createRadialGradient(at.x, at.y, 0, at.x, at.y, r * 2.8);
+    halo.addColorStop(0, `rgba(${mr},${mg},${mb},${(0.45 * depth).toFixed(3)})`);
+    halo.addColorStop(1, `rgba(${mr},${mg},${mb},0)`);
     pen.fillStyle = halo;
-    pen.beginPath(); pen.arc(at.x, at.y, r * 4.5, 0, Math.PI * 2); pen.fill();
-    pen.fillStyle = '#fff';
+    pen.beginPath(); pen.arc(at.x, at.y, r * 2.8, 0, Math.PI * 2); pen.fill();
+    // Crisp bright beacon pin
+    pen.fillStyle = `rgb(${Math.round(mr + (255 - mr) * 0.65)},${Math.round(mg + (255 - mg) * 0.65)},${Math.round(mb + (255 - mb) * 0.65)})`;
     pen.beginPath(); pen.arc(at.x, at.y, r, 0, Math.PI * 2); pen.fill();
     if (still) continue;
-    const age = ((now + i * 537) % 2200) / 2200;
-    pen.strokeStyle = `rgba(255,255,255,${(1 - age) ** 1.5 * 0.85 * depth})`;
-    pen.lineWidth = Math.max(1, R * 0.008);
-    pen.beginPath(); pen.arc(at.x, at.y, r + R * age * 0.13, 0, Math.PI * 2); pen.stroke();
+    const age = ((now + i * 537) % 2400) / 2400;
+    pen.strokeStyle = `rgba(${mr},${mg},${mb},${((1 - age) ** 1.6 * 0.78 * depth).toFixed(3)})`;
+    pen.lineWidth = Math.max(0.85, R * 0.006);
+    pen.beginPath(); pen.arc(at.x, at.y, r + R * age * 0.09, 0, Math.PI * 2); pen.stroke();
   }
 }
 
@@ -255,9 +341,8 @@ export function globeProject(point: GlobePoint, centre: number, tilt: number, w:
 }
 
 /**
- * A globe of dots: land, a faint ocean, latitude and longitude lines and the far side's land showing through, turning slowly.
- * Drag turns it; `points` mark places with a spreading ring. It holds still under reduced motion, and a globe with `speed: 0`
- * and no points draws once and idles.
+ * A 3D interactive optical globe drawn on Asciify's GPU field: supports Dots, ASCII, Braille, and Halftone modes,
+ * draggable momentum rotation, geographic `focus(lat, lon)` / `rotateTo(lon, lat)`, custom `markers`, `arcs`, and `accent` glow.
  */
 export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHandle {
   const state = { current: { ...DEFAULTS, ...options } };
@@ -273,12 +358,24 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     const v = own(lat, lon);
     return typeof v === 'boolean' ? (v ? 1 : 0) : clamp(v);
   };
-  const sphere = () => o().dots !== 'field';
+  const activeMode = (): GlobeMode => o().mode ?? 'dots';
+  const sphere = () => o().dots !== 'field' && activeMode() === 'dots';
+  const hasAccentColor = () => Boolean(o().accent || o().markers?.some(m => m.color) || o().arcs?.some(a => a.color));
   const landKey = `own${Math.random()}`;
-  // The sphere style is drawn finished in the source, so the field shows it a CSS pixel a cell, in the ink.
-  const look = (): GlyphFieldOptions => sphere()
-    ? { mark: 'pixel', charset: ' .:-=+*#%@', cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', ...o().look }
-    : { mark: 'dot', charset: ' .:-=+*#%@', cellSize: 5, cellAspect: 1, dotScale: 0.86, contrast: 1, ...o().look };
+  const look = (): GlyphFieldOptions => {
+    const mode = activeMode();
+    const colorMode = hasAccentColor() ? 'source' as const : 'ink' as const;
+    if (sphere()) {
+      return { mark: 'pixel', charset: ' .:-=+*#%@', cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', color: colorMode, ...o().look };
+    }
+    if (mode === 'ascii') {
+      return { mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500, cellSize: 6.5, cellAspect: 0.72, glyphScale: 0.94, contrast: 1.24, color: colorMode, ...o().look };
+    }
+    if (mode === 'braille') {
+      return { mark: 'glyph', charset: ' ⠁⠃⠇⡇⣇⣧⣷⣿', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500, cellSize: 6.5, cellAspect: 0.78, glyphScale: 1.0, contrast: 1.28, color: colorMode, ...o().look };
+    }
+    return { mark: 'dot', charset: ' .:-=+*#%@', cellSize: 4.5, cellAspect: 1, dotScale: 0.9, contrast: 1.15, color: colorMode, ...o().look };
+  };
 
   let surface: Surface | null = null;
   surface = mountSurface({
@@ -305,17 +402,18 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       centre = wrap(centre);
       if (sphere()) {
         const px = width / (w || width), R = (Math.min(width, height) / 2) * o().size / px;
-        const spacing = o().spacing ?? Math.max(4, R * 0.024);
+        const spacing = o().spacing ?? Math.max(3.2, R * 0.02);
         const step = (spacing / Math.max(1, R)) / RAD;
-        globeSphereFrame(pen, width, height, px, centre, tilt, o().size, globeDots(step, o().land ? land : landShare, o().land ? landKey : 'world'), o().graticule, o().backside, spacing);
+        globeSphereFrame(pen, width, height, px, centre, tilt, o().size, globeDots(step, o().land ? land : landShare, o().land ? landKey : 'world'), o().graticule, o().backside, spacing, o().atmosphere);
       } else {
         if (!image || image.width !== width || image.height !== height) image = pen.createImageData(width, height);
         globeFrame(image, centre, tilt, o().size, land, o().graticule, o().backside);
         pen.putImageData(image, 0, 0);
       }
-      const points = o().points ?? [];
-      globeRoutes(pen, points, centre, tilt, width, height, o().size, now, still);
-      return !still && (o().speed !== 0 || points.length > 0 || dragging || velocity !== 0 || !!turn);
+      const markers: readonly GlobeMarker[] = o().markers ?? o().points ?? [];
+      const arcs = o().arcs;
+      globeRoutes(pen, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent);
+      return !still && (o().speed !== 0 || markers.length > 0 || (arcs?.length ?? 0) > 0 || dragging || velocity !== 0 || !!turn);
     },
   });
 
@@ -347,19 +445,28 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     element.addEventListener('pointercancel', up);
   }
 
+  const rotateTo = (lon: number, lat?: number) => {
+    if (!surface) { centre = wrap(lon); return; }
+    const to = centre + wrap(lon - centre);
+    turn = { from: centre, to, tiltFrom: tilt, tiltTo: lat === undefined ? tilt : clamp(lat, -80, 80), start: kitNow(state) };
+    velocity = 0;
+    surface.kick();
+  };
+
   return handle(() => surface, state, next => {
     if (next.tilt !== undefined && !turn) tilt = next.tilt;
     if (label) label.textContent = next.label ?? '';
     surface?.refresh();
   }, {
-    rotateTo(lon: number, lat?: number) {
-      if (!surface) { centre = wrap(lon); return; }
-      const to = centre + wrap(lon - centre);
-      turn = { from: centre, to, tiltFrom: tilt, tiltTo: lat === undefined ? tilt : clamp(lat, -80, 80), start: kitNow(state) };
-      velocity = 0;
-      surface.kick();
+    rotateTo,
+    focus(lat: number, lon: number) { rotateTo(lon, lat); },
+    setMode(mode: GlobeMode) {
+      if (state.current.mode === mode) return;
+      state.current = { ...state.current, mode };
+      surface?.refresh();
     },
     get lon() { return wrap(centre); },
+    get mode() { return activeMode(); },
   }, () => {
     element.removeEventListener('pointerdown', down);
     element.removeEventListener('pointermove', move);

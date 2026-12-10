@@ -416,10 +416,10 @@ import { voiceOrb, commandPalette, slideToConfirm, likeBurst, blockChart, pageDi
 
 ### voiceOrb
 
-A sphere of characters that swells with the voice, hums while the reply is worked out and settles when done. The microphone is asked for only when `mic()` is called.
+A circular fluid voice orb drawn in fine dots, ASCII, or Braille that swells with the voice, hums while thinking, and settles when done. The microphone is requested only when `mic()` is called.
 
 ```ts
-const orb = voiceOrb(button, { palette: 'aurora' });
+const orb = voiceOrb(button, { palette: 'aurora', mode: 'dots' });
 orb.listen();
 recognizer.onvolume = v => orb.level(v);         // 0–1; fast attack, slower release
 recognizer.onend = () => orb.think();
@@ -427,7 +427,7 @@ reply.then(() => orb.done());
 micButton.onclick = async () => { if (!(await orb.mic())) note.textContent = 'Microphone unavailable'; };
 ```
 
-Options: `palette` (`'mono' | 'aurora' | 'brand'` or your own hex stops, default `aurora`), `level` (start, default 0), `swell` (scale the element up to 10% with the level, default true; `--ascii-level` is set either way). Methods: `level(v)`, `listen()`, `think()`, `done()`, `idle()`, `mic()` (a promise for whether it got the microphone; `think`, `done`, `idle` and `destroy` stop it); getters `state`, `current`. Sets `data-state`. Give the element a size and a round border radius; the field reaches 8% past it.
+Options: `palette` (`'mono' | 'aurora' | 'cobalt' | 'ember' | 'brand'` or custom hex stops, default `'aurora'`), `mode` (`'dots' | 'ascii' | 'braille'`, default crisp circular square-cell glyph lattice), `level` (start, default 0), `swell` (scale up to 10% with voice level, default true; `--ascii-level` is set either way). Methods: `level(v)`, `listen()`, `think()`, `done()`, `idle()`, `mic()` (resolves whether mic permission succeeded); getters `state`, `current`. Sets `data-state`. Give the element a square size and `border-radius: 50%`.
 
 ### commandPalette
 
@@ -584,7 +584,7 @@ zone.setImage('/sample.webp');
 saveButton.onclick = () => zone.download();
 ```
 
-Options: `onImage({ file, src, width, height })`, `onError(message, file)`, `maxBytes` (default 10 MB), `develop` (ms, default 900), `filename` (for `download()`, default `<name>-ascii.png`), `onState(state, name)`. Methods: `setImage(url | Blob)`, `clear()`, `pick()` (opens the file picker), `download(filename?)` (resolves with the PNG Blob, or null); getter `state` (`empty`, `developing`, `done`). Elements inside with `data-dropzone="pick"`, `"clear"` or `"download"` are wired to those actions. An empty element gets a title, hint and Choose file button (`.ascii-drop-empty`, hidden once an image shows); with your own content, style it from `data-state` and `data-over` on the zone. The ring is one even row of characters on every side: the canvas is trimmed to whole cells, centred, and the ring is drawn one block per cell, so no side doubles or thins at any size. Its ink defaults to `--ascii-ink`, else mid graphite. The image develops in a soft circle from where it was dropped (the centre for `setImage()` and the picker), its wavefront lit; under reduced motion it shows at once and the drag look holds still. Give the zone a size and a background. Characters in the photo's own colours need a dark ground, so on a light zone the image is drawn on `#0b0b0a` (pass `look: { background }` for another); `download()` fills with the zone's background, or that ground.
+Options: `onImage({ file, src, width, height })`, `onError(message, file)`, `maxBytes` (default 10 MB), `develop` (ms, default 900), `filename` (for `download()`, default `<name>-ascii.png`), `onState(state, name)`, `prepareFile(file)` (optional async pre-processor for converting iPhone `.heic`/`.heif` files to JPEG on browsers without native HEIC decoding). Methods: `setImage(url | Blob)`, `clear()`, `pick()` (opens the file picker accepting `image/*,.heic,.heif`), `download(filename?)` (resolves with the PNG Blob, or null); getter `state` (`empty`, `developing`, `done`). Elements inside with `data-dropzone="pick"`, `"clear"` or `"download"` are wired to those actions. An empty element gets a title, hint and Choose file button (`.ascii-drop-empty`, hidden once an image shows); with your own content, style it from `data-state` and `data-over` on the zone. The ring is one even row of characters on every side: the canvas is trimmed to whole cells, centred, and the ring is drawn one block per cell, so no side doubles or thins at any size. Its ink defaults to `--ascii-ink`, else mid graphite. The image develops in a soft circle from where it was dropped (the centre for `setImage()` and the picker), its wavefront lit; under reduced motion it shows at once and the drag look holds still. Give the zone a size and a background. Characters in the photo's own colours need a dark ground, so on a light zone the image is drawn on `#0b0b0a` (pass `look: { background }` for another); `download()` fills with the zone's background, or that ground.
 
 ### disintegrate
 
@@ -649,14 +649,34 @@ Options: `colors` (two to six CSS colours or tokens, faintest light first, the c
 
 ### globe
 
-A globe of dots: land, a faint ocean, latitude and longitude lines and the far side's land showing through, turning slowly, lit from the upper left with a soft terminator and a thin atmosphere. Drag turns it with a little momentum; `points` mark places, each a bright dot in a soft halo with a ring that keeps spreading, joined in order by great-circle arcs lifted off the surface with a pulse travelling along each. It carries a built-in world map (Natural Earth 1:50m land, public domain, 2.7 KB).
+A 3D interactive optical globe with a built-in world map (Natural Earth 1:50m land, public domain, 2.7 KB), spherical Fresnel atmosphere rim, draggable momentum rotation, geographic coordinate focus, luminous pinpoint markers, great-circle network arcs with traveling comet pulses, and live switching across `dots`, `ascii`, `braille`, and `halftone` modes.
 
 ```ts
-const earth = globe(el, { ink: '--brand', points: [{ lat: 37.8, lon: -122.4 }, { lat: 51.5, lon: -0.1 }], label: 'Our network of 330 cities' });
-regionSelect.onchange = () => earth.rotateTo(Number(regionSelect.value));
+import { globe } from 'asciify-engine/components';
+
+const earth = globe(stageEl, {
+  mode: 'dots',
+  lon: -40,
+  ink: '#f2efe8',
+  accent: '#78b7ff',
+  atmosphere: 0.85,
+  markers: [
+    { lat: 37.8, lon: -122.4, label: 'San Francisco' },
+    { lat: 51.5, lon: -0.1, label: 'London' },
+    { lat: 35.7, lon: 139.7, label: 'Tokyo' },
+  ],
+  arcs: [
+    { from: { lat: 37.8, lon: -122.4 }, to: { lat: 51.5, lon: -0.1 } },
+    { from: { lat: 51.5, lon: -0.1 }, to: { lat: 35.7, lon: 139.7 } },
+  ],
+  label: 'Global network drawn in characters',
+});
+
+earth.focus(35.7, 139.7); // smoothly rotate to Tokyo
+earth.setMode('ascii');   // switch live: 'dots' | 'ascii' | 'braille' | 'halftone'
 ```
 
-Options: `speed` (degrees a second, default 6; 0 holds it, and with no points it then draws once and idles), `lon` (longitude facing the viewer, default -30), `tilt` (degrees, default 18), `land` (`(lat, lon) => number | boolean` for your own map, such as a coverage map), `graticule` (degrees between lines, default 15; 0 none), `points` (`{ lat, lon }[]`), `backside` (0–1, default 0.22), `size` (share of the shorter side, default 0.92), `drag` (default true; sets `touch-action: pan-y` so the page still scrolls), `label`, `dots` (`'sphere'`, the default, sets the land's dots on the globe itself in rows along the latitudes, each sized by how squarely it faces you; `'field'` draws the globe as tones through the field's marks on the screen's grid), `spacing` (`'sphere'`: CSS px between neighbouring dots facing you, default 2.4% of the radius, at least 4). Methods: `rotateTo(lon, lat?)`; getter `lon`. Default look: the sphere drawn finished, shown a CSS pixel a cell in the ink (`mark: 'pixel'`, `cellSize: 1`); with `dots: 'field'`, `mark: 'dot'`, `cellSize: 5`; `charset: 'kanji'` (or any set) writes it in characters.
+Options: `mode` (`'dots' | 'ascii' | 'braille' | 'halftone'`, default `'dots'`), `speed` (degrees/sec, default `6`; `0` holds still), `lon` (starting longitude, default `-30`), `tilt` (degrees, default `18`), `markers` (`{ lat, lon, label?, color?, size? }[]`), `points` (shorthand `{ lat, lon }[]`), `arcs` (`{ from, to, color? }[]`; when omitted, markers connect in order), `accent` (CSS hex colour for pins, arcs, and pulses), `atmosphere` (0–1 Fresnel rim glow, default `0.8`), `land` (`(lat, lon) => number | boolean` for custom maps), `graticule` (degrees between lines, default `15`; `0` none), `backside` (far-side bleed 0–1, default `0.22`), `size` (share of shorter side, default `0.92`), `drag` (default `true`), `spacing` (dot spacing in CSS px), `label`. Methods: `focus(lat, lon)`, `rotateTo(lon, lat?)`, `setMode(mode)`, `update(options)`, `play()`, `pause()`, `destroy()`; getters `lon`, `mode`.
 
 ### ditherImage
 

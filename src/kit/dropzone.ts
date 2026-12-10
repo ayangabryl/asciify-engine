@@ -19,6 +19,8 @@ export interface DropzoneOptions extends KitOptions {
   filename?: string;
   /** Called on every state change (`empty`, `developing`, `done`) with the image's name, or '' when empty. */
   onState?: (state: DropState, name: string) => void;
+  /** Optional async pre-processor (e.g. client-side HEIC/HEIF conversion to JPEG) before decoding the dropped file. */
+  prepareFile?: (file: File) => Promise<Blob | File>;
 }
 
 export interface DropzoneHandle extends KitHandle<DropzoneOptions> {
@@ -287,10 +289,23 @@ export function dropzone(element: HTMLElement, options: DropzoneOptions = {}): D
     if (phase === 'done') settle();
   };
 
+  const isImageFile = (file: File) => {
+    if (file.type.startsWith('image/')) return true;
+    return /\.(heic|heif|png|jpe?g|webp|avif|gif)$/i.test(file.name);
+  };
+
   const accept = (file: File, from: { x: number; y: number } | null = null) => {
     const fail = (message: string) => { live.textContent = message; state.current.onError?.(message, file); };
-    if (!file.type.startsWith('image/')) return fail(`${file.name} isn’t an image.`);
+    if (!isImageFile(file)) return fail(`${file.name} isn’t an image.`);
     if (file.size > state.current.maxBytes) return fail(`${file.name} is over ${Math.round(state.current.maxBytes / 1024 / 1024)} MB.`);
+    const prepare = state.current.prepareFile;
+    if (prepare) {
+      void prepare(file).then(
+        ready => setImage(ready, file, from),
+        () => fail(`Could not decode ${file.name}.`),
+      );
+      return;
+    }
     void setImage(file, file, from);
   };
   const clear = () => {
@@ -351,7 +366,7 @@ export function dropzone(element: HTMLElement, options: DropzoneOptions = {}): D
   injectStyle('ascii-kit-dropzone', CSS);
   element.dataset.asciiDropzone = '';
   input.type = 'file';
-  input.accept = 'image/*';
+  input.accept = 'image/*,.heic,.heif';
   input.tabIndex = -1;
   input.hidden = true;
   input.setAttribute('aria-hidden', 'true');

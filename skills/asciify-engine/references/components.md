@@ -114,23 +114,31 @@ modePicker.onchange = () => { print.update({ mark: modePicker.value as 'bayer' |
 Category: Media
 
 Prompt:
-“Add an interactive Asciify 3D character globe showing [our global locations]: draggable on a shared WebGL2 context with highlighted coordinate pins and smooth rotation buttons for Americas, Europe, and Asia.”
+“Add an interactive Asciify 3D character globe showing [our global regions]: draggable with Fresnel atmosphere, luminous cobalt markers and traveling great-circle arcs, focus buttons for Americas, Europe, and Asia, and live mode switching across Dots, ASCII, and Braille.”
 
 ```ts
 import { globe } from 'asciify-engine/components';
 
 const world = globe(stageEl, {
+  mode: 'dots',
   lon: -40,
   ink: '#f2efe8',
-  points: [
-    { lat: 37.8, lon: -122.4 },
-    { lat: 51.5, lon: -0.1 },
-    { lat: 35.7, lon: 139.7 },
+  accent: '#78b7ff',
+  atmosphere: 0.85,
+  markers: [
+    { lat: 37.8, lon: -122.4, label: 'San Francisco' },
+    { lat: 51.5, lon: -0.1, label: 'London' },
+    { lat: 35.7, lon: 139.7, label: 'Tokyo' },
+  ],
+  arcs: [
+    { from: { lat: 37.8, lon: -122.4 }, to: { lat: 51.5, lon: -0.1 } },
+    { from: { lat: 51.5, lon: -0.1 }, to: { lat: 35.7, lon: 139.7 } },
   ],
   label: 'Global regions drawn in characters',
 });
 
-regionButtons.forEach(btn => { btn.onclick = () => world.rotateTo(Number(btn.dataset.lon)); });
+regionButtons.forEach(btn => { btn.onclick = () => world.focus(Number(btn.dataset.lat), Number(btn.dataset.lon)); });
+modeButtons.forEach(btn => { btn.onclick = () => world.setMode(btn.dataset.mode as 'dots' | 'ascii' | 'braille'); });
 ```
 
 ## hero-background: Interactive Hero Canvas
@@ -155,14 +163,19 @@ ctaButton.onclick = () => bg.field?.pulse({ element: ctaButton, strength: 1.4 })
 Category: Shaders
 
 Prompt:
-“Build a sculptural Asciify hero that continuously morphs ray-marched 3D geometric forms (Lattice, Armillary, Sponge) in hatched GPU characters behind a bold headline with a Next scene trigger.”
+“Build a sculptural Asciify hero that continuously morphs ray-marched 3D geometric forms (Lattice, Armillary, Menger) in fine hatched GPU lines behind clean architectural typography with a scene dock.”
 
 ```ts
-import { morphField, decode } from 'asciify-engine/components';
+import { morphField } from 'asciify-engine/components';
 
-const hero = morphField(heroEl, { sources: [latticeScene, armillaryScene, spongeScene], ink: '#f4f2ec', hold: 3200 });
-const title = decode(headlineEl, { scramble: true, cycle: ['Field Day', 'フィールド', 'Feldtag'] });
-nextButton.onclick = () => { hero.next(); title.replay(); };
+const hero = morphField(heroEl, {
+  sources: [latticeScene, armillaryScene, mengerScene],
+  ink: '#edeae2',
+  hold: 3400,
+  look: { cellSize: 4.5, lineWeight: 0.92, contrast: 1.48 },
+});
+
+sceneButtons.forEach((btn, i) => { btn.onclick = () => hero.go(i); });
 ```
 
 ## dither-glow: Bayer Dither Gradient
@@ -224,15 +237,17 @@ toggleButton.onclick = () => player.toggle();
 Category: Media
 
 Prompt:
-“Add a drag-and-drop Asciify photo converter box: dropping or selecting any image immediately renders it in live shape-matched GPU characters with one-click export and reset.”
+“Add a drag-and-drop Asciify photo converter box supporting PNG, JPG, WebP, and iPhone HEIC photos: dropping or choosing an image immediately renders it live in shape-matched GPU characters with one-click PNG export and reset.”
 
 ```ts
 import { dropzone } from 'asciify-engine/components';
 
 const dz = dropzone(zoneEl, {
-  onState: (state, file) => { statusEl.textContent = state === 'done' ? file : 'Drop an image'; },
+  prepareFile: normalizeHeicIfNeeded,
+  onState: (state, file) => { statusEl.textContent = state === 'done' ? file : 'Drop PNG, JPG, WebP, or HEIC'; },
 });
 
+await dz.setImage('/images/sample.webp');
 downloadButton.onclick = () => dz.download();
 ```
 
@@ -254,31 +269,33 @@ dismissButton.onclick = async () => {
 Category: Typography
 
 Prompt:
-“Animate [our hero display headline] with Asciify text decode: characters shimmer through a typographic cipher before sweeping left-to-right into crisp display type, replaying cleanly on hover or click.”
+“Animate [our hero display headline] with Asciify text decode: characters sweep left-to-right through razor-sharp monospace optical glyphs before locking into crisp display typography, with hover replay.”
 
 ```ts
 import { decode } from 'asciify-engine/components';
 
 const title = decode(headlineEl, {
-  text: 'Pixels in,\ntype out.',
-  duration: 900,
+  scramble: ['01·:+*#%', '░▒▓█▄▀', '⠁⠃⠇⡇⣇⣧⣷⣿'],
+  duration: 920,
   replayOnHover: true,
 });
+
+replayButton.onclick = () => title.replay();
 ```
 
 ## wordmark: Reactive Wordmark
 Category: Typography
 
 Prompt:
-“Render [our brand wordmark] as a heavy display glyph field on dark ground that responds to cursor fluid physics and lets visitors type custom text live.”
+“Render [our monumental brand wordmark] as a theme-adaptive reactive footer or hero glyph field that respects transparent light and dark page surfaces, reacts smoothly to cursor fluid physics, and updates text live.”
 
 ```ts
 import { wordmark } from 'asciify-engine/components';
 
-const mark = wordmark(stageEl, {
+const mark = wordmark(footerMarkEl, {
   text: 'asciify',
-  ink: '#f4f2ec',
-  fontWeight: 800,
+  font: '"Fraunces", Georgia, serif',
+  fontWeight: 600,
   artHeight: 300,
   look: { cellSize: 5, hover: 'fluid' },
 });
@@ -319,12 +336,16 @@ stepButton.onclick = () => counter.set(counter.value + 145);
 Category: AI Surfaces
 
 Prompt:
-“Add a reactive Asciify voice orb for [our AI assistant]: a radial sphere of characters that breathes across Idle, Listening, and Speaking states and requests microphone access only when clicked.”
+“Add a circular fluid Asciify voice orb for [our AI assistant]: a perfectly round luminous sphere of micro-dots or characters with Aurora, Cobalt, Ember, and Mono palettes that swells with speech and requests microphone access only when clicked.”
 
 ```ts
 import { voiceOrb } from 'asciify-engine/components';
 
-const orb = voiceOrb(stageEl, { palette: 'aurora' });
+const orb = voiceOrb(stageEl, {
+  palette: 'aurora',
+  mode: 'dots',
+});
+
 micButton.onclick = async () => { await orb.mic(); };
 ```
 
@@ -332,26 +353,32 @@ micButton.onclick = async () => { await orb.mic(); };
 Category: AI Surfaces
 
 Prompt:
-“Render [our streaming AI response] with Asciify streamText so incoming tokens land behind a luminous character cursor and settle smoothly without layout jitter.”
+“Render [our modern AI agent reply] with Asciify streamText: show compact live reasoning steps above the answer while incoming tokens roll smoothly through optical glyphs into crisp typography with a Stop/Replay control.”
 
 ```ts
 import { streamText } from 'asciify-engine/components';
 
-const stream = streamText(outputEl, { cursor: 'blocks' });
-await stream.stream(tokenGenerator());
+const stream = streamText(outputEl, { transition: 'roll', caret: true });
+stream.reasoning('Inspecting src/kit/wave-transition.ts');
+for await (const token of tokenStream()) stream.write(token);
+await stream.done();
 ```
 
 ## thinking: AI Reasoning Pulse
 Category: AI Surfaces
 
 Prompt:
-“Add a restrained Asciify thinking pulse for [our agent status row] that cycles quiet character cadences across Thinking, Searching, and Done states.”
+“Add a modern collapsible AI reasoning block using Asciify thinking: an animated optical glyph cadence on the status header ('Thinking...' -> 'Thought for 2s') paired with compact tool traces and word-by-word answer streaming.”
 
 ```ts
 import { thinking } from 'asciify-engine/components';
 
-const status = thinking(rowEl, { state: 'thinking', label: 'Analyzing frames' });
-setTimeout(() => status.setState('done'), 2400);
+const reply = thinking(answerEl, {
+  label: statusLabelEl,
+  labels: { thinking: 'Thinking…', done: s => `Thought for ${s}s` },
+});
+
+await reply.stream('Switched to a shared WebGL2 pool. Latency dropped 18% with zero dropped frames.');
 ```
 
 ## Advanced: raw field

@@ -1031,19 +1031,19 @@ export function waveTransition(
 
   const ensureGl = (): WaveGl | null => {
     if (destroyed) return null;
-    if (engine) return engine;
+    if (engine && !engine.gl.isContextLost()) return engine;
+    if (engine) {
+      engine.destroy();
+      engine = null;
+    }
     engine = createWaveGl(state.current.charset);
     if (!engine) return null;
     ensurePosition();
     element.appendChild(engine.canvas);
-    fromCanvas = document.createElement('canvas');
-    toCanvas = document.createElement('canvas');
+    fromCanvas ??= document.createElement('canvas');
+    toCanvas ??= document.createElement('canvas');
     return engine;
   };
-
-  if (typeof document !== 'undefined') {
-    ensureGl();
-  }
 
   const resolveTints = (
     palette: WavePalette,
@@ -1234,9 +1234,10 @@ export function waveTransition(
   };
 
   const surfaceShim = { field: null, play() {}, pause() {}, destroy() {} } as unknown as Parameters<typeof handle>[0] extends () => infer R ? NonNullable<R> : never;
+  const canGl = typeof document !== 'undefined' && typeof WebGL2RenderingContext !== 'undefined';
 
   return handle(
-    () => (engine && !destroyed ? surfaceShim : null),
+    () => (canGl && !destroyed ? surfaceShim : null),
     state,
     () => {},
     {

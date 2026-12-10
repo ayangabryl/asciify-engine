@@ -37,7 +37,7 @@ export { pricingGlow } from './kit/pricing-glow';
 export type { PricingGlowOptions, PricingGlowHandle } from './kit/pricing-glow';
 // phase 2a
 export { voiceOrb, VOICE_PALETTES } from './kit/voice-orb';
-export type { VoiceOrbOptions, VoiceOrbHandle, VoicePalette, VoiceState } from './kit/voice-orb';
+export type { VoiceOrbOptions, VoiceOrbHandle, VoicePalette, VoiceState, VoiceMode } from './kit/voice-orb';
 export { commandPalette } from './kit/command-palette';
 export type { CommandPaletteOptions, CommandPaletteHandle } from './kit/command-palette';
 export { slideToConfirm } from './kit/slide-to-confirm';
@@ -57,7 +57,7 @@ export type { DotMatrixOptions, PixelIconName } from './kit/dot-matrix';
 export { cursorTrail } from './kit/cursor-trail';
 export type { CursorTrailOptions, CursorTrailHandle, CursorTrailStyle } from './kit/cursor-trail';
 export { globe } from './kit/globe';
-export type { GlobeOptions, GlobeHandle, GlobePoint } from './kit/globe';
+export type { GlobeOptions, GlobeHandle, GlobePoint, GlobeMarker, GlobeArc, GlobeMode } from './kit/globe';
 export { ocean, OCEAN_KINDS } from './kit/ocean';
 export type { OceanOptions, OceanHandle, OceanCreature, OceanKind } from './kit/ocean';
 export { navPill } from './kit/nav-pill';
