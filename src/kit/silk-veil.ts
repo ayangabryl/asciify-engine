@@ -64,6 +64,8 @@ export interface SilkVeilHandle extends KitHandle<SilkVeilOptions> {
   setMode(mode: SilkVeilMode, charset?: SilkVeilOptions['charset']): void;
   /** Fires an expanding luminous caustic cloth ripple at normalized `[0..1, 0..1]` (default center). */
   ripple(x?: number, y?: number): void;
+  /** Fires the curved prismatic RGB dispersion laser scan-beam across the floating frame. */
+  scan(durationMs?: number): void;
   /** Plays a full `generating -> refining -> done` reveal sequence (resolves on completion). */
   replay(durationMs?: number): Promise<void>;
   /** Re-analyzes the underlying image & refreshes the blurred ambient aura after `img.src` changes. */
@@ -178,12 +180,14 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     }
   }
 
-  // Separable smooth 2-pass blur builds a continuous 3D subject depth-relief surface (zero pixel noise jitter)
+  // Separable smooth 2-pass blur builds a continuous 3D subject depth-relief surface (incorporating chroma & rim contrast)
   const rawDepth = new Float32Array(n);
   const borderLuma = (0.2126 * (ambR / Math.max(1, ambCount)) + 0.7152 * (ambG / Math.max(1, ambCount)) + 0.0722 * (ambB / Math.max(1, ambCount))) / 255;
   for (let i = 0; i < n; i++) {
+    const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+    const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
     const contrastFromBg = Math.abs(luma[i] - borderLuma);
-    rawDepth[i] = clamp01(luma[i] * 0.58 + contrastFromBg * 0.34 + edge[i] * 0.24);
+    rawDepth[i] = clamp01(luma[i] * 0.44 + contrastFromBg * 0.28 + chroma * 0.28 + edge[i] * 0.24);
   }
   const blurPass = (src: Float32Array, radius: number): Float32Array => {
     const tmp = new Float32Array(n);
@@ -237,7 +241,7 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
   };
 }
 
-function sampleImageToContentField(img: HTMLImageElement, sampleW = 72, sampleH = 72): ContentField | null {
+function sampleImageToContentField(img: HTMLImageElement, sampleW = 96, sampleH = 96): ContentField | null {
   if (typeof document === 'undefined' || !img.complete || img.naturalWidth < 2 || img.naturalHeight < 2) return null;
   try {
     const scratch = document.createElement('canvas');
@@ -326,6 +330,45 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
 
   const pointer = { x: 0.5, y: 0.48, smoothX: 0.5, smoothY: 0.48, active: false, smooth: 0 };
   const rippleState = { x: 0.5, y: 0.48, age: 99 };
+  const scanState = { progress: 2, duration: 1.05, direction: 1 as 1 | -1 };
+  let prismSprites: { r: HTMLCanvasElement; g: HTMLCanvasElement; b: HTMLCanvasElement } | null = null;
+  let prismBandCanvas: HTMLCanvasElement | null = null;
+
+  const buildPrismSprites = (img: HTMLImageElement) => {
+    prismSprites = null;
+    if (typeof document === 'undefined' || !img.complete || img.naturalWidth < 2) return;
+    try {
+      const pw = 180;
+      const ph = Math.max(40, Math.round((img.naturalHeight / Math.max(1, img.naturalWidth)) * pw));
+      const base = document.createElement('canvas');
+      base.width = pw;
+      base.height = ph;
+      const bg = base.getContext('2d', { willReadFrequently: true });
+      if (!bg) return;
+      bg.drawImage(img, 0, 0, pw, ph);
+      const src = bg.getImageData(0, 0, pw, ph).data;
+      const makeChannel = (ch: 0 | 1 | 2) => {
+        const c = document.createElement('canvas');
+        c.width = pw;
+        c.height = ph;
+        const g = c.getContext('2d');
+        if (!g) return c;
+        const out = g.createImageData(pw, ph);
+        const d = out.data;
+        for (let i = 0; i < src.length; i += 4) {
+          const v = src[i + ch];
+          const boost = v > 70 ? Math.min(255, Math.round((v - 55) * 1.45)) : 0;
+          d[i + ch] = boost;
+          d[i + 3] = boost;
+        }
+        g.putImageData(out, 0, 0);
+        return c;
+      };
+      prismSprites = { r: makeChannel(0), g: makeChannel(1), b: makeChannel(2) };
+    } catch {
+      prismSprites = null;
+    }
+  };
 
   const getImg = () => cfg.image ?? element.querySelector<HTMLImageElement>('img');
 
@@ -417,8 +460,8 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     img.style.zIndex = '1';
     img.style.willChange = 'transform';
 
-    // True 4-edge feathered rectangular mask (soft 13% feather melts seamlessly into blurred bokeh aura on desktop & mobile)
-    if (cfg.feather) {
+    // Adaptive 4-edge feathered mask: soft bokeh mist while generating/refining, crisp floating museum print once settled!
+    if (cfg.feather && cfg.state !== 'done') {
       const hMask = 'linear-gradient(to right, transparent 0%, #000 13%, #000 87%, transparent 100%)';
       const vMask = 'linear-gradient(to bottom, transparent 0%, #000 13%, #000 87%, transparent 100%)';
       img.style.webkitMaskImage = `${hMask}, ${vMask}`;
@@ -492,6 +535,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     if (cfg.contentAware || cfg.ambientBleed) {
       content = sampleImageToContentField(img);
     }
+    buildPrismSprites(img);
     applyPhotoPresentation();
   };
 
@@ -547,7 +591,8 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     const energy = readAudioEnergy(t);
     const wakeGain = cfg.hover !== 'none' ? pointer.smooth : 0;
     const rippleActive = rippleState.age < 2.6;
-    const visibility = Math.max(phaseIntensity, wakeGain * 0.9, rippleActive ? 0.95 : 0);
+    const scanActive = scanState.progress >= 0 && scanState.progress <= 1;
+    const visibility = Math.max(phaseIntensity, wakeGain * 0.9, rippleActive ? 0.95 : 0, scanActive ? 1 : 0);
     if (visibility < 0.015) return;
 
     const mode = cfg.mode;
@@ -560,9 +605,94 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     const fx0 = img && img.offsetWidth > 4 ? img.offsetLeft : (width - fW) * 0.5;
     const fy0 = img && img.offsetHeight > 4 ? img.offsetTop : (height - fH) * 0.5;
 
+    // Curved Prismatic RGB Laser Scan-Arc (sweeps across image on crystallize / scan() / replay() like Gemini Nano Banana)
+    const drawPrismScan = () => {
+      if (!scanActive) return;
+      const p = scanState.progress;
+      const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      const yFrac = scanState.direction > 0 ? 1.04 - eased * 1.08 : -0.04 + eased * 1.08;
+      const beamY = fy0 + yFrac * fH;
+      const bow = Math.min(30, fH * 0.072) * Math.sin(clamp01(p) * Math.PI);
+      const env = Math.sin(clamp01(p) * Math.PI);
+      if (env < 0.01) return;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(fx0, fy0, fW, fH);
+      ctx.clip();
+
+      // 1. Genuine RGB chromatic dispersion wake trailing behind the scan arc
+      if (prismSprites) {
+        const bw = Math.max(2, Math.round(fW));
+        const bh = Math.max(2, Math.round(fH));
+        if (!prismBandCanvas) prismBandCanvas = document.createElement('canvas');
+        if (prismBandCanvas.width !== bw || prismBandCanvas.height !== bh) {
+          prismBandCanvas.width = bw;
+          prismBandCanvas.height = bh;
+        }
+        const pg = prismBandCanvas.getContext('2d');
+        if (pg) {
+          const shift = Math.max(5, fH * 0.022) * env;
+          pg.clearRect(0, 0, bw, bh);
+          pg.globalCompositeOperation = 'lighter';
+          pg.globalAlpha = 0.85 * env;
+          pg.drawImage(prismSprites.r, 0, -shift * 1.2, bw, bh);
+          pg.drawImage(prismSprites.g, 0, shift * 0.25, bw, bh);
+          pg.drawImage(prismSprites.b, 0, shift * 1.45, bw, bh);
+          // Mask RGB refraction cleanly to a curved band around the laser front
+          pg.globalCompositeOperation = 'destination-in';
+          pg.globalAlpha = 1;
+          const bandH = Math.max(38, fH * 0.17);
+          const localY = beamY - fy0;
+          const maskG = pg.createLinearGradient(0, localY - bandH * 0.7, 0, localY + bandH * 0.75);
+          maskG.addColorStop(0, 'rgba(0,0,0,0)');
+          maskG.addColorStop(0.45, 'rgba(0,0,0,0.92)');
+          maskG.addColorStop(0.68, 'rgba(0,0,0,0.48)');
+          maskG.addColorStop(1, 'rgba(0,0,0,0)');
+          pg.fillStyle = maskG;
+          pg.fillRect(0, 0, bw, bh);
+          pg.globalCompositeOperation = 'source-over';
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = 0.72 * env;
+          ctx.drawImage(prismBandCanvas, fx0, fy0, fW, fH);
+        }
+      }
+
+      // 2. Curved iridescent optical bloom + razor-hot white laser arc
+      ctx.globalCompositeOperation = 'screen';
+      const traceArc = (offsetY: number) => {
+        ctx.beginPath();
+        ctx.moveTo(fx0 - 8, beamY + offsetY);
+        ctx.quadraticCurveTo(fx0 + fW * 0.5, beamY - bow + offsetY, fx0 + fW + 8, beamY + offsetY);
+      };
+      ctx.lineCap = 'round';
+      // Wide cool cyan-indigo optical veil glow
+      traceArc(0);
+      ctx.strokeStyle = `rgba(130, 212, 255, ${(0.34 * env).toFixed(3)})`;
+      ctx.lineWidth = Math.max(14, fH * 0.048);
+      ctx.stroke();
+      // Chromatic violet-rose trailing fringe
+      traceArc(scanState.direction > 0 ? 5 : -5);
+      ctx.strokeStyle = `rgba(244, 130, 255, ${(0.24 * env).toFixed(3)})`;
+      ctx.lineWidth = Math.max(7, fH * 0.022);
+      ctx.stroke();
+      // Razor-hot pearlescent white core
+      traceArc(0);
+      ctx.strokeStyle = `rgba(255, 254, 250, ${(0.96 * env).toFixed(3)})`;
+      ctx.lineWidth = Math.max(2.0, fH * 0.0065);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const veilVis = Math.max(phaseIntensity, wakeGain * 0.9, rippleActive ? 0.95 : 0);
+    if (veilVis < 0.015) {
+      drawPrismScan();
+      return;
+    }
+
     // Proportional mobile & desktop scale: keeps dots jewel-fine on 390px mobile AND crisp on 1440px Retina!
     const sizeScale = clamp(Math.min(fW, fH) / 400, 0.62, 1.08);
-    const baseStep = mode === 'dots' ? 2.9 : mode === 'dither' ? 3.2 : mode === 'braille' ? 6.0 : 6.6;
+    const baseStep = mode === 'dots' ? 3.0 : mode === 'dither' ? 3.2 : mode === 'braille' ? 6.0 : 6.6;
     const step = clamp(cfg.density ?? baseStep * (0.34 + 0.66 * sizeScale), 2.1, 16);
 
     const cols = Math.floor(fW / step);
@@ -573,7 +703,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     // Travelling volumetric Gemini wave-light ribbons gliding diagonally across the 3D mask (feathered on all 4 edges, zero hard clip!)
     const wavePos = 0.5 + 0.56 * Math.sin(t * 0.58 - 0.4);
     const wavePos2 = 0.5 - 0.52 * Math.cos(t * 0.41 + 0.7);
-    const lightGain = clamp01(phaseIntensity * (cfg.state === 'generating' ? 0.42 : 0.25) + energy * 0.16);
+    const lightGain = clamp01(phaseIntensity * (cfg.state === 'generating' ? 0.38 : 0.22) + energy * 0.16);
     if (lightGain > 0.015) {
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
@@ -691,33 +821,34 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
           depthVal = content.depth[i00] * w00 + content.depth[i10] * w10 + content.depth[i01] * w01 + content.depth[i11] * w11;
           dGx = content.depthGradX[i00] * w00 + content.depthGradX[i10] * w10 + content.depthGradX[i01] * w01 + content.depthGradX[i11] * w11;
           dGy = content.depthGradY[i00] * w00 + content.depthGradY[i10] * w10 + content.depthGradY[i01] * w01 + content.depthGradY[i11] * w11;
-          pr = content.rgb[i00 * 3];
-          pg = content.rgb[i00 * 3 + 1];
-          pb = content.rgb[i00 * 3 + 2];
+          // Smooth bilinear RGB sampling so dot ribbons carry silky, artifact-free local color transitions
+          pr = content.rgb[i00 * 3] * w00 + content.rgb[i10 * 3] * w10 + content.rgb[i01 * 3] * w01 + content.rgb[i11 * 3] * w11;
+          pg = content.rgb[i00 * 3 + 1] * w00 + content.rgb[i10 * 3 + 1] * w10 + content.rgb[i01 * 3 + 1] * w01 + content.rgb[i11 * 3 + 1] * w11;
+          pb = content.rgb[i00 * 3 + 2] * w00 + content.rgb[i10 * 3 + 2] * w10 + content.rgb[i01 * 3 + 2] * w01 + content.rgb[i11 * 3 + 2] * w11;
         }
 
-        // True 3D Depth-Mask + Undulating Organza Cloth Physics:
-        // The woven sheet physically wraps over the subject's smooth 3D sculpted volume (depthVal, dGx, dGy)
-        // while slow silk waves flow over the 3D mask ridges!
-        const maskWarp = useContent ? depthVal * 1.45 : 0;
-        const p1 = u * 4.5 - v * 2.9 + tA + maskWarp;
-        const p2 = u * 2.5 + v * 4.8 - tB - maskWarp * 0.6;
-        const p3 = (u * 3.2 + v * 2.6) + Math.sin(p1) * 0.65 - tC;
+        // True 3D Sculpted Cloth Topology + Subject Depth-Relief Draping:
+        // Large perspective foreshortening physically compresses adjacent dot rows into gleaming curved 3D ribbons along fold crests!
+        const maskWarp = useContent ? depthVal * 2.15 : 0;
+        const p1 = u * 4.2 - v * 2.7 + tA + maskWarp;
+        const p2 = u * 2.3 + v * 4.5 - tB - maskWarp * 0.72;
+        const p3 = (u * 3.1 + v * 2.4) + Math.sin(p1) * 0.78 - tC;
 
         const s1 = Math.sin(p1), c1 = Math.cos(p1);
         const s2 = Math.sin(p2), c2 = Math.cos(p2);
         const s3 = Math.sin(p3), c3 = Math.cos(p3);
 
-        const clothZ = (0.48 * s1 + 0.34 * c2 + 0.22 * s3) * pulseBoost;
-        const z = clothZ + (useContent ? (depthVal - 0.45) * 1.55 : 0);
-        const dzdu = (0.48 * 4.5 * c1 - 0.34 * 2.5 * s2 + 0.22 * 3.2 * c3) * pulseBoost;
-        const dzdv = (-0.48 * 2.9 * c1 - 0.34 * 4.8 * s2 + 0.22 * 2.6 * c3) * pulseBoost;
+        const clothZ = (0.56 * s1 + 0.36 * c2 + 0.24 * s3) * pulseBoost;
+        const subjectZ = useContent ? (depthVal - 0.38) * 1.85 : 0;
+        const z = clothZ + subjectZ;
+        const dzdu = (0.56 * 4.2 * c1 - 0.36 * 2.3 * s2 + 0.24 * 3.1 * c3) * pulseBoost;
+        const dzdv = (-0.56 * 2.7 * c1 - 0.36 * 4.5 * s2 + 0.24 * 2.4 * c3) * pulseBoost;
 
-        // 3D normal surface-hugging displacement: bends woven lattice smoothly around subject contours!
+        // Strong 3D foreshortening + subject normal wrap so dot rows bunch tightly into curved silk ribbons over contours!
         const formSlope = Math.hypot(dGx, dGy);
-        const slope = Math.hypot(dzdu + dGx * 2.6, dzdv + dGy * 2.6);
-        let dx = (-dzdu * 2.8 + dGx * 15.5 + z * (u - 0.5) * 11) * dispFade;
-        let dy = (-dzdv * 2.8 + dGy * 15.5 + z * (v - 0.5) * 11) * dispFade;
+        const slope = Math.hypot(dzdu + dGx * 3.2, dzdv + dGy * 3.2);
+        let dx = (-dzdu * 7.4 + dGx * 22.0 + z * (u - 0.5) * 18.5) * dispFade;
+        let dy = (-dzdv * 7.4 + dGy * 22.0 + z * (v - 0.5) * 16.5) * dispFade;
 
         // Pointer silk cloth wake
         let ptrBoost = 0;
@@ -771,25 +902,42 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
         const alpha = clamp01((baseAlpha + ptrBoost * 0.56 + ringBoost * 0.85 + energy * rawCrest * 0.3) * edgeMask);
         if (alpha < 0.045) continue;
 
-        // Luminous warm alabaster-pearl harmonized subtly with local pixel RGB & passing wave-light sheen
+        // Vivid content-aware color tinting: lifts local subject chroma + ambient harmony so dots glow in the photo's real colors!
         let tr = 255, tg = 252, tb = 247;
         if (customTint) {
           [tr, tg, tb] = customTint;
-        } else if (cfg.tint === 'auto' && useContent) {
-          const blend = clamp(0.24 - waveLight * 0.12, 0.08, 0.24);
-          tr = Math.min(255, Math.round(pr * blend + 255 * (1 - blend)));
-          tg = Math.min(255, Math.round(pg * blend + 252 * (1 - blend)));
-          tb = Math.min(255, Math.round(pb * blend + 248 * (1 - blend)));
+        } else if (cfg.tint === 'auto' && useContent && content) {
+          // Harmonize dark background dots with the photo's ambient aura so empty shadows sparkle with colored mist
+          const darkMix = smoothstep(0.06, 0.26, luma);
+          const amb = content.ambientRgb;
+          const sr = pr * darkMix + (amb[0] * 0.72 + 54) * (1 - darkMix);
+          const sg = pg * darkMix + (amb[1] * 0.72 + 56) * (1 - darkMix);
+          const sb = pb * darkMix + (amb[2] * 0.72 + 68) * (1 - darkMix);
+          // Boost saturation 1.55x and lift luminance floor so crimson/magenta/cobalt/gold dots stay crisp & jewel-bright
+          const avg = (sr + sg + sb) / 3;
+          let cr = clamp(avg + (sr - avg) * 1.55, 0, 255);
+          let cg = clamp(avg + (sg - avg) * 1.55, 0, 255);
+          let cb = clamp(avg + (sb - avg) * 1.55, 0, 255);
+          const peak = Math.max(cr, cg, cb, 1);
+          const lift = peak < 185 ? 185 / peak : 1;
+          cr = Math.min(255, cr * lift);
+          cg = Math.min(255, cg * lift);
+          cb = Math.min(255, cb * lift);
+          // Blend 72% vivid lifted subject chroma with 28% pearlescent highlight on wave crests
+          const pearl = clamp(0.22 + waveLight * 0.24 + foldGlow * 0.14, 0.16, 0.56);
+          tr = Math.min(255, Math.round(cr * (1 - pearl) + 255 * pearl));
+          tg = Math.min(255, Math.round(cg * (1 - pearl) + 252 * pearl));
+          tb = Math.min(255, Math.round(cb * (1 - pearl) + 250 * pearl));
         }
 
         const x = baseX + dx;
         const y = baseY + dy;
 
         if (mode === 'dots') {
-          // Jewel-fine proportional pinpoint micro-dots (scales gracefully down to 0.28px-0.66px on mobile!)
+          // Jewel-fine proportional pinpoint micro-dots (tight luminous ribbons along 3D crests!)
           const rScale = 0.44 + 0.56 * sizeScale;
-          const radius = (0.34 + foldGlow * 0.3 + waveLight * 0.16 + edgeMag * 0.09 + ringBoost * 0.32) * rScale;
-          ctx.fillStyle = `rgba(${tr},${tg},${tb},${Math.min(0.88, alpha).toFixed(3)})`;
+          const radius = (0.38 + foldGlow * 0.34 + waveLight * 0.18 + edgeMag * 0.12 + ringBoost * 0.34) * rScale;
+          ctx.fillStyle = `rgba(${tr},${tg},${tb},${Math.min(0.92, alpha * 1.08).toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(x, y, radius, 0, Math.PI * 2);
           ctx.fill();
@@ -810,6 +958,8 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
         }
       }
     }
+
+    drawPrismScan();
   };
 
   // Pointer & click listeners
@@ -850,10 +1000,14 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
   };
 
   const setState = (next: SilkVeilState) => {
+    const prev = cfg.state;
     cfg.state = next;
     element.dataset.veilState = next;
-    targetIntensity = next === 'generating' ? 1.2 : next === 'refining' ? 1 : 0;
+    targetIntensity = next === 'generating' ? 1.25 : next === 'refining' ? 1 : 0;
     applyPhotoPresentation();
+    if (next === 'done' && (prev === 'generating' || prev === 'refining')) {
+      scan(980);
+    }
     cfg.onState?.(next);
     if (cfg.reducedMotion ?? prefersReduced()) {
       phaseIntensity = targetIntensity;
@@ -874,17 +1028,28 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     if (cfg.reducedMotion ?? prefersReduced()) draw(time + 0.4);
   };
 
+  const scan = (durationMs = 1050) => {
+    scanState.progress = 0;
+    scanState.duration = Math.max(0.35, durationMs / 1000);
+    scanState.direction = scanState.direction > 0 ? -1 : 1;
+    if (cfg.reducedMotion ?? prefersReduced()) {
+      scanState.progress = 0.48;
+      draw(time);
+    }
+  };
+
   const replay = (durationMs = 2600): Promise<void> => {
     clearReplay();
     return new Promise(resolve => {
       if (destroyed) { resolve(); return; }
       setState('generating');
+      scan(Math.round(durationMs * 0.46));
       ripple(0.5, 0.48);
       const t1 = setTimeout(() => {
         if (destroyed) return;
         setState('refining');
         ripple(0.5, 0.48);
-      }, Math.round(durationMs * 0.44));
+      }, Math.round(durationMs * 0.48));
       const t2 = setTimeout(() => {
         if (destroyed) return;
         setState('done');
@@ -915,6 +1080,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       pointer.smoothX += (pointer.x - pointer.smoothX) * Math.min(1, dt * 7);
       pointer.smoothY += (pointer.y - pointer.smoothY) * Math.min(1, dt * 7);
       if (rippleState.age < 3) rippleState.age += dt;
+      if (scanState.progress <= 1.05) scanState.progress += dt / scanState.duration;
       draw(time);
     }
   };
@@ -929,6 +1095,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     setState,
     setMode,
     ripple,
+    scan,
     replay,
     refreshContent,
     setEnergy(level: number) { externalEnergy = clamp01(level); },

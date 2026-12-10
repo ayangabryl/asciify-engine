@@ -169,6 +169,7 @@ export type {
   DropzoneOptions,
   DropzoneHandle,
   DropState,
+  DropPreview,
   DroppedImage,
   PullRefreshOptions,
   PullRefreshHandle,

@@ -114,4 +114,21 @@ describe('dropzone', () => {
     expect(Math.max(...lit)).toBeGreaterThan(Math.min(...lit) + 0.2);
     expect(over(4, 2)).toBeGreaterThan(over(grid.cols - 5, 2));
   });
+
+  it('supports preview: "photo" so apps can show the un-asciified original photo after develop', async () => {
+    autoload();
+    const zone = dom.element();
+    const d = dropzone(asElement(zone), { preview: 'photo' });
+    expect(d.preview).toBe('photo');
+    await d.setImage('/portrait.webp');
+    dom.settle();
+    expect(d.state).toBe('done');
+    const img = zone.querySelector('.ascii-drop-img') as FakeImage | null;
+    expect(img?.src).toBe('/portrait.webp');
+    expect(img?.style.opacity).toBe('1');
+    d.setPreview('ascii');
+    expect(d.preview).toBe('ascii');
+    expect(img?.style.opacity).toBe('0');
+    d.destroy();
+  });
 });

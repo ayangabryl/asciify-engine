@@ -419,7 +419,7 @@ import { voiceOrb, commandPalette, slideToConfirm, likeBurst, blockChart, pageDi
 A circular fluid voice orb drawn in fine dots, ASCII, or Braille that swells with the voice, hums while thinking, and settles when done. The microphone is requested only when `mic()` is called.
 
 ```ts
-const orb = voiceOrb(button, { palette: 'aurora', mode: 'dots' });
+const orb = voiceOrb(button, { palette: 'aurora', mode: 'silk' });
 orb.listen();
 recognizer.onvolume = v => orb.level(v);         // 0–1; fast attack, slower release
 recognizer.onend = () => orb.think();
@@ -427,7 +427,7 @@ reply.then(() => orb.done());
 micButton.onclick = async () => { if (!(await orb.mic())) note.textContent = 'Microphone unavailable'; };
 ```
 
-Options: `palette` (`'mono' | 'aurora' | 'cobalt' | 'ember' | 'brand'` or custom hex stops, default `'aurora'`), `mode` (`'dots' | 'ascii' | 'braille'`, default crisp circular square-cell glyph lattice), `level` (start, default 0), `swell` (scale up to 10% with voice level, default true; `--ascii-level` is set either way). Methods: `level(v)`, `listen()`, `think()`, `done()`, `idle()`, `mic()` (resolves whether mic permission succeeded); getters `state`, `current`. Sets `data-state`. Give the element a square size and `border-radius: 50%`.
+Options: `palette` (`'mono' | 'aurora' | 'cobalt' | 'ember' | 'brand'` or custom hex stops, default `'aurora'`), `mode` (`'silk'` 60fps WebGL2 volumetric marbled-silk liquid glass sphere with Retina micro-lattice, `'dots'`, `'ascii'`, or `'braille'`), `level` (start, default 0), `swell` (scale up to 10% with voice level, default true; `--ascii-level` is set either way). Methods: `level(v)`, `listen()`, `think()`, `done()`, `idle()`, `mic()` (resolves whether mic permission succeeded); getters `state`, `current`. Sets `data-state`. Give the element a square size and `border-radius: 50%`.
 
 ### commandPalette
 
@@ -584,7 +584,7 @@ zone.setImage('/sample.webp');
 saveButton.onclick = () => zone.download();
 ```
 
-Options: `onImage({ file, src, width, height })`, `onError(message, file)`, `maxBytes` (default 10 MB), `develop` (ms, default 900), `filename` (for `download()`, default `<name>-ascii.png`), `onState(state, name)`, `prepareFile(file)` (optional async pre-processor for converting iPhone `.heic`/`.heif` files to JPEG on browsers without native HEIC decoding). Methods: `setImage(url | Blob)`, `clear()`, `pick()` (opens the file picker accepting `image/*,.heic,.heif`), `download(filename?)` (resolves with the PNG Blob, or null); getter `state` (`empty`, `developing`, `done`). Elements inside with `data-dropzone="pick"`, `"clear"` or `"download"` are wired to those actions. An empty element gets a title, hint and Choose file button (`.ascii-drop-empty`, hidden once an image shows); with your own content, style it from `data-state` and `data-over` on the zone. The ring is one even row of characters on every side: the canvas is trimmed to whole cells, centred, and the ring is drawn one block per cell, so no side doubles or thins at any size. Its ink defaults to `--ascii-ink`, else mid graphite. The image develops in a soft circle from where it was dropped (the centre for `setImage()` and the picker), its wavefront lit; under reduced motion it shows at once and the drag look holds still. Give the zone a size and a background. Characters in the photo's own colours need a dark ground, so on a light zone the image is drawn on `#0b0b0a` (pass `look: { background }` for another); `download()` fills with the zone's background, or that ground.
+Options: `onImage({ file, src, width, height })`, `onError(message, file)`, `maxBytes` (default 10 MB), `develop` (ms, default 900), `preview` (`'ascii'` default renders live GPU character art; `'photo'` runs Asciify's optical character ring & develop sweep on upload, then resolves cleanly to the sharp un-asciified original photo), `filename` (for `download()`, default `<name>-ascii.png`), `onState(state, name)`, `prepareFile(file)` (optional async pre-processor for converting iPhone `.heic`/`.heif` files to JPEG on browsers without native HEIC decoding). Methods: `setImage(url | Blob)`, `setPreview('ascii' | 'photo')`, `clear()`, `pick()` (opens the file picker accepting `image/*,.heic,.heif`), `download(filename?)` (resolves with the PNG Blob, or null); getters `state` (`empty`, `developing`, `done`) and `preview`. Elements inside with `data-dropzone="pick"`, `"clear"` or `"download"` are wired to those actions. An empty element gets a title, hint and Choose file button (`.ascii-drop-empty`, hidden once an image shows); with your own content, style it from `data-state` and `data-over` on the zone. The ring is one even row of characters on every side: the canvas is trimmed to whole cells, centred, and the ring is drawn one block per cell, so no side doubles or thins at any size. Its ink defaults to `--ascii-ink`, else mid graphite. The image develops in a soft circle from where it was dropped (the centre for `setImage()` and the picker), its wavefront lit; under reduced motion it shows at once and the drag look holds still. Give the zone a size and a background. Characters in the photo's own colours need a dark ground, so on a light zone the image is drawn on `#0b0b0a` (pass `look: { background }` for another); `download()` fills with the zone's background, or that ground.
 
 ### disintegrate
 
@@ -1001,4 +1001,4 @@ veil.setState('refining');
 | `density` | responsive | Base lattice pitch in CSS px (auto-scales on mobile) |
 | `audio` | `false` | Optional `HTMLMediaElement`, `MediaStream`, `AnalyserNode`, or `{ bpm }` |
 
-Methods: `setState(next)`, `setMode(mode, charset?)`, `ripple(x?, y?)`, `replay(durationMs?)`, `refreshContent()`, `setEnergy(0..1)`, `update(patch)`, `play()`, `pause()`, `destroy()`.
+Methods: `setState(next)`, `setMode(mode, charset?)`, `ripple(x?, y?)`, `scan(durationMs?)` (curved prismatic RGB dispersion scan-beam), `replay(durationMs?)`, `refreshContent()`, `setEnergy(0..1)`, `update(patch)`, `play()`, `pause()`, `destroy()`.

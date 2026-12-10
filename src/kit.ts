@@ -88,7 +88,7 @@ export type { CompareOptions, CompareHandle } from './kit/compare';
 export { accordion } from './kit/accordion';
 export type { AccordionOptions, AccordionHandle, AccordionImage } from './kit/accordion';
 export { dropzone } from './kit/dropzone';
-export type { DropzoneOptions, DropzoneHandle, DropState, DroppedImage } from './kit/dropzone';
+export type { DropzoneOptions, DropzoneHandle, DropState, DropPreview, DroppedImage } from './kit/dropzone';
 export { disintegrate } from './kit/disintegrate';
 export type { DisintegrateOptions } from './kit/disintegrate';
 export { pullRefresh } from './kit/pull-refresh';

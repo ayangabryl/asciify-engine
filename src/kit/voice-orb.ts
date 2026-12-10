@@ -3,12 +3,12 @@ import { clamp, handle, house, kitNow, mountSurface, styleKeeper, type KitHandle
 
 export type VoicePalette = 'mono' | 'aurora' | 'cobalt' | 'ember' | 'brand' | readonly string[];
 export type VoiceState = 'idle' | 'listening' | 'thinking' | 'done';
-export type VoiceMode = 'dots' | 'ascii' | 'braille';
+export type VoiceMode = 'silk' | 'dots' | 'ascii' | 'braille';
 
 export interface VoiceOrbOptions extends KitOptions {
-  /** `mono` draws in the ink; `aurora`, `cobalt`, `ember`, `brand` or your own hex stops tint the sphere, sliding as the voice gets louder. Default `aurora`. */
+  /** `mono` draws in ink; `aurora`, `cobalt`, `ember`, `brand` or your own hex stops tint the sphere. Default `aurora`. */
   palette?: VoicePalette;
-  /** Render finish: `'dots'` (crisp circular halftone matrix), `'ascii'` (fine square glyph lattice), or `'braille'`. */
+  /** Render finish: `'silk'` (60fps WebGL2 volumetric marbled-silk glass sphere with fine optical micro-lattice), `'dots'`, `'ascii'`, or `'braille'`. */
   mode?: VoiceMode;
   /** The starting level, 0–1. Default 0. */
   level?: number;
@@ -35,14 +35,253 @@ export interface VoiceOrbHandle extends KitHandle<VoiceOrbOptions> {
 }
 
 export const VOICE_PALETTES: Record<'aurora' | 'cobalt' | 'ember' | 'brand', readonly string[]> = {
-  aurora: ['#2dd4bf', '#60a5fa', '#a78bfa', '#f472b6'],
-  cobalt: ['#38bdf8', '#60a5fa', '#818cf8', '#e0f2fe'],
-  ember: ['#fb923c', '#f59e0b', '#fcd34d', '#fff7ed'],
-  brand: ['#ffb000', '#ffd84d', '#fff3c4'],
+  aurora: ['#0e1a36', '#3b82f6', '#a78bfa', '#e0f2fe'],
+  cobalt: ['#0b162c', '#0284c7', '#60a5fa', '#e0f2fe'],
+  ember: ['#1f0f09', '#ea580c', '#fbbf24', '#fff7ed'],
+  brand: ['#1e1608', '#f59e0b', '#fcd34d', '#fffbeb'],
 };
 const DEFAULTS = { palette: 'aurora' as VoicePalette, swell: true };
 // Tone is GAIN x the painted luminance, so painted greys stay low enough to carry full colour.
 const GAIN = 2.2;
+
+function parseHex3(hex: string): [number, number, number] {
+  const s = hex.trim().replace(/^#/, '');
+  if (s.length === 3) {
+    return [parseInt(s[0] + s[0], 16) / 255, parseInt(s[1] + s[1], 16) / 255, parseInt(s[2] + s[2], 16) / 255];
+  }
+  return [(parseInt(s.slice(0, 2), 16) || 0) / 255, (parseInt(s.slice(2, 4), 16) || 0) / 255, (parseInt(s.slice(4, 6), 16) || 0) / 255];
+}
+
+const SILK_VERT = `#version 300 es
+precision highp float;
+const vec2 P[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+out vec2 vUv;
+void main() {
+  vec2 p = P[gl_VertexID];
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+/**
+ * Real-time 60fps WebGL2 volumetric marbled-silk liquid glass sphere:
+ * - Ray-sphere 3D hemisphere normal with smooth analytic antialiasing (zero boxy borders or coarse dots)
+ * - Domain-warped curl-FBM liquid silk ribbons curving optically across the 3D sphere interior
+ * - Crisp Fresnel glass rim reflection, upper-left softbox specular, and jewel-fine Retina Asciify micro-lattice woven into luminous folds
+ */
+const SILK_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uLevel;
+uniform float uMono;
+uniform vec3 uC0;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform vec3 uC3;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = rot * p * 2.04 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0;
+  float aspect = uRes.x / max(uRes.y, 1.0);
+  p.x *= aspect;
+
+  float R = 0.84 + 0.035 * uLevel;
+  float r = length(p);
+  float px = 2.0 / max(min(uRes.x, uRes.y), 1.0);
+
+  // Subtle exterior volumetric halo that melts organically into darkroom ground
+  float halo = exp(-max(0.0, r - R * 0.92) * 5.8) * (0.24 + 0.28 * uLevel);
+  vec3 haloCol = mix(uC1, uC2, 0.5 + 0.5 * sin(atan(p.y, p.x) * 2.0 - uTime * 0.7));
+
+  float sphereMask = 1.0 - smoothstep(R - px * 1.6, R + px * 1.1, r);
+  if (sphereMask <= 0.001) {
+    fragColor = vec4(haloCol * halo, clamp(halo, 0.0, 1.0));
+    return;
+  }
+
+  // Exact 3D hemisphere normal & spherical UV refraction
+  vec2 q = p / R;
+  float r2 = clamp(dot(q, q), 0.0, 1.0);
+  float z = sqrt(max(0.0, 1.0 - r2));
+  vec3 N = normalize(vec3(q, z));
+
+  float t = uTime * (0.34 + 0.55 * uLevel);
+  // Refract internal coordinates along the glass shell so silk flows curve over the 3D sphere
+  vec2 sp = q / (0.62 + 0.58 * z);
+  float cT = cos(t * 0.28), sT = sin(t * 0.28);
+  sp = mat2(cT, -sT, sT, cT) * sp;
+
+  // Dual-stage domain-warped curl liquid silk currents (ElevenLabs-grade fluid marbling)
+  vec2 w1 = vec2(
+    fbm(sp * 1.45 + vec2(t * 0.55, -t * 0.35)),
+    fbm(sp * 1.45 + vec2(-t * 0.42 + 4.3, t * 0.48 + 2.1))
+  );
+  vec2 w2 = vec2(
+    fbm(sp * 2.1 + w1 * (1.75 + 0.55 * uLevel) + vec2(t * 0.32, 1.4)),
+    fbm(sp * 2.1 + w1 * (1.75 + 0.55 * uLevel) + vec2(-1.8, -t * 0.38))
+  );
+
+  // Flowing curved liquid silk bands + audio-excited caustic ridge
+  float field = fbm(sp * 1.7 + w2 * 1.65);
+  float ribbon = 0.5 + 0.5 * sin((sp.x * 2.2 - sp.y * 1.6) + w2.x * 5.2 - t * 1.15);
+  float caustic = pow(smoothstep(0.42, 0.95, ribbon * 0.65 + field * 0.55), 2.1);
+  float ripple = sin(r * 18.0 - uTime * 4.8) * 0.5 + 0.5;
+  caustic += ripple * uLevel * 0.22 * smoothstep(0.15, 0.9, z);
+
+  // Rich 4-stop volumetric color weave
+  vec3 col = mix(uC0, uC1, smoothstep(0.14, 0.68, field));
+  col = mix(col, uC2, smoothstep(0.28, 0.85, ribbon * 0.72 + w1.y * 0.42));
+  col = mix(col, uC3, clamp(caustic * (0.78 + 0.34 * uLevel), 0.0, 1.0));
+
+  // Subtle Retina optical micro-dot texture integrated into the luminous silk currents (signature Asciify touch)
+  vec2 cellUv = fract(gl_FragCoord.xy / 4.2) - 0.5;
+  float microDot = 1.0 - smoothstep(0.14, 0.34, length(cellUv));
+  float latticeLift = microDot * caustic * (0.18 + 0.14 * uLevel);
+  col += uC3 * latticeLift;
+
+  // 3D glass depth shading + Fresnel rim + crisp top-left studio softbox highlight
+  float fresnel = pow(1.0 - z, 2.7);
+  vec3 lightDir = normalize(vec3(-0.48, 0.56, 0.68));
+  float spec = pow(max(dot(N, lightDir), 0.0), 14.0) * 0.48;
+  float softSpec = pow(max(dot(N, normalize(vec3(-0.32, 0.45, 0.84))), 0.0), 4.0) * 0.18;
+  float innerShade = 0.54 + 0.46 * pow(z, 0.48);
+
+  col = col * innerShade + uC3 * (spec + softSpec) + mix(uC2, uC3, 0.55) * fresnel * (0.78 + 0.32 * uLevel);
+  // Subtle dark rim vignette right before Fresnel edge gives tactile glass thickness
+  col *= 1.0 - 0.22 * smoothstep(0.72, 0.93, sqrt(r2)) * (1.0 - fresnel);
+
+  if (uMono > 0.5) {
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = vec3(l * 0.98, l * 0.97, l * 0.94);
+  }
+
+  vec3 finalCol = mix(haloCol * halo, col, sphereMask);
+  float finalAlpha = clamp(max(sphereMask, halo), 0.0, 1.0);
+  fragColor = vec4(finalCol, finalAlpha);
+}`;
+
+interface SilkGl {
+  canvas: HTMLCanvasElement;
+  render(sec: number, lv: number, stops: string[], mono: boolean): void;
+  destroy(): void;
+}
+
+function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'position:absolute;inset:-10%;width:120%;height:120%;pointer-events:none;display:block;';
+  let gl: WebGL2RenderingContext | null = null;
+  try {
+    gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
+  } catch {
+    return null;
+  }
+  if (!gl) return null;
+
+  const compile = (type: number, src: string) => {
+    const sh = gl!.createShader(type);
+    if (!sh) return null;
+    gl!.shaderSource(sh, src);
+    gl!.compileShader(sh);
+    if (!gl!.getShaderParameter(sh, gl!.COMPILE_STATUS)) { gl!.deleteShader(sh); return null; }
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, SILK_VERT);
+  const fs = compile(gl.FRAGMENT_SHADER, SILK_FRAG);
+  if (!vs || !fs) { if (vs) gl.deleteShader(vs); if (fs) gl.deleteShader(fs); return null; }
+  const prog = gl.createProgram();
+  if (!prog) return null;
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { gl.deleteProgram(prog); return null; }
+
+  const vao = gl.createVertexArray();
+  const uRes = gl.getUniformLocation(prog, 'uRes');
+  const uTime = gl.getUniformLocation(prog, 'uTime');
+  const uLevel = gl.getUniformLocation(prog, 'uLevel');
+  const uMono = gl.getUniformLocation(prog, 'uMono');
+  const uC0 = gl.getUniformLocation(prog, 'uC0');
+  const uC1 = gl.getUniformLocation(prog, 'uC1');
+  const uC2 = gl.getUniformLocation(prog, 'uC2');
+  const uC3 = gl.getUniformLocation(prog, 'uC3');
+
+  host.appendChild(canvas);
+
+  const render = (sec: number, lv: number, stops: string[], mono: boolean) => {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+    const w = Math.max(2, Math.round((rect.width || host.offsetWidth || 160) * dpr));
+    const h = Math.max(2, Math.round((rect.height || host.offsetHeight || 160) * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl!.viewport(0, 0, w, h);
+    gl!.clearColor(0, 0, 0, 0);
+    gl!.clear(gl!.COLOR_BUFFER_BIT);
+    gl!.useProgram(prog);
+    gl!.bindVertexArray(vao);
+    const pal = stops.length >= 4 ? stops : stops.length > 0 ? [stops[0], stops[Math.min(1, stops.length - 1)], stops[Math.min(2, stops.length - 1)], '#f4f6ff'] : [...VOICE_PALETTES.aurora];
+    const [r0, g0, b0] = parseHex3(pal[0]);
+    const [r1, g1, b1] = parseHex3(pal[1]);
+    const [r2, g2, b2] = parseHex3(pal[2]);
+    const [r3, g3, b3] = parseHex3(pal[3]);
+    gl!.uniform2f(uRes, w, h);
+    gl!.uniform1f(uTime, sec);
+    gl!.uniform1f(uLevel, lv);
+    gl!.uniform1f(uMono, mono ? 1 : 0);
+    gl!.uniform3f(uC0, r0, g0, b0);
+    gl!.uniform3f(uC1, r1, g1, b1);
+    gl!.uniform3f(uC2, r2, g2, b2);
+    gl!.uniform3f(uC3, r3, g3, b3);
+    gl!.drawArrays(gl!.TRIANGLES, 0, 3);
+  };
+
+  return {
+    canvas,
+    render,
+    destroy() {
+      gl?.deleteVertexArray(vao);
+      gl?.deleteProgram(prog);
+      canvas.remove();
+    },
+  };
+}
 
 const stopsOf = (palette: VoicePalette) => (palette === 'mono' ? [] : typeof palette === 'string' ? [...(VOICE_PALETTES[palette as keyof typeof VOICE_PALETTES] ?? VOICE_PALETTES.aurora)] : [...palette]);
 function mixStops(stops: string[], u: number) {
@@ -182,21 +421,34 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     const mode = state.current.mode;
     const base: GlyphFieldOptions = mode === 'dots'
       ? {
-          mark: 'dot', charset: ' ·∙•●', cellSize: 4, cellAspect: 1, dotScale: 0.92, fit: 'cover',
-          color: stops.length ? 'source' : 'ink', contrast: GAIN, brightness: GAIN / 2 - 0.5, saturation: 1.35,
+          mark: 'dot', charset: ' ·∙•●', cellSize: 2.8, cellAspect: 1, dotScale: 0.94, fit: 'cover',
+          color: stops.length ? 'source' : 'ink', contrast: GAIN, brightness: GAIN / 2 - 0.5, saturation: 1.28,
         }
       : mode === 'braille'
         ? {
             mark: 'glyph', charset: ' ⠁⠃⠇⡇⣇⣧⣷⣿', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
-            cellSize: 5, cellAspect: 0.82, glyphScale: 0.96, fit: 'cover',
-            color: stops.length ? 'source' : 'ink', contrast: GAIN, brightness: GAIN / 2 - 0.5, saturation: 1.35,
+            cellSize: 4.2, cellAspect: 0.8, glyphScale: 0.98, fit: 'cover',
+            color: stops.length ? 'source' : 'ink', contrast: GAIN, brightness: GAIN / 2 - 0.5, saturation: 1.28,
           }
         : {
             mark: 'glyph', charset: ' ·∙•◦○◉●', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
-            cellSize: 4.5, cellAspect: 1, glyphScale: 0.95, fit: 'cover',
-            color: stops.length ? 'source' : 'ink', contrast: GAIN, brightness: GAIN / 2 - 0.5, saturation: 1.38,
+            cellSize: 4.0, cellAspect: 1, glyphScale: 0.95, fit: 'cover',
+            color: stops.length ? 'source' : 'ink', contrast: GAIN, brightness: GAIN / 2 - 0.5, saturation: 1.3,
           };
     return { ...base, ...state.current.look };
+  };
+  let silkGl: SilkGl | null = null;
+  const syncSilkLayer = () => {
+    const wantSilk = state.current.mode === 'silk';
+    if (wantSilk && !silkGl && surface) {
+      silkGl = mountSilkOrbGl(element);
+    } else if (!wantSilk && silkGl) {
+      silkGl.destroy();
+      silkGl = null;
+    }
+    if (surface) {
+      surface.canvas.style.opacity = silkGl ? '0' : '1';
+    }
   };
   const canvasStyle = (s: Surface) => { s.canvas.style.filter = !s.dark() && stops.length ? 'brightness(.68) saturate(1.35)' : ''; };
   const swell = (lv: number) => {
@@ -219,7 +471,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     kit: state,
     reducedMotion: () => state.current.reducedMotion,
     onTheme: () => surface && canvasStyle(surface),
-    onFail: () => { surface = null; },
+    onFail: () => { surface = null; silkGl?.destroy(); silkGl = null; },
     paint: ({ pen, w, h, now, still }) => {
       const dt = then ? Math.min(64, now - then) : 16;
       then = now;
@@ -227,11 +479,18 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       if (still || phase === 'done') shown = want;
       else shown += (want - shown) * (1 - (1 - (want > shown ? 0.45 : 0.12)) ** (dt / 16.7));
       if (!still) swell(shown);
-      paintOrb(pen, w, h, still ? 0 : now / 1000, shown, stops);
+      if (silkGl) {
+        silkGl.render(still ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono');
+      } else {
+        paintOrb(pen, w, h, still ? 0 : now / 1000, shown, stops);
+      }
       return true;
     },
   });
-  if (surface) canvasStyle(surface);
+  if (surface) {
+    canvasStyle(surface);
+    syncSilkLayer();
+  }
 
   const endMic = () => {
     asking++;
@@ -252,6 +511,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   return handle(() => surface, state, next => {
     stops = stopsOf(next.palette);
     if (next.level !== undefined) raw = clamp(next.level);
+    syncSilkLayer();
     surface?.refresh();
     if (surface) canvasStyle(surface);
   }, {
@@ -288,6 +548,8 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     get current() { return shown; },
   }, () => {
     endMic();
+    silkGl?.destroy();
+    silkGl = null;
     styles.restore();
     element.style.removeProperty('--ascii-level');
     delete element.dataset.state;

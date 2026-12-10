@@ -3,6 +3,7 @@ import { clamp, handle, isDark, kitNow, mountSurface, srOnly, type KitHandle, ty
 import { drawCover, imageFor, imageReady, injectStyle, type Picture } from './capture';
 
 export type DropState = 'empty' | 'developing' | 'done';
+export type DropPreview = 'ascii' | 'photo';
 
 export interface DroppedImage { file: File | null; src: string; width: number; height: number }
 
@@ -15,6 +16,11 @@ export interface DropzoneOptions extends KitOptions {
   maxBytes?: number;
   /** Ms the image takes to develop in characters. Default 900. */
   develop?: number;
+  /**
+   * Preview mode once developed: `'ascii'` (default) renders live GPU characters; `'photo'` uses Asciify's
+   * character ring & optical develop reveal during drag/upload, then resolves cleanly to the original un-asciified photo.
+   */
+  preview?: DropPreview;
   /** File name for `download()`. Default `<name>-ascii.png`. */
   filename?: string;
   /** Called on every state change (`empty`, `developing`, `done`) with the image's name, or '' when empty. */
@@ -26,6 +32,8 @@ export interface DropzoneOptions extends KitOptions {
 export interface DropzoneHandle extends KitHandle<DropzoneOptions> {
   /** Shows an image (a URL, Blob or File), developing it in characters. */
   setImage(src: string | Blob): Promise<void>;
+  /** Switches preview live between `'ascii'` (GPU character art) and `'photo'` (sharp un-asciified original photo). */
+  setPreview(mode: DropPreview): void;
   /** Back to the empty zone. */
   clear(): void;
   /** Opens the file picker. */
@@ -33,9 +41,10 @@ export interface DropzoneHandle extends KitHandle<DropzoneOptions> {
   /** Saves the image as drawn in characters, as a PNG. Resolves with the Blob, or null without the field or an image. */
   download(filename?: string): Promise<Blob | null>;
   readonly state: DropState;
+  readonly preview: DropPreview;
 }
 
-const DEFAULTS = { maxBytes: 10 * 1024 * 1024, develop: 900 };
+const DEFAULTS = { maxBytes: 10 * 1024 * 1024, develop: 900, preview: 'ascii' as DropPreview };
 // The ring rests on the lightest character of any set; a drag lifts it and sets packets chasing at CHASE_SPEED cells a second.
 const CELL = 6, REST = 0.08, RING = 0.3, CHASE_SPEED = 14;
 const CSS = `
@@ -45,7 +54,7 @@ const CSS = `
 :where(.ascii-drop-hint){margin:0;font-size:14px;opacity:.65}
 :where(.ascii-drop-pick){margin-top:8px;height:34px;padding:0 14px;border:0;border-radius:999px;background:currentColor;font:inherit;font-size:14px;cursor:pointer}
 :where(.ascii-drop-pick) > span{color:Canvas}
-:where(.ascii-drop-img){position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+:where(.ascii-drop-img){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;transition:opacity 420ms cubic-bezier(.16,1,.3,1)}
 `;
 
 function defaultContent() {
@@ -250,11 +259,26 @@ export function dropzone(element: HTMLElement, options: DropzoneOptions = {}): D
     },
   });
 
+  const syncPhotoPreview = () => {
+    const showOrig = Boolean(src && phase === 'done' && (state.current.preview === 'photo' || !surface));
+    if (showOrig) {
+      showFallback(src);
+      if (fallbackImg) fallbackImg.style.opacity = '1';
+    } else if (fallbackImg) {
+      if (phase === 'empty') {
+        fallbackImg.remove();
+        fallbackImg = null;
+      } else {
+        fallbackImg.style.opacity = '0';
+      }
+    }
+  };
   const setState = (next: DropState) => {
     const was = phase;
     phase = next;
     element.dataset.state = next;
     if ((was === 'empty') !== (next === 'empty')) { trim(); surface?.refresh(); }
+    syncPhotoPreview();
     if (was !== next) state.current.onState?.(next, next === 'empty' ? '' : name);
   };
   const settle = () => {
@@ -264,7 +288,7 @@ export function dropzone(element: HTMLElement, options: DropzoneOptions = {}): D
   };
   function showFallback(url: string) {
     fallbackImg ??= Object.assign(document.createElement('img'), { className: 'ascii-drop-img', alt: '' });
-    fallbackImg.src = url;
+    if (fallbackImg.src !== url) fallbackImg.src = url;
     if (fallbackImg.parentElement !== element) { element.prepend(fallbackImg); added.push(fallbackImg); }
   }
 
@@ -380,12 +404,20 @@ export function dropzone(element: HTMLElement, options: DropzoneOptions = {}): D
   element.addEventListener('click', onClick);
   input.addEventListener('change', onPicked);
 
-  return handle(() => surface, state, () => surface?.refresh(), {
+  const setPreview = (mode: DropPreview) => {
+    if (state.current.preview === mode) return;
+    state.current = { ...state.current, preview: mode };
+    syncPhotoPreview();
+  };
+
+  return handle(() => surface, state, () => { syncPhotoPreview(); surface?.refresh(); }, {
     setImage: (next: string | Blob) => setImage(next),
+    setPreview,
     clear,
     pick,
     download,
     get state() { return phase; },
+    get preview() { return state.current.preview; },
   }, () => {
     request++;
     if (objectUrl) URL.revokeObjectURL(objectUrl);
