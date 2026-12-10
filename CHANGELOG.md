@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.2 (2026-12-10)
+
+### Improved
+
+- **Curated Asciify-native component catalog & skill reference (`skills/asciify-engine/references/components.md`, `kit.md`)**: added `silkVeil`, `waveTransition`, and `wrappedField` as flagship skill components with complete `silkVeil` options/methods documentation in `kit.md`, modernized all snippets to canonical v5 `asciify-engine/components` and `asciify-engine/backgrounds` imports, and distilled the component reference to 20 high-craft, unmistakably Asciify-native optical, media, shader, typography, and AI surface primitives.
+
 ## 5.1.1 (2026-12-10)
 
 ### Improved

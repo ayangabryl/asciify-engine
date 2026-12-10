@@ -1,662 +1,379 @@
 # Asciify components
 
-Ready-made ASCII components for product interfaces. Each one has the prompt a person gives you and the code you should arrive at. Every component runs live at https://asciify.org/components, where an agent cursor demonstrates its interaction, so the person can see the result before asking for it.
+Ready-made optical, photographic, shader, typography, and AI components drawn in characters on the GPU. Each entry below includes the exact prompt a person pastes into Claude, Cursor, or Codex alongside the canonical v5 implementation. See every component running live at https://asciify.org/components.
 
-Every snippet uses `asciify-engine/kit`, one call per component. Start there by default: [the kit reference](kit.md) lists every option and method. Each kit function:
+Every component imports from `asciify-engine/components` or `asciify-engine/backgrounds` (with full backward-compatible re-exports on `asciify-engine/kit`). See [the kit reference](kit.md) for every option and method. Each component:
 
-- mounts its own `aria-hidden` field over or inside your element, following its size and border radius, and keeps your text and controls in HTML;
-- inks the field from your theme (`ink` takes a colour or a custom property such as `'--brand'`) and follows light and dark;
-- honours `prefers-reduced-motion` by drawing each state settled, and pauses off screen;
-- falls back without WebGL2 to an inert handle that leaves your HTML working as it was;
-- cleans up on `destroy()`.
+- mounts its own `aria-hidden` canvas over or inside your element while keeping real HTML text, links, and controls accessible;
+- follows light and dark themes automatically (`ink` accepts any CSS custom property or hex color);
+- respects `prefers-reduced-motion` with a calm settled frame and pauses automatically off screen;
+- falls back cleanly without WebGL2 and frees all GPU resources on `destroy()`.
 
-Before choosing one, read [applying Asciify](applying-asciify.md): when characters earn a place, ink from theme tokens, the clear zone and frosted veil for text, density, radii, motion limits, the field budget and accessibility. Build them in the project's own framework, design tokens and lifecycle. Free names in the snippets, such as `card`, `button` or `deployButton`, are the project's own DOM elements and functions. In React, create the handle in an effect and return its `destroy`:
+Build components in the host project's own framework, tokens, and lifecycle. In React, mount inside `useEffect` and return `() => handle.destroy()`. For custom hovers, click physics, or bespoke shaders beyond these presets, see [Advanced: raw field](#advanced-raw-field) at the end of this file.
 
-```tsx
-useEffect(() => { const b = beam(ref.current!); return () => b.destroy(); }, []);
-```
-
-For a look the kit doesn't offer, drop down to the raw field: see [Advanced: raw field](#advanced-raw-field) at the end of this file.
-
-## voice-field: Voice orb
-Category: AI
+## silk-veil: Silk Veil
+Category: Reveals
 
 Prompt:
-“Add a voice orb to [our assistant]: an Asciify sphere of characters that swells with loudness through Listening, Thinking and Done, in Mono, Aurora or Brand, its gradient shifting as it gets louder. Ask for the microphone only on click.”
+“Wrap [our generated or featured image] with Asciify Silk Veil: a 3D depth-mask organza mesh that contours around the subject, sweeping volumetric wave-lights during generation, a real blurred ambient bokeh aura, 4-edge rectangular feathering, and gentle 3D floating perspective tilt. Let the user switch between Dots, ASCII, Braille, and Bayer dither and click Replay.”
 
 ```ts
-import { voiceOrb } from 'asciify-engine/kit';
+import { silkVeil } from 'asciify-engine/components';
 
-const orb = voiceOrb(orbButton, { palette: 'aurora' }); // or 'mono', 'brand', or your own hex stops
-tintPicker.onchange = () => orb.update({ palette: tintPicker.value as 'mono' | 'aurora' | 'brand' });
-orbButton.onclick = async () => { if (!(await orb.mic())) note.textContent = 'Microphone unavailable'; }; // asks only now
-recognizer.onend = () => orb.think();
-reply.then(() => orb.done());
-```
-
-## command-palette: Command palette
-Category: AI
-
-Prompt:
-“Make a ⌘K command palette for [our app] with Asciify: it opens by condensing out of characters at the trigger, a soft highlight glides between rows, rows a search brings in resolve out of characters, and the AI row shimmers as a crest turns its letters to characters and back. Enter runs the action with a pulse.”
-
-```ts
-import { commandPalette } from 'asciify-engine/kit';
-
-// ⌘K or the trigger opens it; arrows, Enter and Escape are wired; rows are [role="option"] with an id, AI rows carry data-ai
-commandPalette(palettePanel, { trigger: paletteTrigger, onRun: (i, row) => commands[row.dataset.id!].run() });
-searchInput.oninput = () => renderRows(searchInput.value); // the kit re-selects the first row; new rows resolve out of characters
-```
-
-## button-loading: Button loading
-Category: Components
-
-Prompt:
-“Make [our Deploy button] show loading with Asciify: while the request runs, a wave cycles each letter of ‘Deploying’ through .:-=+*#%@, then resolves to ‘Deployed’ with a check, or ‘Retry’ with a short shake. Its width never changes.”
-
-```ts
-import { buttonLoading } from 'asciify-engine/kit';
-
-const b = buttonLoading(deployButton, { announce: statusLine }); // the width never changes
-deployButton.onclick = async () => {
-  b.start('Deploying');
-  await deploy().then(() => b.succeed('Deployed'), () => b.fail('Retry')); // a check, or a short shake
-};
-```
-
-## ascii-pill: Badges and pills
-Category: Components
-
-Prompt:
-“Make [our status badges] Asciify pills: soft tinted pills with one glyph before the label, a dot in the status tone that breathes while live, turns as a half-filled spinner while syncing and blinks when a job fails; a solid ink New pill whose sparkle twinkles on hover; and a count that rolls through glyphs. Keep every character inside its pill and off the text.”
-
-```ts
-import { pill } from 'asciify-engine/kit';
-
-// <span class="pill" data-tone="green" data-live><span data-dot></span><span>Live</span></span>
-// <span class="pill" data-tone="new"><span data-dot></span><span>New</span></span>, <span class="pill" data-count>12</span>
-const pills = pill(document.querySelectorAll<HTMLElement>('.pill'));
-statusPill.dataset.tone = 'red';
-pills.refresh(); // tone changes ease over 240ms; red blinks the dot
-pills.count(14); // only the changed digits roll
-```
-
-## ascii-tabs: Character tabs
-Category: Components
-
-Prompt:
-“Make [our segmented tabs] Asciify tabs: a crisp pill glides to the active tab, its leading end first, with a row of characters along its foot that streaks toward the new tab and condenses away as it lands, so at rest it is a clean pill. The panel's figure rolls like an odometer and its text slides in from the direction of travel; arrow keys, Home and End switch tabs.”
-
-```ts
-import { odometer, tabs } from 'asciify-engine/kit';
-
-// <span class="thumb"> in the tablist, placed from --tabs-x / --tabs-y / --tabs-w / --tabs-h; role="tab" buttons
-const figure = odometer(valueEl, { value: 1_280_000, format: compact });
-const t = tabs(tablist, { panels: 'none', onChange: i => figure.update({ value: VALUES[i], format: FORMATS[i] }) });
-t.select(2);
-```
-
-## slide-to-confirm: Slide to confirm
-Category: Components
-
-Prompt:
-“Add a slide to confirm to [our checkout]: ‘Slide to pay [$48]’. Asciify characters fill behind the thumb, drain when it springs back, then condense into a green check in a ring as the label becomes ‘Paid · [$48.00]’.”
-
-```ts
-import { slideToConfirm } from 'asciify-engine/kit';
-
-// track: a [role="slider"] thumb, [data-label] "Slide to pay $48", and "Paid · $48.00" shown on [data-confirmed]
-const pay = slideToConfirm(payTrack, { mark: doneIcon, onConfirm: () => void charge().catch(() => pay.reset()) });
-```
-
-## like-burst: Like burst
-Category: Components
-
-Prompt:
-“Make [our Like button] burst in Asciify characters: on press a heart pops to about 1.6× the icon with a few glyph sparks and settles into the icon within 600ms while the count rolls. Unlike crumbles; rest is empty.”
-
-```ts
-import { likeBurst, odometer } from 'asciify-engine/kit';
-
-const likes = odometer(likeCount);
-likeBurst(likeButton, { kind: 'heart', limit: postBody, onChange: on => likes.set(likes.value + (on ? 1 : -1)) });
-```
-
-## loading-states: Status orb
-Category: Components
-
-Prompt:
-“Give [our Publish button] an Asciify status orb: characters orbit while it runs, then the ring closes around a check, ‘!’ or X, tinting characters and label green, amber or red. Offer bare-mark and neutral options. Keep the label live.”
-
-```ts
-import { statusOrb } from 'asciify-engine/kit';
-
-const orb = statusOrb(orbSlot, { ring: true, colourByState: true }); // ring: false for the bare mark, colourByState: false for neutral
-const labels = { success: 'Published', warning: 'Published with warnings. Review?', error: 'Couldn’t publish. Retry?' };
-publishButton.onclick = async () => {
-  orb.loading(); statusLine.textContent = 'Publishing…';
-  await save().then(r => (r.warnings ? orb.warning() : orb.success()), () => orb.error());
-  statusLine.textContent = labels[orb.state as keyof typeof labels];
-};
-```
-
-## text-decode: Decode headline
-Category: Text
-
-Prompt:
-“Make [our hero headline] condense out of a drifting Asciify field: a soft cloud of characters drifts, then the words resolve left to right through a flickering band, with nothing left behind. Keep the real headline in the HTML.”
-
-```ts
-import { decode } from 'asciify-engine/kit';
-
-const d = decode(headline, { duration: 900, settle: 'text' }); // plays when it comes into view; the real text stays in the DOM
-replayButton.onclick = () => d.replay();
-```
-
-## ascii-chart: Block chart
-Category: Components
-
-Prompt:
-“Build [our visitors analytics card] with bars drawn in Asciify characters: crisp glyph columns with a denser cap, today lit, growing in left to right. Hover or touch scrubs the bars and rolls the headline to that day; the 7d/30d toggle glides the shared days into place while the rest grow in.”
-
-```ts
-import { blockChart, odometer } from 'asciify-engine/kit';
-
-let range = '7d';
-const headline = odometer(totalEl, { value: total[range] });
-// plot: touch-action: pan-y; draw the axis labels in HTML below it.
-const chart = blockChart(plot, {
-  values: visits['7d'], labels: days['7d'], look: { cellSize: 4.5 }, // small cells keep a gap between 30 bars
-  onHover: (i, v, day) => { label.textContent = day ?? 'Visitors'; headline.set(i === null ? total[range] : v!); },
+const veil = silkVeil(stageEl, {
+  mode: 'dots',
+  state: 'generating',
+  contentAware: true,
+  ambientBleed: true,
+  feather: true,
+  float: true,
+  hover: 'wake',
+  click: 'ripple',
 });
-rangeToggle.onchange = () => { range = rangeToggle.value; chart.set(visits[range], days[range]); headline.set(total[range]); };
+
+replayButton.onclick = () => veil.replay(2400).then(() => veil.setState('refining'));
 ```
 
-## route-transition: Page transition
-Category: Transitions
+## wave-transition: Optical Wave Transition
+Category: Reveals
 
 Prompt:
-“When someone switches [tabs] in [our app], break the view into its own Asciify characters from the clicked tab, swap it, and condense the next view out of characters in about 400ms. At rest, keep [its chart] in characters.”
+“Add an Asciify Optical Wave Transition between [our two views or slides]: on click, sweep a continuous WebGL2 Snell-refracted wave across the real DOM, crystallizing the boundary into Retina ASCII glyphs, Bayer 8x8 dither, or halftone dots with zero layout shift.”
 
 ```ts
-import { pageDissolve, blockChart } from 'asciify-engine/kit';
+import { waveTransition } from 'asciify-engine/components';
 
-const page = pageDissolve(view); // one wave from the clicked tab, about 430ms
-const chart = blockChart(chartSlot, { values: series.overview, lazy: false }); // at rest the chart stays in characters
-for (const tab of navTabs) tab.onclick = () => page.swap(() => { renderView(tab.dataset.page!); chart.set(series[tab.dataset.page!]); }, tab);
+const wave = waveTransition(panelEl, {
+  direction: 'horizontal',
+  mark: 'ascii',
+  palette: 'ink',
+  cellSize: 8,
+  duration: 920,
+  refraction: 0.82,
+});
+
+triggerButton.onclick = () => wave.swap(() => toggleSlide(), { direction: 'radial', origin: triggerButton });
 ```
 
-## flood: Flood
-Category: Transitions
+## wrapped-field: Editorial Audio Shaders
+Category: Shaders
 
 Prompt:
-“When someone confirms [an action] in [our card], flood it with Asciify: the button they pressed turns to a checker of characters, a crest of characters in a spectrum runs out from it and wipes the card, the new state is put in while it is covered, and it resolves back out behind the crest with a brief red and blue split, leaving a dotted trace round the edge. Only for a confirmed change (book, pay, publish), never for tabs or likes; under reduced motion the state just changes.”
+“Mount an Asciify Wrapped editorial shader behind [our hero or audio card]: let the user switch between Topographic contours, Liquid Ribbon, and Zine Moire at 60 fps on WebGL2 with an optional 116 BPM rhythmic pulse and clear typography zone.”
 
 ```ts
-import { flood, dotMatrix, pixelIcon } from 'asciify-engine/kit';
+import { wrappedField } from 'asciify-engine/backgrounds';
 
-const card = flood(bookingCard); // the crest runs from whatever was pressed
-time.replaceChildren(dotMatrix('20:00', { pitch: 4.5 })); // figures on a dot grid, crisp SVG in currentColor
-bookButton.addEventListener('click', () => card.swap(() => { showBooked(); mark.replaceChildren(pixelIcon('plus', { pitch: 3 })); }, bookButton));
-changeButton.addEventListener('click', () => card.swap(showBooking, changeButton));
+const fx = wrappedField(stageEl, {
+  style: 'topographic',
+  finish: 'bayer',
+  palette: 'cyanotype',
+  bpm: 116,
+  clear: headlineEl,
+});
+
+stageEl.onclick = () => fx.pulse(0.5, 0.5);
 ```
 
-## swipe-card: Swipe cards
-Category: Components
-
-Prompt:
-“Make a swipeable card stack for [our stays] with Asciify: at rest the photos themselves, stacked; once a card is taken it turns to characters, and a swiped card dissolves into them along the swipe while the next one comes up. Pass and Save buttons and arrow keys do the same.”
-
-```ts
-import { swipeDeck } from 'asciify-engine/kit';
-
-// stack: [data-card] children, each with an <img>; put captions outside the deck. Arrow keys are wired.
-const deck = swipeDeck(stack, { threshold: 0.4, onSwipe: (dir, i) => (dir > 0 ? saveStay(stays[i]) : passStay(stays[i])) });
-saveButton.onclick = () => deck.next(1);
-passButton.onclick = () => deck.next(-1);
-```
-
-## otp-input: Verification code
-Category: Components
-
-Prompt:
-“Make a 6-digit verification code input with Asciify: each digit resolves out of characters as it is typed, a wrong code shakes and crumbles back, and the right one condenses into a check. Support paste and one-time-code autofill.”
-
-```ts
-import { codeInput } from 'asciify-engine/kit';
-
-// paste and autocomplete="one-time-code" are built in; a wrong code shakes, a right one draws a check
-const code = codeInput(codeRow, { length: 6, onComplete: async c => code.verify(await api.checkCode(c)) });
-```
-
-## toast-stack: Toast stack
-Category: Components
-
-Prompt:
-“Make [our toasts] with Asciify: each one rises in and gathers out of characters, the stack layers by tone and soft shadow with no outlines, hover fans it out, and dismissing or swiping a toast away breaks it into glyphs that drift the way it went. Include Undo.”
-
-```ts
-import { toastStack } from 'asciify-engine/kit';
-
-const toasts = toastStack(toastCorner, { max: 3, duration: 6000 }); // a positioned box, such as fixed bottom-right, 360px wide
-toasts.push({ title: 'Thread archived', body: 'Q3 planning · Ana', action: { label: 'Undo', onClick: restoreThread } });
-clearButton.onclick = () => toasts.clear(); // each toast breaks back into drifting glyphs
-```
-
-## skeleton-loader: Skeleton loader
-Category: Components
-
-Prompt:
-“Make a skeleton loader for [our post card] with Asciify: the placeholder blocks are drawn in characters inside their real shapes (the photo's rounded corners, a round avatar, a pill per line of text), with a shimmer sweeping across, then each block resolves into its real content and the image develops into the photo.”
-
-```ts
-import { skeleton } from 'asciify-engine/kit';
-
-// blocks: [data-block="text" | "photo" | "avatar"] inside the card
-const s = skeleton(postCard, { shimmer: 1600, stagger: 60 });
-renderPost(await fetchPost());
-await s.resolve(); // text wipes in, the photo develops in characters
-reloadButton.onclick = async () => { s.reset(); renderPost(await fetchPost()); await s.resolve(); };
-```
-
-## thinking: Thinking state
-Category: AI
-
-Prompt:
-“Show [our assistant]'s thinking state with Asciify: a wave runs through the Thinking… label, each letter rolling up through glyphs and back like an odometer; when the answer starts the label rolls into Thought for 2s and the answer opens beneath it, word by word.”
-
-```ts
-import { thinking } from 'asciify-engine/kit';
-
-const reply = thinking(answer, { label: statusLabel }); // "Thinking…" with a rolling wave, then "Thought for 2s"
-await reply.stream(await ask(question)); // or an async iterable of chunks
-regenerate.onclick = async () => { reply.think(); await reply.stream(await ask(question)); };
-```
-
-## stream-text: Streamed reply
-Category: AI
-
-Prompt:
-“Stream [our assistant]’s reply with an Asciify write head: each character rolls up through glyphs in our own font and settles on the crisp letter, like an odometer, with the caret riding the front. Show reasoning lines, Stop and Regenerate.”
-
-```ts
-import { streamText } from 'asciify-engine/kit';
-
-const out = streamText(answerText, { transition: 'roll', caret: true, stagger: 18, reasoningLines: 2 });
-async function run() {
-  out.reset();
-  for await (const part of llm.stream(question)) {
-    if (out.state === 'stopped') break;
-    if (part.reasoning) out.reasoning(part.reasoning); else if (part.text) out.write(part.text); // the reasoning tail collapses on done()
-  }
-  await out.done();
-}
-stopButton.onclick = () => out.stop();
-regenerate.onclick = () => void run();
-void run();
-```
-
-## image-generation: Image generation
-Category: AI
-
-Prompt:
-“While [our image API] generates [prompt], keep an Asciify field drifting with an elapsed clock, develop each streamed preview into it a step sharper, then the final image, and crossfade to the photo. Failures offer Retry; Regenerate dissolves back first.”
-
-```ts
-import { imageGenerate } from 'asciify-engine/kit';
-
-// imageStream(prompt) wraps your provider as an async iterable of { preview?, final? }, each a Blob or URL
-const gen = imageGenerate(imageFrame, { elapsed: clock, onState: s => { generateButton.textContent = s === 'failed' ? 'Retry' : 'Regenerate'; } });
-generateButton.onclick = () => void gen.run(() => imageStream(promptInput.value)); // a finished image dissolves back first
-```
-
-## ascii-compare: Before and after
+## ascii-compare: Photo to ASCII Lens
 Category: Media
 
 Prompt:
-“Add a before and after slider to [our gallery]: [photo] on one side, the same photo drawn in its own colors in Asciify characters on the other. Drag the handle, or use the arrow keys in 5% steps.”
+“Add an interactive Asciify photo-to-ASCII comparison lens on [this image]: a draggable vertical split comparing the original photograph on the left with shape-matched GPU ASCII characters on the right, with keyboard arrow support.”
 
 ```ts
-import { compare } from 'asciify-engine/kit';
+import { compare } from 'asciify-engine/components';
 
-// compareFrame: a dark 3:2 box; drag, or arrow keys in 5% steps on the handle
-const c = compare(compareFrame, { image: '/images/kingfisher.jpg', position: 50, label: 'Photo and characters' });
-resetButton.onclick = () => c.set(50, true);
-```
-
-## image-accordion: Image accordion
-Category: Media
-
-Prompt:
-“Build an image accordion for [our prints]: [five photos] as panels drawn in Asciify characters. The hovered, tapped or focused panel widens on one smooth spring while its characters cross over to the full photo, with a caption; a quick sweep across the strip doesn't open every panel on the way.”
-
-```ts
-import { accordion } from 'asciify-engine/kit';
-
-// give the strip a height; panels open on hover (with intent), tap, press or focus
-accordion(printStrip, {
-  images: [{ src: '/prints/stairwell.webp', title: 'Stairwell', meta: 'Silver print · $120' }, '/prints/shell.webp', '/prints/fern.webp', '/prints/dune.webp', '/prints/pier.webp'],
-  duration: 420,
+const cmp = compare(frameEl, {
+  image: photoEl,
+  position: 54,
+  onChange: pct => { splitLabel.textContent = `${Math.round(pct)}%`; },
 });
 ```
 
-## ascii-dropzone: Image dropzone
+## dither-image: Editorial Print Dither
 Category: Media
 
 Prompt:
-“Make an image dropzone with Asciify: a quiet ring of the lightest characters frames the drop area. On drag-over, packets of denser characters chase round it and a halo leans in toward the file. A dropped image opens out from the drop point in characters, with Replace and Download PNG.”
+“Render [this editorial portrait] with Asciify ditherImage on a dark gallery ground: crisp two-tone archival ink supporting live switching across Bayer 8x8, Void-and-Cluster blue noise, halftone dots, and 45-degree line engraving.”
 
 ```ts
-import { dropzone } from 'asciify-engine/kit';
+import { ditherImage } from 'asciify-engine/components';
 
-// buttons inside with data-dropzone="pick" (Replace) and "download" (Download PNG) are wired for you
-const zone = dropzone(dropArea, { onImage: ({ file }) => { if (file) void upload(file); }, onError: message => showError(message) });
-sampleButton.onclick = () => void zone.setImage('/images/sample.webp');
+const print = ditherImage(figureEl, {
+  mark: 'bayer',
+  cellSize: 4,
+  tones: ['#0b0c10', '#f3eee4'],
+  focus: { x: 0.5, y: 0.34 },
+});
+
+modePicker.onchange = () => { print.update({ mark: modePicker.value as 'bayer' | 'dither' | 'dot' | 'engraving' }); print.replay(); };
 ```
 
-## ascii-disintegrate: Delete into characters
-Category: Transitions
+## ascii-globe: 3D Character Globe
+Category: Media
 
 Prompt:
-“When someone deletes a [file or notification] row in [our list], turn it into Asciify characters that thin out and drift up in about 620ms while the rows below close the gap in 260ms. Show an Undo toast.”
+“Add an interactive Asciify 3D character globe showing [our global locations]: draggable on a shared WebGL2 context with highlighted coordinate pins and smooth rotation buttons for Americas, Europe, and Asia.”
 
 ```ts
-import { disintegrate, toastStack } from 'asciify-engine/kit';
+import { globe } from 'asciify-engine/components';
 
-const toasts = toastStack(toastCorner);
-async function removeRow(row: HTMLElement, id: string) {
-  toasts.push({ title: 'Moved to trash', action: { label: 'Undo', onClick: () => restoreItem(id) } });
-  await disintegrate(row, { duration: 620 }); // the rows below close the gap
-  deleteItem(id);
-}
+const world = globe(stageEl, {
+  lon: -40,
+  ink: '#f2efe8',
+  points: [
+    { lat: 37.8, lon: -122.4 },
+    { lat: 51.5, lon: -0.1 },
+    { lat: 35.7, lon: 139.7 },
+  ],
+  label: 'Global regions drawn in characters',
+});
+
+regionButtons.forEach(btn => { btn.onclick = () => world.rotateTo(Number(btn.dataset.lon)); });
 ```
 
-## pull-refresh: Pull to refresh
-Category: Components
+## hero-background: Interactive Hero Canvas
+Category: Shaders
 
 Prompt:
-“Add pull to refresh to [our feed]: pulling draws a small, iOS-sized ring of Asciify characters round in the gap, closing with a small pop at the threshold. Let go and it opens into a spinning arc while refreshing, draws a check, and new [posts] resolve in from characters. Include a Refresh button.”
+“Put a live Asciify WebGL2 background behind [our hero section] using Topographic, Ribbon, Zine, Halo, or Caustics presets. Keep a clear zone around the headline, answer pointer movement, and fire a shockwave on button click.”
 
 ```ts
-import { pullRefresh } from 'asciify-engine/kit';
+import { background, topographic, ribbon, zine, halo } from 'asciify-engine/backgrounds';
 
-// feedScreen: overflow auto, content in its first child; the 26px ring spins until onRefresh resolves, then draws a check
-// rows marked data-new resolve in from characters as the content springs back
-const pull = pullRefresh(feedScreen, { threshold: 64, reveal: '[data-new]', onRefresh: () => loadNewPosts() });
-refreshButton.onclick = () => void pull.refresh();
+const bg = background(heroSection, {
+  preset: topographic,
+  palette: '#69abff',
+  clear: heroText,
+});
+
+ctaButton.onclick = () => bg.field?.pulse({ element: ctaButton, strength: 1.4 });
 ```
 
-## border-beam: Border beam
-Category: Components
+## morph-hero: Sculptural 3D Morph
+Category: Shaders
 
 Prompt:
-“Give [our card] an Asciify border beam: rainbow halftone dots inside its rounded border. Rotate or pulse; on deploy, a progress ring that flashes then fades green on success, or cracks red on error. Static under reduced motion.”
+“Build a sculptural Asciify hero that continuously morphs ray-marched 3D geometric forms (Lattice, Armillary, Sponge) in hatched GPU characters behind a bold headline with a Next scene trigger.”
 
 ```ts
-import { beam } from 'asciify-engine/kit';
+import { morphField, decode } from 'asciify-engine/components';
 
-const b = beam(card, { palette: 'colorful', mode: 'progress', grain: 'dots' }); // or mode 'rotate' or 'pulse'
-deployButton.onclick = async () => {
-  b.progress(0);
-  await deploy(p => b.progress(p)).then(() => b.success(), () => b.error()); // flash then green, or cracks red
+const hero = morphField(heroEl, { sources: [latticeScene, armillaryScene, spongeScene], ink: '#f4f2ec', hold: 3200 });
+const title = decode(headlineEl, { scramble: true, cycle: ['Field Day', 'フィールド', 'Feldtag'] });
+nextButton.onclick = () => { hero.next(); title.replay(); };
+```
+
+## dither-glow: Bayer Dither Gradient
+Category: Shaders
+
+Prompt:
+“Create an atmospheric Asciify 64-level Bayer 8x8 dithered gradient panel behind [our launch card] with dual radial light sources that follow the cursor smoothly and adapt cleanly to light and dark themes.”
+
+```ts
+import { ditherGradient, DITHER_RAMPS } from 'asciify-engine/components';
+
+const glow = ditherGradient(panelEl, {
+  colors: [...DITHER_RAMPS.dark],
+  lights: [
+    { x: 0.5, y: 1.04, radius: 0.52, aspect: 0.5 },
+    { x: 0.08, y: -0.08, radius: 0.3, strength: 0.3 },
+  ],
+});
+```
+
+## image-accordion: Editorial Photo Accordion
+Category: Media
+
+Prompt:
+“Build an Asciify editorial photo accordion: vertical gallery panels rendered in shape-matched ASCII when collapsed that expand cleanly into full-color photography on hover or click.”
+
+```ts
+import { accordion } from 'asciify-engine/components';
+
+const gallery = accordion(containerEl, {
+  images: [
+    { src: '/images/panel-1.webp', alt: 'Architectural arch' },
+    { src: '/images/panel-2.webp', alt: 'Botanical study' },
+    { src: '/images/panel-3.webp', alt: 'Sculpted marble' },
+  ],
+});
+```
+
+## video: Live ASCII Video
+Category: Media
+
+Prompt:
+“Play [our hero video clip] live in high-contrast GPU ASCII characters on an obsidian cinema frame with a minimal play/pause bar and automatic off-screen pause.”
+
+```ts
+import { asciiVideo } from 'asciify-engine/components';
+
+const player = asciiVideo(stageEl, {
+  src: '/videos/clip.mp4',
+  ink: '#f3efe6',
+  label: 'Opening film loop rendered in characters',
+  look: { cellSize: 4, contrast: 1.32 },
+});
+
+toggleButton.onclick = () => player.toggle();
+```
+
+## ascii-dropzone: Live Photo Dropzone
+Category: Media
+
+Prompt:
+“Add a drag-and-drop Asciify photo converter box: dropping or selecting any image immediately renders it in live shape-matched GPU characters with one-click export and reset.”
+
+```ts
+import { dropzone } from 'asciify-engine/components';
+
+const dz = dropzone(zoneEl, {
+  onState: (state, file) => { statusEl.textContent = state === 'done' ? file : 'Drop an image'; },
+});
+
+downloadButton.onclick = () => dz.download();
+```
+
+## ascii-disintegrate: Disintegrate to Glyphs
+Category: Reveals
+
+Prompt:
+“Make [this gallery card] disintegrate into velocity-drifting ASCII characters when clicked, then restore smoothly on demand without shifting surrounding layout.”
+
+```ts
+import { disintegrate } from 'asciify-engine/components';
+
+dismissButton.onclick = async () => {
+  await disintegrate(cardEl, { duration: 1050, direction: 'right' });
 };
 ```
 
-## glyph-odometer: Glyph odometer
-Category: Text
+## text-decode: Kinetic Text Decode
+Category: Typography
 
 Prompt:
-“Show [our monthly revenue figure] as normal text, an Asciify odometer: on [Refresh] only changed digits hand over to the field, roll through glyphs leftmost first in under 600ms, and land back on the crisp digit. Keep an aria-live value.”
+“Animate [our hero display headline] with Asciify text decode: characters shimmer through a typographic cipher before sweeping left-to-right into crisp display type, replaying cleanly on hover or click.”
 
 ```ts
-import { odometer } from 'asciify-engine/kit';
+import { decode } from 'asciify-engine/components';
 
-const mrr = odometer(revenueFigure, { value: 48290, format: n => `$${n.toLocaleString('en-US')}` }); // adds an aria-live copy
-refreshButton.onclick = async () => mrr.set(await fetchMrr());
+const title = decode(headlineEl, {
+  text: 'Pixels in,\ntype out.',
+  duration: 900,
+  replayOnHover: true,
+});
 ```
 
-## sign-in: Sign-in page
-Category: Pages
+## wordmark: Reactive Wordmark
+Category: Typography
 
 Prompt:
-“Make a split sign-in page with Asciify: [image] in characters on the left that trail under the cursor, and on the right a labelled email field (a filled pill with a mail icon, a focus ring on :focus-visible, the error in the label row so nothing reflows), Continue and Continue with GitHub. Continue pulses the art and shows a loading glyph while the link sends.”
+“Render [our brand wordmark] as a heavy display glyph field on dark ground that responds to cursor fluid physics and lets visitors type custom text live.”
 
 ```ts
-import { artPanel } from 'asciify-engine/kit';
+import { wordmark } from 'asciify-engine/components';
 
-const art = artPanel(artSide, { image: '/images/wing.jpg', clear: brandMark, focus: { x: 0.5, y: 0.4 } });
-signInForm.onsubmit = async event => {
-  event.preventDefault();
-  art.pulse(continueButton, 1.8);
-  art.shimmer(true);
-  await sendLink(emailInput.value).finally(() => art.shimmer(false));
-};
+const mark = wordmark(stageEl, {
+  text: 'asciify',
+  ink: '#f4f2ec',
+  fontWeight: 800,
+  artHeight: 300,
+  look: { cellSize: 5, hover: 'fluid' },
+});
+
+inputEl.oninput = () => mark.setText(inputEl.value);
 ```
 
-```css
-.sign-in { display: grid; grid-template-columns: 41% 1fr; padding: 14px; }
-.sign-in-art { position: relative; border-radius: 18px; overflow: hidden; background: var(--surface); }
-```
-
-## pricing: Pricing highlight
-Category: Pages
+## ascii-chart: Character Block Chart
+Category: Typography
 
 Prompt:
-“Make a two-plan pricing section with Asciify: the recommended plan, [plan], has a soft halftone light that sweeps when the period toggles, shows the yearly saving in dots, and pulses from its button.”
+“Build an editorial Asciify block chart displaying [our weekly metrics] in hairline vertical character columns with interactive column hover readouts and a 7d/30d range toggle.”
 
 ```ts
-import { pricingGlow } from 'asciify-engine/kit';
+import { blockChart } from 'asciify-engine/components';
 
-const glow = pricingGlow(featuredCard, { price: '.price' });
-billingToggle.onchange = () => void glow.saving(billingToggle.value === 'yearly' ? '−25%' : null); // sweeps old out, new in
-trialButton.onclick = () => glow.pulse(trialButton);
+const chart = blockChart(plotEl, {
+  values: [34, 42, 38, 56, 49, 64, 58, 72, 68, 84, 79, 92],
+  labels: ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9', 'W10', 'W11', 'W12'],
+  onHover: idx => { readoutEl.textContent = idx === null ? '92 peak' : `W${idx + 1}`; },
+});
 ```
 
-## not-found: 404 page
-Category: Pages
+## glyph-odometer: Glyph Odometer
+Category: Typography
 
 Prompt:
-“Make our 404 page with Asciify: draw 404 large in characters that scatter under the cursor and, on Go home, break apart and re-form. Keep the message and button in HTML.”
+“Display [our live counter or launch metric] with an Asciify glyph odometer that rolls each digit through character frames before locking cleanly into tabular numerals.”
 
 ```ts
-import { fieldBackground } from 'asciify-engine/kit';
+import { odometer } from 'asciify-engine/components';
 
-const lost = fieldBackground(lostArt, { preset: 'notFound', text: '404' });
-homeLink.onclick = async event => { event.preventDefault(); await lost.scatter(homeLink); location.href = '/'; };
+const counter = odometer(metricEl, { value: 4820 });
+stepButton.onclick = () => counter.set(counter.value + 145);
 ```
 
-## wordmark: Brand wordmark
-Category: Text
+## voice-field: Voice & Audio Orb
+Category: AI Surfaces
 
 Prompt:
-“Draw our name, [name], in moving characters with Asciify for [the footer or a hero]. The word stays crisp, characters trail under the cursor, and the real name stays in HTML for screen readers.”
+“Add a reactive Asciify voice orb for [our AI assistant]: a radial sphere of characters that breathes across Idle, Listening, and Speaking states and requests microphone access only when clicked.”
 
 ```ts
-import { wordmark } from 'asciify-engine/kit';
+import { voiceOrb } from 'asciify-engine/components';
 
-// draws the element's own text, which stays in the DOM for screen readers
-const mark = wordmark(brandName, { font: 'Georgia, "Times New Roman", serif', fontWeight: 600 });
-nameInput.oninput = () => mark.setText(nameInput.value);
+const orb = voiceOrb(stageEl, { palette: 'aurora' });
+micButton.onclick = async () => { await orb.mic(); };
 ```
 
-## video: Video in characters
-Category: Media
+## stream-text: AI Token Stream
+Category: AI Surfaces
 
 Prompt:
-“Play [video] in characters with Asciify as [a section background or a card]. Muted, looping, paused off screen, with a play and pause control, and the poster for reduced motion.”
+“Render [our streaming AI response] with Asciify streamText so incoming tokens land behind a luminous character cursor and settle smoothly without layout jitter.”
 
 ```ts
-import { asciiVideo } from 'asciify-engine/kit';
+import { streamText } from 'asciify-engine/components';
 
-// muted and looping, paused off screen; the poster shows first and under reduced motion
-const v = asciiVideo(player, { src: '/media/magnolia.mp4', poster: '/media/magnolia.jpg', label: 'A magnolia opening, drawn in characters' });
-playButton.onclick = () => playButton.setAttribute('aria-label', v.toggle() ? 'Pause' : 'Play');
+const stream = streamText(outputEl, { cursor: 'blocks' });
+await stream.stream(tokenGenerator());
 ```
 
-## nav-scramble: Scrambling links
-Category: Text
+## thinking: AI Reasoning Pulse
+Category: AI Surfaces
 
 Prompt:
-“Make [our header's links] scramble on hover with Asciify: the link's letters flip through other alphabets (kana, Hangul, accented Latin, Greek) and land back on the word, drawn in characters in the link's own font, then hand back to the plain HTML link.”
+“Add a restrained Asciify thinking pulse for [our agent status row] that cycles quiet character cadences across Thinking, Searching, and Done states.”
 
 ```ts
-import { decode } from 'asciify-engine/kit';
+import { thinking } from 'asciify-engine/components';
 
-// manual: each link rests as plain HTML and only scrambles when the pointer enters it
-const links = [...nav.querySelectorAll<HTMLElement>('a')].map(a => decode(a, { scramble: true, trigger: 'manual', settle: 'text', duration: 700, look: { cellSize: 3 } }));
+const status = thinking(rowEl, { state: 'thinking', label: 'Analyzing frames' });
+setTimeout(() => status.setState('done'), 2400);
 ```
-
-## morph-hero: Morphing hero
-Category: Pages
-
-Prompt:
-“Build [our event hero] with Asciify: on our brand-coloured ground, [our 3–5 images or drawn scenes] morph into one another as diagonal hatched lines whose weight follows the tone, a small counter shows which frame is up, and the headline flips through alphabets before landing on the real words. Keep the headline and buttons in HTML.”
-
-```ts
-import { morphField, decode } from 'asciify-engine/kit';
-
-// frames: image URLs, canvases, videos, or (pen, w, h, now) => void drawings in white on black
-const hero = morphField(heroSection, { sources: frames, ink: '#ffffff', hold: 3200, transition: 1000, onChange: i => (counter.textContent = `${i + 1}/${frames.length}`) });
-const title = decode(heroTitle, { scramble: true, settle: 'text' });
-nextButton.onclick = () => hero.next();
-```
-
-## stir-grow-ripple: Interactive hero background
-Category: Backgrounds
-
-Prompt:
-“Put an interactive ASCII background behind [our dark hero] with Asciify that visitors can stir, grow and ripple, with a small pill switcher: Estuary (smoke-soft currents of letters the cursor stirs and lights), Capillary (a faint network of veins the cursor lights, the light running along them) and Shockwave (wind streaks; a click sends one ring out that eases to a stop). Faint by default so the headline reads, in our text token's ink, still under reduced motion.”
-
-```ts
-import { background, capillary, estuary, shockwave } from 'asciify-engine/kit';
-
-const modes = { estuary, capillary, shockwave };
-const bg = background(hero, { preset: estuary, clear: headline });
-pills.forEach(pill => (pill.onclick = () => bg.setPreset(modes[pill.dataset.mode])));
-```
-
-## ascii-ocean: Ocean
-Category: Backgrounds
-
-Prompt:
-“Put an ASCII ocean behind [our landing hero] with Asciify: [three sharks of different sizes, a hammerhead and schools of small fish] seen from above as tiles of shaded letters, swimming with real tail beats, the school keeping together, far ones smaller and fainter. The cursor scatters the fish and the sharks turn to investigate; a click sends a ripple. Inked from our text token, behind the headline, still under reduced motion.”
-
-```ts
-import { ocean } from 'asciify-engine/kit';
-
-ocean(hero, { creatures: [{ kind: 'shark' }, { kind: 'shark', size: 0.7 }, { kind: 'hammerhead', size: 0.85 }, { kind: 'school', count: 24 }], label: 'Sharks and fish swimming' });
-```
-
-## ascii-globe: Globe of dots
-Category: Media
-
-Prompt:
-“Show [where we are: our venues, regions or network] on a globe of dots with Asciify: land, a faint ocean, latitude lines and the far side showing through, turning slowly, draggable, with a ring spreading from each place. Buttons turn it to a region.”
-
-```ts
-import { globe } from 'asciify-engine/kit';
-
-const earth = globe(globeBox, { ink: '--brand', points: [{ lat: 37.8, lon: -122.4 }, { lat: 51.5, lon: -0.1 }, { lat: 1.35, lon: 103.8 }], label: 'Our three venues' });
-regionButtons.forEach(b => (b.onclick = () => earth.rotateTo(Number(b.dataset.lon))));
-```
-
-## dither-glow: Dithered glow
-Category: Backgrounds
-
-Prompt:
-“Light [our call-to-action panel] with Asciify: a sunrise glow rising from the bottom edge, drawn as a printed glow, a smooth wash through a warm ramp from [our brand colour] to [a cream tint] under a fine dithered screen of upright ticks, drifting slowly, leaning toward the cursor with a soft light that follows it. The button and copy sit over the quiet part.”
-
-```ts
-import { ditherGradient } from 'asciify-engine/kit';
-
-// the panel has the brand background; the ramp runs from just above it to the glow's cream core
-const glow = ditherGradient(ctaPanel, { colors: ['#ff7a2e', '#ff9445', '#ffb56c', '#ffd8a0', '#fff4dc'], lights: [{ x: 0.5, y: 1.04, radius: 0.5, aspect: 0.5 }] });
-```
-
-## dither-image: Two-tone photo
-Category: Media
-
-Prompt:
-“Draw [our photo] in our two brand tones with Asciify, as [dither / pixels / dots / engraving], developing in from its lightest marks as it scrolls into view. Keep the image's alt text.”
-
-```ts
-import { ditherImage } from 'asciify-engine/kit';
-
-// draws the <img> inside the figure (hidden while drawn; its alt names the canvas)
-const photo = ditherImage(figure, { tones: ['--brand-deep', '--brand'], mark: 'dither', cellSize: 5 });
-markPicker.onchange = () => photo.update({ mark: markPicker.value });
-```
-
-## assemble-wordmark: Assembling wordmark
-Category: Text
-
-Prompt:
-“Close [our footer] on our name, [name], set large in characters that gather out of scattered pieces as the visitor scrolls down to it, and scatter again as they scroll away. Keep the name in HTML.”
-
-```ts
-import { wordmark } from 'asciify-engine/kit';
-
-// draws the element's own text; scroll ties the assembly to the footer's way into view
-const mark = wordmark(footerName, { assemble: 'scroll', font: 'Georgia, "Times New Roman", serif', fontWeight: 600 });
-```
-
-## hero-background: Background
-Category: Backgrounds
-
-Prompt:
-“Put the Asciify Swell background behind our hero: a fine grid that swells in slow rolling waves, quiet in the middle. Dots by default, or characters. Keep it clear around the headline and let it answer the cursor.”
-
-```ts
-import { background, swell } from 'asciify-engine/kit';
-
-// One of 12 presets. Import only the one you use; bg.setPreset(other) cross-fades to another.
-const bg = background(heroSection, { preset: swell, clear: heroText });
-```
-
-Any preset from [the kit reference](kit.md#backgrounds) fits the same call: `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField` and `fluid`, all on the GPU glyph field. `cursor: false` turns the pointer response off; `swell` takes `mark: 'glyph'` or a `charset` for characters instead of dots. For asciify.org's own hero ground, with the frosted veil and `pulse()`, use `fieldBackground(heroSection, { preset: 'hero', clear: heroText })`.
 
 ## Advanced: raw field
 
-The kit is built on `mountGlyphField` from `asciify-engine/field`. When a component needs a look the kit has no option for, mount the field yourself. This helper needs no kit: it mounts a field that takes its ink from a CSS custom property, follows light and dark, and cleans up after itself. Without the kit you own the rest: check `isGlyphFieldSupported()` and keep the static design as the fallback, honour reduced motion, mount off-screen fields lazily and call `destroy()` on unmount. GPU fields need asciify-engine 4.12 or later for `mark`, `clear` and `pulse()`.
+When you want a bespoke hover, custom click ripple, or procedural shader beyond the built-in components, compose `mountGlyphField` and `defineFieldEffect` from `asciify-engine/field` or `defineBackground` from `asciify-engine/backgrounds`:
 
 ```ts
-import { isGlyphFieldSupported, mountGlyphField, type GlyphField, type GlyphFieldOptions } from 'asciify-engine/field';
+import { defineFieldEffect, mountGlyphField } from 'asciify-engine/field';
 
-/** A field inked from a CSS variable that follows the theme. Returns null when the GPU field isn't available. */
-export function asciiField(canvas: HTMLCanvasElement, options: GlyphFieldOptions = {}, inkVar = '--ascii-ink') {
-  if (!isGlyphFieldSupported()) return null;
-  const ink = () => getComputedStyle(canvas).getPropertyValue(inkVar).trim() || '#8f8d86';
-  const field: GlyphField = mountGlyphField(canvas, { color: 'ink', background: 'transparent', ...options, ink: ink() });
-  const scheme = matchMedia('(prefers-color-scheme: dark)');
-  const retint = () => field.update({ ink: ink() });
-  scheme.addEventListener('change', retint);
-  return { field, destroy() { scheme.removeEventListener('change', retint); field.destroy(); } };
-}
+const silkShear = defineFieldEffect({
+  name: 'silkShear',
+  animate: true,
+  params: { vx: 0, vy: 0, speed: 0 },
+  displace: 'vec2 d = normalize(vec2(params.vx, params.vy)); at -= d * params.speed * .028;',
+});
+
+const field = mountGlyphField(canvas, {
+  source: '/images/subject.webp',
+  sample: 'shape',
+  cellSize: 5,
+  effects: [silkShear],
+});
 ```
 
-```css
-/* From the app's own tokens (see applying-asciify.md); the names on the right are examples. */
-:root {
-  --ascii-ink: color-mix(in oklab, var(--foreground) 50%, var(--background));
-  --ascii-ink-strong: color-mix(in oklab, var(--foreground) 92%, var(--background));
-}
-```
-
-In React, wrap it once and reuse it:
-
-```tsx
-import { useEffect, useRef } from 'react';
-import type { GlyphField, GlyphFieldOptions } from 'asciify-engine/field';
-
-export function AsciiField({ options, onField, className }: { options: GlyphFieldOptions; onField?: (field: GlyphField | null) => void; className?: string }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const mounted = canvas.current ? asciiField(canvas.current, options) : null;
-    onField?.(mounted?.field ?? null);
-    return () => { onField?.(null); mounted?.destroy(); };
-  }, []); // mount once; call field.update() for later changes
-  return <canvas ref={canvas} className={className} aria-hidden="true" />;
-}
-```
-
-A raw field draws whatever source you give it: paint white on black into an offscreen canvas (white is the densest glyph) and pass it to `field.setSource()` each frame, or use `scene`, `pulse()` and `update()` directly. To build your own component on the kit's plumbing instead (theme ink, reduced motion, fallback and cleanup included), use `mountSurface` from the kit; see [the kit reference](kit.md#your-own-components).
+Every `defineFieldEffect` runs inside Asciify's shared WebGL2 pipeline with automatic HiDPI sizing, shape-matched character atlases, and clean disposal via `field.destroy()`.

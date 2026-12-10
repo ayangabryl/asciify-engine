@@ -943,3 +943,42 @@ fx.pulse(0.5, 0.5);        // launch an expanding seismic ring
 ```
 
 Pauses automatically when off screen (`lazy: true`), renders a crisp still frame under `prefers-reduced-motion: reduce`, and cleans up all GPU and Web Audio resources on `destroy()`.
+
+## silkVeil (5.1)
+
+Content-aware 3D depth-mask organza Silk Veil with synchronized volumetric travelling wave-lights, a real multi-tone blurred ambient photo bokeh backdrop, 4-edge feathered rectangular framing, and counter-parallax 3D perspective float. Designed for AI image generation, upscaling, inpainting, and interactive editorial photography reveals. Adapts seamlessly across pinpoint micro-dots, ASCII character sets, Braille, blocks, and 64-level Bayer 8×8 dither:
+
+```ts
+import { silkVeil } from 'asciify-engine/components';
+
+const veil = silkVeil(stageEl, {
+  mode: 'dots',        // 'dots' | 'ascii' | 'braille' | 'blocks' | 'dither'
+  state: 'generating', // 'idle' | 'generating' | 'refining' | 'done'
+  contentAware: true,  // Gaussian 3D depth-relief mask + Sobel contours + luminance
+  ambientBleed: true,  // real blurred bokeh halo sampled from the image
+  feather: true,       // soft 4-edge rectangular mask into ambient aura
+  float: true,         // gentle 3D perspective levitation & pointer tilt
+  tint: 'auto',        // 'auto' | 'pearl' | '#hex'
+  hover: 'wake',       // 'wake' | 'ripple' | 'none'
+  click: 'ripple',     // 'ripple' | 'crystallize' | 'none'
+});
+
+await veil.replay(2400);
+veil.setMode('ascii', 'standard');
+veil.setState('refining');
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `image` | first `<img>` | Image element to analyze and drape |
+| `mode` | `'dots'` | `'dots'`, `'ascii'`, `'braille'`, `'blocks'`, or `'dither'` |
+| `charset` | `' .·:+*#'` | Any named set in `CHARACTER_SETS` or custom string for `'ascii'` |
+| `state` | `'refining'` | `'idle'`, `'generating'`, `'refining'`, or `'done'` |
+| `contentAware` | `true` | Smooth 3D depth-relief mask draping & contour salience |
+| `ambientBleed` | `true` | Real blurred multi-tone bokeh halo sampled from the image |
+| `feather` | `true` | Soft 4-edge rectangular mask around the floating frame |
+| `float` | `true` | Counter-parallax 3D perspective breath & pointer tilt |
+| `density` | responsive | Base lattice pitch in CSS px (auto-scales on mobile) |
+| `audio` | `false` | Optional `HTMLMediaElement`, `MediaStream`, `AnalyserNode`, or `{ bpm }` |
+
+Methods: `setState(next)`, `setMode(mode, charset?)`, `ripple(x?, y?)`, `replay(durationMs?)`, `refreshContent()`, `setEnergy(0..1)`, `update(patch)`, `play()`, `pause()`, `destroy()`.
