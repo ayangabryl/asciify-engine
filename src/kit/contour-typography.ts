@@ -12,12 +12,13 @@
  *   - `'braille'`   — True 2×4 sub-pixel Unicode Braille (256 dot patterns = 8× cell resolution).
  *   - `'stipple'`   — Form-aligned editorial stipple dots with organic micro-jitter.
  */
-import { getGlyphPreset, toAsciiGrid } from '../headless';
+import { getGlyphPreset, toAsciiGrid, toBlockGrid, toUnicodeShapeGrid } from '../headless';
+import { blockShape } from '../headless/format';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { inferSpatialField, type SpatialField } from './spatial-field';
 import { drawImageCover, observeVisible } from './wave2-gl';
 
-export type ContourTypographyMode = 'engraving' | 'ascii' | 'stipple' | 'braille';
+export type ContourTypographyMode = 'engraving' | 'ascii' | 'stipple' | 'braille' | 'sextant' | 'kanji';
 
 export interface ContourFieldOptions extends KitOptions {
   /** Source `<img>` to render as form-following 3D typography. Default: first `<img>` in `element`. */
@@ -283,7 +284,91 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
     const lightGround = (bgRgb[0] + bgRgb[1] + bgRgb[2]) / (3 * 255) > 0.5;
     const sp = cfg.spacing;
 
-    if (cfg.mode === 'ascii') {
+    if (cfg.mode === 'sextant') {
+      // Globally optimal 3D OKLab 2-color 2×3 Unicode Sextants (rendered as razor-sharp seamless sub-cells!)
+      const cellH = Math.max(9, Math.min(18, sp * 1.45));
+      const cellW = cellH * 0.54;
+      const cols = Math.max(36, Math.min(128, Math.round(w / cellW)));
+      const rows = Math.max(18, Math.min(68, Math.round(h / cellH)));
+      const grid = toBlockGrid(
+        { data: hiRgb, width: hiW, height: hiH, channels: 4 },
+        { columns: cols, rows, cellAspect: cellH / cellW, mode: 'sextant', color: true, background: lightGround ? 'light' : 'dark' },
+      );
+      const cw = w / grid.columns;
+      const ch = h / grid.rows;
+      const sx = cw / 8;
+      const sy = ch / 24;
+      for (let r = 0; r < grid.rows; r++) {
+        const cells = Array.from(grid.lines[r]);
+        for (let c = 0; c < cells.length; c++) {
+          const at = (r * grid.columns + c) * 3;
+          const x0 = c * cw;
+          const y0 = r * ch;
+          if (grid.backgrounds) {
+            baseCtx.fillStyle = `rgb(${grid.backgrounds[at]},${grid.backgrounds[at + 1]},${grid.backgrounds[at + 2]})`;
+            baseCtx.fillRect(x0, y0, cw + 0.35, ch + 0.35);
+          }
+          const shape = blockShape(cells[c]);
+          if (shape && grid.colors) {
+            baseCtx.fillStyle = `rgb(${grid.colors[at]},${grid.colors[at + 1]},${grid.colors[at + 2]})`;
+            for (const [rx0, rx1, ry0, ry1] of shape.rects) {
+              baseCtx.fillRect(x0 + rx0 * sx, y0 + ry0 * sy, (rx1 - rx0) * sx + 0.35, (ry1 - ry0) * sy + 0.35);
+            }
+          }
+        }
+      }
+    } else if (cfg.mode === 'kanji') {
+      // Real 3×5 stroke-matched Japanese Kanji tracing contours, horizons & silhouettes!
+      const cell = Math.max(11, Math.min(20, sp * 1.65));
+      const cols = Math.max(24, Math.min(82, Math.round(w / cell)));
+      const rows = Math.max(16, Math.min(58, Math.round(h / cell)));
+      const grid = toUnicodeShapeGrid(
+        { data: hiRgb, width: hiW, height: hiH, channels: 4 },
+        {
+          preset: 'kanji',
+          columns: cols,
+          rows,
+          cellAspect: 1.05,
+          background: lightGround ? 'light' : 'dark',
+          levels: 'auto',
+          contrast: 1.16,
+          sharpness: 1.9,
+          dither: true,
+          color: useSourceColor,
+        },
+      );
+      const cw = w / grid.columns;
+      const ch = h / grid.rows;
+      baseCtx.font = `500 ${(Math.min(cw, ch) * 0.92).toFixed(2)}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif`;
+      baseCtx.textAlign = 'center';
+      baseCtx.textBaseline = 'middle';
+      const reliefScale = ch * 0.36 * cfg.flowAlign;
+      for (let r = 0; r < grid.rows; r++) {
+        const chars = Array.from(grid.lines[r]);
+        const v0 = (r + 0.5) / grid.rows;
+        for (let c = 0; c < chars.length; c++) {
+          const glyph = chars[c];
+          if (!glyph || glyph === ' ') continue;
+          const u = (c + 0.5) / grid.columns;
+          const d = bilinear(spatial.depth, SW, SH, u, v0);
+          if (useSourceColor && grid.colors) {
+            const p = (r * grid.columns + c) * 3;
+            const r0 = grid.colors[p], g0 = grid.colors[p + 1], b0 = grid.colors[p + 2];
+            const avg = (r0 + g0 + b0) / 3;
+            const sat = 1.28;
+            const gain = lightGround ? 0.86 : 1.18;
+            const cr = Math.max(0, Math.min(255, Math.round((avg + (r0 - avg) * sat) * gain)));
+            const cg = Math.max(0, Math.min(255, Math.round((avg + (g0 - avg) * sat) * gain)));
+            const cb = Math.max(0, Math.min(255, Math.round((avg + (b0 - avg) * sat) * gain)));
+            baseCtx.fillStyle = `rgb(${cr},${cg},${cb})`;
+          } else {
+            const alpha = clamp01(0.5 + d * 0.5);
+            baseCtx.fillStyle = `rgba(${ir},${ig},${ib},${alpha.toFixed(2)})`;
+          }
+          baseCtx.fillText(glyph, u * w, v0 * h - (d - 0.45) * reliefScale);
+        }
+      }
+    } else if (cfg.mode === 'ascii') {
       // REAL Asciify 95-glyph 6D shape-matched Optical ASCII with subtle 3D depth relief!
       const glyphTable = getGlyphPreset(cfg.fontPreset);
       const cellAspect = glyphTable.cellAspect ?? 1.96;

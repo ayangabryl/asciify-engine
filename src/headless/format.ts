@@ -16,10 +16,71 @@ export interface AnsiOptions {
   color?: 'truecolor' | '256' | false;
 }
 
-const cube = (v: number) => (v < 48 ? 0 : v < 115 ? 1 : Math.min(5, Math.floor((v - 35) / 40)));
+const CUBE_VALS = [0, 95, 135, 175, 215, 255];
+const FMT_LIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; FMT_LIN[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
+function rgbToOklab3(r8: number, g8: number, b8: number): [number, number, number] {
+  const r = FMT_LIN[r8 & 255], g = FMT_LIN[g8 & 255], b = FMT_LIN[b8 & 255];
+  const l = Math.cbrt(Math.max(0, 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b));
+  const m = Math.cbrt(Math.max(0, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b));
+  const s = Math.cbrt(Math.max(0, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b));
+  return [
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  ];
+}
+// Precompute exact OKLab coordinates for xterm-256 palette (indices 16..255: 6x6x6 cube + 24-step grey ramp)
+const XTERM_LAB = new Float32Array(240 * 3);
+for (let ri = 0; ri < 6; ri++) for (let gi = 0; gi < 6; gi++) for (let bi = 0; bi < 6; bi++) {
+  const idx = ri * 36 + gi * 6 + bi;
+  const [L, a, b] = rgbToOklab3(CUBE_VALS[ri], CUBE_VALS[gi], CUBE_VALS[bi]);
+  XTERM_LAB[idx * 3] = L; XTERM_LAB[idx * 3 + 1] = a; XTERM_LAB[idx * 3 + 2] = b;
+}
+for (let k = 0; k < 24; k++) {
+  const v = 8 + k * 10;
+  const idx = 216 + k;
+  const [L, a, b] = rgbToOklab3(v, v, v);
+  XTERM_LAB[idx * 3] = L; XTERM_LAB[idx * 3 + 1] = a; XTERM_LAB[idx * 3 + 2] = b;
+}
+const cubeFloor = (v: number) => (v < 95 ? 0 : v < 135 ? 1 : v < 175 ? 2 : v < 215 ? 3 : v < 255 ? 4 : 5);
+/** Perceptual OKLab nearest xterm-256 index across both the 6×6×6 color cube AND 24-step grayscale ramp. */
+function nearestAnsi256(r: number, g: number, b: number): number {
+  const [L, A, B] = rgbToOklab3(r, g, b);
+  const r0 = cubeFloor(r), g0 = cubeFloor(g), b0 = cubeFloor(b);
+  const r1 = Math.min(5, r0 + 1), g1 = Math.min(5, g0 + 1), b1 = Math.min(5, b0 + 1);
+  let bestIdx = 0;
+  let bestD = Infinity;
+  // Check bounding 2×2×2 corners in the 6×6×6 color cube
+  for (let dr = 0; dr <= (r1 > r0 ? 1 : 0); dr++) {
+    const ri = dr ? r1 : r0;
+    for (let dg = 0; dg <= (g1 > g0 ? 1 : 0); dg++) {
+      const gi = dg ? g1 : g0;
+      for (let db = 0; db <= (b1 > b0 ? 1 : 0); db++) {
+        const bi = db ? b1 : b0;
+        const idx = ri * 36 + gi * 6 + bi;
+        const dL = L - XTERM_LAB[idx * 3], dA = A - XTERM_LAB[idx * 3 + 1], dB = B - XTERM_LAB[idx * 3 + 2];
+        const d = dL * dL + dA * dA + dB * dB;
+        if (d < bestD) { bestD = d; bestIdx = idx; }
+      }
+    }
+  }
+  // Check nearest 3 stops in the 24-step grayscale ramp (indices 232..255)
+  const grayAvg = (r + g + b) / 3;
+  const gk = Math.max(0, Math.min(23, Math.round((grayAvg - 8) / 10)));
+  for (let dk = -1; dk <= 1; dk++) {
+    const k = gk + dk;
+    if (k < 0 || k > 23) continue;
+    const idx = 216 + k;
+    const dL = L - XTERM_LAB[idx * 3], dA = A - XTERM_LAB[idx * 3 + 1], dB = B - XTERM_LAB[idx * 3 + 2];
+    const d = dL * dL + dA * dA + dB * dB;
+    if (d < bestD) { bestD = d; bestIdx = idx; }
+  }
+  return 16 + bestIdx;
+}
 const ansi = (mode: 'truecolor' | '256', colors: Uint8Array, at: number, layer: 38 | 48) => mode === 'truecolor'
   ? `${layer};2;${colors[at]};${colors[at + 1]};${colors[at + 2]}`
-  : `${layer};5;${16 + 36 * cube(colors[at]) + 6 * cube(colors[at + 1]) + cube(colors[at + 2])}`;
+  : `${layer};5;${nearestAnsi256(colors[at], colors[at + 1], colors[at + 2])}`;
 
 /**
  * The grid for a terminal: each run of one colour opened once, the colour reset at the end of every row. A grid with

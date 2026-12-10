@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getGlyphPreset, GLYPH_FONT_PRESETS, toAsciiGrid, gridToText, encodeProceduralField, unpackProceduralField, decodeProceduralFrame, createDemoProceduralField } from '../headless';
+import { getGlyphPreset, GLYPH_FONT_PRESETS, toAsciiGrid, toBlockGrid, toUnicodeShapeGrid, getUnicodeShapePreset, gridToAnsi, gridToText, encodeProceduralField, unpackProceduralField, decodeProceduralFrame, createDemoProceduralField } from '../headless';
 import { inferSpatialField, computeTangentField } from './spatial-field';
 import { stepNcaCpu, type NcaPhysicsKind } from './nca-field';
 import { computeSemanticEmbedding, solveOptimalTransport } from './semantic-morph';
@@ -190,5 +190,55 @@ describe('Wave 2 GPU-baked breakthroughs (zero runtime ML dependencies)', () => 
     }
     expect(clampedCount).toBeGreaterThanOrEqual(4);
     expect(gov.flashesInWindow).toBeLessThanOrEqual(2);
+  });
+
+  it('#9 Globally optimal 3D OKLab sextants separate isoluminant color edges & OKLab ANSI-256 uses grayscale ramp', () => {
+    // Isoluminant left=red-orange, right=teal (nearly identical luminance, opposite OKLab a/b hue!)
+    const w = 8, h = 12;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4;
+        if (x < 4) { rgba[p] = 220; rgba[p + 1] = 85; rgba[p + 2] = 65; } // ~luma 0.43
+        else { rgba[p] = 20; rgba[p + 1] = 152; rgba[p + 2] = 160; }      // ~luma 0.43
+        rgba[p + 3] = 255;
+      }
+    }
+    const grid = toBlockGrid({ data: rgba, width: w, height: h }, { columns: 2, rows: 2, mode: 'sextant', color: true });
+    // Center boundary splits left column vs right column cleanly in OKLab (never muddied into solid average!)
+    expect(grid.colors).toBeTruthy();
+    expect(grid.backgrounds).toBeTruthy();
+    // Test single-cell isoluminant split directly (columns=1, rows=1 -> 2x3 sextant splitting left half vs right half!)
+    const oneCell = toBlockGrid({ data: rgba, width: w, height: h }, { columns: 1, rows: 1, mode: 'sextant', color: true });
+    expect(['▌', '▐']).toContain(oneCell.lines[0]);
+    const fg = [oneCell.colors![0], oneCell.colors![1], oneCell.colors![2]];
+    const bg = [oneCell.backgrounds![0], oneCell.backgrounds![1], oneCell.backgrounds![2]];
+    const chromaDiff = Math.hypot(fg[0] - bg[0], fg[1] - bg[1], fg[2] - bg[2]);
+    expect(chromaDiff).toBeGreaterThan(150);
+
+    // OKLab ANSI-256 must map subtle neutral greys onto the 24-step grayscale ramp (232..255), NOT greenish/purplish cube entries!
+    const grey = new Uint8ClampedArray(4 * 4 * 4);
+    for (let i = 0; i < 16; i++) { grey[i * 4] = 118; grey[i * 4 + 1] = 118; grey[i * 4 + 2] = 118; grey[i * 4 + 3] = 255; }
+    const gGrid = toBlockGrid({ data: grey, width: 4, height: 4 }, { columns: 2, rows: 1, mode: 'half', color: true });
+    const ansi256 = gridToAnsi(gGrid, { color: '256' });
+    expect(ansi256).toMatch(/;5;24[234]/);
+  });
+
+  it('#10 Shape-matched Japanese Kanji & Katakana align strokes to edges with zero DOM dependencies', () => {
+    const kPreset = getUnicodeShapePreset('kanji');
+    expect(kPreset.chars.length).toBeGreaterThanOrEqual(40);
+    expect(kPreset.coverage.length).toBe(kPreset.chars.length * 15);
+    const w = 48, h = 48;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      const v = Math.abs(y - 24) < 5 ? 240 : 12; // crisp horizontal stripe
+      rgba[p] = rgba[p + 1] = rgba[p + 2] = v; rgba[p + 3] = 255;
+    }
+    const grid = toUnicodeShapeGrid({ data: rgba, width: w, height: h }, { preset: 'kanji', columns: 16, color: true });
+    expect(grid.lines.length).toBeGreaterThan(8);
+    expect(grid.colors?.length).toBe(grid.columns * grid.rows * 3);
+    const kata = toUnicodeShapeGrid({ data: rgba, width: w, height: h }, { preset: 'katakana', columns: 20 });
+    expect(gridToText(kata).trim().length).toBeGreaterThan(5);
   });
 });

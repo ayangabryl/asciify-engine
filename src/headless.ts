@@ -15,6 +15,8 @@ export type { AsciiGpuOptions } from './headless/gpu-main';
 export type { AsciiGpu } from './headless/gpu';
 export { toBlockGrid } from './headless/blocks';
 export type { BlockMode, BlockGridOptions } from './headless/blocks';
+export { toUnicodeShapeGrid, getUnicodeShapePreset, UNICODE_SHAPE_PRESETS } from './headless/unicode-shapes';
+export type { UnicodeShapePresetName, UnicodeShapePreset, UnicodeShapeGridOptions } from './headless/unicode-shapes';
 export { gridToText, gridToAnsi, gridToSvg, gridsToAnimatedSvg, gridToHtml } from './headless/format';
 export type { AnsiOptions, MarkupOptions, AnimatedSvgOptions } from './headless/format';
 export {

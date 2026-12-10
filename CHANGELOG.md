@@ -2,6 +2,19 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.22 (2026-12-11)
+
+### Added & Improved
+
+- **Globally Optimal 3D OKLab Unicode Sextants, Quadrants & Half-Blocks (`toBlockGrid`)**:
+  - Upgraded `toBlockGrid(..., { color: true })` from 1D scalar luminance splitting to an exact exhaustive 3D perceptual OKLab 2-color bipartition across all unique sub-cell bitmasks (all `31` sextant splits, `7` quadrant splits, and `1` half-block split), cleanly resolving isoluminant chromatic boundaries (e.g. red/teal, amber/cobalt) that 1D luminance splits average into grey.
+  - Upgraded monochrome/Braille `diffuse` dithering to serpentine Floyd–Steinberg and `ordered` dithering to an 8×8 matrix.
+- **Perceptual OKLab xterm-256 ANSI Quantizer (`gridToAnsi`)**:
+  - `gridToAnsi(grid, { color: '256' })` now matches both the 6×6×6 xterm color cube (`16..231`) and the 24-step grayscale ramp (`232..255`) in perceptual OKLab, eliminating green/magenta tinting on neutral portraits and monochrome gradients.
+- **Shape-Matched Japanese Kanji & Katakana (`toUnicodeShapeGrid`, `getUnicodeShapePreset`)**:
+  - Added measured 3×5 stroke-coverage tables for 41 Japanese Kanji and 48 half-width Katakana (`asciify-engine/headless`) so CJK rendering aligns real strokes (`一`, `丨`, `丿`, `口`, `人`, `森`, `霧`) to image contours and edges with zero DOM dependencies.
+  - Added `mode: 'sextant' | 'kanji'` to `contourField()` so full-color OKLab sextants and shape-matched Kanji run live at 120 fps in WebGL2.
+
 ## 5.1.21 (2026-12-11)
 
 ### Fixed

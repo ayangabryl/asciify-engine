@@ -50,9 +50,29 @@ const SEXTANT = (() => {
   return out;
 })();
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+// 8x8 Bayer ordered matrix for smoother ordered Braille / monochrome sextants (4x finer than 4x4!)
+const BAYER8 = new Float32Array(64);
+for (let y = 0; y < 8; y++) {
+  for (let x = 0; x < 8; x++) {
+    const q = BAYER[(y >> 1) * 4 + (x >> 1)];
+    const sub = ((y & 1) << 1) | (x & 1);
+    const subRank = sub === 0 ? 0 : sub === 3 ? 1 : sub === 2 ? 2 : 3;
+    BAYER8[y * 8 + x] = (q * 4 + subRank + 0.5) / 64;
+  }
+}
 const LINEAR = new Float32Array(256);
 for (let i = 0; i < 256; i++) { const c = i / 255; LINEAR[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
-const toSrgb = (v: number) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 / 2.4) - 0.055));
+const toSrgb = (v: number) => Math.max(0, Math.min(255, Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 / 2.4) - 0.055))));
+
+/** Exact linear-RGB -> perceptual OKLab (L, a, b) for globally optimal 2-color cell partitioning. */
+function linRgbToOklab(r: number, g: number, b: number, out: Float32Array, off: number): void {
+  const l = Math.cbrt(Math.max(0, 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b));
+  const m = Math.cbrt(Math.max(0, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b));
+  const s = Math.cbrt(Math.max(0, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b));
+  out[off] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  out[off + 1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  out[off + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+}
 
 /** The character for a cell's lit pixels (bit i is pixel i, row by row). */
 function glyphOf(mode: BlockMode, bits: number) {
@@ -145,21 +165,99 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
             continue;
           }
         }
-        let mean = 0;
-        for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) mean += tone[(r * sy + y) * pw + c * sx + x];
-        mean /= sx * sy;
-        let bits = 0, on = 0;
-        const sums = [0, 0, 0, 0, 0, 0];
-        for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) {
-          const p = (r * sy + y) * pw + c * sx + x, lit = tone[p] > mean;
-          if (lit) { bits |= 1 << (y * sx + x); on++; }
-          const o = lit ? 0 : 3;
-          sums[o] += red[p]; sums[o + 1] += green[p]; sums[o + 2] += blue[p];
+        // Globally optimal 3D OKLab 2-color bipartition across ALL unique sub-cell bitmasks!
+        // Evaluates exact perceptual OKLab SSE for every possible half (1), quad (7), or sextant (31)
+        // split — strictly optimal even on isoluminant red/cyan or blue/amber color edges.
+        const M = sx * sy;
+        const cellLab = new Float32Array(M * 3);
+        const cellR = new Float32Array(M);
+        const cellG = new Float32Array(M);
+        const cellB = new Float32Array(M);
+        let sumL = 0, sumA = 0, sumB = 0;
+        let totR = 0, totG = 0, totB = 0;
+        let idx = 0;
+        for (let y = 0; y < sy; y++) {
+          for (let x = 0; x < sx; x++) {
+            const p = (r * sy + y) * pw + c * sx + x;
+            const cr = red[p], cg = green[p], cb = blue[p];
+            cellR[idx] = cr; cellG[idx] = cg; cellB[idx] = cb;
+            totR += cr; totG += cg; totB += cb;
+            linRgbToOklab(cr, cg, cb, cellLab, idx * 3);
+            sumL += cellLab[idx * 3];
+            sumA += cellLab[idx * 3 + 1];
+            sumB += cellLab[idx * 3 + 2];
+            idx++;
+          }
         }
-        const off = sx * sy - on, at = (r * columns + c) * 3;
-        // A flat cell: one colour, drawn as a full block.
-        if (!on) { bits = (1 << (sx * sy)) - 1; for (let k = 0; k < 3; k++) { fg![at + k] = toSrgb(sums[3 + k] / off); bg![at + k] = fg![at + k]; } }
-        else for (let k = 0; k < 3; k++) { fg![at + k] = toSrgb(sums[k] / on); bg![at + k] = off ? toSrgb(sums[3 + k] / off) : fg![at + k]; }
+
+        // Check if cell is perceptually flat (no visible color contrast across sub-pixels -> crisp solid block)
+        const meanL = sumL / M, meanA = sumA / M, meanB = sumB / M;
+        let spread2 = 0;
+        for (let i = 0; i < M; i++) {
+          const dL = cellLab[i * 3] - meanL;
+          const dA = cellLab[i * 3 + 1] - meanA;
+          const dB = cellLab[i * 3 + 2] - meanB;
+          spread2 += dL * dL + dA * dA + dB * dB;
+        }
+
+        const at = (r * columns + c) * 3;
+        if (spread2 < 2.5e-5) {
+          const fullBits = (1 << M) - 1;
+          fg![at] = bg![at] = toSrgb(totR / M);
+          fg![at + 1] = bg![at + 1] = toSrgb(totG / M);
+          fg![at + 2] = bg![at + 2] = toSrgb(totB / M);
+          line += glyphOf(mode, fullBits);
+          continue;
+        }
+
+        // Exact exhaustive search over the 2^(M-1)-1 unique 2-partitions (1 for half, 7 for quad, 31 for sextant)
+        const halfMasks = (1 << (M - 1)) - 1;
+        let bestMask = 1;
+        let bestScore = -1;
+        for (let mask = 1; mask <= halfMasks; mask++) {
+          let l1 = 0, a1 = 0, b1 = 0, cnt1 = 0;
+          for (let i = 0; i < M; i++) {
+            if (mask & (1 << i)) {
+              l1 += cellLab[i * 3];
+              a1 += cellLab[i * 3 + 1];
+              b1 += cellLab[i * 3 + 2];
+              cnt1++;
+            }
+          }
+          const cnt0 = M - cnt1;
+          const l0 = sumL - l1, a0 = sumA - a1, b0 = sumB - b1;
+          // Maximizing between-cluster OKLab energy is mathematically identical to minimizing within-cluster SSE!
+          const score = (l1 * l1 + a1 * a1 + b1 * b1) / cnt1 + (l0 * l0 + a0 * a0 + b0 * b0) / cnt0;
+          if (score > bestScore) {
+            bestScore = score;
+            bestMask = mask;
+          }
+        }
+
+        // Orient foreground cluster to the brighter OKLab L cluster for consistent terminal/SVG rendering
+        let l1 = 0, c1 = 0, r1 = 0, g1 = 0, b1 = 0;
+        for (let i = 0; i < M; i++) {
+          if (bestMask & (1 << i)) {
+            l1 += cellLab[i * 3];
+            r1 += cellR[i]; g1 += cellG[i]; b1 += cellB[i];
+            c1++;
+          }
+        }
+        const c0 = M - c1;
+        const avgL1 = l1 / c1;
+        const avgL0 = (sumL - l1) / c0;
+        let bits = bestMask;
+        let fgR: number, fgG: number, fgB: number, bgR: number, bgG: number, bgB: number;
+        if (avgL1 >= avgL0) {
+          fgR = r1 / c1; fgG = g1 / c1; fgB = b1 / c1;
+          bgR = (totR - r1) / c0; bgG = (totG - g1) / c0; bgB = (totB - b1) / c0;
+        } else {
+          bits = ((1 << M) - 1) ^ bestMask;
+          fgR = (totR - r1) / c0; fgG = (totG - g1) / c0; fgB = (totB - b1) / c0;
+          bgR = r1 / c1; bgG = g1 / c1; bgB = b1 / c1;
+        }
+        fg![at] = toSrgb(fgR); fg![at + 1] = toSrgb(fgG); fg![at + 2] = toSrgb(fgB);
+        bg![at] = toSrgb(bgR); bg![at + 1] = toSrgb(bgG); bg![at + 2] = toSrgb(bgB);
         line += glyphOf(mode, bits);
       }
       lines.push(line);
@@ -171,18 +269,25 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
   const span = 1 / Math.max(hi - lo, 1e-3), want = new Float32Array(n);
   for (let p = 0; p < n; p++) { const t = Math.min(1, Math.max(0, (tone[p] - lo) * span)); want[p] = light ? 1 - t : t; }
   const threshold = options.threshold ?? 0.5, dither = options.dither === true ? 'diffuse' : options.dither ?? 'diffuse', lit = new Uint8Array(n);
-  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
-    const p = y * pw + x, v = want[p];
-    const cut = dither === 'ordered' ? (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16 : threshold;
-    const on = v > cut ? 1 : 0;
-    lit[p] = on;
-    if (dither === 'diffuse') {
-      const error = v - on;
-      if (x + 1 < pw) want[p + 1] += error * 7 / 16;
-      if (y + 1 < ph) {
-        if (x > 0) want[p + pw - 1] += error * 3 / 16;
-        want[p + pw] += error * 5 / 16;
-        if (x + 1 < pw) want[p + pw + 1] += error / 16;
+  for (let y = 0; y < ph; y++) {
+    const rev = dither === 'diffuse' && (y & 1) === 1;
+    const dir = rev ? -1 : 1;
+    for (let step = 0; step < pw; step++) {
+      const x = rev ? pw - 1 - step : step;
+      const p = y * pw + x, v = want[p];
+      const cut = dither === 'ordered' ? BAYER8[(y & 7) * 8 + (x & 7)] : threshold;
+      const on = v > cut ? 1 : 0;
+      lit[p] = on;
+      if (dither === 'diffuse') {
+        const error = v - on;
+        const nx = x + dir;
+        if (nx >= 0 && nx < pw) want[p + dir] += error * 7 / 16;
+        if (y + 1 < ph) {
+          const px = x - dir;
+          if (px >= 0 && px < pw) want[p + pw - dir] += error * 3 / 16;
+          want[p + pw] += error * 5 / 16;
+          if (nx >= 0 && nx < pw) want[p + pw + dir] += error / 16;
+        }
       }
     }
   }
