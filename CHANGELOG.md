@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.13 (2026-12-10)
+
+### Added
+
+- **False-Color Thermal Camera Shaders (`shaderArcs`, `shaderThermal`, `shaderPrism`) & 24fps Monochrome 35mm Film Grain**: added 3 new WebGL2 thermal heat-field styles (`'arcs'`, `'thermal'`, `'prism'`) to `wrappedField()` and `BACKGROUND_IDS` alongside 3 calibrated 5-stop false-color palettes (`'thermal-violet'`, `'thermal-lime'`, `'thermal-prism'`) on matte darkroom charcoal (`#1a1a1c`). Each preset frames your content with quiet grainy negative space through the middle, responds to pointer heat brushes, click blooms, and live Web Audio FFT, and composes cleanly across all 7 finishes (`grain`, `gradient`, `hybrid`, `ascii`, `bayer`, `halftone`, `plain`) and all 23 `CHARACTER_SETS` including Kanji and Braille.
+
 ## 5.1.12 (2026-12-10)
 
 ### Improved
