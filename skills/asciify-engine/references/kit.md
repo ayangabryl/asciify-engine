@@ -946,7 +946,7 @@ Add `data-wave-ignore` to any pinned overlay inside the container to exclude it 
 
 ## wrappedField (4.48)
 
-A Spotify Wrapped-inspired 60 fps HiDPI WebGL2 procedural shader rendered in Asciify ASCII glyphs, 64-level Bayer 8×8 dither, 45° lithographic halftone dots, or liquid ribbons with etched ASCII contours — with real-time Web Audio / synthetic BPM beat reactivity and interactive seismic shockwaves:
+An editorial 60 fps HiDPI WebGL2 procedural shader rendered in Asciify ASCII glyphs, 64-level Bayer 8×8 dither, 45° lithographic halftone dots, 35mm film grain, or liquid ribbons with etched ASCII contours — with real-time Web Audio / synthetic BPM beat reactivity and interactive seismic shockwaves:
 
 ```ts
 import { wrappedField } from 'asciify-engine/kit';

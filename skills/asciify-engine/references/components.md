@@ -61,7 +61,7 @@ triggerButton.onclick = () => wave.swap(() => toggleSlide(), { direction: 'radia
 Category: Shaders
 
 Prompt:
-“Mount an Asciify editorial shader behind [our hero or audio card]: switch between Topographic, Ribbon, and Zine compositions in smooth Gradient, Spotify Wrapped 35mm Film Grain, Hybrid, Bayer 8x8, Halftone, full-color Chars, or transparent Plain Asciify across any character set (`standard`, `kanji`, `katakana`, `braille`, `blocks`, `geometric`), with multi-stop Spotify Wrapped and editorial shader palettes (`wrapped-hyper`, `wrapped-sunset`, `wrapped-cyan`, `wrapped-aura`, `wrapped-acid`, `wrapped-solar`, `aurora`, `cyanotype`, `riso-vermilion`, `phosphor`) synced live to an `<audio>` track's Web Audio FFT.”
+“Mount an Asciify editorial shader behind [our hero or audio card]: switch between Topographic, Ribbon, and Zine compositions in smooth Gradient, 35mm Risograph Film Grain, Hybrid, Bayer 8x8, Halftone, full-color Chars, or transparent Plain Asciify across any character set (`standard`, `kanji`, `katakana`, `braille`, `blocks`, `geometric`), with multi-stop editorial shader palettes (`wrapped-hyper`, `wrapped-sunset`, `wrapped-cyan`, `wrapped-aura`, `wrapped-acid`, `wrapped-solar`, `aurora`, `cyanotype`, `riso-vermilion`, `phosphor`) synced live to an `<audio>` track's Web Audio FFT.”
 
 ```ts
 import { wrappedField } from 'asciify-engine/backgrounds';

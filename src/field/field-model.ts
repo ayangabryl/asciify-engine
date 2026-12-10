@@ -31,7 +31,7 @@ export type FieldMark = typeof FIELD_MARKS[number];
  * - `'plain'` (default): transparent ground with crisp Asciify characters or marks over any light/dark page.
  * - `'ascii'`: full-color darkroom ground with vibrant multi-stop shader characters.
  * - `'hybrid'`: silky liquid multi-stop shader surface with crisp characters etched along bright peaks & wakes.
- * - `'grain'`: Spotify Wrapped-caliber 35mm / risograph isotropic Gaussian film grain over multi-stop liquid shaders.
+ * - `'grain'`: tactile 35mm / risograph isotropic Gaussian film grain over multi-stop liquid shaders.
  * - `'gradient'`: smooth liquid multi-stop shader gradient with highlight bloom & filmic tone mapping.
  * - `'bayer'`: full-color 64-level ordered 8×8 Bayer print dither across the multi-stop palette.
  * - `'halftone'`: full-color 45° lithographic halftone dot screen across the multi-stop palette.

@@ -554,7 +554,7 @@ uint pcg(uint v){
   return (w>>22u)^w;
 }
 float randU(uvec2 p,uint seed){return float(pcg(p.x^pcg(p.y^pcg(seed))))*(1./4294967295.);}
-// Authentic Spotify Wrapped / Kodak 400 isotropic Gaussian film grain at native Retina pixels (zero stripes or weave).
+// Tactile 35mm / risograph isotropic Gaussian film grain at native Retina pixels (zero stripes or weave).
 vec3 surfGrain(vec3 col,vec2 fc,float timeSec,float strength){
   uvec2 px=uvec2(fc),cl=px>>1u;
   uint fr=uint(floor(timeSec*12.))+13u;
@@ -830,7 +830,7 @@ void main(){
     vec2 uv=frag/max(vec2(1.),uResolution);
     vec3 sf=sampleSurfField(frag);
     float tt=uSurfaceInfo.x*.26;
-    // Sculpted low-frequency ambient atmosphere so sparse scenes have lush multi-stop Spotify Wrapped depth even in quiet zones
+    // Sculpted low-frequency ambient atmosphere so sparse scenes have lush multi-stop editorial depth even in quiet zones
     float atmo=.16+.14*sin(uv.x*2.4+uv.y*1.3+tt)*cos(uv.y*2.0-uv.x*1.1-tt*.82)+.06*sin((uv.x-uv.y)*3.2+tt*.65);
     float val=clamp(max(sf.x*.96,atmo)+sf.x*.28,0.,1.);
     float ridge=sf.y,wake=sf.z;

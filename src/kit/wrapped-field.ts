@@ -9,7 +9,7 @@ export type WrappedPalette = ShaderPaletteName | string[];
 export interface WrappedFieldOptions extends KitOptions {
   /** Procedural composition: `'topographic'` (seismic contour landscape), `'ribbon'` (domain-warped fluid ribbons), or `'zine'` (kinetic optical mixtape). Default `'topographic'`. */
   style?: WrappedStyle;
-  /** Surface rendering finish: `'plain'` (transparent Asciify characters on light/dark page), `'ascii'` (full-color HiDPI characters), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), `'hybrid'` (liquid ribbons + etched characters), `'gradient'` (smooth silk shader), or `'grain'` (authentic Spotify Wrapped 35mm riso film grain). Default `'ascii'`. */
+  /** Surface rendering finish: `'plain'` (transparent Asciify characters on light/dark page), `'ascii'` (full-color HiDPI characters), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), `'hybrid'` (liquid ribbons + etched characters), `'gradient'` (smooth silk shader), or `'grain'` (tactile 35mm risograph film grain). Default `'ascii'`. */
   finish?: WrappedFinish;
   /** 5-stop curated palette or custom array of 3–5 CSS hex/rgb stops (ground → midtones → highlight). Default `'wrapped-acid'`. */
   palette?: WrappedPalette;
@@ -42,7 +42,7 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
   setAudioLevels(bass: number, mid?: number, treble?: number): void;
 }
 
-/** Curated 5-stop Spotify Wrapped & Asciify editorial shader palettes (ground → shadow → mid → accent → peak). */
+/** Curated 5-stop Asciify editorial shader palettes (ground → shadow → mid → accent → peak). */
 export const WRAPPED_PALETTES = SHADER_PALETTES;
 
 export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine'];
@@ -79,7 +79,7 @@ void main() {
 }`;
 
 /**
- * Spotify Wrapped-caliber procedural WebGL2 shader rendered in Asciify ASCII, Bayer 8x8, Halftone, or Hybrid:
+ * Editorial procedural WebGL2 shader rendered in Asciify ASCII, Bayer 8x8, Halftone, Film Grain, or Hybrid:
  * - Style 0 (topographic): 2-pass domain-warped seismic elevation with concentric contour & index isolines
  * - Style 1 (ribbon): nested FBM liquid-ribbon fold mesh with iridescent depth sheen
  * - Style 2 (zine): overlapping kinetic orbital plates with optical-art exclusion/moiré contours
@@ -121,7 +121,7 @@ float randU(uvec2 p, uint seed) {
   return float(h) * (1.0 / 4294967295.0);
 }
 
-// Authentic Spotify Wrapped / Kodak Portra 400 risograph grain: 2-tap triangular Gaussian distribution at native Retina pixels,
+// Tactile 35mm / risograph film grain: 2-tap triangular Gaussian distribution at native Retina pixels,
 // blended with a soft micro-clump paper tooth and subtle chromatic dye split, strongest in midtones with lush velvet blacks.
 vec3 wrappedFilmGrain(vec3 col, vec2 fragCoord, float timeSec, float strength) {
   uvec2 px = uvec2(fragCoord);
@@ -240,7 +240,7 @@ vec3 evalWrappedField(vec2 uv) {
   float midShift = uMid * 0.26;
 
   if (uStyle == 0) {
-    // SPOTIFY WRAPPED 2026: Flowing seismic topographic contour landscape
+    // Style 0: Flowing seismic topographic contour landscape
     vec2 q = vec2(
       fbm(p * 1.55 + vec2(t * 0.7, -t * 0.45)),
       fbm(p * 1.55 + vec2(-t * 0.55 + 4.1, t * 0.65 + 1.9))
@@ -264,7 +264,7 @@ vec3 evalWrappedField(vec2 uv) {
   }
 
   if (uStyle == 1) {
-    // SPOTIFY WRAPPED 2024-2025: Nested domain-warped liquid hyperloop ribbons
+    // Style 1: Nested domain-warped liquid hyperloop ribbons
     vec2 q = vec2(
       fbm(p * 1.35 + vec2(t * 0.85, t * 0.35)),
       fbm(p * 1.35 + vec2(-t * 0.4 + 5.2, t * 0.75 + 1.3))
@@ -279,7 +279,7 @@ vec3 evalWrappedField(vec2 uv) {
     return vec3(ribbonVal, clamp(ridge + shock * 0.7, 0.0, 1.0), clamp(ridge * 0.85 + shock + uTreble * 0.2, 0.0, 1.0));
   }
 
-  // Style 2: SPOTIFY WRAPPED 2025 ZINE: Kinetic orbital exclusion plates & optical moiré
+  // Style 2: Kinetic orbital exclusion plates & optical moiré
   vec2 c1 = vec2(sin(t * 1.3) * 0.38, cos(t * 1.1) * 0.28);
   vec2 c2 = vec2(cos(t * 0.9 + 2.1) * 0.42, sin(t * 1.2 + 1.4) * 0.32);
   vec2 c3 = vec2(sin(t * 0.7 - 1.2) * 0.28, cos(t * 0.8 + 2.6) * 0.36);
@@ -419,7 +419,7 @@ void main() {
   }
 
   if (uFinish == 5) {
-    // 5: SPOTIFY WRAPPED 35MM RISO FILM GRAIN — lush sculpted color folds + true isotropic Gaussian film emulsion grain (zero stripes)
+    // 5: 35MM RISOGRAPH FILM GRAIN — lush sculpted color folds + true isotropic Gaussian film emulsion grain (zero stripes)
     float tBase = clamp(val * 0.90 + contour * 0.16 + accent * 0.08, 0.0, 1.0);
     vec3 base = samplePalette(tBase);
     base = mix(base, uPal[4], clamp(contour * 0.30 + accent * 0.38, 0.0, 0.72) * calm);
@@ -433,7 +433,7 @@ void main() {
     return;
   }
 
-  // 3: HYBRID — Sculpted liquid ribbons + subtle Spotify film tooth + razor-sharp character etching along the contour ridges!
+  // 3: HYBRID — Sculpted liquid ribbons + subtle 35mm film tooth + razor-sharp character etching along the contour ridges!
   vec3 smoothCol = samplePalette(clamp(val * 0.86 + 0.04, 0.0, 1.0));
   smoothCol = wrappedFilmGrain(smoothCol, gl_FragCoord.xy, uTime, 0.048);
 
@@ -531,7 +531,7 @@ function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, nu
 }
 
 /**
- * Spotify Wrapped-caliber procedural WebGL2 shader rendered in Asciify ASCII glyphs,
+ * Editorial procedural WebGL2 shader rendered in Asciify ASCII glyphs,
  * 64-level Bayer 8×8 dither, 45° halftone dots, or liquid-contour hybrid — with real-time
  * Web Audio / synthetic BPM beat reactivity and interactive seismic shockwaves.
  */
