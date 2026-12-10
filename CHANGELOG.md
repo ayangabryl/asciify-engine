@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.1 (2026-12-10)
+
+### Improved
+
+- **3D depth-relief mask physics, volumetric wave-lights, and responsive mobile optics in `silkVeil()` (`asciify-engine/components`, `asciify-engine/kit`)**: `analyzeContentPixels()` now computes a smooth Gaussian-filtered 3D subject depth surface (`depth`, `depthGradX`, `depthGradY`) with bilinear sampling so the woven silk cloth physically wraps around faces, contours, and silhouettes like a 3D mask instead of floating flat. Added synchronized volumetric pearlescent travelling wave-lights (`screen` composite + specular mesh excitation) during `generating` and `refining`, plus proportional mobile density, displacement, and ambient bokeh blur scaling so compact viewports stay jewel-fine.
+
 ## 5.1.0 (2026-12-10)
 
 ### Improved

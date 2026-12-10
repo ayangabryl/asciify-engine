@@ -79,6 +79,12 @@ export interface ContentField {
   readonly edge: Float32Array;
   readonly gradX: Float32Array;
   readonly gradY: Float32Array;
+  /** Smooth Gaussian-filtered 3D depth-relief surface derived from subject form & silhouette contours. */
+  readonly depth: Float32Array;
+  /** Smooth horizontal 3D surface normal gradient of `depth` for true form-hugging mask draping. */
+  readonly depthGradX: Float32Array;
+  /** Smooth vertical 3D surface normal gradient of `depth` for true form-hugging mask draping. */
+  readonly depthGradY: Float32Array;
   readonly rgb: Uint8ClampedArray;
   readonly ambientRgb: readonly [number, number, number];
 }
@@ -172,6 +178,49 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     }
   }
 
+  // Separable smooth 2-pass blur builds a continuous 3D subject depth-relief surface (zero pixel noise jitter)
+  const rawDepth = new Float32Array(n);
+  const borderLuma = (0.2126 * (ambR / Math.max(1, ambCount)) + 0.7152 * (ambG / Math.max(1, ambCount)) + 0.0722 * (ambB / Math.max(1, ambCount))) / 255;
+  for (let i = 0; i < n; i++) {
+    const contrastFromBg = Math.abs(luma[i] - borderLuma);
+    rawDepth[i] = clamp01(luma[i] * 0.58 + contrastFromBg * 0.34 + edge[i] * 0.24);
+  }
+  const blurPass = (src: Float32Array, radius: number): Float32Array => {
+    const tmp = new Float32Array(n);
+    const out = new Float32Array(n);
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        let s = 0, c = 0;
+        const x0 = Math.max(0, x - radius), x1 = Math.min(width - 1, x + radius);
+        for (let k = x0; k <= x1; k++) { s += src[row + k]; c++; }
+        tmp[row + x] = s / c;
+      }
+    }
+    for (let x = 0; x < width; x++) {
+      for (let y = 0; y < height; y++) {
+        let s = 0, c = 0;
+        const y0 = Math.max(0, y - radius), y1 = Math.min(height - 1, y + radius);
+        for (let k = y0; k <= y1; k++) { s += tmp[k * width + x]; c++; }
+        out[y * width + x] = s / c;
+      }
+    }
+    return out;
+  };
+  const rBlur = Math.max(1, Math.min(4, Math.round(Math.min(width, height) / 18)));
+  const depth = blurPass(blurPass(rawDepth, rBlur), rBlur);
+  const depthGradX = new Float32Array(n);
+  const depthGradY = new Float32Array(n);
+  for (let y = 0; y < height; y++) {
+    const ym = Math.max(0, y - 2), yp = Math.min(height - 1, y + 2);
+    for (let x = 0; x < width; x++) {
+      const xm = Math.max(0, x - 2), xp = Math.min(width - 1, x + 2);
+      const idx = y * width + x;
+      depthGradX[idx] = (depth[y * width + xp] - depth[y * width + xm]) * 1.4;
+      depthGradY[idx] = (depth[yp * width + x] - depth[ym * width + x]) * 1.4;
+    }
+  }
+
   const d = Math.max(1, ambCount);
   return {
     width,
@@ -180,6 +229,9 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     edge,
     gradX,
     gradY,
+    depth,
+    depthGradX,
+    depthGradY,
     rgb,
     ambientRgb: [Math.round(ambR / d), Math.round(ambG / d), Math.round(ambB / d)] as const,
   };
@@ -365,10 +417,10 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     img.style.zIndex = '1';
     img.style.willChange = 'transform';
 
-    // True 4-edge feathered rectangular mask (matches Nano Banana 3 floating rectangular plate, NOT an oval vignette)
+    // True 4-edge feathered rectangular mask (soft 13% feather melts seamlessly into blurred bokeh aura on desktop & mobile)
     if (cfg.feather) {
-      const hMask = 'linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%)';
-      const vMask = 'linear-gradient(to bottom, transparent 0%, #000 9%, #000 91%, transparent 100%)';
+      const hMask = 'linear-gradient(to right, transparent 0%, #000 13%, #000 87%, transparent 100%)';
+      const vMask = 'linear-gradient(to bottom, transparent 0%, #000 13%, #000 87%, transparent 100%)';
       img.style.webkitMaskImage = `${hMask}, ${vMask}`;
       img.style.webkitMaskComposite = 'source-in';
       img.style.maskImage = `${hMask}, ${vMask}`;
@@ -409,16 +461,17 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       return;
     }
     const active = clamp01(Math.max(phaseIntensity, pointer.smooth));
-    const idleY = Math.sin(t * 0.42) * 5.2 * active;
-    const idleX = Math.cos(t * 0.31) * 2.6 * active;
-    const ptrY = (pointer.smoothX - 0.5) * 10.5 * pointer.smooth;
-    const ptrX = (0.5 - pointer.smoothY) * 6.8 * pointer.smooth;
+    const tiltScale = clamp((width || 640) / 620, 0.58, 1);
+    const idleY = Math.sin(t * 0.42) * 5.0 * active * tiltScale;
+    const idleX = Math.cos(t * 0.31) * 2.5 * active * tiltScale;
+    const ptrY = (pointer.smoothX - 0.5) * 10.5 * pointer.smooth * tiltScale;
+    const ptrX = (0.5 - pointer.smoothY) * 6.8 * pointer.smooth * tiltScale;
     const ry = idleY + ptrY;
     const rx = idleX + ptrX;
     const alreadyInset = img.offsetWidth > 4 && width > 4 && img.offsetWidth < width * 0.88;
     const baseScale = cfg.feather ? (alreadyInset ? 0.985 : 0.905) : 1;
     const scale = baseScale + 0.01 * Math.sin(t * 0.38) * active;
-    const bobY = Math.sin(t * 0.64) * 3.2 * active;
+    const bobY = Math.sin(t * 0.64) * 3.0 * active * tiltScale;
     const fW = img.offsetWidth > 4 ? Math.min(width, img.offsetWidth) : width;
     const fH = img.offsetHeight > 4 ? Math.min(height, img.offsetHeight) : height;
     const cx = img.offsetWidth > 4 ? img.offsetLeft + fW * 0.5 : width * 0.5;
@@ -464,6 +517,9 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     canvas.width = Math.max(1, Math.round(width * dpr));
     canvas.height = Math.max(1, Math.round(height * dpr));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Keep bokeh ambient aura crisp and multi-toned on mobile containers as well as desktop
+    const blurPx = Math.round(clamp(width * 0.085, 28, 56));
+    ambientCanvas.style.filter = `blur(${blurPx}px) saturate(1.42) brightness(0.76)`;
   };
 
   const readAudioEnergy = (t: number): number => {
@@ -496,12 +552,6 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
 
     const mode = cfg.mode;
     const ramp = resolveSilkRamp(mode, cfg.charset);
-    // Ultra-fine organza cloth pitch matching Google Nano Banana 3's pinpoint silk mesh
-    const step = clamp(
-      cfg.density ?? (mode === 'dots' ? 2.9 : mode === 'dither' ? 3.2 : mode === 'braille' ? 6.0 : 6.6),
-      2.4,
-      16,
-    );
 
     // Measure untransformed visual box so cloth drapes strictly across the floating photo plate
     const img = getImg();
@@ -510,10 +560,78 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     const fx0 = img && img.offsetWidth > 4 ? img.offsetLeft : (width - fW) * 0.5;
     const fy0 = img && img.offsetHeight > 4 ? img.offsetTop : (height - fH) * 0.5;
 
+    // Proportional mobile & desktop scale: keeps dots jewel-fine on 390px mobile AND crisp on 1440px Retina!
+    const sizeScale = clamp(Math.min(fW, fH) / 400, 0.62, 1.08);
+    const baseStep = mode === 'dots' ? 2.9 : mode === 'dither' ? 3.2 : mode === 'braille' ? 6.0 : 6.6;
+    const step = clamp(cfg.density ?? baseStep * (0.34 + 0.66 * sizeScale), 2.1, 16);
+
     const cols = Math.floor(fW / step);
     const rows = Math.floor(fH / step);
     const customTint = cfg.tint !== 'auto' && cfg.tint !== 'pearl' ? parseHexColor(cfg.tint) : null;
     const useContent = cfg.contentAware && content !== null;
+
+    // Travelling volumetric Gemini wave-light ribbons gliding diagonally across the 3D mask (feathered on all 4 edges, zero hard clip!)
+    const wavePos = 0.5 + 0.56 * Math.sin(t * 0.58 - 0.4);
+    const wavePos2 = 0.5 - 0.52 * Math.cos(t * 0.41 + 0.7);
+    const lightGain = clamp01(phaseIntensity * (cfg.state === 'generating' ? 0.42 : 0.25) + energy * 0.16);
+    if (lightGain > 0.015) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Primary pearlescent diagonal wave-light ribbon (-30° optical caustic sweep)
+      const cx1 = fx0 + wavePos * fW;
+      const cy1 = fy0 + (0.48 + 0.12 * Math.cos(t * 0.44)) * fH;
+      ctx.save();
+      ctx.translate(cx1, cy1);
+      ctx.rotate(-0.52);
+      ctx.scale(0.52, 1.85);
+      const r1 = Math.max(fW, fH) * 0.48;
+      const g1 = ctx.createRadialGradient(0, 0, 0, 0, 0, r1);
+      g1.addColorStop(0, `rgba(255,251,242,${(lightGain * 0.78).toFixed(3)})`);
+      g1.addColorStop(0.32, `rgba(224,238,255,${(lightGain * 0.36).toFixed(3)})`);
+      g1.addColorStop(0.7, `rgba(255,244,228,${(lightGain * 0.09).toFixed(3)})`);
+      g1.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(-r1, -r1, r1 * 2, r1 * 2);
+      ctx.restore();
+
+      // Secondary counter-drifting iridescent sheen wave
+      const cx2 = fx0 + wavePos2 * fW;
+      const cy2 = fy0 + (0.52 - 0.14 * Math.sin(t * 0.36)) * fH;
+      ctx.save();
+      ctx.translate(cx2, cy2);
+      ctx.rotate(0.46);
+      ctx.scale(0.58, 1.55);
+      const r2 = Math.max(fW, fH) * 0.4;
+      const g2 = ctx.createRadialGradient(0, 0, 0, 0, 0, r2);
+      g2.addColorStop(0, `rgba(208,228,255,${(lightGain * 0.48).toFixed(3)})`);
+      g2.addColorStop(0.5, `rgba(255,248,236,${(lightGain * 0.14).toFixed(3)})`);
+      g2.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(-r2, -r2, r2 * 2, r2 * 2);
+      ctx.restore();
+
+      // Soft 4-edge feathered mask on the wave-light so it dissolves seamlessly into the bokeh aura (zero hard rectangle!)
+      if (cfg.feather) {
+        ctx.globalCompositeOperation = 'destination-in';
+        const gh = ctx.createLinearGradient(fx0, 0, fx0 + fW, 0);
+        gh.addColorStop(0, 'rgba(0,0,0,0)');
+        gh.addColorStop(0.16, 'rgba(0,0,0,1)');
+        gh.addColorStop(0.84, 'rgba(0,0,0,1)');
+        gh.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gh;
+        ctx.fillRect(0, 0, width, height);
+
+        const gv = ctx.createLinearGradient(0, fy0, 0, fy0 + fH);
+        gv.addColorStop(0, 'rgba(0,0,0,0)');
+        gv.addColorStop(0.16, 'rgba(0,0,0,1)');
+        gv.addColorStop(0.84, 'rgba(0,0,0,1)');
+        gv.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gv;
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.restore();
+    }
 
     if (mode === 'ascii' || mode === 'braille' || mode === 'blocks') {
       const fontSize = Math.round(step * (mode === 'braille' ? 1.12 : 1.0));
@@ -524,58 +642,82 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
 
     const aspect = width / Math.max(1, height);
     const pulseBoost = 1 + energy * 0.45;
-    const tA = t * 0.88;
-    const tB = t * 0.66;
-    const tC = t * 0.52;
+    const tA = t * 0.86;
+    const tB = t * 0.62;
+    const tC = t * 0.48;
+
+    // Bilinear field sampler so 3D depth-mask contours are silky smooth with zero grid stairstepping
+    const cw = content?.width ?? 1;
+    const ch = content?.height ?? 1;
 
     for (let r = 0; r <= rows; r++) {
       const v = rows > 0 ? r / rows : 0;
       const baseY = fy0 + v * fH;
 
       // Soft interior feathering dissolves dots into mist BEFORE the feathered card edge (zero edge bunching!)
-      const edgeV = cfg.feather ? smoothstep(0.02, 0.16, v) * smoothstep(0.02, 0.16, 1 - v) : 1;
+      const edgeV = cfg.feather ? smoothstep(0.03, 0.18, v) * smoothstep(0.03, 0.18, 1 - v) : 1;
       if (edgeV < 0.02) continue;
 
       for (let c = 0; c <= cols; c++) {
         const u = cols > 0 ? c / cols : 0;
         const baseX = fx0 + u * fW;
-        const edgeH = cfg.feather ? smoothstep(0.02, 0.16, u) * smoothstep(0.02, 0.16, 1 - u) : 1;
+        const edgeH = cfg.feather ? smoothstep(0.03, 0.18, u) * smoothstep(0.03, 0.18, 1 - u) : 1;
         const edgeMask = edgeH * edgeV;
         if (edgeMask < 0.02) continue;
-        const dispFade = edgeMask * edgeMask;
+        const dispFade = edgeMask * edgeMask * sizeScale;
 
-        let luma = 0.45, edgeMag = 0;
+        let luma = 0.45, edgeMag = 0, depthVal = 0.5, dGx = 0, dGy = 0;
         let pr = 255, pg = 252, pb = 247;
         if (useContent && content) {
-          const sx = Math.min(content.width - 1, Math.max(0, Math.floor(u * (content.width - 1))));
-          const sy = Math.min(content.height - 1, Math.max(0, Math.floor(v * (content.height - 1))));
-          const si = sy * content.width + sx;
-          luma = content.luma[si];
-          edgeMag = content.edge[si];
-          pr = content.rgb[si * 3];
-          pg = content.rgb[si * 3 + 1];
-          pb = content.rgb[si * 3 + 2];
+          const fx = u * (cw - 1);
+          const fy = v * (ch - 1);
+          const x0 = Math.min(cw - 1, Math.max(0, fx | 0));
+          const y0 = Math.min(ch - 1, Math.max(0, fy | 0));
+          const x1 = Math.min(cw - 1, x0 + 1);
+          const y1 = Math.min(ch - 1, y0 + 1);
+          const tx = fx - x0;
+          const ty = fy - y0;
+          const i00 = y0 * cw + x0;
+          const i10 = y0 * cw + x1;
+          const i01 = y1 * cw + x0;
+          const i11 = y1 * cw + x1;
+          const w00 = (1 - tx) * (1 - ty);
+          const w10 = tx * (1 - ty);
+          const w01 = (1 - tx) * ty;
+          const w11 = tx * ty;
+
+          luma = content.luma[i00] * w00 + content.luma[i10] * w10 + content.luma[i01] * w01 + content.luma[i11] * w11;
+          edgeMag = content.edge[i00] * w00 + content.edge[i10] * w10 + content.edge[i01] * w01 + content.edge[i11] * w11;
+          depthVal = content.depth[i00] * w00 + content.depth[i10] * w10 + content.depth[i01] * w01 + content.depth[i11] * w11;
+          dGx = content.depthGradX[i00] * w00 + content.depthGradX[i10] * w10 + content.depthGradX[i01] * w01 + content.depthGradX[i11] * w11;
+          dGy = content.depthGradY[i00] * w00 + content.depthGradY[i10] * w10 + content.depthGradY[i01] * w01 + content.depthGradY[i11] * w11;
+          pr = content.rgb[i00 * 3];
+          pg = content.rgb[i00 * 3 + 1];
+          pb = content.rgb[i00 * 3 + 2];
         }
 
-        // True 3D undulating organza cloth height z(u,v,t) + analytical gradient (dzdu, dzdv).
-        // Pure smooth cloth geometry (zero pixel jitter!) so adjacent rows physically bunch
-        // along steep grazing folds into luminous silky moiré ribbons over the sharp subject.
-        const p1 = u * 4.8 - v * 3.0 + tA + (useContent ? luma * 0.35 : 0);
-        const p2 = u * 2.6 + v * 5.1 - tB;
-        const p3 = (u * 3.5 + v * 2.7) + Math.sin(p1) * 0.72 - tC;
+        // True 3D Depth-Mask + Undulating Organza Cloth Physics:
+        // The woven sheet physically wraps over the subject's smooth 3D sculpted volume (depthVal, dGx, dGy)
+        // while slow silk waves flow over the 3D mask ridges!
+        const maskWarp = useContent ? depthVal * 1.45 : 0;
+        const p1 = u * 4.5 - v * 2.9 + tA + maskWarp;
+        const p2 = u * 2.5 + v * 4.8 - tB - maskWarp * 0.6;
+        const p3 = (u * 3.2 + v * 2.6) + Math.sin(p1) * 0.65 - tC;
 
         const s1 = Math.sin(p1), c1 = Math.cos(p1);
         const s2 = Math.sin(p2), c2 = Math.cos(p2);
         const s3 = Math.sin(p3), c3 = Math.cos(p3);
 
-        const z = (0.54 * s1 + 0.38 * c2 + 0.24 * s3) * pulseBoost;
-        const dzdu = (0.54 * 4.8 * c1 - 0.38 * 2.6 * s2 + 0.24 * 3.5 * c3) * pulseBoost;
-        const dzdv = (-0.54 * 3.0 * c1 - 0.38 * 5.1 * s2 + 0.24 * 2.7 * c3) * pulseBoost;
+        const clothZ = (0.48 * s1 + 0.34 * c2 + 0.22 * s3) * pulseBoost;
+        const z = clothZ + (useContent ? (depthVal - 0.45) * 1.55 : 0);
+        const dzdu = (0.48 * 4.5 * c1 - 0.34 * 2.5 * s2 + 0.22 * 3.2 * c3) * pulseBoost;
+        const dzdv = (-0.48 * 2.9 * c1 - 0.34 * 4.8 * s2 + 0.22 * 2.6 * c3) * pulseBoost;
 
-        // Smooth perspective cloth projection — keeps woven lattice lines geometrically pure with zero perimeter bunching
-        const slope = Math.hypot(dzdu, dzdv);
-        let dx = (-dzdu * 3.2 + z * (u - 0.5) * 11) * dispFade;
-        let dy = (-dzdv * 3.2 + z * (v - 0.5) * 11) * dispFade;
+        // 3D normal surface-hugging displacement: bends woven lattice smoothly around subject contours!
+        const formSlope = Math.hypot(dGx, dGy);
+        const slope = Math.hypot(dzdu + dGx * 2.6, dzdv + dGy * 2.6);
+        let dx = (-dzdu * 2.8 + dGx * 15.5 + z * (u - 0.5) * 11) * dispFade;
+        let dy = (-dzdv * 2.8 + dGy * 15.5 + z * (v - 0.5) * 11) * dispFade;
 
         // Pointer silk cloth wake
         let ptrBoost = 0;
@@ -585,7 +727,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
           const pDist = Math.hypot(px * aspect, py);
           ptrBoost = Math.exp(-pDist * pDist * 16) * wakeGain;
           if (ptrBoost > 0.01) {
-            const push = cfg.hover === 'ripple' ? 28 : 18;
+            const push = (cfg.hover === 'ripple' ? 26 : 16) * sizeScale;
             dx += px * ptrBoost * push;
             dy += py * ptrBoost * push;
           }
@@ -601,44 +743,53 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
           const q = (rDist - front) * 9.5;
           ringBoost = Math.exp(-(q * q)) * Math.max(0, 1 - rippleState.age / 2.5);
           if (ringBoost > 0.01) {
-            dx += (rx / (rDist + 0.02)) * ringBoost * 14;
-            dy += (ry / (rDist + 0.02)) * ringBoost * 14;
+            dx += (rx / (rDist + 0.02)) * ringBoost * 13 * sizeScale;
+            dy += (ry / (rDist + 0.02)) * ringBoost * 13 * sizeScale;
           }
         }
 
-        // Grazing-angle cloth fold ribbons: distinct luminous organza crests separated by serene sheer valleys
-        const foldRaw = smoothstep(1.35, 3.65, slope);
-        const foldGlow = Math.pow(foldRaw, 1.35);
-        const ribbonWave = smoothstep(0.24, 0.92, 0.5 + 0.5 * s3);
-        const rawCrest = clamp01(foldGlow * 0.78 + ribbonWave * foldGlow * 0.34 + (cfg.state === 'generating' ? 0.07 : 0));
+        // Travelling Gemini wave-light excitation: dots along 3D mask ridges flare softly as the light wave sweeps past!
+        const diagCoord = u * 0.82 + v * 0.36;
+        const wDist1 = diagCoord - (wavePos * 0.82 + 0.18);
+        const wDist2 = (u * 0.72 - v * 0.42 + 0.2) - (wavePos2 * 0.72);
+        const waveLight = Math.exp(-(wDist1 * wDist1) * 13.5) + Math.exp(-(wDist2 * wDist2) * 16.0) * 0.55;
 
-        // Content-aware delicacy: luminous gossamer shimmer across shadows, hair & contours;
-        // bright skin, eyes & highlights stay razor-sharp and untouched!
+        // Grazing-angle 3D cloth fold + sculpted 3D mask contour gleam
+        const foldRaw = smoothstep(1.15, 3.6, slope);
+        const foldGlow = Math.pow(foldRaw, 1.32);
+        const maskRim = smoothstep(0.08, 0.52, formSlope) * 0.65;
+        const lightShimmer = waveLight * (0.38 + foldGlow * 0.55 + maskRim * 0.45);
+        const rawCrest = clamp01(foldGlow * 0.62 + maskRim * 0.42 + lightShimmer * 0.72 + (cfg.state === 'generating' ? 0.06 : 0));
+
+        // Content-aware optical balance: luminous along 3D mask contours, shadows & light wave;
+        // whisper-sheer over sharp bright faces/eyes so subject detail stays crystal clear!
         const shadowLift = useContent
-          ? clamp(0.09 + Math.pow(1 - luma, 1.35) * 0.98 + edgeMag * 0.42, 0.06, 1.24)
-          : 0.86;
+          ? clamp(0.14 + Math.pow(1 - luma, 1.3) * 0.88 + edgeMag * 0.46 + maskRim * 0.34, 0.09, 1.28)
+          : 0.88;
 
         const baseAlpha = rawCrest * phaseIntensity * shadowLift;
         const alpha = clamp01((baseAlpha + ptrBoost * 0.56 + ringBoost * 0.85 + energy * rawCrest * 0.3) * edgeMask);
         if (alpha < 0.045) continue;
 
-        // Luminous warm alabaster-pearl harmonized subtly with local pixel RGB
+        // Luminous warm alabaster-pearl harmonized subtly with local pixel RGB & passing wave-light sheen
         let tr = 255, tg = 252, tb = 247;
         if (customTint) {
           [tr, tg, tb] = customTint;
         } else if (cfg.tint === 'auto' && useContent) {
-          tr = Math.min(255, Math.round(pr * 0.24 + 255 * 0.76));
-          tg = Math.min(255, Math.round(pg * 0.24 + 252 * 0.76));
-          tb = Math.min(255, Math.round(pb * 0.24 + 247 * 0.76));
+          const blend = clamp(0.24 - waveLight * 0.12, 0.08, 0.24);
+          tr = Math.min(255, Math.round(pr * blend + 255 * (1 - blend)));
+          tg = Math.min(255, Math.round(pg * blend + 252 * (1 - blend)));
+          tb = Math.min(255, Math.round(pb * blend + 248 * (1 - blend)));
         }
 
         const x = baseX + dx;
         const y = baseY + dy;
 
         if (mode === 'dots') {
-          // Ultra-fine optical pinpoint micro-dots (0.36px - 0.78px), true Nano Banana 3 organza delicacy
-          const radius = 0.36 + foldGlow * 0.34 + edgeMag * 0.1 + ringBoost * 0.34;
-          ctx.fillStyle = `rgba(${tr},${tg},${tb},${Math.min(0.86, alpha).toFixed(3)})`;
+          // Jewel-fine proportional pinpoint micro-dots (scales gracefully down to 0.28px-0.66px on mobile!)
+          const rScale = 0.44 + 0.56 * sizeScale;
+          const radius = (0.34 + foldGlow * 0.3 + waveLight * 0.16 + edgeMag * 0.09 + ringBoost * 0.32) * rScale;
+          ctx.fillStyle = `rgba(${tr},${tg},${tb},${Math.min(0.88, alpha).toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(x, y, radius, 0, Math.PI * 2);
           ctx.fill();

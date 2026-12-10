@@ -30,6 +30,9 @@ describe('silkVeil content analysis', () => {
     expect(field.edge[8 * w + 8]).toBe(0);
     // Horizontal gradient points inward (+x) on the left edge
     expect(field.gradX[8 * w + 5]).toBeGreaterThan(0);
+    // Smooth 3D depth-relief mask peaks cleanly over the foreground subject vs outer background
+    expect(field.depth[8 * w + 8]).toBeGreaterThan(field.depth[0]);
+    expect(field.depthGradX[8 * w + 5]).toBeGreaterThan(0);
   });
 
   it('mounts ambient backdrop, 4-edge feathered mask, and cleans up on destroy', () => {
