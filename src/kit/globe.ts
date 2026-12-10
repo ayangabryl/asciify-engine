@@ -162,24 +162,24 @@ export function globeSphereFrame(pen: CanvasRenderingContext2D, w: number, h: nu
     out[0] = wx; out[1] = wy * ct - wz * st; out[2] = wy * st + wz * ct;
   };
   const v = [0, 0, 0];
-  // Sculpted spherical ocean body with subtle depth shading + crisp Fresnel atmosphere rim.
-  const ocean = pen.createRadialGradient(cx - R * 0.28, cy - R * 0.3, R * 0.08, cx, cy, R);
-  ocean.addColorStop(0, grey(0.085));
-  ocean.addColorStop(0.68, grey(0.04));
-  ocean.addColorStop(0.95, grey(0.025));
-  ocean.addColorStop(1, grey(0.09 * atmosphere));
+  // Sculpted dark obsidian spherical body with subtle Lambert sheen + whisper-thin Fresnel atmosphere rim.
+  const ocean = pen.createRadialGradient(cx - R * 0.28, cy - R * 0.3, R * 0.06, cx, cy, R);
+  ocean.addColorStop(0, grey(0.052));
+  ocean.addColorStop(0.65, grey(0.022));
+  ocean.addColorStop(0.95, grey(0.01));
+  ocean.addColorStop(1, grey(0.055 * atmosphere));
   pen.fillStyle = ocean;
   pen.beginPath(); pen.arc(cx, cy, R, 0, Math.PI * 2); pen.fill();
   if (atmosphere > 0.01) {
-    const air = pen.createRadialGradient(cx, cy, R * 0.94, cx, cy, R * 1.11);
-    air.addColorStop(0, `rgba(255,255,255,${(0.24 * atmosphere).toFixed(3)})`);
-    air.addColorStop(0.32, `rgba(255,255,255,${(0.11 * atmosphere).toFixed(3)})`);
+    const air = pen.createRadialGradient(cx, cy, R * 0.96, cx, cy, R * 1.07);
+    air.addColorStop(0, `rgba(255,255,255,${(0.14 * atmosphere).toFixed(3)})`);
+    air.addColorStop(0.36, `rgba(255,255,255,${(0.045 * atmosphere).toFixed(3)})`);
     air.addColorStop(1, 'rgba(255,255,255,0)');
     pen.fillStyle = air;
-    pen.beginPath(); pen.arc(cx, cy, R * 1.11, 0, Math.PI * 2); pen.arc(cx, cy, R * 0.94, 0, Math.PI * 2, true); pen.fill();
-    // Crisp specular Fresnel edge ring
-    pen.strokeStyle = `rgba(255,255,255,${(0.22 * atmosphere).toFixed(3)})`;
-    pen.lineWidth = Math.max(0.8, px * 0.75);
+    pen.beginPath(); pen.arc(cx, cy, R * 1.07, 0, Math.PI * 2); pen.arc(cx, cy, R * 0.96, 0, Math.PI * 2, true); pen.fill();
+    // Hairline specular Fresnel edge
+    pen.strokeStyle = `rgba(255,255,255,${(0.17 * atmosphere).toFixed(3)})`;
+    pen.lineWidth = Math.max(0.7, px * 0.62);
     pen.beginPath(); pen.arc(cx, cy, R, 0, Math.PI * 2); pen.stroke();
   }
   if (graticule > 0) {
@@ -362,11 +362,13 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   const sphere = () => o().dots !== 'field' && activeMode() === 'dots';
   const hasAccentColor = () => Boolean(o().accent || o().markers?.some(m => m.color) || o().arcs?.some(a => a.color));
   const landKey = `own${Math.random()}`;
+  const SMOOTH_PIXEL_RAMP = ` ${'#'.repeat(63)}`;
   const look = (): GlyphFieldOptions => {
     const mode = activeMode();
     const colorMode = hasAccentColor() ? 'source' as const : 'ink' as const;
     if (sphere()) {
-      return { mark: 'pixel', charset: ' .:-=+*#%@', cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', color: colorMode, ...o().look };
+      // Sphere mode stays in crisp smooth-alpha 'ink' mode (avoiding pixel-tile 0.38 source floor); colored arcs/beacons composite cleanly over it.
+      return { mark: 'pixel', charset: SMOOTH_PIXEL_RAMP, cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', color: 'ink', ...o().look };
     }
     if (mode === 'ascii') {
       return { mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500, cellSize: 6.5, cellAspect: 0.72, glyphScale: 0.94, contrast: 1.24, color: colorMode, ...o().look };
@@ -377,6 +379,22 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     return { mark: 'dot', charset: ' .:-=+*#%@', cellSize: 4.5, cellAspect: 1, dotScale: 0.9, contrast: 1.15, color: colorMode, ...o().look };
   };
 
+  let overlay: HTMLCanvasElement | null = null;
+  let overlayPen: CanvasRenderingContext2D | null = null;
+  const ensureOverlay = () => {
+    if (overlay || typeof document === 'undefined') return overlayPen;
+    const c = document.createElement('canvas');
+    c.setAttribute('aria-hidden', 'true');
+    c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit';
+    element.appendChild(c);
+    overlay = c;
+    overlayPen = c.getContext('2d');
+    return overlayPen;
+  };
+  const clearOverlay = () => {
+    if (overlay && overlayPen) overlayPen.clearRect(0, 0, overlay.width, overlay.height);
+  };
+
   let surface: Surface | null = null;
   surface = mountSurface({
     host: element,
@@ -385,7 +403,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     ink: () => o().ink ?? '--ascii-ink-strong',
     reducedMotion: () => o().reducedMotion,
     resolution: (w, h) => { const k = Math.min(1, (sphere() ? MAX_SPHERE : MAX_SOURCE) / Math.max(w, h)); return [Math.max(8, Math.round(w * k)), Math.max(8, Math.round(h * k))]; },
-    onFail: () => { surface = null; styles.restore(); },
+    onFail: () => { surface = null; overlay?.remove(); overlay = null; overlayPen = null; styles.restore(); },
     paint: ({ pen, width, height, w, now, still }) => {
       const dt = paintedAt ? Math.min(0.1, Math.max(0, now - paintedAt) / 1000) : 0;
       paintedAt = now;
@@ -400,6 +418,9 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
         if (Math.abs(velocity) < 0.5) velocity = 0;
       }
       centre = wrap(centre);
+      const markers: readonly GlobeMarker[] = o().markers ?? o().points ?? [];
+      const arcs = o().arcs;
+      const useColorOverlay = sphere() && hasAccentColor();
       if (sphere()) {
         const px = width / (w || width), R = (Math.min(width, height) / 2) * o().size / px;
         const spacing = o().spacing ?? Math.max(3.2, R * 0.02);
@@ -410,9 +431,28 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
         globeFrame(image, centre, tilt, o().size, land, o().graticule, o().backside);
         pen.putImageData(image, 0, 0);
       }
-      const markers: readonly GlobeMarker[] = o().markers ?? o().points ?? [];
-      const arcs = o().arcs;
-      globeRoutes(pen, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent);
+      if (useColorOverlay) {
+        const op = ensureOverlay();
+        if (overlay && op) {
+          if (overlay.width !== width || overlay.height !== height) { overlay.width = width; overlay.height = height; }
+          op.clearRect(0, 0, width, height);
+          const atmo = o().atmosphere;
+          if (atmo > 0.01 && o().accent) {
+            const [ar, ag, ab] = hexToRgbTuple(o().accent!);
+            const R = (Math.min(width, height) / 2) * o().size, cx = width / 2, cy = height / 2;
+            const tint = op.createRadialGradient(cx - R * 0.14, cy - R * 0.16, R * 0.9, cx, cy, R * 1.07);
+            tint.addColorStop(0, `rgba(${ar},${ag},${ab},0)`);
+            tint.addColorStop(0.55, `rgba(${ar},${ag},${ab},${(0.14 * atmo).toFixed(3)})`);
+            tint.addColorStop(1, `rgba(${ar},${ag},${ab},0)`);
+            op.fillStyle = tint;
+            op.beginPath(); op.arc(cx, cy, R * 1.07, 0, Math.PI * 2); op.arc(cx, cy, R * 0.94, 0, Math.PI * 2, true); op.fill();
+          }
+          globeRoutes(op, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent);
+        }
+      } else {
+        clearOverlay();
+        globeRoutes(pen, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent);
+      }
       return !still && (o().speed !== 0 || markers.length > 0 || (arcs?.length ?? 0) > 0 || dragging || velocity !== 0 || !!turn);
     },
   });
@@ -472,6 +512,9 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     element.removeEventListener('pointermove', move);
     element.removeEventListener('pointerup', up);
     element.removeEventListener('pointercancel', up);
+    overlay?.remove();
+    overlay = null;
+    overlayPen = null;
     label?.remove();
     styles.restore();
   });

@@ -87,6 +87,32 @@ describe('globe', () => {
     expect(off.lon).toBe(40);
     off.destroy();
   });
+
+  it('supports mode switching, focus(lat, lon), markers, arcs, and accent overlay cleanup', async () => {
+    const host = element();
+    host.rect = { left: 0, top: 0, width: 400, height: 400 };
+    const g = globe(as(host), {
+      mode: 'dots',
+      speed: 0,
+      accent: '#78b7ff',
+      atmosphere: 0.9,
+      markers: [
+        { lat: 37.8, lon: -122.4, label: 'San Francisco' },
+        { lat: 51.5, lon: -0.1, label: 'London' },
+      ],
+      arcs: [{ from: { lat: 37.8, lon: -122.4 }, to: { lat: 51.5, lon: -0.1 } }],
+    });
+    await flush();
+    expect(g.mode).toBe('dots');
+    expect(canvases(host).length).toBeGreaterThanOrEqual(1);
+    g.setMode('braille');
+    expect(g.mode).toBe('braille');
+    g.focus(35.7, 139.7);
+    run(1200);
+    expect(Math.round(g.lon)).toBe(140);
+    g.destroy();
+    expect(canvases(host)).toHaveLength(0);
+  });
 });
 
 describe('morphField', () => {
