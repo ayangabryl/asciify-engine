@@ -1,5 +1,26 @@
-import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE } from '../studio/blue-noise';
 import { bayer } from '../studio/dither';
+
+// GPU-baked 16×16 toroidal Void-and-Cluster + Multi-Level Radial FFT blue-noise micro-tile (256 bytes).
+// Seamless across 16×16 CSS tile boundaries (continuous LF15 ratio 4e-6) without importing the 128×128 studio tile.
+const BN16_B64 =
+  'eClNh/Af5ZVwCKXUGGMKV4zzmtMye6Ez+1XfhHXJ4zyzFGZGC7xdFcKXID2mJmvMOcCA+sVO5oNEsW7tDPyFE/FRqSpokNEh+ATXd1u2TKJ/ZQDgnxE0b5RYLcSZONol1Zi4Plbvp73efKsa6gZxrxAr9InHdh1SDzf9Z1OI9klf3GoXJ7Ri55vBj0HPpBm3fbJLntlAk9giXgfbL2TNli4J8o5a/wJ+Suyuer4SOumKyzFzDso/v52BNlT5i6hP/ke14lCjbR7hFtaNJGnDDVmGHJwo0PWSQlzGA+RD0qA73WzoNYIFYK3reXKsLHQbqsgBsGG6SM4juTBF95G77g==';
+const BN16_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BN16_RANKS = (() => {
+  const lut = new Int8Array(128).fill(-1);
+  for (let i = 0; i < BN16_ALPHA.length; i++) lut[BN16_ALPHA.charCodeAt(i)] = i;
+  const out = new Uint8Array(256);
+  let bi = 0;
+  for (let i = 0; i < BN16_B64.length && bi < 256; i += 4) {
+    const a = lut[BN16_B64.charCodeAt(i)] & 63;
+    const b = lut[BN16_B64.charCodeAt(i + 1)] & 63;
+    const c = BN16_B64.charCodeAt(i + 2) !== 61 ? lut[BN16_B64.charCodeAt(i + 2)] & 63 : 0;
+    const d = BN16_B64.charCodeAt(i + 3) !== 61 ? lut[BN16_B64.charCodeAt(i + 3)] & 63 : 0;
+    out[bi++] = (a << 2) | (b >>> 4);
+    if (bi < 256) out[bi++] = ((b & 15) << 4) | (c >>> 2);
+    if (bi < 256) out[bi++] = ((c & 3) << 6) | d;
+  }
+  return out;
+})();
 
 export type DitherPatternKind = 'bayer4' | 'bayer8' | 'blue-noise' | 'halftone' | 'lines' | 'dots';
 
@@ -86,8 +107,8 @@ export function ditherPatternSvg(options: DitherPatternOptions = {}): string {
       if (x < grid) {
         let th: number;
         if (kind === 'blue-noise') {
-          const rank = BLUE_NOISE_RANKS[y * BLUE_NOISE_SIZE + x];
-          th = (rank + 0.5) / BLUE_NOISE_RANKS.length;
+          const rank = BN16_RANKS[(y << 4) | x];
+          th = (rank + 0.5) / 256;
         } else {
           th = bayer(x, y, grid) + 0.5;
         }

@@ -3,7 +3,7 @@ import {
   type StudioSettings,
   type DitherAlgorithm,
 } from "./model";
-import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE } from './blue-noise';
+import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE, blueNoiseRgbAt } from './blue-noise';
 export const noise = (x: number, y: number) => {
   const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return v - Math.floor(v);
@@ -239,6 +239,7 @@ export function ditherPixels(
       ? Math.sin(time * options.speed * 2) * 0.15
       : 0;
 
+  const bnRgb: [number, number, number] = [0, 0, 0];
   const pickColor = (
     r: number,
     g: number,
@@ -249,10 +250,12 @@ export function ditherPixels(
     if (!paletteWork.length) {
       if (linear) {
         if (blueNoise) {
-          const step = Math.max(0, Math.min(1, .5 + (blueThreshold - .5) * amount));
-          const ir = blueNoiseCubeLinear(r, step);
-          const ig = blueNoiseCubeLinear(g, step);
-          const ib = blueNoiseCubeLinear(b, step);
+          const sr = Math.max(0, Math.min(1, .5 + (bnRgb[0] - .5) * amount));
+          const sg = Math.max(0, Math.min(1, .5 + (bnRgb[1] - .5) * amount));
+          const sb = Math.max(0, Math.min(1, .5 + (bnRgb[2] - .5) * amount));
+          const ir = blueNoiseCubeLinear(r, sr);
+          const ig = blueNoiseCubeLinear(g, sg);
+          const ib = blueNoiseCubeLinear(b, sb);
           out[0] = CUBE_SRGB[ir]; out[1] = CUBE_SRGB[ig]; out[2] = CUBE_SRGB[ib];
           out[3] = CUBE_LINEAR[ir]; out[4] = CUBE_LINEAR[ig]; out[5] = CUBE_LINEAR[ib];
         } else {
@@ -263,10 +266,12 @@ export function ditherPixels(
           out[3] = CUBE_LINEAR[ir]; out[4] = CUBE_LINEAR[ig]; out[5] = CUBE_LINEAR[ib];
         }
       } else if (blueNoise) {
-        const step = Math.max(0, Math.min(1, .5 + (blueThreshold - .5) * amount));
-        out[0] = out[3] = Math.floor(r / 51 + 1 - step) * 51;
-        out[1] = out[4] = Math.floor(g / 51 + 1 - step) * 51;
-        out[2] = out[5] = Math.floor(b / 51 + 1 - step) * 51;
+        const sr = Math.max(0, Math.min(1, .5 + (bnRgb[0] - .5) * amount));
+        const sg = Math.max(0, Math.min(1, .5 + (bnRgb[1] - .5) * amount));
+        const sb = Math.max(0, Math.min(1, .5 + (bnRgb[2] - .5) * amount));
+        out[0] = out[3] = Math.floor(r / 51 + 1 - sr) * 51;
+        out[1] = out[4] = Math.floor(g / 51 + 1 - sg) * 51;
+        out[2] = out[5] = Math.floor(b / 51 + 1 - sb) * 51;
       } else {
         out[0] = out[3] = Math.round(r / 51) * 51;
         out[1] = out[4] = Math.round(g / 51) * 51;
@@ -389,9 +394,15 @@ export function ditherPixels(
         continue;
       }
       let pattern = 0;
-      const blueThreshold = blueNoise
-        ? (BLUE_NOISE_RANKS[((y - dy) & (BLUE_NOISE_SIZE - 1)) * BLUE_NOISE_SIZE + ((x - dx) & (BLUE_NOISE_SIZE - 1))] + .5) / BLUE_NOISE_RANKS.length
-        : 0;
+      let blueThreshold = 0;
+      if (blueNoise) {
+        if (!paletteWork.length) {
+          blueNoiseRgbAt(x - dx, y - dy, bnRgb);
+          blueThreshold = bnRgb[0];
+        } else {
+          blueThreshold = (BLUE_NOISE_RANKS[((y - dy) & (BLUE_NOISE_SIZE - 1)) * BLUE_NOISE_SIZE + ((x - dx) & (BLUE_NOISE_SIZE - 1))] + .5) / BLUE_NOISE_RANKS.length;
+        }
+      }
       if (ordered)
         pattern = ordered[((y - dy) & orderedMask) * orderedSize + ((x - dx) & orderedMask)];
       else if (algorithm === "noise") pattern = noise(x - dx, y - dy) - 0.5;

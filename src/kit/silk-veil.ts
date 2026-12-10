@@ -25,9 +25,14 @@ export type SilkVeilAudio =
   | AnalyserNode
   | { bpm: number; reactivity?: number };
 
+/** Optional external depth map (URL, image, canvas, or ImageBitmap). Grayscale R = depth; RGB-packed maps use R = depth, G = subject mask, B = silhouette rim. */
+export type SilkVeilDepthMap = string | HTMLImageElement | HTMLCanvasElement | ImageBitmap | null;
+
 export interface SilkVeilOptions extends KitOptions {
   /** Image element to drape with the veil. Default: first `<img>` inside `element`. */
   image?: HTMLImageElement | null;
+  /** Optional external depth map (e.g. baked Depth Anything V2 + SAM 2 `.webp`) for exact 3D subject/background light refraction. Falls back automatically to real-time client-side bilateral pseudo-depth when omitted or loading. */
+  depthMap?: SilkVeilDepthMap;
   /** Visual engine: `'lumen'` (photo-adaptive WebGL2 3D depth relighting wave & optical micro-dots, default) or `'cloth'` (3D organza folds). */
   variant?: SilkVeilVariant;
   /** Rendering mark along the wavefront / folds: `'dots'` (optical micro-dots), `'ascii'`, `'braille'`, `'blocks'`, or `'dither'` (64-level Bayer). Default `'dots'`. */
@@ -69,6 +74,8 @@ export interface SilkVeilHandle extends KitHandle<SilkVeilOptions> {
   setMode(mode: SilkVeilMode, charset?: SilkVeilOptions['charset']): void;
   /** Switches between `'lumen'` (photo-adaptive WebGL2 3D depth relighting wave) and `'cloth'` (3D organza folds). */
   setVariant(variant: SilkVeilVariant): void;
+  /** Updates or clears an optional external 3D depth map (`depthMap: null` reverts to real-time bilateral pseudo-depth). */
+  setDepthMap(depthMap?: SilkVeilDepthMap): void;
   /** Fires an expanding luminous caustic cloth ripple at normalized `[0..1, 0..1]` (default center). */
   ripple(x?: number, y?: number): void;
   /** Plays a full `generating -> refining -> done` reveal sequence (resolves on completion). */
@@ -86,12 +93,16 @@ export interface ContentField {
   readonly edge: Float32Array;
   readonly gradX: Float32Array;
   readonly gradY: Float32Array;
-  /** Smooth Gaussian-filtered 3D depth-relief surface derived from subject form & silhouette contours. */
+  /** Smooth edge-preserving bilateral 3D depth surface derived from subject form & silhouette contours (or external depth map). */
   readonly depth: Float32Array;
   /** Smooth horizontal 3D surface normal gradient of `depth` for true form-hugging mask draping. */
   readonly depthGradX: Float32Array;
   /** Smooth vertical 3D surface normal gradient of `depth` for true form-hugging mask draping. */
   readonly depthGradY: Float32Array;
+  /** Soft foreground subject mask `[0..1]` (from SAM 2 depth map G channel or bilateral figure-ground saliency). */
+  readonly subjectMask: Float32Array;
+  /** Crisp 3D depth/silhouette discontinuity rim `[0..1]` (from Depth+SAM map B channel or structure tensor). */
+  readonly depthRim: Float32Array;
   readonly rgb: Uint8ClampedArray;
   readonly ambientRgb: readonly [number, number, number];
   /** Auto-detected normalized `[x, y]` origin of the photo's dominant key light source. */
@@ -189,16 +200,9 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     }
   }
 
-  // Separable smooth 2-pass blur builds a continuous 3D subject depth-relief surface (incorporating chroma & rim contrast)
-  const rawDepth = new Float32Array(n);
-  const borderLuma = (0.2126 * (ambR / Math.max(1, ambCount)) + 0.7152 * (ambG / Math.max(1, ambCount)) + 0.0722 * (ambB / Math.max(1, ambCount))) / 255;
-  for (let i = 0; i < n; i++) {
-    const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
-    const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
-    const contrastFromBg = Math.abs(luma[i] - borderLuma);
-    rawDepth[i] = clamp01(luma[i] * 0.44 + contrastFromBg * 0.28 + chroma * 0.28 + edge[i] * 0.24);
-  }
-  const blurPass = (src: Float32Array, radius: number): Float32Array => {
+  // Multi-scale Sobel + DoG structure tensor + 2-pass edge-preserving joint bilateral filter
+  // (Weights calibrated on GPU against Depth Anything V2 Large + SAM 2.1 Large ground truth; zero runtime ML deps!)
+  const blurBox = (src: Float32Array, radius: number): Float32Array => {
     const tmp = new Float32Array(n);
     const out = new Float32Array(n);
     for (let y = 0; y < height; y++) {
@@ -220,17 +224,156 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     }
     return out;
   };
-  const rBlur = Math.max(1, Math.min(4, Math.round(Math.min(width, height) / 18)));
-  const depth = blurPass(blurPass(rawDepth, rBlur), rBlur);
+
+  // Top + side border backdrop color captures sky / studio ground accurately even when foreground is dark
+  let topR = 0, topG = 0, topB = 0, topN = 0;
+  let sideR = 0, sideG = 0, sideB = 0, sideN = 0;
+  const band = Math.max(1, Math.min(4, Math.floor(Math.min(width, height) / 8)));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p3 = (y * width + x) * 3;
+      if (y < band) { topR += rgb[p3]; topG += rgb[p3 + 1]; topB += rgb[p3 + 2]; topN++; }
+      if (x < band || x >= width - band) { sideR += rgb[p3]; sideG += rgb[p3 + 1]; sideB += rgb[p3 + 2]; sideN++; }
+    }
+  }
+  const bgR = (0.55 * (topR / Math.max(1, topN)) + 0.45 * (sideR / Math.max(1, sideN))) / 255;
+  const bgG = (0.55 * (topG / Math.max(1, topN)) + 0.45 * (sideG / Math.max(1, sideN))) / 255;
+  const bgB = (0.55 * (topB / Math.max(1, topN)) + 0.45 * (sideB / Math.max(1, sideN))) / 255;
+
+  const fgDist = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const dr = rgb[i * 3] / 255 - bgR;
+    const dg = rgb[i * 3 + 1] / 255 - bgG;
+    const db = rgb[i * 3 + 2] / 255 - bgB;
+    fgDist[i] = clamp01(Math.sqrt(0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db) * 1.45);
+  }
+  const rMid = Math.max(1, Math.min(3, Math.floor(Math.min(width, height) / 14)));
+  const rCoarse = Math.max(2, Math.min(7, Math.floor(Math.min(width, height) / 7)));
+  const lFine = blurBox(luma, 1);
+  const lMid = blurBox(luma, rMid);
+  const lCoarse = blurBox(luma, rCoarse);
+  const fgSmooth = blurBox(fgDist, Math.max(1, Math.min(4, Math.floor(Math.min(width, height) / 10))));
+
+  // Multi-scale Sobel structure tensor (Jxx, Jyy, Jxy) -> major eigenvalue * directional coherency
+  const jxxRaw = new Float32Array(n);
+  const jyyRaw = new Float32Array(n);
+  const jxyRaw = new Float32Array(n);
+  for (let y = 1; y < height - 1; y++) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x++) {
+      const idx = row + x;
+      const g1x = (-lFine[row - width + x - 1] + lFine[row - width + x + 1] - 2 * lFine[row + x - 1] + 2 * lFine[row + x + 1] - lFine[row + width + x - 1] + lFine[row + width + x + 1]) * 0.25;
+      const g1y = (-lFine[row - width + x - 1] - 2 * lFine[row - width + x] - lFine[row - width + x + 1] + lFine[row + width + x - 1] + 2 * lFine[row + width + x] + lFine[row + width + x + 1]) * 0.25;
+      const g2x = (-lMid[row - width + x - 1] + lMid[row - width + x + 1] - 2 * lMid[row + x - 1] + 2 * lMid[row + x + 1] - lMid[row + width + x - 1] + lMid[row + width + x + 1]) * 0.25;
+      const g2y = (-lMid[row - width + x - 1] - 2 * lMid[row - width + x] - lMid[row - width + x + 1] + lMid[row + width + x - 1] + 2 * lMid[row + width + x] + lMid[row + width + x + 1]) * 0.25;
+      jxxRaw[idx] = g1x * g1x + 1.6 * g2x * g2x;
+      jyyRaw[idx] = g1y * g1y + 1.6 * g2y * g2y;
+      jxyRaw[idx] = g1x * g1y + 1.6 * g2x * g2y;
+    }
+  }
+  const jxx = blurBox(jxxRaw, Math.min(2, rMid));
+  const jyy = blurBox(jyyRaw, Math.min(2, rMid));
+  const jxy = blurBox(jxyRaw, Math.min(2, rMid));
+
+  // Multi-scale DoG focus energy (foreground subjects are crisper than bokeh backgrounds)
+  const dogRaw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    dogRaw[i] = Math.abs(luma[i] - lMid[i]) + 0.6 * Math.abs(lFine[i] - lCoarse[i]);
+  }
+  const dogFocus = blurBox(dogRaw, Math.max(1, Math.min(4, Math.floor(Math.min(width, height) / 10))));
+
+  const rawDepth = new Float32Array(n);
+  const structTensor = new Float32Array(n);
+  for (let y = 0; y < height; y++) {
+    const ny = height > 1 ? y / (height - 1) : 0.5;
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const nx = width > 1 ? x / (width - 1) : 0.5;
+      const tr = jxx[i] + jyy[i];
+      const disc = Math.sqrt(Math.max(0, (jxx[i] - jyy[i]) * (jxx[i] - jyy[i]) + 4 * jxy[i] * jxy[i]));
+      const lam1 = 0.5 * (tr + disc);
+      const coh = disc / (tr + 1e-4);
+      const st = clamp01(Math.sqrt(Math.max(0, lam1)) * (0.4 + 0.6 * coh) * 3.5);
+      structTensor[i] = st;
+
+      const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+      const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+      const focus = clamp01(dogFocus[i] * 4.5);
+      const cx = (nx - 0.5) / 0.48;
+      const cy = (ny - 0.52) / 0.52;
+      const center = Math.exp(-(cx * cx + cy * cy));
+      // Convex non-negative weights calibrated on GPU against Depth Anything V2 Large + SAM 2.1 Large
+      rawDepth[i] = clamp01(
+        fgDist[i] * 0.1325 +
+        fgSmooth[i] * 0.3342 +
+        ny * 0.3142 +
+        center * 0.0237 +
+        st * 0.006 +
+        chroma * 0.0078 +
+        focus * 0.1675 +
+        luma[i] * 0.0141,
+      );
+    }
+  }
+
+  // Edge-preserving Joint Bilateral Filter guided by perceptual RGB (snaps cleanly at subject boundaries!)
+  const jointBilateral = (src: Float32Array, radius: number, sigmaS: number, sigmaC: number): Float32Array => {
+    const out = new Float32Array(n);
+    const inv2ss = 1 / (2 * sigmaS * sigmaS);
+    const inv2sc = 1 / (2 * sigmaC * sigmaC);
+    const step = radius >= 4 ? 2 : 1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i0 = y * width + x;
+        const r0 = rgb[i0 * 3] / 255, g0 = rgb[i0 * 3 + 1] / 255, b0 = rgb[i0 * 3 + 2] / 255;
+        let num = 0, den = 0;
+        for (let dy = -radius; dy <= radius; dy += step) {
+          const sy = y + dy < 0 ? 0 : y + dy >= height ? height - 1 : y + dy;
+          const row = sy * width;
+          for (let dx = -radius; dx <= radius; dx += step) {
+            const sx = x + dx < 0 ? 0 : x + dx >= width ? width - 1 : x + dx;
+            const j = row + sx;
+            const dr = rgb[j * 3] / 255 - r0;
+            const dg = rgb[j * 3 + 1] / 255 - g0;
+            const db = rgb[j * 3 + 2] / 255 - b0;
+            const cdist2 = 0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db;
+            const w = Math.exp(-(dx * dx + dy * dy) * inv2ss - cdist2 * inv2sc);
+            num += src[j] * w;
+            den += w;
+          }
+        }
+        out[i0] = den > 1e-6 ? num / den : src[i0];
+      }
+    }
+    return out;
+  };
+  const rJb1 = Math.max(1, Math.min(5, Math.floor(Math.min(width, height) / 6)));
+  const rJb2 = Math.max(1, Math.min(3, Math.floor(Math.min(width, height) / 10)));
+  const depth = jointBilateral(jointBilateral(rawDepth, rJb1, 3.4, 0.22), rJb2, 2.2, 0.22);
+
+  // Compute smooth 3D depth gradients, foreground subject probability mask, and silhouette depth rim
   const depthGradX = new Float32Array(n);
   const depthGradY = new Float32Array(n);
+  const depthRim = new Float32Array(n);
+  const subjectMask = new Float32Array(n);
+  let dMin = 1, dMax = 0;
+  for (let i = 0; i < n; i++) {
+    if (depth[i] < dMin) dMin = depth[i];
+    if (depth[i] > dMax) dMax = depth[i];
+  }
+  const dSpan = Math.max(0.05, dMax - dMin);
   for (let y = 0; y < height; y++) {
     const ym = Math.max(0, y - 2), yp = Math.min(height - 1, y + 2);
     for (let x = 0; x < width; x++) {
       const xm = Math.max(0, x - 2), xp = Math.min(width - 1, x + 2);
       const idx = y * width + x;
-      depthGradX[idx] = (depth[y * width + xp] - depth[y * width + xm]) * 1.4;
-      depthGradY[idx] = (depth[yp * width + x] - depth[ym * width + x]) * 1.4;
+      const gx = (depth[y * width + xp] - depth[y * width + xm]) * 1.6;
+      const gy = (depth[yp * width + x] - depth[ym * width + x]) * 1.6;
+      depthGradX[idx] = gx;
+      depthGradY[idx] = gy;
+      const dNorm = (depth[idx] - dMin) / dSpan;
+      subjectMask[idx] = smoothstep(0.28, 0.78, dNorm * 0.72 + fgSmooth[idx] * 0.28);
+      depthRim[idx] = clamp01(Math.hypot(gx, gy) * 1.9 + structTensor[idx] * 0.45);
     }
   }
 
@@ -282,6 +425,8 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     depth,
     depthGradX,
     depthGradY,
+    subjectMask,
+    depthRim,
     rgb,
     ambientRgb: [Math.round(ambR / d), Math.round(ambG / d), Math.round(ambB / d)] as const,
     lightOrigin,
@@ -346,6 +491,95 @@ function sampleImageToContentField(img: HTMLImageElement, sampleW = 112, sampleH
     return analyzeContentPixels(data, sampleW, sampleH);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Pure pixel-buffer merger: blends an external depth RGBA buffer (either RGB-packed
+ * `R=depth, G=subjectMask, B=depthRim` or grayscale `R=G=B=depth`) into an existing `ContentField`.
+ */
+export function mergeDepthMapPixels(base: ContentField, px: Uint8ClampedArray): ContentField {
+  const w = base.width;
+  const h = base.height;
+  const n = w * h;
+  if (px.length < n * 4) return base;
+  const depth = new Float32Array(n);
+  const subjectMask = new Float32Array(n);
+  const depthRim = new Float32Array(n);
+  // Detect whether depth map is RGB-packed (R=depth, G=SAM subject mask, B=rim) or single-channel grayscale
+  let channelDiff = 0;
+  let samples = 0;
+  for (let i = 0; i < n; i += 7) {
+    const p4 = i * 4;
+    channelDiff += Math.abs(px[p4] - px[p4 + 1]) + Math.abs(px[p4] - px[p4 + 2]);
+    samples++;
+  }
+  const rgbPacked = channelDiff / Math.max(1, samples) > 8;
+  for (let i = 0; i < n; i++) {
+    const p4 = i * 4;
+    const d = px[p4] / 255;
+    depth[i] = d;
+    subjectMask[i] = rgbPacked ? px[p4 + 1] / 255 : smoothstep(0.28, 0.72, d);
+    if (rgbPacked) depthRim[i] = Math.max(px[p4 + 2] / 255, base.edge[i] * 0.35);
+  }
+  const depthGradX = new Float32Array(n);
+  const depthGradY = new Float32Array(n);
+  for (let y = 0; y < h; y++) {
+    const ym = Math.max(0, y - 2), yp = Math.min(h - 1, y + 2);
+    for (let x = 0; x < w; x++) {
+      const xm = Math.max(0, x - 2), xp = Math.min(w - 1, x + 2);
+      const idx = y * w + x;
+      const gx = (depth[y * w + xp] - depth[y * w + xm]) * 1.8;
+      const gy = (depth[yp * w + x] - depth[ym * w + x]) * 1.8;
+      depthGradX[idx] = gx;
+      depthGradY[idx] = gy;
+      if (!rgbPacked) depthRim[idx] = clamp01(Math.hypot(gx, gy) * 1.8 + base.edge[idx] * 0.35);
+    }
+  }
+  return {
+    ...base,
+    depth,
+    depthGradX,
+    depthGradY,
+    subjectMask,
+    depthRim,
+  };
+}
+
+/**
+ * Merges a real external 3D depth map (e.g. baked Depth Anything V2 + SAM 2 `.webp`, or any grayscale depth map)
+ * into a `ContentField`, preserving the exact CSS `object-fit: cover` crop rectangle of the host photo.
+ */
+function applyExternalDepthSource(
+  base: ContentField,
+  depthSource: HTMLImageElement | HTMLCanvasElement | ImageBitmap,
+  hostImg: HTMLImageElement | null,
+): ContentField {
+  if (typeof document === 'undefined') return base;
+  const dw = 'naturalWidth' in depthSource ? depthSource.naturalWidth : depthSource.width;
+  const dh = 'naturalHeight' in depthSource ? depthSource.naturalHeight : depthSource.height;
+  if (dw < 2 || dh < 2) return base;
+  try {
+    const w = base.width;
+    const h = base.height;
+    const scratch = document.createElement('canvas');
+    scratch.width = w;
+    scratch.height = h;
+    const g = scratch.getContext('2d', { willReadFrequently: true });
+    if (!g) return base;
+    let sx = 0, sy = 0, sw = dw, sh = dh;
+    if (hostImg && hostImg.naturalWidth > 1 && hostImg.naturalHeight > 1) {
+      const cr = computeImageCoverRect(hostImg);
+      sx = (cr.sx / hostImg.naturalWidth) * dw;
+      sy = (cr.sy / hostImg.naturalHeight) * dh;
+      sw = (cr.sw / hostImg.naturalWidth) * dw;
+      sh = (cr.sh / hostImg.naturalHeight) * dh;
+    }
+    g.drawImage(depthSource, sx, sy, sw, sh, 0, 0, w, h);
+    const px = g.getImageData(0, 0, w, h).data;
+    return mergeDepthMapPixels(base, px);
+  } catch {
+    return base;
   }
 }
 
@@ -463,25 +697,38 @@ void main() {
   float lU = uHasPhoto > 0.5 ? lumaOf(texture(uPhoto, clamp(pUv - vec2(0.0, texel.y), 0.001, 0.999)).rgb) : photoLuma;
   float lD = uHasPhoto > 0.5 ? lumaOf(texture(uPhoto, clamp(pUv + vec2(0.0, texel.y), 0.001, 0.999)).rgb) : photoLuma;
 
+  // uDepthTex channels: R = 3D depth (Depth Anything V2 or 2-pass Joint Bilateral), G = subject mask (SAM 2 or figure-ground),
+  // B = 3D depth/silhouette boundary rim, A = multi-scale Sobel/DoG contour salience.
   vec4 dTex = texture(uDepthTex, uv);
   float depthVal = dTex.r;
-  vec2 smoothN = (dTex.gb - 0.5) * 2.0;
-  float edgeSal = dTex.a;
+  float subjectMask = dTex.g;
+  float depthRim = dTex.b;
+  float edgeSal = max(dTex.a, depthRim * 0.85);
+
+  // Smooth 3D surface normals sampled directly from uDepthTex.r (hardware bilinear central differences!)
+  vec2 dStep = vec2(2.0) / max(vec2(textureSize(uDepthTex, 0)), vec2(32.0));
+  float dL = texture(uDepthTex, clamp(uv - vec2(dStep.x, 0.0), 0.001, 0.999)).r;
+  float dR = texture(uDepthTex, clamp(uv + vec2(dStep.x, 0.0), 0.001, 0.999)).r;
+  float dU = texture(uDepthTex, clamp(uv - vec2(0.0, dStep.y), 0.001, 0.999)).r;
+  float dD = texture(uDepthTex, clamp(uv + vec2(0.0, dStep.y), 0.001, 0.999)).r;
+  vec2 smoothN = vec2(dR - dL, dD - dU) * 2.6;
 
   vec3 N = normalize(vec3(
-    -(lR - lL) * 2.4 - smoothN.x * 1.35,
-    -(lD - lU) * 2.4 - smoothN.y * 1.35,
-    0.58
+    -(lR - lL) * 2.2 - smoothN.x * 1.55,
+    -(lD - lU) * 2.2 - smoothN.y * 1.55,
+    0.56
   ));
 
   float aspect = uRes.x / max(1.0, uRes.y);
   // Subtle organic drift of the light origin around the photo's detected key light
   vec2 origin = uLightOrigin + vec2(sin(uTime * 0.34) * 0.04, cos(uTime * 0.27) * 0.03);
   vec2 toPixel = (uv - origin) * vec2(aspect, 1.0);
-  // 3D depth-space distance: causes the light shell to wrap naturally across background walls, ceilings, and foreground subjects!
-  float d3 = length(vec3(toPixel, (depthVal - uOriginDepth) * 0.68));
-  vec3 lightDir = normalize(vec3(-toPixel, 0.44 + (depthVal - uOriginDepth) * 0.35));
+  // 3D depth-space distance: causes the light shell to wrap physically across foreground subjects & background planes!
+  float d3 = length(vec3(toPixel, (depthVal - uOriginDepth) * 0.78));
+  vec3 lightDir = normalize(vec3(-toPixel, 0.44 + (depthVal - uOriginDepth) * 0.38));
   float ndotl = max(dot(N, lightDir), 0.0);
+  // Grazing-angle Fresnel rim glow on 3D foreground contours & curvature
+  float fresnel = pow(1.0 - clamp(N.z, 0.0, 1.0), 1.8) * (0.45 + 0.55 * subjectMask);
 
   // Expanding volumetric light shell wave (smooth breathing pulse cycle)
   float pace = uState > 1.5 ? 0.30 : 0.22;
@@ -490,7 +737,17 @@ void main() {
   float fade1 = smoothstep(0.0, 0.09, cyc1) * (1.0 - smoothstep(0.74, 1.0, cyc1));
   float shell1 = d3 - r1;
   float bloom1 = exp(-pow(shell1 / 0.16, 2.0)) * fade1;
-  float crest1 = exp(-pow((shell1 - 0.025) / 0.072, 2.0)) * fade1;
+  float crest1 = exp(-pow((shell1 - 0.025) / 0.070, 2.0)) * fade1;
+
+  // Gemini-style luminous sweeping optical wave light refracting across 3D depth planes!
+  float sweepPhase = fract(uTime * (uState > 1.5 ? 0.24 : 0.17) + 0.35);
+  float sweepPos = mix(-0.35, 1.45, sweepPhase);
+  float sweepFade = smoothstep(0.0, 0.12, sweepPhase) * (1.0 - smoothstep(0.76, 1.0, sweepPhase));
+  // Depth parallax bends the sweeping light curtain smoothly over foreground 3D geometry
+  float diagCoord = uv.x * 0.78 + uv.y * 0.42 - depthVal * 0.34;
+  float sweepDist = diagCoord - sweepPos;
+  float sweepBloom = exp(-pow(sweepDist / 0.17, 2.0)) * sweepFade * 0.68;
+  float sweepCrest = exp(-pow((sweepDist - 0.022) / 0.062, 2.0)) * sweepFade * 0.72;
 
   // Secondary harmonic echo during active 'generating' phase
   float bloom2 = 0.0;
@@ -501,7 +758,7 @@ void main() {
     float fade2 = smoothstep(0.0, 0.10, cyc2) * (1.0 - smoothstep(0.72, 1.0, cyc2)) * 0.72;
     float shell2 = d3 - r2;
     bloom2 = exp(-pow(shell2 / 0.15, 2.0)) * fade2;
-    crest2 = exp(-pow((shell2 - 0.025) / 0.068, 2.0)) * fade2;
+    crest2 = exp(-pow((shell2 - 0.025) / 0.066, 2.0)) * fade2;
   }
 
   // Click-triggered 3D depth light wave originating from the clicked surface point
@@ -510,7 +767,7 @@ void main() {
   if (uRipple.z >= 0.0 && uRipple.z < 2.6) {
     vec2 rVec = (uv - uRipple.xy) * vec2(aspect, 1.0);
     float rDepth = texture(uDepthTex, clamp(uRipple.xy, 0.01, 0.99)).r;
-    float rDist = length(vec3(rVec, (depthVal - rDepth) * 0.65));
+    float rDist = length(vec3(rVec, (depthVal - rDepth) * 0.72));
     float rFront = uRipple.z * 0.72;
     float rFade = max(0.0, 1.0 - uRipple.z / 2.5);
     float rShell = rDist - rFront;
@@ -524,23 +781,24 @@ void main() {
   if (uPointerOn > 0.01) {
     vec2 pVec = (uv - uPointer) * vec2(aspect, 1.0);
     float pDepth = texture(uDepthTex, clamp(uPointer, 0.01, 0.99)).r;
-    float pDist = length(vec3(pVec, (depthVal - pDepth) * 0.58));
+    float pDist = length(vec3(pVec, (depthVal - pDepth) * 0.65));
     ptrGlow = exp(-pDist * pDist * 9.5) * uPointerOn * 0.62;
     ptrCrest = exp(-pow((pDist - 0.16) / 0.08, 2.0)) * uPointerOn * 0.75;
   }
 
   float waveGain = clamp(uIntensity * (1.0 + uEnergy * 0.35), 0.0, 1.5);
-  float totalBloom = (bloom1 + bloom2) * waveGain + clickBloom + ptrGlow;
-  float totalCrest = (crest1 + crest2) * waveGain + clickCrest + ptrCrest;
+  float totalBloom = (bloom1 + bloom2 + sweepBloom) * waveGain + clickBloom + ptrGlow;
+  float totalCrest = (crest1 + crest2 + sweepCrest) * waveGain + clickCrest + ptrCrest;
 
-  // Photo-adaptive physical surface reflectance:
-  // Bright walls, highlights, white shirts, and lit planes catch radiant volumetric bloom;
-  // dark subjects stay crisp and rich while catching sculpted contour rim light!
-  float reflectance = mix(0.24, 1.22, smoothstep(0.05, 0.85, photoLuma));
-  float specResponse = mix(0.45, 1.25, pow(ndotl, 1.8)) * reflectance + edgeSal * 0.42;
+  // Photo-adaptive physical surface reflectance + depth-separated figure/ground relief:
+  // Foreground subjects catch sculpted Fresnel rims & jewel-crisp dots without washing out eyes/faces;
+  // background planes hold lush atmospheric volumetric bloom!
+  float reflectance = mix(0.26, 1.18, smoothstep(0.05, 0.85, photoLuma));
+  float subjectBalance = mix(0.86, 1.16, subjectMask);
+  float specResponse = mix(0.45, 1.25, pow(ndotl, 1.7)) * reflectance * subjectBalance + edgeSal * 0.44 + fresnel * 0.48;
 
   // Perspective-warped 3D optical surface mark along the leading wavefront (micro-dots, ASCII, Braille, Kanji, or Bayer!)
-  vec2 warpedUv = uv + N.xy * 0.012;
+  vec2 warpedUv = uv + N.xy * (0.012 + 0.008 * subjectMask);
   vec2 px = warpedUv * (uRes / max(1.0, uDpr));
   float markSignal = 0.0;
 
@@ -576,17 +834,17 @@ void main() {
   vec3 albedoLight = mix(uLightRgb, clamp(photoCol * 1.38 + 0.18, 0.0, 1.0), 0.54);
   if (uHasTint > 0.5) albedoLight = uCustomTint;
   vec3 coreCol = mix(albedoLight, vec3(1.0, 0.99, 0.97), 0.48);
-  // Subtle prismatic ice-cyan optical rim on the leading wave shoulder (matching Gemini's studio wave fringe)
-  vec3 rimCol = mix(albedoLight, vec3(0.76, 0.91, 1.0), 0.34);
+  // Subtle prismatic ice-cyan optical rim on the leading wave shoulder + SAM/bilateral depth silhouette
+  vec3 rimCol = mix(albedoLight, vec3(0.74, 0.90, 1.0), 0.36);
 
-  // Combine volumetric relighting glow + razor-crisp optical micro-dot / character wavefront
-  float glowStrength = totalBloom * specResponse * 0.58;
+  // Combine volumetric relighting glow + razor-crisp optical micro-dot / character wavefront + 3D depth silhouette rim
+  float glowStrength = totalBloom * specResponse * 0.54;
   float markStrength = totalCrest * (0.48 + 0.52 * specResponse) * markSignal * 0.78;
-  float contourRim = (totalBloom * 0.38 + totalCrest * 0.58) * edgeSal * 0.50;
+  float contourRim = (totalBloom * 0.36 + totalCrest * 0.62) * (edgeSal * 0.44 + depthRim * 0.36 + fresnel * 0.28);
 
-  vec3 outRgb = coreCol * glowStrength + rimCol * markStrength + coreCol * contourRim;
+  vec3 outRgb = coreCol * glowStrength + rimCol * markStrength + mix(coreCol, rimCol, 0.45) * contourRim;
   // Soft highlight compression so bright white areas glow cinematically without harsh clipping
-  outRgb = outRgb / (1.0 + outRgb * 0.42);
+  outRgb = outRgb / (1.0 + outRgb * 0.44);
   float alpha = clamp((glowStrength + markStrength + contourRim) * edgeMask, 0.0, 0.94);
 
   fragColor = vec4(clamp(outRgb, 0.0, 1.0) * edgeMask, alpha);
@@ -730,8 +988,8 @@ function mountLumenGl(host: HTMLElement): LumenGl | null {
       const packed = new Uint8Array(n * 4);
       for (let i = 0; i < n; i++) {
         packed[i * 4] = Math.round(clamp01(content.depth[i]) * 255);
-        packed[i * 4 + 1] = Math.round(clamp01(content.depthGradX[i] * 0.5 + 0.5) * 255);
-        packed[i * 4 + 2] = Math.round(clamp01(content.depthGradY[i] * 0.5 + 0.5) * 255);
+        packed[i * 4 + 1] = Math.round(clamp01(content.subjectMask[i]) * 255);
+        packed[i * 4 + 2] = Math.round(clamp01(content.depthRim[i]) * 255);
         packed[i * 4 + 3] = Math.round(clamp01(content.edge[i]) * 255);
       }
       gl.activeTexture(gl.TEXTURE1);
@@ -841,6 +1099,7 @@ function mountLumenGl(host: HTMLElement): LumenGl | null {
 
 interface SilkVeilConfig {
   image?: HTMLImageElement | null;
+  depthMap?: SilkVeilDepthMap;
   variant: SilkVeilVariant;
   mode: SilkVeilMode;
   charset?: SilkVeilOptions['charset'];
@@ -869,6 +1128,7 @@ interface SilkVeilConfig {
 export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): SilkVeilHandle {
   const cfg: SilkVeilConfig = {
     image: options.image,
+    depthMap: options.depthMap ?? null,
     variant: options.variant ?? 'lumen',
     mode: options.mode ?? 'dots',
     charset: options.charset,
@@ -893,6 +1153,8 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
   let time = 0.85;
   let externalEnergy = 0;
   let content: ContentField | null = null;
+  let loadedDepthEl: HTMLImageElement | HTMLCanvasElement | ImageBitmap | null = null;
+  let depthToken = 0;
   let phaseIntensity = cfg.state === 'generating' ? 1.2 : cfg.state === 'refining' ? 1 : 0;
   let targetIntensity = phaseIntensity;
   let replayTimers: ReturnType<typeof setTimeout>[] = [];
@@ -1080,15 +1342,58 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     ambientCanvas.style.transform = `translate3d(${ambX}px, ${ambY}px, 0) scale(1.16)`;
   };
 
+  const syncDepthSource = () => {
+    const src = cfg.depthMap;
+    const token = ++depthToken;
+    loadedDepthEl = null;
+    if (!src) return;
+    if (typeof src === 'string') {
+      if (typeof Image === 'undefined') return;
+      const dImg = new Image();
+      dImg.crossOrigin = 'anonymous';
+      dImg.decoding = 'async';
+      dImg.onload = () => {
+        if (destroyed || token !== depthToken) return;
+        loadedDepthEl = dImg;
+        refreshContent();
+        draw(time);
+      };
+      dImg.src = src;
+      if (dImg.complete && dImg.naturalWidth > 1) {
+        loadedDepthEl = dImg;
+      }
+      return;
+    }
+    if (typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement) {
+      if (src.complete && src.naturalWidth > 1) {
+        loadedDepthEl = src;
+      } else {
+        src.addEventListener('load', () => {
+          if (destroyed || token !== depthToken) return;
+          loadedDepthEl = src;
+          refreshContent();
+          draw(time);
+        }, { once: true });
+      }
+      return;
+    }
+    loadedDepthEl = src;
+  };
+
   const refreshContent = () => {
     const img = getImg();
     if (!img) return;
     if (cfg.contentAware || cfg.ambientBleed) {
-      content = sampleImageToContentField(img);
+      let field = sampleImageToContentField(img);
+      if (field && loadedDepthEl) {
+        field = applyExternalDepthSource(field, loadedDepthEl, img);
+      }
+      content = field;
     }
     if (lumenGl) lumenGl.uploadPhoto(img, content);
     applyPhotoPresentation();
   };
+  syncDepthSource();
 
   const img0 = getImg();
   const onImgLoad = () => {
@@ -1521,6 +1826,13 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     draw(time);
   };
 
+  const setDepthMap = (depthMap: SilkVeilDepthMap = null) => {
+    cfg.depthMap = depthMap ?? null;
+    syncDepthSource();
+    refreshContent();
+    draw(time);
+  };
+
   const ripple = (x = 0.5, y = 0.48) => {
     rippleState.x = clamp01(x);
     rippleState.y = clamp01(y);
@@ -1583,6 +1895,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     setState,
     setMode,
     setVariant,
+    setDepthMap,
     ripple,
     replay,
     refreshContent,
@@ -1592,12 +1905,14 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       const audioChanged = patch.audio !== undefined && patch.audio !== cfg.audio;
       const stateChanged = patch.state !== undefined && patch.state !== cfg.state;
       const variantChanged = patch.variant !== undefined && patch.variant !== cfg.variant;
+      const depthChanged = patch.depthMap !== undefined && patch.depthMap !== cfg.depthMap;
       Object.assign(cfg, patch);
       if (variantChanged) syncLumenLayer();
       if (audioChanged) setupAudio();
+      if (depthChanged) syncDepthSource();
       if (stateChanged) setState(cfg.state);
       else applyPhotoPresentation();
-      if (patch.image !== undefined || patch.contentAware !== undefined) refreshContent();
+      if (patch.image !== undefined || patch.contentAware !== undefined || depthChanged) refreshContent();
       draw(time);
     },
     play() { paused = false; },

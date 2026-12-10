@@ -1,4 +1,4 @@
-import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE } from './blue-noise';
+import { BLUE_NOISE_SIZE, blueNoiseRgbAt } from './blue-noise';
 import { STUDIO_PALETTES, type StudioSettings } from './model';
 import { rgb } from './dither';
 
@@ -90,6 +90,16 @@ float hash21(vec2 p) {
   return fract(h) - 0.5;
 }
 
+vec3 blueNoise3(vec2 px) {
+  vec2 sp = px + uDrift;
+  vec2 bnUv = (mod(floor(sp), ${BLUE_NOISE_SIZE}.0) + 0.5) / ${BLUE_NOISE_SIZE}.0;
+  vec3 bn = texture(uBlueNoise, bnUv).rgb - 0.5;
+  if (uShimmer > 0.0) {
+    bn = fract(bn + 0.5 + uShimmer) - 0.5;
+  }
+  return bn;
+}
+
 float thresholdAt(vec2 px) {
   vec2 sp = px + uDrift;
   ivec2 ip = ivec2(floor(sp));
@@ -98,7 +108,7 @@ float thresholdAt(vec2 px) {
   if (uAlgo == 3) return bayerN(ip, 3);
   if (uAlgo == 4) return bayerN(ip, 4);
   if (uAlgo == 5) {
-    vec2 bnUv = (mod(floor(sp), 64.0) + 0.5) / 64.0;
+    vec2 bnUv = (mod(floor(sp), ${BLUE_NOISE_SIZE}.0) + 0.5) / ${BLUE_NOISE_SIZE}.0;
     return texture(uBlueNoise, bnUv).r - 0.5;
   }
   if (uAlgo == 6) {
@@ -130,9 +140,10 @@ void main() {
   float spread = th * uAmount * 0.32;
 
   if (uPaletteCount <= 0) {
-    // Full-colour posterised dither ("original" palette)
+    // Full-colour posterised dither ("original" palette) with 3-channel decorrelated 128x128 blue noise
     vec3 c = uLinear == 1 ? srgbToLinear3(src.rgb) : src.rgb;
-    vec3 q = clamp(floor((c + spread + bias) * 5.0 + 0.5) / 5.0, 0.0, 1.0);
+    vec3 sp3 = uAlgo == 5 ? blueNoise3(px) * uAmount * 0.32 : vec3(spread);
+    vec3 q = clamp(floor((c + sp3 + bias) * 5.0 + 0.5) / 5.0, 0.0, 1.0);
     if (uLinear == 1) {
       q = pow(q, vec3(1.0 / 2.2));
     }
@@ -254,19 +265,27 @@ export function createStudioGpuDither(): StudioGpuDither | null {
     return null;
   }
 
-  // Upload 64x64 Void-and-Cluster Blue Noise rank texture once
-  const bnBytes = new Uint8Array(BLUE_NOISE_RANKS.length);
-  const bnMax = BLUE_NOISE_RANKS.length;
-  for (let i = 0; i < bnMax; i++) {
-    bnBytes[i] = Math.min(255, Math.round(((BLUE_NOISE_RANKS[i] + 0.5) / bnMax) * 255));
+  // Upload 128x128 GPU-baked Void-and-Cluster + Radial FFT 3-channel decorrelated RGB Blue Noise texture once
+  const bnBytes = new Uint8Array(BLUE_NOISE_SIZE * BLUE_NOISE_SIZE * 3);
+  const rgbTmp: [number, number, number] = [0, 0, 0];
+  for (let y = 0; y < BLUE_NOISE_SIZE; y++) {
+    for (let x = 0; x < BLUE_NOISE_SIZE; x++) {
+      blueNoiseRgbAt(x, y, rgbTmp);
+      const o = (y * BLUE_NOISE_SIZE + x) * 3;
+      bnBytes[o] = Math.min(255, Math.round(rgbTmp[0] * 255));
+      bnBytes[o + 1] = Math.min(255, Math.round(rgbTmp[1] * 255));
+      bnBytes[o + 2] = Math.min(255, Math.round(rgbTmp[2] * 255));
+    }
   }
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, bnTex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, BLUE_NOISE_SIZE, BLUE_NOISE_SIZE, 0, gl.RED, gl.UNSIGNED_BYTE, bnBytes);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, BLUE_NOISE_SIZE, BLUE_NOISE_SIZE, 0, gl.RGB, gl.UNSIGNED_BYTE, bnBytes);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
 
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, srcTex);

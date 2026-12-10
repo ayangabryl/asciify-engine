@@ -486,13 +486,18 @@ void main(){
     upper=0.;
     level=c0;
     // A cell without an edge in it keeps the character its tone gives: shape only decides where there is shape to follow.
-    if(subHi-subLo>=uShapeGate)for(int k=-6;k<=6;k++){
-      float g=c0+float(k);
-      if(abs(float(k))>uShapeWindow||g<1.||g>n)continue;
-      float r=g/n,scale=r/max(texelFetch(uShapes,ivec2(15,int(g)),0).r,.004),e=0.;
-      for(int i=0;i<15;i++){float q=clamp(sub[i]+d,0.,1.)-texelFetch(uShapes,ivec2(i,int(g)),0).r*scale;e+=q*q;}
-      e=e/15.+uShapeTone*(tone-r)*(tone-r);
-      if(e<best){best=e;level=g;}
+    if(subHi-subLo>=uShapeGate){
+      float subP[15], peakC=1e-4;
+      for(int i=0;i<15;i++){float v=clamp(sub[i]+d,0.,1.);subP[i]=v;peakC=max(peakC,v);}
+      for(int i=0;i<15;i++)subP[i]=pow(subP[i]/peakC,1.4);
+      for(int k=-6;k<=6;k++){
+        float g=c0+float(k);
+        if(abs(float(k))>uShapeWindow||g<1.||g>n)continue;
+        float r=g/n,invPeak=1./max(texelFetch(uShapes,ivec2(15,int(g)),0).r,.004),e=0.;
+        for(int i=0;i<15;i++){float q=subP[i]-texelFetch(uShapes,ivec2(i,int(g)),0).r*invPeak;e+=q*q;}
+        e=e/15.+uShapeTone*(tone-r)*(tone-r);
+        if(e<best){best=e;level=g;}
+      }
     }
   }
   float index=min(uCount-1.,floor(level)+upper+(flick>.5&&tone>.02?1.:0.));
@@ -579,7 +584,7 @@ uniform vec4 uFade;
 uniform vec4 uPost, uPost2;
 // Vignette, glitch, dust, tint amount; the tint's colour and blend (0 colour, 1 multiply, 2 screen, 3 overlay).
 uniform vec4 uPost3, uTint;
-uniform sampler2D uGlow;
+uniform sampler2D uGlow, uBlueNoise;
 out vec4 outColor;
 // Exact 64-level 8x8 ordered Bayer threshold (bit-interleave recurrence, zero texture overhead) and Jimenez Interleaved Gradient Noise (pattern-free blue-noise spectrum).
 float bayer8(ivec2 p){
@@ -750,8 +755,8 @@ vec4 drawAt(vec2 frag){
       vec2 d=floor(c-max(1.,floor(min(uPitch.x,uPitch.y)*.3))*.5);
       coverage=lvl>0.?box(p,vec2(0.),uPitch-g)*lvl:box(p,d,d+max(1.,floor(min(uPitch.x,uPitch.y)*.3)))*.35;
     } else if(uMark==20){
-      // Blue noise: pattern-free 1-bit perceptual dither using Interleaved Gradient Noise, free of repeating Bayer crosshatch.
-      float th=ign(cell);
+      // Blue noise: GPU-baked 128x128 isotropic toroidal Void-and-Cluster + radial FFT blue-noise threshold (zero 4K tiling or crosshatch).
+      float th=texelFetch(uBlueNoise,ivec2(cell)&127,0).r;
       float g=uDotScale>=.98?0.:max(1.,floor(min(uPitch.x,uPitch.y)*(1.-uDotScale)+.5));
       coverage=tone>th?(g>0.?box(p,vec2(0.),uPitch-g):1.):0.;
     } else if(uMark==7){

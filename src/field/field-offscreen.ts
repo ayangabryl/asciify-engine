@@ -11,7 +11,7 @@
  */
 import { normalizeFieldSettings, type GlyphFieldInput, type GlyphFieldSettings } from './field-model';
 import { observeSize, observeView, watchMotionPreference, watchTheme, watchVisibility } from './field-gl';
-import { measureGlyphShapes, mountGlyphField as mountHere, paintGlyphAtlas, type FieldSource, type GlyphField, type GlyphFieldOptions } from './glyph-field';
+import { fieldGlyphPainter, measureGlyphShapes, mountGlyphField as mountHere, paintGlyphAtlas, type FieldSource, type GlyphField, type GlyphFieldOptions } from './glyph-field';
 
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i;
 let script: Promise<string | null> | null = null;
@@ -237,6 +237,13 @@ export function mountFieldInWorker(canvas: HTMLCanvasElement, input: GlyphFieldO
       else if (data.type === 'ready') resolveReady();
       else if (data.type === 'error') report(new Error(String(data.message)));
       else if (data.type === 'atlas' || data.type === 'shapes') void paintFor(data as never);
+      else if (data.type === 'blue-noise') {
+        const bn = fieldGlyphPainter.blueNoise();
+        if (bn) {
+          const copy = bn.data.slice();
+          send({ type: 'blue-noise', size: bn.size, data: copy }, [copy.buffer]);
+        }
+      }
     };
   });
 

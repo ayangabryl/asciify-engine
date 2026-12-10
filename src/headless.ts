@@ -6,6 +6,8 @@ export { toAsciiGrid, glyphInk, ASCII_SYMBOLS } from './headless/grid';
 export type { AsciiPixels, AsciiGridOptions, AsciiGrid, AsciiGlyphs } from './headless/grid';
 export { measureGlyphs } from './headless/measure-glyphs';
 export type { MeasureGlyphsOptions } from './headless/measure-glyphs';
+export { GLYPH_FONT_PRESETS, getGlyphPreset } from './headless/glyph-presets';
+export type { GlyphFontPresetName } from './headless/glyph-presets';
 export { imageToAsciiGrid } from './headless/image';
 export type { AsciiImageSource } from './headless/image';
 export { createAsciiGpu, imageToAsciiGridGPU } from './headless/gpu-main';

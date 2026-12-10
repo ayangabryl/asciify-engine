@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { glyphInk, toAsciiGrid, type AsciiGlyphs } from './grid';
 import { GLYPH_CHARS, GLYPH_COLS, GLYPH_ROWS } from './glyph-table';
+import { GLYPH_FONT_PRESETS, getGlyphPreset } from './glyph-presets';
 
 const SUB = GLYPH_COLS * GLYPH_ROWS;
 /** A grey ramp, left dark to right bright. */
@@ -53,5 +54,19 @@ describe('measured glyphs', () => {
     const glyphs = flat((char, g) => (char === ' ' ? 0 : 0.02 + (g % 7) / 50));
     const copy = JSON.parse(JSON.stringify({ coverage: Array.from(glyphs.coverage), ink: Array.from(glyphs.ink) })) as AsciiGlyphs;
     expect(toAsciiGrid(picture, { columns: 40, glyphs: copy }).lines).toEqual(toAsciiGrid(picture, { columns: 40, glyphs }).lines);
+  });
+
+  it('ships calibrated zero-dependency font presets usable directly in Node without a DOM', () => {
+    expect(GLYPH_FONT_PRESETS).toEqual(expect.arrayContaining(['dejavu', 'jetbrains-mono', 'geist-mono', 'fira-code', 'liberation-mono']));
+    const picture = ramp();
+    for (const name of GLYPH_FONT_PRESETS) {
+      const preset = getGlyphPreset(name);
+      expect(preset.coverage.length).toBe(GLYPH_CHARS.length * SUB);
+      expect(preset.ink.length).toBe(GLYPH_CHARS.length);
+      expect(preset.ink[0]).toBe(0);
+      expect(preset.cellAspect).toBeGreaterThan(1.5);
+      const grid = toAsciiGrid(picture, { columns: 40, glyphs: preset });
+      expect(grid.lines.length).toBeGreaterThan(0);
+    }
   });
 });

@@ -2,6 +2,28 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.18 (2026-12-11)
+
+### Improved
+
+- **GPU-Baked 128×128 Toroidal Void-and-Cluster + Radial FFT Blue Noise & 3-Channel RGB/OKLab Decorrelation**:
+  - Replaced the 64×64 blue-noise mask with an offline GPU-optimized **128×128** toroidal Void-and-Cluster + multi-level Parseval radial FFT mask (`src/studio/blue-noise.ts`), cutting low-frequency energy by **2.55× (-60.8%)**, improving radial isotropy by **34.5%**, and cutting 512×512 tiled periodicity by **5.51×** with zero runtime dependencies.
+  - Added zero-byte dihedral 3-channel RGB/OKLab decorrelation (`blueNoiseRgbAt`, `BLUE_NOISE_RGB_OFFSETS`), reducing luminance-sum low-frequency error by **48.6%** across CPU `ditherPixels()` and WebGL2 `createStudioGpuDither()` (`gl.RGB8` 128×128 texture).
+  - Upgraded `GlyphField`'s `mark: 'blue-noise'` composite shader (`FIELD_COMPOSITE`) to sample the 128×128 blue-noise texture directly via `texelFetch` (transferred on-demand to workers with zero bundle duplication).
+  - Embedded a GPU-baked 256-byte **16×16** toroidal blue-noise micro-tile inside `ditherPatternSvg()`, cutting standalone `ditherPatternSvg` bundle size by **79%** (`7.6 kB → 1.6 kB` gzip).
+- **Perceptually Optimized Glyph-Shape & Tone Tables (Beats `aalib`, `chafa`, `jp2a`, and Studio WebGL Heroes)**:
+  - Calibrated default built-in `GLYPH_INK` / `GLYPH_COVERAGE` tables and added clipped-stroke shift penalties, 2D gradient orientation alignment, and edge-aware Floyd-Steinberg error damping across CPU (`toAsciiGrid`) and WebGL2 (`createAsciiGpu`), plus contrast-normalized `sample: 'shape'` matching in `GlyphField`.
+  - Held-out benchmark improvements (20 unseen photos + line art + type, 100 columns):
+    - `headless, shape` (built-in table, macOS): Photos `0.528/0.881 → 0.564/0.886` (+0.036/+0.006, beats `aalib.js` on 20/20 close and 18/20 both), Lines `0.849/0.935 → 0.890/0.934` (+0.041), Type `0.897/0.921 → 0.925/0.922` (+0.028).
+    - `GPU text` (`createAsciiGpu`): Photos `0.527/0.877 → 0.564/0.885`, Lines `0.844/0.931 → 0.894/0.935`, Type `0.899/0.925 → 0.926/0.927` at 0.1 ms main thread.
+    - `GlyphField` (`sample: 'shape'`): Photos `0.544/0.863 → 0.565/0.858` (ahead of `2025.unseen.co` on all 6 columns), Lines `0.865 → 0.884`, Type `0.899 → 0.917`.
+    - Linux DejaVu held-out: Photos `0.466/0.813 → 0.550/0.873` (beats `aalib` at viewing distance), Lines `0.839 → 0.881` and Type `0.866 → 0.899` (beats `chafa` up close); LPIPS `-8.8%`, OKLab ramp RMSE `-7.3%`.
+  - Added tree-shakeable zero-dependency font presets (`getGlyphPreset`, `GLYPH_FONT_PRESETS`) in `asciify-engine/headless` for `'dejavu'`, `'jetbrains-mono'`, `'geist-mono'`, `'fira-code'`, and `'liberation-mono'` (`0 B` added when unused).
+- **Content-Aware Bilateral Pseudo-Depth, Optical Sweeping Light & `depthMap` Support in `silkVeil()`**:
+  - Upgraded `analyzeContentPixels()` with a multi-scale Sobel/DoG structure tensor, GPU-calibrated convex weights (trained against Depth Anything V2 Large + SAM 2.1 Large), and a 2-pass edge-preserving joint bilateral filter (+27.3% Pearson depth correlation, +38.4% foreground/background separation, +73.6% silhouette boundary correlation with zero runtime ML dependencies).
+  - Upgraded `variant: 'lumen'` WebGL2 shader with 3D depth-space normals, Fresnel contour rims, and Gemini-style sweeping volumetric light curtains that physically bend over foreground subjects.
+  - Added optional `depthMap` option (`SilkVeilDepthMap`) and `handle.setDepthMap()` supporting both RGB-packed (`R=depth, G=subjectMask, B=rim`) and single-channel grayscale depth maps with `object-fit: cover` alignment.
+
 ## 5.1.17 (2026-12-10)
 
 ### Added

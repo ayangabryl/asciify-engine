@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLUE_NOISE_RANKS as ranks, BLUE_NOISE_SIZE as size } from './blue-noise';
+import { BLUE_NOISE_RANKS as ranks, BLUE_NOISE_SIZE as size, blueNoiseAt, blueNoiseRgbAt } from './blue-noise';
 import { ditherPixels } from './dither';
 import { normalizeStudioSettings } from './model';
 
@@ -62,5 +62,32 @@ describe('blue-noise dithering', () => {
     ditherPixels(off,size,size,{...options,amount:0},1);
     ditherPixels(nearest,size,size,{...options,algorithm:'none'},1);
     expect(off).toEqual(nearest);
+  });
+
+  it('provides a 128x128 tile with strong spectral suppression and decorrelated 3-channel RGB thresholds', () => {
+    expect(size).toBe(128);
+    expect(ranks.length).toBe(16384);
+    expect(blueNoiseAt(0, 0)).toBeCloseTo((ranks[0] + 0.5) / 16384, 10);
+    // Verify 3-channel RGB decorrelation (near-zero pairwise Pearson correlation across all 16,384 pixels)
+    const n = size * size;
+    const r = new Float64Array(n), g = new Float64Array(n), b = new Float64Array(n);
+    const tmp: [number, number, number] = [0, 0, 0];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        blueNoiseRgbAt(x, y, tmp);
+        const i = y * size + x;
+        r[i] = tmp[0] - 0.5;
+        g[i] = tmp[1] - 0.5;
+        b[i] = tmp[2] - 0.5;
+      }
+    }
+    const corr = (a: Float64Array, c: Float64Array) => {
+      let ab = 0, aa = 0, cc = 0;
+      for (let i = 0; i < n; i++) { ab += a[i] * c[i]; aa += a[i] * a[i]; cc += c[i] * c[i]; }
+      return ab / Math.sqrt(aa * cc);
+    };
+    expect(Math.abs(corr(r, g))).toBeLessThan(0.04);
+    expect(Math.abs(corr(r, b))).toBeLessThan(0.04);
+    expect(Math.abs(corr(g, b))).toBeLessThan(0.04);
   });
 });

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeContentPixels, silkVeil } from './silk-veil';
+import { analyzeContentPixels, mergeDepthMapPixels, silkVeil } from './silk-veil';
 
 describe('silkVeil content analysis', () => {
-  it('detects luminance, Sobel edges, gradients, and ambient edge color accurately', () => {
+  it('detects luminance, Sobel edges, gradients, bilateral depth, subject mask, and ambient edge color accurately', () => {
     // 16x16 synthetic image: warm dark umber border (#20140a) with a bright alabaster square in the center (#f0e8dc)
     const w = 16, h = 16;
     const rgba = new Uint8ClampedArray(w * h * 4);
@@ -30,8 +30,10 @@ describe('silkVeil content analysis', () => {
     expect(field.edge[8 * w + 8]).toBe(0);
     // Horizontal gradient points inward (+x) on the left edge
     expect(field.gradX[8 * w + 5]).toBeGreaterThan(0);
-    // Smooth 3D depth-relief mask peaks cleanly over the foreground subject vs outer background
+    // Smooth 3D edge-preserving bilateral depth & subject mask peak cleanly over foreground vs background
     expect(field.depth[8 * w + 8]).toBeGreaterThan(field.depth[0]);
+    expect(field.subjectMask[8 * w + 8]).toBeGreaterThan(field.subjectMask[0]);
+    expect(field.depthRim[8 * w + 5]).toBeGreaterThan(field.depthRim[0]);
     expect(field.depthGradX[8 * w + 5]).toBeGreaterThan(0);
     // Auto-detected key light origin locks near the centered bright square with warm alabaster highlight color
     expect(field.lightOrigin[0]).toBeGreaterThan(0.4);
@@ -39,7 +41,52 @@ describe('silkVeil content analysis', () => {
     expect(field.lightRgb[0]).toBeGreaterThan(220);
   });
 
-  it('mounts ambient backdrop, 4-edge feathered mask, and cleans up on destroy', () => {
+  it('merges both RGB-packed (Depth+SAM+Rim) and grayscale external depth maps cleanly', () => {
+    const w = 16, h = 16;
+    const flat = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h * 4; i += 4) {
+      flat[i] = 128; flat[i + 1] = 128; flat[i + 2] = 128; flat[i + 3] = 255;
+    }
+    const base = analyzeContentPixels(flat, w, h);
+
+    // 1. RGB-packed map (R=depth gradient, G=SAM subject mask, B=silhouette rim)
+    const rgbPacked = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const subject = x >= 6 && x <= 11 && y >= 4 && y <= 11;
+        const rim = (x === 6 || x === 11) && y >= 4 && y <= 11;
+        rgbPacked[i] = subject ? 230 : 30;
+        rgbPacked[i + 1] = subject ? 255 : 0;
+        rgbPacked[i + 2] = rim ? 240 : 0;
+        rgbPacked[i + 3] = 255;
+      }
+    }
+    const packed = mergeDepthMapPixels(base, rgbPacked);
+    expect(packed.depth[8 * w + 8]).toBeCloseTo(230 / 255, 2);
+    expect(packed.depth[1 * w + 1]).toBeCloseTo(30 / 255, 2);
+    expect(packed.subjectMask[8 * w + 8]).toBe(1);
+    expect(packed.subjectMask[1 * w + 1]).toBe(0);
+    expect(packed.depthRim[8 * w + 6]).toBeCloseTo(240 / 255, 2);
+    expect(packed.depthGradX[8 * w + 6]).toBeGreaterThan(0.5);
+
+    // 2. Single-channel grayscale depth map (R=G=B=depth) derives subjectMask & depthRim automatically
+    const gray = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const v = x >= 8 ? 220 : 25;
+        gray[i] = v; gray[i + 1] = v; gray[i + 2] = v; gray[i + 3] = 255;
+      }
+    }
+    const fromGray = mergeDepthMapPixels(base, gray);
+    expect(fromGray.depth[8 * w + 12]).toBeCloseTo(220 / 255, 2);
+    expect(fromGray.subjectMask[8 * w + 12]).toBeGreaterThan(0.95);
+    expect(fromGray.subjectMask[8 * w + 2]).toBeLessThan(0.05);
+    expect(fromGray.depthRim[8 * w + 8]).toBeGreaterThan(0.5);
+  });
+
+  it('mounts ambient backdrop, 4-edge feathered mask, supports setDepthMap, and cleans up on destroy', () => {
     if (typeof document === 'undefined') return;
     const host = document.createElement('div');
     const img = document.createElement('img');
@@ -53,6 +100,7 @@ describe('silkVeil content analysis', () => {
       ambientBleed: true,
       float: true,
       reducedMotion: true,
+      depthMap: null,
     });
 
     const canvases = host.querySelectorAll('canvas');
@@ -71,6 +119,8 @@ describe('silkVeil content analysis', () => {
     handle.setMode('dither');
     handle.setVariant('cloth');
     handle.setVariant('lumen');
+    handle.setDepthMap('/images/depth/freckles-depth.webp');
+    handle.update({ depthMap: null });
 
     handle.destroy();
     expect(host.querySelectorAll('canvas').length).toBe(0);

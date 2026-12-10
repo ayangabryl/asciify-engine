@@ -13,7 +13,7 @@ type Message =
   | { type: 'pointer'; event: string; clientX: number; clientY: number; pointerType?: string; buttons?: number }
   | { type: 'frame'; frame: Frame; streaming: boolean } | { type: 'url'; url: string | null }
   | { type: 'update'; options: GlyphFieldOptions } | { type: 'call'; method: 'pulse' | 'play' | 'pause' | 'redraw' | 'resize' | 'pointer'; args: unknown[] }
-  | { type: 'atlas'; key: string; image: ImageBitmap } | { type: 'shapes'; key: string; data: Uint8Array } | { type: 'destroy' };
+  | { type: 'atlas'; key: string; image: ImageBitmap } | { type: 'shapes'; key: string; data: Uint8Array } | { type: 'blue-noise'; size: number; data: Uint8Array } | { type: 'destroy' };
 
 const post = (message: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(message, transfer);
 let field: GlyphField | null = null;
@@ -22,6 +22,7 @@ let stage: OffscreenCanvas | null = null, pen: OffscreenCanvasRenderingContext2D
 // Atlases and glyph shapes come from the page, painted with its fonts. Until one arrives the field paints its own with
 // the fonts a worker has, marked not final, and the arrival is announced as a font face so it asks again.
 const atlases = new Map<string, ImageBitmap>(), shapes = new Map<string, Uint8Array>(), asked = new Set<string>();
+let blueNoise: { size: number; data: Uint8Array } | null = null;
 const shapesKey = (settings: GlyphFieldSettings) => `${settings.charset}\u0000${settings.fontWeight} ${settings.font}\u0000${settings.glyphScale}`;
 const ownAtlas = fieldGlyphPainter.atlas, ownShapes = fieldGlyphPainter.shapes;
 fieldGlyphPainter.atlas = (settings, layout, shared) => {
@@ -35,6 +36,11 @@ fieldGlyphPainter.shapes = settings => {
   if (known) return known;
   if (!asked.has(`shapes:${key}`)) { asked.add(`shapes:${key}`); post({ type: 'shapes', key, settings }); }
   return ownShapes(settings);
+};
+fieldGlyphPainter.blueNoise = () => {
+  if (blueNoise) return blueNoise;
+  if (!asked.has('blue-noise')) { asked.add('blue-noise'); post({ type: 'blue-noise' }); }
+  return null;
 };
 
 // The field asks for its atlas again when a face of its first family is announced.
@@ -93,6 +99,7 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
       }
       case 'atlas': atlases.set(data.key, data.image); announce(); break;
       case 'shapes': shapes.set(data.key, data.data); announce(); break;
+      case 'blue-noise': blueNoise = { size: data.size, data: data.data }; field?.redraw(); break;
       case 'destroy':
         field?.destroy(); field = null;
         for (const image of atlases.values()) image.close();

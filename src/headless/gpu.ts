@@ -97,7 +97,7 @@ precision highp int;
 precision highp sampler2D;
 uniform sampler2D uParts, uGlyphs, uOrder, uPrevious, uLevels;
 uniform int uCount, uFillCount, uRows, uOffsets, uShape, uOrdered, uHasPrevious, uLight, uShifts, uCellLevel, uGpuLevels;
-uniform float uEdge, uLo, uSpan, uContrast, uBrightness, uInvGamma, uStep, uSharpness, uSoften, uStructure, uToneWeight, uShiftCost, uKeepMargin, uKeepTone;
+uniform float uEdge, uLo, uSpan, uContrast, uBrightness, uInvGamma, uStep, uSharpness, uSoften, uStructure, uToneWeight, uShiftCost, uKeepMargin, uKeepTone, uEdgeCut, uGradWeight;
 uniform float uWeight[15];
 uniform float uBayer[16];
 uniform int uIterate;
@@ -112,13 +112,17 @@ float shaped(float raw,float lo,float span){
   return uLight==1?1.-t:t;
 }
 float g(int glyph,int k){ return texelFetch(uGlyphs,ivec2(k,glyph),0).r; }
-float score(int glyph,float soft[15],float softSquare){
+float score(int glyph,float soft[15],float softSquare,float cellGx,float cellGy){
   float best=1e30;
   for(int s=0;s<3;s++){
     if(s!=1&&uShifts==0)continue;
     float dot=0.;
     for(int k=0;k<15;k++)dot+=g(glyph,s*15+k)*soft[k];
     float v=g(glyph,45+s)-2.*dot+softSquare+(s!=1?uShiftCost:0.);
+    if(uGradWeight>0.){
+      float dx=g(glyph,51+s)-cellGx,dy=g(glyph,54+s)-cellGy;
+      v+=uGradWeight*(dx*dx+dy*dy);
+    }
     best=min(best,v);
   }
   return best;
@@ -147,6 +151,14 @@ int pick(float base[15],float offset,int c,int r,int keep,out bool structured,ou
     for(int i=0;i<15;i++)peak=max(peak,soft[i]);
     float softSquare=0.;
     for(int i=0;i<15;i++){soft[i]/=peak;softSquare+=uWeight[i]*soft[i]*soft[i];}
+    float cellGx=0.,cellGy=0.;
+    if(uGradWeight>0.){
+      for(int y=0;y<5;y++)cellGx+=soft[y*3+2]-soft[y*3];
+      cellGx*=.2;
+      float topS=0.,botS=0.;
+      for(int x=0;x<3;x++){topS+=soft[x]+soft[3+x];botS+=soft[9+x]+soft[12+x];}
+      cellGy=(botS-topS)/6.;
+    }
     // Outward from the cell's tone through the glyphs sorted by stroke tone, each side stopping once tone alone costs more.
     int a=0,b=uCount;
     while(a<b){int m=(a+b)/2;if(texelFetch(uOrder,ivec2(1,m),0).r<want)a=m+1;else b=m;}
@@ -159,13 +171,13 @@ int pick(float base[15],float offset,int c,int r,int keep,out bool structured,ou
       int glyph=int(texelFetch(uOrder,ivec2(0,useLo?lo:hi),0).r+.5);
       float miss=g(glyph,48)-want,toneCost=uToneWeight*miss*miss;
       if(toneCost>=bestScore){if(useLo)loOpen=false;else hiOpen=false;continue;}
-      float sc=toneCost+score(glyph,soft,softSquare);
+      float sc=toneCost+score(glyph,soft,softSquare,cellGx,cellGy);
       if(sc<bestScore){bestScore=sc;best=glyph;}
       if(useLo){lo--;loOpen=lo>=0;}else{hi++;hiOpen=hi<uCount;}
     }
     if(keep>=0&&keep!=best){
       float miss=g(keep,48)-want;
-      if(uToneWeight*miss*miss+score(keep,soft,softSquare)<=bestScore+uKeepMargin)best=keep;
+      if(uToneWeight*miss*miss+score(keep,soft,softSquare,cellGx,cellGy)<=bestScore+uKeepMargin)best=keep;
     }
   } else if(uOrdered==1){
     int lo=-1,hi=-1;
@@ -210,21 +222,43 @@ void main(){
   } else for(int y=0;y<5;y++)for(int x=0;x<3;x++) base[y*3+x]=shaped(tone(ivec2(c*3+x,r*5+y)),lo,span);
   int keep=uHasPrevious==1?int(floor(texelFetch(uPrevious,ivec2(c,r),0).r*255.+.5))-1:-1;
   if(uIterate==1){
-    // Floyd–Steinberg settled in passes: the error this cell receives from its left and upper neighbours as the last pass
-    // left them; what it leaves goes out for the next pass. Cells a few steps from the top-left corner are exact after as
-    // many passes, and the rest follow the same rule with errors that have nearly settled.
+    // Floyd–Steinberg settled in passes with edge-aware error damping (mirrors CPU spreadError).
     float e=0.;
     int w=textureSize(uErr,0).x;
-    if(c>0)e+=texelFetch(uErr,ivec2(c-1,r),0).r*(7./16.);
-    if(r>0){
-      if(c+1<w)e+=texelFetch(uErr,ivec2(c+1,r-1),0).r*(3./16.);
-      e+=texelFetch(uErr,ivec2(c,r-1),0).r*(5./16.);
-      if(c>0)e+=texelFetch(uErr,ivec2(c-1,r-1),0).r*(1./16.);
+    float selfMean=0.;
+    for(int i=0;i<15;i++)selfMean+=base[i];
+    selfMean/=15.;
+    bool edgeAware=uShape==1&&uEdgeCut>0.;
+    if(!edgeAware||(selfMean>.004&&selfMean<.996)){
+      if(c>0){
+        vec2 nb=texelFetch(uErr,ivec2(c-1,r),0).rg;
+        float dw=edgeAware?clamp(1.-abs(nb.g-selfMean)/uEdgeCut,0.,1.):1.;
+        e+=nb.r*(7./16.)*dw;
+      }
+      if(r>0){
+        if(c+1<w){
+          vec2 nb=texelFetch(uErr,ivec2(c+1,r-1),0).rg;
+          float dw=edgeAware?clamp(1.-abs(nb.g-selfMean)/uEdgeCut,0.,1.):1.;
+          e+=nb.r*(3./16.)*dw;
+        }
+        {
+          vec2 nb=texelFetch(uErr,ivec2(c,r-1),0).rg;
+          float dw=edgeAware?clamp(1.-abs(nb.g-selfMean)/uEdgeCut,0.,1.):1.;
+          e+=nb.r*(5./16.)*dw;
+        }
+        if(c>0){
+          vec2 nb=texelFetch(uErr,ivec2(c-1,r-1),0).rg;
+          float dw=edgeAware?clamp(1.-abs(nb.g-selfMean)/uEdgeCut,0.,1.):1.;
+          e+=nb.r*(1./16.)*dw;
+        }
+      }
     }
     bool structured; float want;
     int best=pick(base,e,c,r,keep,structured,want);
     o=vec4(float(best+(structured?128:0))/255.,0.,0.,1.);
-    oErr=vec4(want-(structured?g(best,48):g(best,49)),0.,0.,1.);
+    float outErr=want-(structured?g(best,48):g(best,49));
+    if(edgeAware&&(selfMean<=.004||selfMean>=.996))outErr=0.;
+    oErr=vec4(outErr,selfMean,0.,1.);
     return;
   }
   vec4 bytes=vec4(0.);
@@ -374,7 +408,7 @@ export function createAsciiGpuHere(): AsciiGpu | null {
       gl.texImage2D(gl.TEXTURE_2D, 0, format, width, height, 0, base, type, null);
     };
     alloc(settle.glyphs, gl.RGBA8, gl.UNSIGNED_BYTE, gl.RGBA);
-    settle.errors.forEach(t => alloc(t, gl.R32F, gl.FLOAT, gl.RED));
+    settle.errors.forEach(t => alloc(t, gl.RG32F, gl.FLOAT, gl.RG));
     settle.buffers.forEach((b, k) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, b);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, settle.glyphs, 0);
@@ -525,13 +559,14 @@ export function createAsciiGpuHere(): AsciiGpu | null {
     const { weight, shifted } = glyphTables(options.glyphs);
     if (key !== glyphKey) {
       glyphKey = key;
-      const n = m.glyphs.length, row = 52, data = new Float32Array(row * n), inFill = new Uint8Array(n);
+      const n = m.glyphs.length, row = 58, data = new Float32Array(row * n), inFill = new Uint8Array(n);
       for (const g of m.fill) inFill[g] = 1;
       for (let g = 0; g < n; g++) {
         const gi = Math.max(0, m.indices[g]);
         for (let k = 0; k < 45; k++) data[g * row + k] = shifted.ink[gi * 45 + k];
         for (let sft = 0; sft < 3; sft++) data[g * row + 45 + sft] = shifted.square[gi * 3 + sft];
         data[g * row + 48] = m.strokeTone[g]; data[g * row + 49] = m.toneOf[g]; data[g * row + 50] = inFill[g];
+        for (let sft = 0; sft < 3; sft++) { data[g * row + 51 + sft] = shifted.gx[gi * 3 + sft]; data[g * row + 54 + sft] = shifted.gy[gi * 3 + sft]; }
       }
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, glyphTex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, row, n, 0, gl.RED, gl.FLOAT, data);
@@ -590,6 +625,8 @@ export function createAsciiGpuHere(): AsciiGpu | null {
     gl.uniform1f(match.at('uShiftCost'), constants.shiftCost);
     gl.uniform1f(match.at('uKeepMargin'), constants.keepMargin);
     gl.uniform1f(match.at('uKeepTone'), cellLevel ? constants.keepTone * constants.toneKeep : constants.keepTone);
+    gl.uniform1f(match.at('uEdgeCut'), constants.edgeCut);
+    gl.uniform1f(match.at('uGradWeight'), constants.gradWeight);
     gl.uniform1fv(match.at('uWeight'), weight);
     gl.uniform1fv(match.at('uBayer'), BAYER);
     gl.uniform1i(match.at('uErr'), 5);

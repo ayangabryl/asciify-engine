@@ -109,9 +109,8 @@ export interface GlyphField {
   readonly settings: GlyphFieldSettings;
 }
 
-// Shape sampling: how much the tone counts against the shape, how many ramp steps either side of the tone are tried, and the
-// spread of light across a cell's parts below which it keeps its tone's character. Tuned on photos, line art and type.
-const SHAPE_TONE = 20, SHAPE_WINDOW = 3, SHAPE_GATE = 0.15;
+// Shape sampling: GPU-optimized contrast-preserving tone/shape trade-off, window, and edge gate.
+const SHAPE_TONE = 6, SHAPE_WINDOW = 4, SHAPE_GATE = 0.08;
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i;
 type Program = FieldProgram & { fragment: WebGLShader };
 type Bitmapish = { width: number; height: number; close(): void };
@@ -194,7 +193,8 @@ function fieldPixelRatio(settings: GlyphFieldSettings, width: number, height: nu
 export const fieldGlyphPainter: {
   atlas: (settings: GlyphFieldSettings, layout: CellLayout, shared: boolean) => { image: TexImageSource; final: boolean };
   shapes: (settings: GlyphFieldSettings) => Uint8Array;
-} = { atlas: (settings, layout, shared) => paintGlyphAtlas(settings, layout, shared), shapes: settings => measureGlyphShapes(settings) };
+  blueNoise: () => { size: number; data: Uint8Array } | null;
+} = { atlas: (settings, layout, shared) => paintGlyphAtlas(settings, layout, shared), shapes: settings => measureGlyphShapes(settings), blueNoise: () => null };
 /** The key an atlas is known by: its glyphs, font and cell size. @internal */
 export const fieldAtlasKey = (settings: GlyphFieldSettings, layout: CellLayout) => atlasKeyOf(settings, layout);
 
@@ -270,8 +270,9 @@ export function measureGlyphShapes(settings: GlyphFieldSettings): Uint8Array {
         const k = Math.min(4, Math.floor(y * 5 / layout.height)) * 3 + Math.min(2, Math.floor(x * 3 / layout.width));
         parts[k] += a; area[k]++; total += a;
       }
-      for (let k = 0; k < 15; k++) out[g * 16 + k] = Math.round(255 * parts[k] / Math.max(1, area[k]));
-      out[g * 16 + 15] = Math.round(255 * total / (layout.width * layout.height));
+      let peak = 0;
+      for (let k = 0; k < 15; k++) { const v = parts[k] / Math.max(1, area[k]); if (v > peak) peak = v; out[g * 16 + k] = Math.round(255 * v); }
+      out[g * 16 + 15] = Math.round(255 * Math.max(peak, total / (layout.width * layout.height)));
     });
   } catch { /* no 2D canvas: shape sampling falls back to the cell's tone */ }
   return out;
@@ -834,6 +835,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   // A playing video or live canvas is measured from its own mip chain on the GPU, read back a frame or two later, so measuring
   // never waits on the GPU. Levels and scope share one read; each takes it only when it asked for it.
   let shapesTexture: WebGLTexture | null = null, shapesFor = '', shapesFont = 0;
+  let blueNoiseTexture: WebGLTexture | null = null;
   let shapesKey = '', shapesKeyFor: GlyphFieldSettings | null = null, shapesKeyLayout: CellLayout | null = null, shapesKeyFont = -1;
   let mipsStale = false, reader: ReturnType<typeof createMipReader> | null = null, readFor = { levels: false, scope: false }, uploads = 0, readAtUpload = -Infinity;
   // Where float targets allow, a moving source's levels and scope are measured on the GPU and stay there: nothing is read
@@ -919,6 +921,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const init = () => {
     reader = null;
     shapesTexture = null; shapesFor = '';
+    blueNoiseTexture = null;
     packed = !gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float');
     buildPrograms();
     vertexArray = shared ? host!.vertexArray() : gl.createVertexArray();
@@ -1167,6 +1170,18 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u4f(gl, p.uFade, inkColor[0], inkColor[1], inkColor[2], settings.mark === 'inlay' || (settings.glyphOrder !== 'tone' && settings.mark === 'glyph') ? 1 : 0);
     const post = settings.post;
     gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, target.glow ?? sourceTexture); u1i(gl, p.uGlow, 10);
+    if (settings.mark === 'blue-noise' && !blueNoiseTexture) {
+      const bn = fieldGlyphPainter.blueNoise();
+      if (bn) {
+        blueNoiseTexture = texture(gl.NEAREST);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, blueNoiseTexture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, bn.size, bn.size, 0, gl.RED, gl.UNSIGNED_BYTE, bn.data);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      }
+    }
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, blueNoiseTexture ?? sourceTexture); u1i(gl, p.uBlueNoise, 3);
     u4f(gl, p.uPost, target.glow ? post.bloom : 0, post.bloomRadius, post.scanlines, post.grain);
     u4f(gl, p.uPost2, post.chroma, post.curvature, time, 2);
     const tint = post.tint ? parseFieldColor(post.tint) : null;
@@ -1654,6 +1669,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         reader?.dispose();
         gpuMeasure?.dispose();
         if (shapesTexture) gl.deleteTexture(shapesTexture);
+        if (blueNoiseTexture) gl.deleteTexture(blueNoiseTexture);
         if (clearTexture) gl.deleteTexture(clearTexture);
         if (shared) {
           host!.releaseAtlas(atlasEntry, onAtlas);

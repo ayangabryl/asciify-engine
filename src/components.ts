@@ -79,6 +79,7 @@ export type {
   SilkVeilHover,
   SilkVeilClick,
   SilkVeilAudio,
+  SilkVeilDepthMap,
   ContentField,
   ImageGenerateOptions,
   ImageGenerateHandle,
