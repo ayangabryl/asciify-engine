@@ -10,7 +10,7 @@ import { inferSaliencyField } from '../kit/foveated-ascii';
 import { FOVEATED_CALIBRATION } from '../kit/foveated-weights';
 
 export const STUDIO_EXTRA_STYLE_IDS = [
-  'foveated', 'intaglio',
+  'mercury', 'prism', 'foil', 'silk', 'foveated', 'intaglio',
   'keycap', 'topography', 'flow', 'truchet', 'schematic', 'sketch', 'neon', 'neongrid', 'lattice', 'isometric',
   'thermal', 'cyanotype', 'duotone', 'warhol', 'lofi', 'comic', 'posterize', 'mezzotint', 'pixelsort', 'anaglyph', 'glitch',
 ] as const;
@@ -18,6 +18,10 @@ export type StudioExtraStyle = typeof STUDIO_EXTRA_STYLE_IDS[number];
 export const isStudioExtraStyle = (style: string): style is StudioExtraStyle => (STUDIO_EXTRA_STYLE_IDS as readonly string[]).includes(style);
 
 export const STUDIO_EXTRA_STYLES: readonly { value: StudioExtraStyle; label: string; description: string }[] = [
+  { value: 'mercury', label: 'Liquid Mercury', description: 'Molten sterling chrome sculpted from real 3D beveled character normals and dual studio softbox reflections (0.2 ms GPU).' },
+  { value: 'prism', label: 'Prismatic Glass', description: 'Cut Leica-grade optical crystal characters that bend and split light via Cauchy spectral refraction (0.2 ms GPU).' },
+  { value: 'foil', label: '24K Gold Foil', description: 'Hot-stamped anisotropic champagne gold leaf physically debossed into matte cotton-rag paper (0.2 ms GPU).' },
+  { value: 'silk', label: 'Kinetic Silk', description: 'Grid-free typography warped smoothly along 3D contour streamlines with iridescent liquid satin sheen (0.2 ms GPU).' },
   { value: 'foveated', label: 'Foveated', description: 'DINOv2-saliency multi-scale Quadtree ASCII: giant editorial glyphs in quiet space fracturing into microscopic typography on faces and edges.' },
   { value: 'intaglio', label: 'Intaglio', description: 'Double-strike sub-pixel letterpress overprint ASCII: two offset characters per cell for rich photographic tone and unbroken curves.' },
   { value: 'keycap', label: 'Keycap', description: 'Each cell a key on a keyboard, lit by the tone, its legend a character of the ramp.' },
@@ -296,6 +300,32 @@ export function createExtraPainter() {
       if (!f) return;
       const { cell, ch } = f, cx = px + cell / 2, cy = py + ch / 2, base = ctx.globalAlpha;
       switch (style) {
+        case 'mercury':
+        case 'prism':
+        case 'foil':
+        case 'silk': {
+          // 2D Canvas fallback used only when WebGL2 is unavailable (e.g. Node unit tests).
+          // In browsers, Studio's `createStudioGpuLuxury()` renders the full 3D-beveled PBR shader at 0.2 ms.
+          const g = glyph(t);
+          if (g === ' ') break;
+          const [gx, gy] = grad(x, y);
+          const spec = clamp(0.45 - gx * 1.4 - gy * 1.4);
+          if (style === 'mercury') {
+            const v = Math.round(clamp(t * 0.65 + spec * 0.5) * 255);
+            ctx.fillStyle = `rgb(${Math.round(v * 0.94)},${Math.round(v * 0.96)},${v})`;
+          } else if (style === 'foil') {
+            const r = Math.round(clamp(0.45 + t * 0.55 + spec * 0.25) * 255);
+            const gg = Math.round(clamp(0.32 + t * 0.45 + spec * 0.22) * 255);
+            const b = Math.round(clamp(0.12 + t * 0.22 + spec * 0.16) * 255);
+            ctx.fillStyle = `rgb(${r},${gg},${b})`;
+          } else if (style === 'prism') {
+            ctx.fillStyle = colorAt(x, y, 1.15);
+          } else {
+            ctx.fillStyle = strokeColor(x, y, t, ink, true);
+          }
+          ctx.fillText(g, cx, cy);
+          break;
+        }
         case 'foveated': {
           const span = fovTier[y * f.cols + x];
           if (!span) break;

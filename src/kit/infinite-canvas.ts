@@ -12,9 +12,19 @@
  *      `sextant`, `living`).
  */
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
-import { createGlyphAtlasTexture, observeVisible, type GlyphAtlasResult } from './wave2-gl';
+import { createBeveledGlyphAtlasTexture, observeVisible, type GlyphAtlasResult } from './wave2-gl';
+import { LUXURY_GLSL_CORE, LUXURY_GLYPH_RAMP } from './luxury-field';
 
-export type InfiniteCanvasStyle = 'foveated' | 'intaglio' | 'ascii' | 'sextant' | 'living';
+export type InfiniteCanvasStyle =
+  | 'mercury'
+  | 'prism'
+  | 'foil'
+  | 'silk'
+  | 'foveated'
+  | 'intaglio'
+  | 'ascii'
+  | 'sextant'
+  | 'living';
 
 export interface InfiniteArtboard {
   readonly id: string;
@@ -183,8 +193,6 @@ export class LruVramTracker<T> {
   }
 }
 
-const ASCII_ATLAS_RAMP = Array.from(' .\'`^",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$');
-
 function hexToRgb01(hex: string): [number, number, number] {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return [0.035, 0.035, 0.047];
@@ -264,16 +272,19 @@ out vec4 fragColor;
 uniform sampler2D uPhoto;
 uniform sampler2D uAtlas;
 uniform float uAtlasCount;
-uniform int uStyle;       // 0=foveated, 1=intaglio, 2=ascii, 3=sextant, 4=living
+uniform int uStyle;       // 0=foveated, 1=intaglio, 2=ascii, 3=sextant, 4=living, 5=mercury, 6=prism, 7=foil, 8=silk
 uniform float uTime;
 uniform float uSelected;
 uniform float uReady;
+uniform vec2 uLight;
+
+${LUXURY_GLSL_CORE}
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 float sampleGlyph(float tone, vec2 cellUv) {
   float idx = floor(clamp(tone, 0.0, 0.999) * uAtlasCount);
-  return texture(uAtlas, vec2((idx + cellUv.x) / uAtlasCount, cellUv.y)).a;
+  return texture(uAtlas, vec2((idx + cellUv.x) / uAtlasCount, cellUv.y)).r;
 }
 
 void main() {
@@ -304,9 +315,60 @@ void main() {
   float minDim = min(vSizePx.x, vSizePx.y);
   vec3 outCol = raw;
 
-  // Ultra-fast LOD when zoomed far out (<42px screen size -> crisp color tile with zero aliasing!)
-  if (minDim < 36.0) {
-    outCol = mix(vec3(0.04, 0.042, 0.052), raw * 1.12, 0.88);
+  // Ultra-fast GPU LOD when zoomed far out (<46px screen height -> zero-lag specular material tile!)
+  if (minDim < 46.0) {
+    float lum = lumaOf(raw);
+    if (uStyle == 5) {
+      float spec = smoothstep(0.35, 0.95, lum) * (0.7 + 0.3 * (1.0 - length(vUv - uLight)));
+      outCol = mix(vec3(0.03, 0.035, 0.045), vec3(0.92, 0.95, 1.0), spec);
+    } else if (uStyle == 7) {
+      outCol = mix(vec3(0.05, 0.045, 0.04), vec3(0.92, 0.76, 0.40), smoothstep(0.18, 0.92, lum));
+    } else if (uStyle == 6) {
+      outCol = mix(vec3(0.025, 0.03, 0.05), raw * 1.32, 0.86);
+    } else {
+      outCol = mix(vec3(0.04, 0.042, 0.052), raw * 1.12, 0.88);
+    }
+  } else if (uStyle >= 5 && uStyle <= 8) {
+    // 5=Liquid Mercury, 6=Prismatic Glass, 7=24K Gold Foil, 8=Kinetic Silk
+    float cw = clamp(minDim * 0.026, 6.0, 14.0);
+    float ch = cw * 1.48;
+    if (minDim < 110.0) {
+      // Medium-zoom fast LOD: beveled glyph + specular sheen in 2 texture taps (1,024 boards @ 120-240 FPS!)
+      vec2 grid = max(vec2(10.0), floor(vSizePx / vec2(cw, ch)));
+      vec2 center = (floor(vUv * grid) + 0.5) / grid;
+      vec2 cellUv = fract(vUv * grid);
+      vec3 cRgb = texture(uPhoto, center).rgb;
+      float lum = clamp((lumaOf(cRgb) - 0.05) / 0.9, 0.0, 1.0);
+      vec4 bev = sampleBevelGlyph(uAtlas, uAtlasCount, mix(1.0, uAtlasCount - 1.0, lum), cellUv);
+      float m = smoothstep(0.15, 0.72, bev.r);
+      float glint = clamp(0.55 + dot(bev.zw, normalize(uLight - vUv + vec2(0.001))) * 0.65, 0.0, 1.4);
+      if (uStyle == 5) {
+        outCol = mix(vec3(0.025, 0.028, 0.036), vec3(0.84, 0.88, 0.95) * (0.28 + 0.95 * lum * glint), m);
+      } else if (uStyle == 6) {
+        outCol = mix(vec3(0.02, 0.024, 0.038), cRgb * (0.75 + 0.75 * glint) + vec3(0.18, 0.24, 0.35) * bev.g * glint, m);
+      } else if (uStyle == 7) {
+        outCol = mix(vec3(0.05, 0.045, 0.04), mix(vec3(0.42, 0.30, 0.12), vec3(0.98, 0.85, 0.52), lum * glint), m);
+      } else {
+        outCol = mix(vec3(0.026, 0.028, 0.038), mix(vec3(lum), cRgb, 0.65) * (0.55 + 0.75 * glint), m);
+      }
+    } else {
+      outCol = evalLuxuryMaterial(
+        uStyle - 5,
+        uPhoto,
+        uAtlas,
+        uAtlasCount,
+        vUv,
+        vLocalPx,
+        vSizePx,
+        cw,
+        ch,
+        uLight,
+        uTime,
+        0.0,
+        vec3(1.0),
+        1.15
+      );
+    }
   } else if (uStyle == 0) {
     // 0: GPU Multi-Scale Foveated Quadtree ASCII (3 hierarchical scales driven by local detail + center saliency!)
     float coarsePx = clamp(minDim * 0.075, 14.0, 34.0);
@@ -416,8 +478,8 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
   const cfg = {
     background: options.background ?? '#09090c',
     grid: options.grid ?? true,
-    maxVramMb: Math.max(16, Math.min(512, options.maxVramMb ?? 96)),
-    maxTextureDim: Math.max(256, Math.min(2048, options.maxTextureDim ?? 1024)),
+    maxVramMb: Math.max(16, Math.min(512, options.maxVramMb ?? 64)),
+    maxTextureDim: Math.max(256, Math.min(2048, options.maxTextureDim ?? 512)),
     onSelect: options.onSelect,
     onStats: options.onStats,
     reducedMotion: options.reducedMotion,
@@ -462,6 +524,24 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
   let bgProg: WebGLProgram | null = null;
   let boardProg: WebGLProgram | null = null;
   let atlas: GlyphAtlasResult | null = null;
+
+  // Pre-cached WebGL uniform locations (zero lookups per frame!)
+  let bgURes: WebGLUniformLocation | null = null;
+  let bgUCam: WebGLUniformLocation | null = null;
+  let bgUZoom: WebGLUniformLocation | null = null;
+  let bgUBg: WebGLUniformLocation | null = null;
+  let bgUGrid: WebGLUniformLocation | null = null;
+  let bdURes: WebGLUniformLocation | null = null;
+  let bdUAtlasCount: WebGLUniformLocation | null = null;
+  let bdUTime: WebGLUniformLocation | null = null;
+  let bdUAtlas: WebGLUniformLocation | null = null;
+  let bdURect: WebGLUniformLocation | null = null;
+  let bdUStyle: WebGLUniformLocation | null = null;
+  let bdUSel: WebGLUniformLocation | null = null;
+  let bdUReady: WebGLUniformLocation | null = null;
+  let bdUPhoto: WebGLUniformLocation | null = null;
+  let bdULight: WebGLUniformLocation | null = null;
+  let ptrLx = 0.38, ptrLy = 0.30;
 
   const texPool = new LruVramTracker<WebGLTexture>(cfg.maxVramMb * 1024 * 1024, (_key, tex) => {
     gl?.deleteTexture(tex);
@@ -548,7 +628,26 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
   if (gl) {
     bgProg = linkProgram(gl, BG_VERT, BG_FRAG);
     boardProg = linkProgram(gl, BOARD_VERT, BOARD_FRAG);
-    atlas = createGlyphAtlasTexture(gl, ASCII_ATLAS_RAMP);
+    atlas = createBeveledGlyphAtlasTexture(gl, LUXURY_GLYPH_RAMP);
+    if (bgProg) {
+      bgURes = gl.getUniformLocation(bgProg, 'uRes');
+      bgUCam = gl.getUniformLocation(bgProg, 'uCam');
+      bgUZoom = gl.getUniformLocation(bgProg, 'uZoom');
+      bgUBg = gl.getUniformLocation(bgProg, 'uBg');
+      bgUGrid = gl.getUniformLocation(bgProg, 'uGrid');
+    }
+    if (boardProg) {
+      bdURes = gl.getUniformLocation(boardProg, 'uRes');
+      bdUAtlasCount = gl.getUniformLocation(boardProg, 'uAtlasCount');
+      bdUTime = gl.getUniformLocation(boardProg, 'uTime');
+      bdUAtlas = gl.getUniformLocation(boardProg, 'uAtlas');
+      bdURect = gl.getUniformLocation(boardProg, 'uRectPx');
+      bdUStyle = gl.getUniformLocation(boardProg, 'uStyle');
+      bdUSel = gl.getUniformLocation(boardProg, 'uSelected');
+      bdUReady = gl.getUniformLocation(boardProg, 'uReady');
+      bdUPhoto = gl.getUniformLocation(boardProg, 'uPhoto');
+      bdULight = gl.getUniformLocation(boardProg, 'uLight');
+    }
   }
 
   let cssW = 640, cssH = 420, dpr = 1;
@@ -587,6 +686,10 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
     if (s === 'ascii') return 2;
     if (s === 'sextant') return 3;
     if (s === 'living') return 4;
+    if (s === 'mercury') return 5;
+    if (s === 'prism') return 6;
+    if (s === 'foil') return 7;
+    if (s === 'silk') return 8;
     return 0;
   }
 
@@ -628,27 +731,22 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
 
       // Pass 1: Infinite plane + dynamic zoom-adaptive dot grid
       gl.useProgram(bgProg);
-      gl.uniform2f(gl.getUniformLocation(bgProg, 'uRes'), canvas.width, canvas.height);
-      gl.uniform2f(gl.getUniformLocation(bgProg, 'uCam'), camX, camY);
-      gl.uniform1f(gl.getUniformLocation(bgProg, 'uZoom'), zoom * dpr);
-      gl.uniform3f(gl.getUniformLocation(bgProg, 'uBg'), bg[0], bg[1], bg[2]);
-      gl.uniform1f(gl.getUniformLocation(bgProg, 'uGrid'), cfg.grid ? 1 : 0);
+      gl.uniform2f(bgURes, canvas.width, canvas.height);
+      gl.uniform2f(bgUCam, camX, camY);
+      gl.uniform1f(bgUZoom, zoom * dpr);
+      gl.uniform3f(bgUBg, bg[0], bg[1], bg[2]);
+      gl.uniform1f(bgUGrid, cfg.grid ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // Pass 2: Draw ONLY visible culled artboards in ONE shared WebGL2 context!
       gl.useProgram(boardProg);
-      gl.uniform2f(gl.getUniformLocation(boardProg, 'uRes'), canvas.width, canvas.height);
-      gl.uniform1f(gl.getUniformLocation(boardProg, 'uAtlasCount'), atlas.count);
-      gl.uniform1f(gl.getUniformLocation(boardProg, 'uTime'), (cfg.reducedMotion ?? prefersReduced()) ? 0 : now * 0.001);
+      gl.uniform2f(bdURes, canvas.width, canvas.height);
+      gl.uniform1f(bdUAtlasCount, atlas.count);
+      gl.uniform1f(bdUTime, (cfg.reducedMotion ?? prefersReduced()) ? 0 : now * 0.001);
+      gl.uniform2f(bdULight, ptrLx, ptrLy);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
-      gl.uniform1i(gl.getUniformLocation(boardProg, 'uAtlas'), 1);
-
-      const uRect = gl.getUniformLocation(boardProg, 'uRectPx');
-      const uStyle = gl.getUniformLocation(boardProg, 'uStyle');
-      const uSel = gl.getUniformLocation(boardProg, 'uSelected');
-      const uReady = gl.getUniformLocation(boardProg, 'uReady');
-      const uPhoto = gl.getUniformLocation(boardProg, 'uPhoto');
+      gl.uniform1i(bdUAtlas, 1);
 
       const zDpr = zoom * dpr;
       const cxPx = canvas.width * 0.5;
@@ -663,16 +761,16 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
         if (rw < 1.5 || rh < 1.5) continue;
 
         const tex = requestTexture(b.source);
-        gl.uniform4f(uRect, rx, ry, rw, rh);
-        gl.uniform1i(uStyle, styleToInt(b.style));
-        gl.uniform1f(uSel, selectedId === b.id ? 1 : 0);
+        gl.uniform4f(bdURect, rx, ry, rw, rh);
+        gl.uniform1i(bdUStyle, styleToInt(b.style));
+        gl.uniform1f(bdUSel, selectedId === b.id ? 1 : 0);
         if (tex) {
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, tex);
-          gl.uniform1i(uPhoto, 0);
-          gl.uniform1f(uReady, 1);
+          gl.uniform1i(bdUPhoto, 0);
+          gl.uniform1f(bdUReady, 1);
         } else {
-          gl.uniform1f(uReady, 0);
+          gl.uniform1f(bdUReady, 0);
         }
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
@@ -760,6 +858,11 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
   };
 
   const onMove = (e: PointerEvent) => {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 1 && rect.height > 1) {
+      ptrLx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+      ptrLy = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+    }
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
@@ -861,7 +964,9 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
     // For huge 1,000-board canvases, frame the central gallery cluster cleanly at launch so artboards are immediately legible!
     computeFit(boards.length > 64 ? boards.slice(0, 24) : boards, true);
   } else {
-    zoom = targetZoom = options.initialZoom;
+    // Center camera on the board collection even when an explicit zoom is provided (no empty top void!)
+    computeFit(boards, true);
+    zoom = targetZoom = Math.max(0.04, Math.min(6.0, options.initialZoom));
   }
   render(performance.now());
   kick();

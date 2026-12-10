@@ -86,6 +86,8 @@ export type {
   InfiniteCanvasHandle,
   ViewportRect,
 } from './kit/infinite-canvas';
+export { luxuryField, LUXURY_MATERIALS, LUXURY_GLYPH_RAMP, materialToId } from './kit/luxury-field';
+export type { LuxuryMaterial, LuxuryFieldOptions, LuxuryFieldHandle } from './kit/luxury-field';
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';

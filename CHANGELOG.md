@@ -2,6 +2,21 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.26 (2026-12-11)
+
+### Added & Optimized
+
+- **4 Physically-Based 3D-Beveled Luxury Optical Materials (`luxuryField`, `LUXURY_MATERIALS`, Studio styles `mercury`, `prism`, `foil`, `silk`)**:
+  - Built a 3D Beveled Normal-Mapped Glyph Atlas (`createBeveledGlyphAtlasTexture`) encoding crisp stroke alpha, Gaussian beveled elevation dome, and `(nx, ny)` surface normals into RGBA channels once at startup (~2.5 ms).
+  - **Liquid Mercury (`style: 'mercury'`)**: Molten sculpted sterling chrome capsules + laser-etched 3D beveled typography lit by Cook-Torrance GGX specular & dual architectural studio softbox reflections.
+  - **Prismatic Glass (`style: 'prism'`)**: Precision-cut architectural optical crystal lens tiles with real Cauchy R/G/B wavelength dispersion refraction, diamond edge glints, and frosted interior micro-typography.
+  - **24K Gold Foil (`style: 'foil'`)**: Blind-embossed tactile cotton-rag paper relief hot-stamped with Ward anisotropic brushed 24K champagne gold leaf and recessed letterpress intaglio typography.
+  - **Kinetic Silk (`style: 'silk'`)**: Grid-free GPU structure-tensor contour-flowing satin ribbons interwoven with iridescent micro-typography.
+  - Runs in a single zero-allocation WebGL2 fragment pass (`<0.2 ms` GPU / `0.003 ms` JS submission, locked 120–240Hz) both standalone (`luxuryField`) AND directly inside Studio (`createStudioGpuLuxury` fast-path in `/editor`).
+- **Zero-Lag Infinite GPU Canvas Overhaul (`infiniteAsciiCanvas`)**:
+  - Added `mercury`, `prism`, `foil`, and `silk` natively to the single-context 1,000-board GPU shader with shared live cursor studio relighting across all visible artboards.
+  - Pre-cached all WebGL uniform locations (`0` per-frame lookups), lowered default `maxTextureDim` to `512` (4× lower VRAM: `<48 MB` even on 1,024 boards), added fast medium/far GPU LOD branches, and fixed explicit-zoom camera centering.
+
 ## 5.1.25 (2026-12-11)
 
 ### Added

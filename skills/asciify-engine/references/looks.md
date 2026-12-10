@@ -1813,3 +1813,129 @@ const art = await mountStudio(canvas, '/your-video.mp4', {
   width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
 });
 ```
+
+## foveated: Foveated Quadtree
+Category: Characters
+Use it for: Swiss-editorial posters, photography heroes, and magazine covers where calm negative space fractures into razor-sharp micro-typography around faces and architecture.
+Settings: foveated style, 5px cells, source color at saturation 1.2, contrast 1.22, brightness .08 on `#09090c`.
+
+Prompt:
+“Render [my photo] in Foveated Quadtree ASCII with asciify-engine: giant airy editorial glyphs in negative space fracturing recursively into microscopic characters on the subject’s face and edges. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'foveated', cellSize: 5, colorMode: 'source',
+    backdrop: { mode: 'blurred', color: '#09090c', blur: 14, opacity: .24 },
+    color: { saturation: 1.2, contrast: 1.22, brightness: .08 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## intaglio: Intaglio Overprint
+Category: Characters
+Use it for: rich chiaroscuro photography and letterpress editorial prints that need deeper tonal range and smoother diagonal curves than single-strike ASCII.
+Settings: intaglio style, 5px cells, source color at saturation 1.18, contrast 1.24, brightness .06 on `#09090c`.
+
+Prompt:
+“Print [my photo] as Double-Strike Intaglio ASCII with asciify-engine: two sub-pixel offset characters per cell for deep letterpress tone and unbroken curves. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'intaglio', cellSize: 5, colorMode: 'source',
+    backdrop: { mode: 'blurred', color: '#09090c', blur: 12, opacity: .24 },
+    color: { saturation: 1.18, contrast: 1.24, brightness: .06 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## mercury: Liquid Mercury
+Category: Characters
+Use it for: flagship product heroes, watches, cars, hardware launches, and editorial portraits cast in molten sterling chrome with laser-etched 3D beveled typography.
+Settings: mercury style, 8px cells, source color on `#050608`.
+
+Prompt:
+“Cast [my photo] in Liquid Mercury with asciify-engine: molten sculpted sterling chrome with dual studio softbox reflections and laser-etched 3D beveled micro-typography. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'mercury', cellSize: 8, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#050608' },
+    color: { saturation: 1.1, contrast: 1.18 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## prism: Prismatic Glass
+Category: Characters
+Use it for: luxury fashion portraits, jewelry, architecture, and gallery posters refracted through cut architectural optical crystal lenses with frosted micro-typography.
+Settings: prism style, 9px cells, source color on `#040508`.
+
+Prompt:
+“Refract [my photo] through Prismatic Crystal Glass with asciify-engine: precision-cut optical glass tiles with Cauchy R/G/B dispersion and frosted interior micro-typography. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'prism', cellSize: 9, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#040508' },
+    color: { saturation: 1.2, contrast: 1.12 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## foil: 24K Gold Foil
+Category: Print
+Use it for: collector's edition book covers, luxury invitations, watch campaigns, and fine-art editions hot-stamped in anisotropic 24K gold leaf onto blind-embossed cotton paper.
+Settings: foil style, 8px cells, source color on `#0c0b0a`.
+
+Prompt:
+“Hot-stamp [my photo] in 24K Gold Foil with asciify-engine: anisotropic brushed gold leaf and recessed letterpress typography debossed into blind-embossed cotton-rag paper. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'foil', cellSize: 8, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#0c0b0a' },
+    color: { saturation: 1.15, contrast: 1.2 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
+
+## silk: Kinetic Silk
+Category: Lines
+Use it for: editorial fashion, natural landscapes, and architectural motion heroes where grid-free satin ribbons and micro-typography curve organically along the subject's true 3D contours.
+Settings: silk style, 8px cells, source color on `#060609`.
+
+Prompt:
+“Weave [my photo] in Kinetic Silk with asciify-engine: grid-free satin contour ribbons and iridescent micro-typography flowing smoothly along the subject’s curves. Export a 3200×2400 PNG.”
+
+```ts
+import { mountStudio } from 'asciify-engine/studio';
+
+const art = await mountStudio(canvas, '/your-photo.jpg', {
+  settings: {
+    style: 'silk', cellSize: 8, colorMode: 'source',
+    backdrop: { mode: 'solid', color: '#060609' },
+    color: { saturation: 1.18, contrast: 1.16 },
+  },
+  width: frame.clientWidth, height: frame.clientHeight, maxCells: 65536,
+});
+```
