@@ -263,7 +263,7 @@ Prompt:
 import { disintegrate } from 'asciify-engine/components';
 
 dismissButton.onclick = async () => {
-  await disintegrate(cardEl, { duration: 1050, direction: 'right' });
+  await disintegrate(cardEl, { duration: 1050, collapse: false });
 };
 ```
 
