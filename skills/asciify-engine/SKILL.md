@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "5.1.10"
+  tested-engine: "5.1.11"
   updated: "2026-12-10"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **5.1.10**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **5.1.11**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
 - Components: https://asciify.org/components · Looks: https://asciify.org/looks · Backgrounds: https://asciify.org/backgrounds
@@ -19,7 +19,7 @@ Use the published `asciify-engine` npm package. Tested against **5.1.10**. Check
 npm install asciify-engine@latest
 ```
 
-Entries: `asciify-engine` (root quickstart + unified `CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`); `/backgrounds` for all 22 curated generative canvases (full-color GPU shaders `shaderRibbon`/`shaderTopo`/`shaderZine`/`shaderGrain`, atmospheric, editorial `topographic`/`ribbon`/`zine`, and simulations with optional `audio`/`bpm`); `/components` for drop-in UI primitives, photo-adaptive WebGL2 depth-relighting `silkVeil`, `waveTransition`, and zero-WebGL SVG dither; `/studio` for art styles, 19 OKLab dither engines, looks, and export; `/react` and `/terminal` for framework and CLI bindings; plus full backward-compatible entries (`/kit`, `/core`, `/field`, `/hover`, `/headless`, `/model`, `/decode`, `/diagram`, `/live`). Each optional entry loads only when imported. The engine has zero runtime dependencies.
+Entries: `asciify-engine` (root quickstart + unified `CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`); `/backgrounds` for all 22 curated generative canvases (full-color GPU shaders `shaderRibbon`/`shaderTopo`/`shaderZine`/`shaderGrain`, atmospheric, editorial `topographic`/`ribbon`/`zine`, and simulations — all sharing unified `finish: 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`, 13 `SHADER_PALETTES` including Spotify Wrapped colorways, all 23 `CHARACTER_SETS`, and optional `audio`/`bpm`); `/components` for drop-in UI primitives, photo-adaptive WebGL2 depth-relighting `silkVeil`, `waveTransition`, and zero-WebGL SVG dither; `/studio` for art styles, 19 OKLab dither engines, looks, and export; `/react` and `/terminal` for framework and CLI bindings; plus full backward-compatible entries (`/kit`, `/core`, `/field`, `/hover`, `/headless`, `/model`, `/decode`, `/diagram`, `/live`). Each optional entry loads only when imported. The engine has zero runtime dependencies.
 
 ## Asciify an attachment
 

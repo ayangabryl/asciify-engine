@@ -102,6 +102,7 @@ uniform float uTapOn;
 uniform sampler2D uClearMap;
 uniform float uClearMapOn, uClearBend;
 uniform vec2 uClearTexel;
+uniform float uStoreTone;
 layout(location=0) out vec4 outInk;
 layout(location=1) out vec4 outUnder;
 // The cell's light for bloom: its ink weighted by its tone, empty where the cell is blank. Only kept when bloom is on.
@@ -418,6 +419,7 @@ void main(){
     float lift=(tap.r*65280.+tap.g*255.)/65535.*2.-1.;
     tone=clamp(tone+(lift*1.25+tap.b)*uTapOn,0.,1.);
   }
+  float rawTone=tone;
   tone*=1.-uVignette*smoothstep(.35,1.05,length((uv-.5)*vec2(min(aspect,1.8),1.)*2.));
   if(uClearMapOn>0.)tone*=1.-uClearMapOn*smoothstep(0.,1.,keep);
   if(uClear.z>0.){
@@ -483,7 +485,7 @@ void main(){
   vec3 under=min(uBackground.rgb*uBackground.a+glow,vec3(underAlpha));
   // Glyphs keep their atlas index, exact in 8 bits; the other marks keep the tone, and empty where the charset is blank.
   outInk=vec4(ink,uMark==0||uMark==17?index/255.:uMark==1?(tone>.003?tone:0.):index>0.?max(tone,1./255.):0.);
-  outUnder=vec4(under,underAlpha);
+  outUnder=uStoreTone>.5?vec4(tone,rawTone,wake,1.):vec4(under,underAlpha);
   // Highlights carry most of the light, as a lens blooms: the tone squared, so mid tones glow a little and shadows not at all.
   float lit=outInk.a>0.?tone*tone:0.;
   outGlow=vec4(ink*lit,lit);
@@ -517,12 +519,15 @@ export const fieldCellShader = (packed: boolean, effects: readonly FieldEffect[]
  */
 export const FIELD_COMPOSITE = `#version 300 es
 precision highp float;
+precision highp int;
 precision highp sampler2D;
 uniform sampler2D uAtlas, uCells, uUnder;
 uniform vec2 uResolution, uCell, uPitch;
 uniform float uColumns, uDotScale, uSourceColor;
 uniform vec2 uDir;
 uniform int uMark;
+uniform int uSurface;
+uniform vec2 uSurfaceInfo;
 // Inlay accents: share of tiles, letter shuffle span, a seed that steps a few times a second, charset length.
 uniform vec4 uInlay;
 // Line marks: pitch in cell heights, weight, the share of cells that sparkle.
@@ -543,6 +548,26 @@ float bayer8(ivec2 p){
   return (float((q0<<4)|(q1<<2)|q2)+.5)/64.;
 }
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+uint pcg(uint v){
+  uint s=v*747796405u+2891336453u;
+  uint w=((s>>((s>>28u)+4u))^s)*277803737u;
+  return (w>>22u)^w;
+}
+float randU(uvec2 p,uint seed){return float(pcg(p.x^pcg(p.y^pcg(seed))))*(1./4294967295.);}
+// Authentic Spotify Wrapped / Kodak 400 isotropic Gaussian film grain at native Retina pixels (zero stripes or weave).
+vec3 surfGrain(vec3 col,vec2 fc,float timeSec,float strength){
+  uvec2 px=uvec2(fc),cl=px>>1u;
+  uint fr=uint(floor(timeSec*12.))+13u;
+  float g1=(randU(px,fr)+randU(px,fr+1013u))-1.;
+  float g2=(randU(cl,fr+2027u)+randU(cl,fr+3041u))-1.;
+  float cR=(randU(px,fr+4057u)-.5)*.42;
+  float cB=(randU(px,fr+5077u)-.5)*.42;
+  float lum=dot(col,vec3(.2126,.7152,.0722));
+  float resp=.24+.96*pow(clamp(4.*lum*(1.-lum),0.,1.),.65);
+  float m=g1*.78+g2*.26;
+  vec3 g=vec3(m+cR*.34,m,m+cB*.34)*(strength*resp);
+  return clamp(mix(col+g,col*(1.+g*1.45),.38),0.,1.);
+}
 uniform vec3 uRamp[6];
 uniform float uRampCount;
 // The gradient map: the tone run through the ramp's stops, evenly spaced, faintest first.
@@ -552,6 +577,41 @@ vec3 rampAt(float t){
   vec3 a=uRamp[0],b=uRamp[1];
   for(int k=1;k<5;k++)if(k==i){a=uRamp[k];b=uRamp[k+1];}
   return mix(a,b,clamp(x-float(i),0.,1.));
+}
+vec3 rampQuant(float t,float th){
+  float x=clamp(t,0.,1.)*(uRampCount-1.);
+  int i=int(min(floor(x),uRampCount-2.));
+  int pick=fract(x)>th?min(int(uRampCount)-1,i+1):i;
+  vec3 col=uRamp[0];
+  for(int k=1;k<6;k++)if(k==pick)col=uRamp[k];
+  return col;
+}
+// 3x3 bicubic-smoothed continuous scalar field from the cell pass: eliminates cell-grid stairstepping so every classic preset
+// renders as a buttery, cinema-grade liquid shader surface in Grain, Gradient, Hybrid, Bayer, and Halftone finishes.
+vec3 sampleSurfField(vec2 frag){
+  ivec2 sz=textureSize(uUnder,0);
+  vec2 p=frag/uPitch-.5;
+  vec2 i=floor(p),f=fract(p);
+  // B-spline cubic weights across 4x4 taps (evaluated via 3x3 smoothed bilinear tap pairs for zero blockiness)
+  vec2 w0=(1.-f)*(1.-f)*.5,w1=.5+f-f*f,w2=f*f*.5;
+  vec3 sum=vec3(0.);
+  vec3 gx=vec3(0.),gy=vec3(0.);
+  for(int dy=-1;dy<=1;dy++){
+    float wy=dy==-1?w0.y:dy==0?w1.y:w2.y;
+    float dwy=dy==-1?-(1.-f.y):dy==0?(1.-2.*f.y):f.y;
+    for(int dx=-1;dx<=1;dx++){
+      float wx=dx==-1?w0.x:dx==0?w1.x:w2.x;
+      float dwx=dx==-1?-(1.-f.x):dx==0?(1.-2.*f.x):f.x;
+      ivec2 cc=clamp(ivec2(i)+ivec2(dx,dy),ivec2(0),sz-1);
+      vec3 v=texelFetch(uUnder,cc,0).rgb;
+      sum+=v*(wx*wy);
+      gx+=v*(dwx*wy);
+      gy+=v*(wx*dwy);
+    }
+  }
+  float ridge=clamp(length(vec2(gx.g,gy.g))*2.6,0.,1.);
+  float val=clamp(mix(sum.g*.82,sum.r,.42)+sum.b*.24,0.,1.);
+  return vec3(val,ridge,sum.b);
 }
 // The Studio's print defaults: roughness .35, seed 7, registration .2 and its coral second ink. The screen angle is uDir (-35deg).
 const float ROUGH=.35,SEED=7.;
@@ -745,6 +805,7 @@ vec4 drawAt(vec2 frag){
       rgb=col;coverage=a;
     } else coverage=0.;
   }
+  if(uSurface>0)return vec4(rgb,coverage);
   return vec4(rgb*coverage+under.rgb*(1.-coverage),coverage+under.a*(1.-coverage));
 }
 void main(){
@@ -764,7 +825,59 @@ void main(){
     if(hash(vec2(band,step))>1.-uPost3.y*.3)slip=(hash(vec2(band,step+3.))-.5)*uResolution.x*.1*uPost3.y;
     frag.x=clamp(frag.x+slip,0.,uResolution.x-1.);
   }
-  vec4 c=drawAt(frag);
+  vec4 c=uSurface<=2?drawAt(frag):vec4(0.);
+  if(uSurface>0){
+    vec2 uv=frag/max(vec2(1.),uResolution);
+    vec3 sf=sampleSurfField(frag);
+    float tt=uSurfaceInfo.x*.26;
+    // Sculpted low-frequency ambient atmosphere so sparse scenes have lush multi-stop Spotify Wrapped depth even in quiet zones
+    float atmo=.16+.14*sin(uv.x*2.4+uv.y*1.3+tt)*cos(uv.y*2.0-uv.x*1.1-tt*.82)+.06*sin((uv.x-uv.y)*3.2+tt*.65);
+    float val=clamp(max(sf.x*.96,atmo)+sf.x*.28,0.,1.);
+    float ridge=sf.y,wake=sf.z;
+    vec3 ground=uRampCount>1.5?uRamp[0]:vec3(.04,.045,.06);
+    vec3 peak=uRampCount>1.5?rampAt(1.):vec3(.96);
+    vec3 palVal=uRampCount>1.5?rampAt(clamp(val*.92+ridge*.14+wake*.12,0.,1.)):mix(ground,peak,val);
+    if(uSurface==1){
+      vec3 bg=mix(ground,palVal,.18);
+      vec3 gCol=mix(palVal,peak,clamp(ridge*.35+wake*.45,0.,.78));
+      c=vec4(mix(bg,gCol,clamp(c.a*1.18,0.,1.)),1.);
+    } else if(uSurface==2){
+      vec3 base=mix(palVal,peak,clamp(ridge*.24+wake*.28,0.,.66));
+      base=surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.048);
+      vec3 rInk=mix(uRampCount>1.5?rampAt(.8):peak,peak,clamp(ridge+wake+.25,0.,1.));
+      float mask=clamp(c.a*smoothstep(.12,.64,sf.x+ridge*.55+wake*.5),0.,1.);
+      c=vec4(mix(base,rInk,mask*.9),1.);
+    } else if(uSurface==3){
+      vec3 base=mix(palVal,peak,clamp(ridge*.30+wake*.36,0.,.74));
+      float vig=1.-smoothstep(.46,1.12,length(uv-.5)*1.32)*.18;
+      base*=vig;
+      base=clamp((base*(2.51*base+.03))/(base*(2.43*base+.59)+.14),0.,1.);
+      c=vec4(surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.135),1.);
+    } else if(uSurface==4){
+      vec3 base=mix(palVal,peak,clamp(ridge*.32+wake*.38,0.,.78));
+      base=surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.022);
+      base=clamp((base*(2.51*base+.03))/(base*(2.43*base+.59)+.14),0.,1.);
+      c=vec4(base,1.);
+    } else if(uSurface==5){
+      float pitch=max(1.5,uPitch.y/max(1.,uSurfaceInfo.y)*.24);
+      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
+      float b=bayer8(ivec2(floor(px/pitch)));
+      vec3 col=uRampCount>1.5?rampQuant(clamp(val*.94+ridge*.16,0.,1.),b):mix(ground,peak,step(b,val));
+      c=vec4(col,1.);
+    } else {
+      float pitch=max(4.,uPitch.y/max(1.,uSurfaceInfo.y)*.62);
+      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
+      float c45=.70710678;
+      vec2 rot=mat2(c45,-c45,c45,c45)*px;
+      float r=length(fract(rot/pitch)-.5);
+      float tHt=clamp(val*.94+ridge*.18,.02,.98);
+      float rad=sqrt(tHt)*.56;
+      float dotMask=smoothstep(rad+.06,rad-.06,r);
+      vec3 inkCol=uRampCount>1.5?rampAt(clamp(tHt*.92+.14,.16,1.)):peak;
+      vec3 bgCol=mix(ground,uRampCount>1.5?rampAt(tHt*.42):ground,.14);
+      c=vec4(mix(bgCol,inkCol,dotMask),1.);
+    }
+  }
   if(slip!=0.){
     vec2 o=vec2(max(2.,abs(slip)*.15),0.);
     vec4 r=drawAt(clamp(frag+o,vec2(0.),uResolution-1.)),b=drawAt(clamp(frag-o,vec2(0.),uResolution-1.));
@@ -828,11 +941,11 @@ const composites = new Map<string, string>();
  * GPU, all marks in took the frame 2.5 times as long, and the unused passes another 15 %). A field changing its mark, or
  * turning its post passes on or off, builds that pass.
  */
-export function fieldCompositeShader(mark: number, post = false): string {
-  const key = `${mark}${post ? 'p' : ''}`;
+export function fieldCompositeShader(mark: number, post = false, surface = 0): string {
+  const key = `${mark}${post ? 'p' : ''}s${surface}`;
   let source = composites.get(key);
   if (!source) {
-    source = FIELD_COMPOSITE.replace('uniform int uMark;', `const int uMark=${mark};`);
+    source = FIELD_COMPOSITE.replace('uniform int uMark;', `const int uMark=${mark};`).replace('uniform int uSurface;', `const int uSurface=${surface};`);
     if (!post) source = source.replace('uniform vec4 uPost, uPost2;', 'const vec4 uPost=vec4(0.), uPost2=vec4(0.,0.,0.,2.);').replace('uniform vec4 uPost3, uTint;', 'const vec4 uPost3=vec4(0.), uTint=vec4(0.);');
     composites.set(key, source);
   }

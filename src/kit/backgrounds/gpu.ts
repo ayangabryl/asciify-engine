@@ -2,6 +2,7 @@ import type { FieldClearZone, FieldEffect, FieldScene, GlyphFieldOptions } from 
 import { hoverEffect, isHoverEffectName } from '../core';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountPageField, type PageField } from '../page-field';
+import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
 
 export type FieldHover = 'trail' | 'fluid' | 'lantern' | 'none';
@@ -19,9 +20,30 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
   // A hover written as an effect (a named one, or your own from `defineHover`) replaces the field's own pointer response.
   // `own` is the preset's default when it is one of these. One effect is kept per name, so its program is compiled once.
   const effectOf = cursorEffects(own);
+  const shaderRampOf = (s: BackgroundSettings, dark: boolean): string[] | undefined => {
+    if (s.ramp) return s.ramp;
+    if (!s.finish || s.finish === 'plain') return undefined;
+    const customInk = context.ink(dark);
+    if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
+      const synth = singleColorToFiveStops(customInk);
+      if (synth) return synth;
+    }
+    return [...SHADER_PALETTES['wrapped-hyper']];
+  };
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
     const mine = look(s, dark), effect = effectOf(s);
-    return { ...mine, ...(asLetters(s, mine) ? lettersLook(s, letters) : {}), ...(s.ramp ? { ramp: s.ramp } : {}), ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}), ...s.look };
+    const surface = s.finish ?? 'plain';
+    const ramp = shaderRampOf(s, dark);
+    const shaderChars = surface === 'ascii' || surface === 'hybrid';
+    return {
+      ...mine,
+      ...(shaderChars && mine.mark === 'dot' ? { mark: 'glyph' as const, charset: s.charset ?? RAMP, ...glyphCells(s) } : {}),
+      ...(asLetters(s, mine) ? lettersLook(s, letters) : {}),
+      ...(ramp ? { ramp } : {}),
+      surface,
+      ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}),
+      ...s.look,
+    };
   };
   const inkFor = (dark: boolean) => { const s = context.settings(), g = asLetters(s, look(s, dark)) ? SIM_GRAPHITE : graphite; return dark ? g.dark : g.light; };
   // No hardware graphics: the same scene on a 2D canvas, so the background still moves.

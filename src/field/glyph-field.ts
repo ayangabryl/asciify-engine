@@ -14,7 +14,7 @@ import { buildHoverGuide, type HoverGuide } from '../surface/hover-guide';
 import { buildPhotoCues, type PhotoCues } from '../surface/photo-cues';
 import { SurfaceTap, photoMedium, shadePhotoTap } from '../surface/surface-tap';
 import {
-  FIELD_MARKS, activeFieldHover, fieldWords, fieldCellLayout, fieldCellPitch, fieldClearFromRects, fieldGlyphs, fieldLevels, glyphsOf,  fieldSourceRect, fieldSourceScale, normalizeFieldSettings, parseFieldColor, fieldClearGrid, rasterClearMap,
+  FIELD_MARKS, FIELD_SURFACES, activeFieldHover, fieldWords, fieldCellLayout, fieldCellPitch, fieldClearFromRects, fieldGlyphs, fieldLevels, glyphsOf,  fieldSourceRect, fieldSourceScale, normalizeFieldSettings, parseFieldColor, fieldClearGrid, rasterClearMap,
   type FieldRect, type GlyphFieldInput, type GlyphFieldSettings,
 } from './field-model';
 
@@ -720,7 +720,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     read = 0;
   };
 
-  let pixelMark = -1, pixelPost = false;
+  let pixelMark = -1, pixelPost = false, pixelSurface = -1;
   const postOn = (s: GlyphFieldSettings) => s.post.bloom > 0 || s.post.scanlines > 0 || s.post.grain > 0 || s.post.chroma > 0 || s.post.curvature > 0
     || s.post.vignette > 0 || s.post.glitch > 0 || s.post.dust > 0 || (s.post.tintAmount > 0 && !!s.post.tint);
   function buildPrograms() {
@@ -728,8 +728,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
     releaseCells();
     cellProgram = link(fieldCellShader(packed, effects));
-    pixelMark = FIELD_MARKS.indexOf(settings.mark); pixelPost = postOn(settings);
-    pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost));
+    pixelMark = FIELD_MARKS.indexOf(settings.mark); pixelPost = postOn(settings); pixelSurface = FIELD_SURFACES.indexOf(settings.surface);
+    pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost, pixelSurface));
     // Without parallel compilation the check blocks either way, so a broken driver still throws from mount.
     if (shared ? !host!.canCompileInParallel : !parallel) programsReady(true);
   }
@@ -957,7 +957,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     const playingVideo = source instanceof HTMLVideoElement && !source.paused && !source.ended;
     if (playingVideo) return true;
     if (reduced()) return false;
-    return (!source && settings.scene !== 'none') || settings.drift > 0 || settings.post.grain > 0 || settings.post.glitch > 0 || settings.post.dust > 0 || effects.some(effect => effect.animate);
+    return (!source && settings.scene !== 'none') || settings.drift > 0 || settings.surface === 'grain' || settings.post.grain > 0 || settings.post.glitch > 0 || settings.post.dust > 0 || effects.some(effect => effect.animate);
   };
 
   const stepFluid = (dt: number, now: number) => {
@@ -1108,6 +1108,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u1f(gl, u.uClearMapOn, mapOn ? Math.min(1, Math.max(0, clearRects!.strength ?? 0.85)) : 0);
     u1f(gl, u.uClearBend, mapOn ? Math.min(1, Math.max(0, clearRects!.bend ?? 0.5)) * 0.035 : 0);
     u2f(gl, u.uClearTexel, 1 / Math.max(1, clearCols), 1 / Math.max(1, clearRows));
+    u1f(gl, u.uStoreTone, settings.surface !== 'plain' ? 1 : 0);
     const nowMs = performance.now();
     pulseUniform.fill(0);
     for (let i = 0; i < pulses.length; i++) {
@@ -1156,6 +1157,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u1f(gl, p.uDotScale, settings.dotScale);
     u2f(gl, p.uDir, Math.cos((settings.markAngle * Math.PI) / 180), Math.sin((settings.markAngle * Math.PI) / 180));
     u1i(gl, p.uMark, FIELD_MARKS.indexOf(settings.mark));
+    u1i(gl, p.uSurface, FIELD_SURFACES.indexOf(settings.surface));
+    u2f(gl, p.uSurfaceInfo, time, pixelRatio);
     u4f(gl, p.uLine, settings.linePitch, settings.lineWeight, settings.sparkle, 0);
     u4f(gl, p.uInlay, settings.accents, settings.shuffle, Math.floor(time * 7), glyphsOf(settings.charset).length);
     u1f(gl, p.uSourceColor, settings.color === 'source' ? 1 : 0);
@@ -1559,11 +1562,11 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if ('source' in next) void setSource(next.source ?? null);
       if ('live' in next) live = !!next.live;
       if ('effects' in next && !sameEffects(next.effects ?? [], effects)) { setEffects(next.effects ?? []); if (!lost) buildPrograms(); }
-      // The pixel pass is built for its mark: another mark builds (or, through the shared context, finds) that one's.
-      else if ((settings.mark !== before.mark || postOn(settings) !== pixelPost) && !lost) {
+      // The pixel pass is built for its mark and surface finish: another mark or surface builds (or finds) that one's.
+      else if ((settings.mark !== before.mark || settings.surface !== before.surface || postOn(settings) !== pixelPost) && !lost) {
         if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
-        pixelMark = FIELD_MARKS.indexOf(settings.mark); pixelPost = postOn(settings);
-        pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost));
+        pixelMark = FIELD_MARKS.indexOf(settings.mark); pixelPost = postOn(settings); pixelSurface = FIELD_SURFACES.indexOf(settings.surface);
+        pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost, pixelSurface));
       }
       dirty = true;
       wake();

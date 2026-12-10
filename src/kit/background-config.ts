@@ -31,8 +31,8 @@ export interface BackgroundConfig {
   mark?: 'glyph' | 'dot';
   /** A ramp from empty to dense, or scattered letters lit by the tone. Default: the preset's own. */
   texture?: 'ramp' | 'letters';
-  /** Optional surface finish for shader presets (`'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain'`). */
-  finish?: 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
+  /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain'`). */
+  finish?: 'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
   /** Canvas opacity, 0–1. */
   opacity?: number;
   /** Ordered dither, 0–1, for the presets that tone with density. */
@@ -162,7 +162,7 @@ const CHOICES: Record<string, readonly string[]> = {
   mark: ['glyph', 'dot'],
   texture: ['ramp', 'letters'],
   clearShape: ['oval', 'text'],
-  finish: ['ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'],
+  finish: ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'],
 };
 const KEYS = new Set(['preset', 'palette', 'cursor', 'tap', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
 

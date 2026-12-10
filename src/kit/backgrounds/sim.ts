@@ -1,6 +1,7 @@
 import type { GlyphFieldOptions } from '../../field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountSurface, type PaintFrame } from '../core';
+import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
 import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, cursorEffects, glyphCells, dotCells, lettersLook, markOf } from './gpu';
 import type { TapStyle } from '../../surface/surface-tap';
@@ -85,13 +86,25 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   const effectOf = cursorEffects();
   const look = (): GlyphFieldOptions => {
       const s = context.settings();
-      const mark = markOf(s, spec.mark ?? 'glyph'), effect = effectOf(s);
+      const surface = s.finish ?? 'plain';
+      const shaderChars = surface === 'ascii' || surface === 'hybrid';
+      const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph'), effect = effectOf(s);
+      let ramp = s.ramp;
+      if (!ramp && surface !== 'plain') {
+        const customInk = context.ink(true);
+        if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
+          ramp = singleColorToFiveStops(customInk) ?? [...SHADER_PALETTES['wrapped-hyper']];
+        } else {
+          ramp = [...SHADER_PALETTES['wrapped-hyper']];
+        }
+      }
       return {
         color: 'ink', shade: 0, background: 'transparent', levels: 'none', blend: 'on', maxPixelRatio: 2, hover: 'none',
         ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? spec.charset, ...glyphCells(s) }),
         clear: clearOf(s, { padding: 0, feather: spec.feather ?? 0.3, shape: 'ellipse' }),
         ...spec.tune?.(s),
-        ...(s.ramp ? { ramp: s.ramp } : {}),
+        ...(ramp ? { ramp } : {}),
+        surface,
         // A hover written as an effect draws over the simulation, beside the simulation's own answer to the pointer.
         ...(effect ? { effects: [effect] } : {}), ...s.look,
       } satisfies GlyphFieldOptions;

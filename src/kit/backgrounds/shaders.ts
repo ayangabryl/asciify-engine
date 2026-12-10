@@ -1,5 +1,7 @@
 import type { BackgroundContext, BackgroundPreset, BackgroundRun, BackgroundSettings } from '../background';
-import { SHADER_PALETTES, type ShaderPaletteName } from '../shader-palettes';
+import { isDark } from '../core';
+import { watchTheme } from '../../field/field-gl';
+import { SHADER_PALETTES, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import { wrappedField, type WrappedFinish, type WrappedPalette, type WrappedStyle } from '../wrapped-field';
 
 interface ShaderSpec {
@@ -13,34 +15,32 @@ interface ShaderSpec {
   speed: number;
 }
 
-function hexToRgb(hex: string): [number, number, number] | null {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return null;
-  const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
-  const n = parseInt(h, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-const toHex = (r: number, g: number, b: number) =>
-  '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
-
-function singleColorToFiveStops(color: string): string[] | null {
-  const rgb = hexToRgb(color);
-  if (!rgb) return null;
-  const [r, g, b] = rgb;
-  return [
-    toHex(r * 0.06 + 6, g * 0.06 + 7, b * 0.06 + 10),
-    toHex(r * 0.34, g * 0.34, b * 0.34),
-    toHex(r * 0.76, g * 0.76, b * 0.76),
-    toHex(r, g, b),
-    toHex(r + (255 - r) * 0.72, g + (255 - g) * 0.72, b + (255 - b) * 0.72),
-  ];
-}
+const PLAIN_GRAPHITE = { light: '#86847e', dark: '#7c7a74' };
 
 function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
   const s: BackgroundSettings = context.settings();
+  let finish: WrappedFinish = s.finish ?? spec.finish;
+  if (!s.finish) {
+    if (s.mark === 'dot') finish = 'halftone';
+    else if (s.dither > 0.05) finish = 'bayer';
+    else if (s.charset && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
+      finish = 'hybrid';
+    }
+  }
+
   let palette: WrappedPalette = spec.palette;
-  if (s.ramp && s.ramp.length >= 2) {
+  if (finish === 'plain') {
+    if (s.ramp && s.ramp.length >= 2) {
+      palette = [...s.ramp];
+    } else {
+      const dark = isDark(context.host);
+      const customInk = context.ink(dark);
+      const ink = customInk && !Object.prototype.hasOwnProperty.call(SHADER_PALETTES, customInk)
+        ? customInk
+        : (dark ? PLAIN_GRAPHITE.dark : PLAIN_GRAPHITE.light);
+      palette = [ink, ink, ink, ink, ink];
+    }
+  } else if (s.ramp && s.ramp.length >= 2) {
     palette = [...s.ramp];
   } else {
     const customInk = context.ink(true);
@@ -51,15 +51,6 @@ function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
         const synth = singleColorToFiveStops(customInk);
         if (synth) palette = synth;
       }
-    }
-  }
-
-  let finish: WrappedFinish = s.finish ?? spec.finish;
-  if (!s.finish) {
-    if (s.mark === 'dot') finish = 'halftone';
-    else if (s.dither > 0.05) finish = 'bayer';
-    else if (s.charset && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
-      finish = 'hybrid';
     }
   }
 
@@ -112,6 +103,7 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
         return null;
       }
       canvas.style.zIndex = '-1';
+      const unwatchTheme = watchTheme(() => handle.update(resolveOptions(spec, context)));
 
       return {
         field: null,
@@ -126,6 +118,7 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
           handle.pause();
         },
         destroy() {
+          unwatchTheme();
           handle.destroy();
           if (ownPos) host.style.setProperty('position', ownPos); else host.style.removeProperty('position');
           if (ownIso) host.style.setProperty('isolation', ownIso); else host.style.removeProperty('isolation');

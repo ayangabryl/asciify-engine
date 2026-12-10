@@ -61,16 +61,16 @@ triggerButton.onclick = () => wave.swap(() => toggleSlide(), { direction: 'radia
 Category: Shaders
 
 Prompt:
-“Mount an Asciify editorial shader behind [our hero or audio card]: switch between Topographic, Ribbon, and Zine compositions in smooth Gradient, 35mm Film Grain, Hybrid, Bayer 8x8, Halftone, or full-color character finishes across any Asciify character set (`standard`, `kanji`, `katakana`, `braille`, `blocks`, `geometric`), with multi-stop shader palettes (`wrapped-acid`, `wrapped-solar`, `aurora`, `cyanotype`, `riso-vermilion`, `phosphor`) synced live to an `<audio>` track's Web Audio FFT.”
+“Mount an Asciify editorial shader behind [our hero or audio card]: switch between Topographic, Ribbon, and Zine compositions in smooth Gradient, Spotify Wrapped 35mm Film Grain, Hybrid, Bayer 8x8, Halftone, full-color Chars, or transparent Plain Asciify across any character set (`standard`, `kanji`, `katakana`, `braille`, `blocks`, `geometric`), with multi-stop Spotify Wrapped and editorial shader palettes (`wrapped-hyper`, `wrapped-sunset`, `wrapped-cyan`, `wrapped-aura`, `wrapped-acid`, `wrapped-solar`, `aurora`, `cyanotype`, `riso-vermilion`, `phosphor`) synced live to an `<audio>` track's Web Audio FFT.”
 
 ```ts
 import { wrappedField } from 'asciify-engine/backgrounds';
 
 const fx = wrappedField(stageEl, {
   style: 'ribbon',
-  finish: 'grain',       // 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'
+  finish: 'grain',       // 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'
   charset: 'kanji',      // any of 23 CHARACTER_SETS or custom string
-  palette: 'wrapped-solar',
+  palette: 'wrapped-hyper',
   audio: audioEl,
   reactivity: 0.9,
 });

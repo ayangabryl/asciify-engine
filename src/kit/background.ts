@@ -84,7 +84,7 @@ export interface BackgroundOptions extends KitOptions {
    * passes. `false` leaves the element plain there, as before 4.34. A `poster` stands in instead when you give one. Default true.
    */
   cpuFallback?: boolean;
-  /** Optional surface finish for shader presets (`'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain'`). */
+  /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`). */
   finish?: WrappedFinish;
   /** Optional audio or BPM pulse reactivity (`false` by default — zero unsolicited audio UI or sampling). */
   audio?: BackgroundAudio;
@@ -115,7 +115,7 @@ export interface BackgroundSettings {
   look: GlyphFieldOptions | undefined;
   /** Whether to draw on the CPU where there is no hardware WebGL2. */
   cpuFallback: boolean;
-  /** Optional surface finish for shader presets (`'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain'`). */
+  /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`). */
   finish: WrappedFinish | undefined;
   /** Optional audio / BPM reactivity driver (false when disabled). */
   audio: BackgroundAudio;

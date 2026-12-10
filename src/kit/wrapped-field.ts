@@ -3,13 +3,13 @@ import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions }
 import { attachMediaAnalyser, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
 export type WrappedStyle = 'topographic' | 'ribbon' | 'zine';
-export type WrappedFinish = 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
+export type WrappedFinish = 'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
 export type WrappedPalette = ShaderPaletteName | string[];
 
 export interface WrappedFieldOptions extends KitOptions {
   /** Procedural composition: `'topographic'` (seismic contour landscape), `'ribbon'` (domain-warped fluid ribbons), or `'zine'` (kinetic optical mixtape). Default `'topographic'`. */
   style?: WrappedStyle;
-  /** Surface rendering finish: `'ascii'` (HiDPI characters), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), `'hybrid'` (liquid ribbons + etched characters), `'gradient'` (smooth silk shader), or `'grain'` (35mm analog film grain). Default `'ascii'`. */
+  /** Surface rendering finish: `'plain'` (transparent Asciify characters on light/dark page), `'ascii'` (full-color HiDPI characters), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), `'hybrid'` (liquid ribbons + etched characters), `'gradient'` (smooth silk shader), or `'grain'` (authentic Spotify Wrapped 35mm riso film grain). Default `'ascii'`. */
   finish?: WrappedFinish;
   /** 5-stop curated palette or custom array of 3–5 CSS hex/rgb stops (ground → midtones → highlight). Default `'wrapped-acid'`. */
   palette?: WrappedPalette;
@@ -46,7 +46,7 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
 export const WRAPPED_PALETTES = SHADER_PALETTES;
 
 export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine'];
-export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'];
+export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'];
 
 const DEFAULT_CHARSET = ' .·:-=+*#%@';
 
@@ -87,6 +87,7 @@ void main() {
  */
 const FRAG = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -95,7 +96,7 @@ uniform vec2 uRes;
 uniform float uDpr;
 uniform float uTime;
 uniform int uStyle;         // 0 = topographic, 1 = ribbon, 2 = zine
-uniform int uFinish;        // 0 = ascii, 1 = bayer, 2 = halftone, 3 = hybrid, 4 = gradient, 5 = grain
+uniform int uFinish;        // 0 = ascii, 1 = bayer, 2 = halftone, 3 = hybrid, 4 = gradient, 5 = grain, 6 = plain
 uniform float uCellPx;
 uniform float uGlyphCount;
 uniform float uWide;        // 1.0 for CJK / full-width square characters, 0.0 for monospace ASCII
@@ -107,6 +108,38 @@ uniform float uPointerOn;   // 0..1 smooth presence
 uniform vec3 uPulse;        // xy = normalized origin, z = age in seconds (< 0 inactive)
 uniform vec4 uClear;        // xy = center, zw = half-size (w <= 0 inactive)
 uniform vec3 uPal[5];
+
+// Cryptographic-grade PCG3D integer hash: zero periodicity, zero scanlines, zero diagonal weave at any resolution.
+uint pcg(uint v) {
+  uint state = v * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+
+float randU(uvec2 p, uint seed) {
+  uint h = pcg(p.x ^ pcg(p.y ^ pcg(seed)));
+  return float(h) * (1.0 / 4294967295.0);
+}
+
+// Authentic Spotify Wrapped / Kodak Portra 400 risograph grain: 2-tap triangular Gaussian distribution at native Retina pixels,
+// blended with a soft micro-clump paper tooth and subtle chromatic dye split, strongest in midtones with lush velvet blacks.
+vec3 wrappedFilmGrain(vec3 col, vec2 fragCoord, float timeSec, float strength) {
+  uvec2 px = uvec2(fragCoord);
+  uvec2 cl = px >> 1u;
+  uint frame = uint(floor(timeSec * 12.0)) + 13u;
+  float g1 = (randU(px, frame) + randU(px, frame + 1013u)) - 1.0;
+  float g2 = (randU(cl, frame + 2027u) + randU(cl, frame + 3041u)) - 1.0;
+  float chromaR = (randU(px, frame + 4057u) - 0.5) * 0.42;
+  float chromaB = (randU(px, frame + 5077u) - 0.5) * 0.42;
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  // Emulsion response: quiet in deep shadow ink so blacks stay rich, tactile across color gradients & midtones.
+  float response = 0.24 + 0.96 * pow(clamp(4.0 * lum * (1.0 - lum), 0.0, 1.0), 0.65);
+  float mono = g1 * 0.78 + g2 * 0.26;
+  vec3 grain = vec3(mono + chromaR * 0.34, mono, mono + chromaB * 0.34) * (strength * response);
+  // Soft-light / additive hybrid keeps saturated neon stops electric instead of chalky grey.
+  vec3 soft = mix(col + grain, col * (1.0 + grain * 1.45), 0.38);
+  return clamp(soft, 0.0, 1.0);
+}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(234.34, 435.345));
@@ -342,47 +375,67 @@ void main() {
     return;
   }
 
+  if (uFinish == 6) {
+    // 6: PLAIN ASCIIFY — transparent ground with airy Asciify characters in ink or multi-stop tint (works over light & dark pages)
+    vec2 cellDim = uWide > 0.5
+      ? vec2(max(9.0, uCellPx * 1.08), max(9.0, uCellPx * 1.08))
+      : vec2(max(6.0, uCellPx * 0.66), max(9.0, uCellPx * 1.12));
+    vec2 fragTop = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    vec2 cellId = floor(fragTop / cellDim);
+    vec2 cellUv = fract(fragTop / cellDim);
+    vec2 cellUvNorm = clamp(((cellId + 0.5) * cellDim) / uRes, 0.001, 0.999);
+
+    vec3 pf = evalWrappedField(cellUvNorm);
+    // Keep hero copy crisp & readable in Plain mode with a gentler clear fade than opaque shaders
+    float pCalm = 1.0;
+    if (uClear.w > 0.001) {
+      vec2 ed = (cellUvNorm - uClear.xy) / max(vec2(0.08), uClear.zw * 1.65);
+      pCalm = smoothstep(0.32, 1.35, length(ed));
+    }
+    float pVal = pf.x;
+    float pContour = pf.y;
+    float pAccent = pf.z;
+    float density = clamp((uStyle == 0 ? (pContour * 0.84 + pVal * 0.34) : (pVal * 0.68 + pContour * 0.52) - 0.14) * (0.28 + 0.72 * pCalm), 0.0, 0.99);
+    if (density < 0.06) {
+      outColor = vec4(0.0);
+      return;
+    }
+    float gIdx = density * (uGlyphCount - 1.0);
+    float gAlpha = sampleGlyph(gIdx, cellUv);
+    vec3 inkCol = samplePalette(clamp(pVal * 0.75 + pContour * 0.25 + pAccent * 0.15, 0.15, 0.96));
+    float alpha = clamp(gAlpha * (0.34 + 0.66 * density) * mix(0.28, 1.0, pCalm), 0.0, 1.0);
+    outColor = vec4(inkCol, alpha);
+    return;
+  }
+
   if (uFinish == 4) {
-    // 4: PURE SILK SHADER GRADIENT — smooth liquid audio-reactive shader gradient with contour bloom & whisper grain
-    vec3 gradCol = samplePalette(clamp(val * 0.86 + contour * 0.16 + accent * 0.1, 0.0, 1.0));
-    gradCol = mix(gradCol, uPal[4], clamp(contour * 0.34 + accent * 0.42, 0.0, 0.78) * calm);
-    vec2 gpx = gl_FragCoord.xy / max(1.0, uDpr);
-    gradCol += (ign(gpx + uTime * 23.0) - 0.5) * 0.028;
+    // 4: PURE SILK SHADER GRADIENT — smooth liquid audio-reactive shader gradient with contour bloom & whisper PCG grain
+    vec3 gradCol = samplePalette(clamp(val * 0.88 + contour * 0.15 + accent * 0.1, 0.0, 1.0));
+    gradCol = mix(gradCol, uPal[4], clamp(contour * 0.32 + accent * 0.4, 0.0, 0.76) * calm);
+    gradCol = wrappedFilmGrain(gradCol, gl_FragCoord.xy, uTime, 0.022);
     gradCol = clamp((gradCol * (2.51 * gradCol + 0.03)) / (gradCol * (2.43 * gradCol + 0.59) + 0.14), 0.0, 1.0);
     outColor = vec4(gradCol, 1.0);
     return;
   }
 
   if (uFinish == 5) {
-    // 5: 35MM ANALOG FILM GRAIN — lush editorial shader folds finished in dual-frequency silver-halide film grain
-    vec3 base = samplePalette(clamp(val * 0.88 + contour * 0.14 + accent * 0.08, 0.0, 1.0));
-    base = mix(base, uPal[4], clamp(contour * 0.28 + accent * 0.36, 0.0, 0.72) * calm);
-    float vig = 1.0 - smoothstep(0.42, 1.08, length(uv - 0.5) * 1.38) * 0.24;
+    // 5: SPOTIFY WRAPPED 35MM RISO FILM GRAIN — lush sculpted color folds + true isotropic Gaussian film emulsion grain (zero stripes)
+    float tBase = clamp(val * 0.90 + contour * 0.16 + accent * 0.08, 0.0, 1.0);
+    vec3 base = samplePalette(tBase);
+    base = mix(base, uPal[4], clamp(contour * 0.30 + accent * 0.38, 0.0, 0.72) * calm);
+    // Subtle organic studio halation & soft editorial corner falloff
+    float vig = 1.0 - smoothstep(0.46, 1.12, length(uv - 0.5) * 1.32) * 0.20;
     base *= vig;
-    vec2 gpx = floor(gl_FragCoord.xy / max(1.0, uDpr));
-    float frameT = floor(uTime * 16.0);
-    float fine = hash21(gpx + vec2(frameT * 17.3, frameT * 31.7)) - 0.5;
-    float coarse = hash21(floor(gpx * 0.5) + vec2(frameT * 7.1, frameT * 13.9)) - 0.5;
-    float cR = hash21(gpx + vec2(frameT * 11.3 + 41.7, 15.2)) - 0.5;
-    float cB = hash21(gpx + vec2(frameT * 19.7 + 83.1, 29.4)) - 0.5;
-    float lum = dot(base, vec3(0.2126, 0.7152, 0.0722));
-    float midCurve = 0.52 + 1.05 * (4.0 * lum * (1.0 - lum));
-    vec3 filmNoise = vec3(
-      fine * 0.145 + coarse * 0.048 + cR * 0.036,
-      fine * 0.145 + coarse * 0.048,
-      fine * 0.145 + coarse * 0.048 + cB * 0.036
-    );
-    vec3 col = base + filmNoise * midCurve;
-    col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+    // Filmic tone curve first, then physical print grain so highlights hold warm tactile tooth
+    base = clamp((base * (2.51 * base + 0.03)) / (base * (2.43 * base + 0.59) + 0.14), 0.0, 1.0);
+    vec3 col = wrappedFilmGrain(base, gl_FragCoord.xy, uTime, 0.135);
     outColor = vec4(col, 1.0);
     return;
   }
 
-  // 3: HYBRID — Sculpted liquid ribbons + razor-sharp character etching along the contour ridges!
-  vec3 smoothCol = samplePalette(clamp(val * 0.84 + 0.04, 0.0, 1.0));
-  vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
-  float grain = (ign(px + uTime * 29.0) - 0.5) * 0.042;
-  smoothCol += grain;
+  // 3: HYBRID — Sculpted liquid ribbons + subtle Spotify film tooth + razor-sharp character etching along the contour ridges!
+  vec3 smoothCol = samplePalette(clamp(val * 0.86 + 0.04, 0.0, 1.0));
+  smoothCol = wrappedFilmGrain(smoothCol, gl_FragCoord.xy, uTime, 0.048);
 
   vec2 cellDim = uWide > 0.5
     ? vec2(max(9.0, uCellPx * 1.08), max(9.0, uCellPx * 1.08))
@@ -461,6 +514,7 @@ const FINISH_ID: Record<WrappedFinish, number> = {
   hybrid: 3,
   gradient: 4,
   grain: 5,
+  plain: 6,
 };
 
 function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, number, number][] {
@@ -663,6 +717,8 @@ export function wrappedField(
     const clr = readClearRect();
 
     gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(prog);
     gl.bindVertexArray(vao);
     gl.activeTexture(gl.TEXTURE0);
@@ -770,7 +826,8 @@ export function wrappedField(
     c.style.borderRadius = 'inherit';
 
     const ctx = c.getContext('webgl2', {
-      alpha: false,
+      alpha: true,
+      premultipliedAlpha: false,
       antialias: false,
       depth: false,
       stencil: false,

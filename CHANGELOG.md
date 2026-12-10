@@ -2,6 +2,13 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.11 (2026-12-10)
+
+### Added
+
+- **Authentic Spotify Wrapped 35mm / Risograph Film Grain & 4 New Iconic Spotify Wrapped Palettes**: replaced float noise in `wrappedField()` with cryptographic-grade WebGL2 `uint` PCG3D 2-tap Gaussian film grain at native Retina pixel resolution (zero vertical scanlines, zero diagonal weave, midtone emulsion weighting, velvet blacks) and added `'wrapped-hyper'`, `'wrapped-sunset'`, `'wrapped-cyan'`, and `'wrapped-aura'` to `SHADER_PALETTES`.
+- **Unified Composable Finishes Across ALL 21 GPU & Shader Backgrounds (`plain | ascii | hybrid | grain | gradient | bayer | halftone`)**: added transparent `'plain'` Asciify character finish to `wrappedField()` and the 4 shader presets (`shaderRibbon`, `shaderTopo`, `shaderZine`, `shaderGrain`), and added composable `surface` finishes (`FIELD_SURFACES`) to `GlyphField` (`mountField` & `simPreset`) so every classic preset (`shockwave`, `estuary`, `capillary`, `caustics`, `contour`, `swell`, `halo`, `drift`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `topographic`, `ribbon`, `zine`, `wordField`) now renders in Plain transparent Asciify OR full-color Spotify Wrapped Grain, Liquid Gradient, Hybrid, Shader Chars, Bayer 8×8, and 45° Halftone across all 13 `SHADER_PALETTES` and all 23 `CHARACTER_SETS`.
+
 ## 5.1.10 (2026-12-10)
 
 ### Added

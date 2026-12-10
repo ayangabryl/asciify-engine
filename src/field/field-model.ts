@@ -27,6 +27,18 @@ export const FIELD_MARKS = ['glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 
   'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise'] as const;
 export type FieldMark = typeof FIELD_MARKS[number];
 /**
+ * Composable GPU surface finishes for every field & background preset:
+ * - `'plain'` (default): transparent ground with crisp Asciify characters or marks over any light/dark page.
+ * - `'ascii'`: full-color darkroom ground with vibrant multi-stop shader characters.
+ * - `'hybrid'`: silky liquid multi-stop shader surface with crisp characters etched along bright peaks & wakes.
+ * - `'grain'`: Spotify Wrapped-caliber 35mm / risograph isotropic Gaussian film grain over multi-stop liquid shaders.
+ * - `'gradient'`: smooth liquid multi-stop shader gradient with highlight bloom & filmic tone mapping.
+ * - `'bayer'`: full-color 64-level ordered 8×8 Bayer print dither across the multi-stop palette.
+ * - `'halftone'`: full-color 45° lithographic halftone dot screen across the multi-stop palette.
+ */
+export const FIELD_SURFACES = ['plain', 'ascii', 'hybrid', 'grain', 'gradient', 'bayer', 'halftone'] as const;
+export type FieldSurface = typeof FIELD_SURFACES[number];
+/**
  * An area the field keeps quiet, so content above it stays readable. Coordinates are fractions of the field,
  * from the top left; `feather` is the soft edge, as a fraction of the field's shorter side.
  */
@@ -128,6 +140,8 @@ export interface GlyphFieldSettings {
   glyphScale: number;
   /** See `FIELD_MARKS`. Only `glyph` reads the atlas; the others keep the charset for which cells stay empty. */
   mark: FieldMark;
+  /** Composable surface finish (`'plain'` transparent Asciify by default, or full-color `'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`). */
+  surface: FieldSurface;
   /** Largest dot as a fraction of the cell, for `mark: 'dot'`. */
   dotScale: number;
   /**
@@ -256,6 +270,7 @@ export const DEFAULT_FIELD_SETTINGS: GlyphFieldSettings = {
   fontWeight: 500,
   glyphScale: 0.8,
   mark: 'glyph',
+  surface: 'plain',
   dotScale: 0.9,
   markAngle: -35,
   accents: 0,
@@ -407,6 +422,7 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
     fontWeight: Math.round(clamp(input.fontWeight, 100, 900, base.fontWeight)),
     glyphScale: clamp(input.glyphScale, 0.3, 1.6, base.glyphScale),
     mark: FIELD_MARKS.includes(input.mark as FieldMark) ? input.mark as FieldMark : base.mark,
+    surface: FIELD_SURFACES.includes(input.surface as FieldSurface) ? input.surface as FieldSurface : base.surface,
     dotScale: clamp(input.dotScale, 0.1, 1.4, base.dotScale),
     markAngle: clamp(input.markAngle, -360, 360, base.markAngle),
     accents: clamp(input.accents, 0, 0.3, base.accents),
