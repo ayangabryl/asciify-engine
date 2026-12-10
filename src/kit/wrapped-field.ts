@@ -1,15 +1,9 @@
 import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
+import { attachMediaAnalyser, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
 export type WrappedStyle = 'topographic' | 'ribbon' | 'zine';
-export type WrappedFinish = 'ascii' | 'bayer' | 'halftone' | 'hybrid';
-export type WrappedPalette =
-  | 'wrapped-acid'
-  | 'wrapped-solar'
-  | 'editorial-ink'
-  | 'cyanotype'
-  | 'riso-vermilion'
-  | 'phosphor'
-  | string[];
+export type WrappedFinish = 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient';
+export type WrappedPalette = ShaderPaletteName | string[];
 
 export interface WrappedFieldOptions extends KitOptions {
   /** Procedural composition: `'topographic'` (seismic contour landscape), `'ribbon'` (domain-warped fluid ribbons), or `'zine'` (kinetic optical mixtape). Default `'topographic'`. */
@@ -45,18 +39,11 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
   setAudioLevels(bass: number, mid?: number, treble?: number): void;
 }
 
-/** Curated 5-stop Spotify Wrapped & Asciify editorial palettes (ground → shadow → mid → accent → peak). */
-export const WRAPPED_PALETTES = {
-  'wrapped-acid': ['#07080a', '#1638f5', '#f02997', '#1ed760', '#f4f7ec'],
-  'wrapped-solar': ['#0b090a', '#4c1dff', '#ff4f17', '#ffcb2e', '#fff8e6'],
-  'editorial-ink': ['#f4f1ea', '#d6cfc2', '#8f887b', '#383530', '#121110'],
-  cyanotype: ['#061124', '#10346e', '#2d76d6', '#8ec7fa', '#f0f7ff'],
-  'riso-vermilion': ['#140907', '#7a190e', '#e8481e', '#f5ac6e', '#fcf3e8'],
-  phosphor: ['#040906', '#0b381e', '#17a354', '#69ff9f', '#e8fff0'],
-} as const;
+/** Curated 5-stop Spotify Wrapped & Asciify editorial shader palettes (ground → shadow → mid → accent → peak). */
+export const WRAPPED_PALETTES = SHADER_PALETTES;
 
 export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine'];
-export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['ascii', 'bayer', 'halftone', 'hybrid'];
+export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['ascii', 'bayer', 'halftone', 'hybrid', 'gradient'];
 
 const DEFAULT_CHARSET = ' .·:-=+*#%@';
 
@@ -349,6 +336,17 @@ void main() {
     return;
   }
 
+  if (uFinish == 4) {
+    // 4: PURE SILK SHADER GRADIENT — smooth liquid audio-reactive shader gradient with contour bloom & fine film grain
+    vec3 gradCol = samplePalette(clamp(val * 0.86 + contour * 0.16 + accent * 0.1, 0.0, 1.0));
+    gradCol = mix(gradCol, uPal[4], clamp(contour * 0.34 + accent * 0.42, 0.0, 0.78) * calm);
+    vec2 gpx = gl_FragCoord.xy / max(1.0, uDpr);
+    gradCol += (ign(gpx + uTime * 23.0) - 0.5) * 0.032;
+    gradCol = clamp((gradCol * (2.51 * gradCol + 0.03)) / (gradCol * (2.43 * gradCol + 0.59) + 0.14), 0.0, 1.0);
+    outColor = vec4(gradCol, 1.0);
+    return;
+  }
+
   // 3: HYBRID — Sculpted liquid ribbons + razor-sharp ASCII & Bayer grain etched onto the contour ridges!
   vec3 smoothCol = samplePalette(clamp(val * 0.84 + 0.04, 0.0, 1.0));
   vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
@@ -424,6 +422,7 @@ const FINISH_ID: Record<WrappedFinish, number> = {
   bayer: 1,
   halftone: 2,
   hybrid: 3,
+  gradient: 4,
 };
 
 function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, number, number][] {
@@ -518,6 +517,16 @@ export function wrappedField(
       freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       return;
     }
+    if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
+      const bound = attachMediaAnalyser(src, 256);
+      if (bound) {
+        audioCtx = bound.ctx;
+        ownedCtx = false;
+        analyser = bound.analyser;
+        freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      }
+      return;
+    }
     const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
       ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
@@ -530,10 +539,6 @@ export function wrappedField(
       if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
         const node = audioCtx.createMediaStreamSource(src);
         node.connect(analyser);
-      } else if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
-        const node = audioCtx.createMediaElementSource(src);
-        node.connect(analyser);
-        analyser.connect(audioCtx.destination);
       }
       freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     } catch {

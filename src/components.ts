@@ -10,6 +10,8 @@ export {
   streamText,
   voiceOrb,
   VOICE_PALETTES,
+  SHADER_PALETTES,
+  resolveShaderPalette,
   // Transitions & optical motion
   waveTransition,
   WAVE_PALETTES,
@@ -93,6 +95,9 @@ export type {
   VoicePalette,
   VoiceState,
   VoiceMode,
+  VoiceStyle,
+  VoiceAudio,
+  ShaderPaletteName,
   WaveTransitionOptions,
   WaveTransitionHandle,
   WaveDirection,

@@ -37,7 +37,9 @@ export { pricingGlow } from './kit/pricing-glow';
 export type { PricingGlowOptions, PricingGlowHandle } from './kit/pricing-glow';
 // phase 2a
 export { voiceOrb, VOICE_PALETTES } from './kit/voice-orb';
-export type { VoiceOrbOptions, VoiceOrbHandle, VoicePalette, VoiceState, VoiceMode } from './kit/voice-orb';
+export type { VoiceOrbOptions, VoiceOrbHandle, VoicePalette, VoiceState, VoiceMode, VoiceStyle, VoiceAudio } from './kit/voice-orb';
+export { SHADER_PALETTES, resolveShaderPalette, shaderPaletteAccent, isShaderPaletteName } from './kit/shader-palettes';
+export type { ShaderPaletteName } from './kit/shader-palettes';
 export { commandPalette } from './kit/command-palette';
 export type { CommandPaletteOptions, CommandPaletteHandle } from './kit/command-palette';
 export { slideToConfirm } from './kit/slide-to-confirm';

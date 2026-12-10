@@ -59,17 +59,17 @@ triggerButton.onclick = () => wave.swap(() => toggleSlide(), { direction: 'radia
 Category: Shaders
 
 Prompt:
-“Mount an Asciify Wrapped editorial shader behind [our hero or audio card]: let the user switch between Topographic contours, Liquid Ribbon, and Zine Moire at 60 fps on WebGL2 with an optional 116 BPM rhythmic pulse and clear typography zone.”
+“Mount an Asciify audio-reactive shader behind [our hero or audio card]: switch between Topographic, Ribbon, and Zine compositions in smooth Gradient, Bayer 8x8, ASCII, or Halftone finishes with multi-stop shader palettes (`wrapped-acid`, `wrapped-solar`, `aurora`, `cyanotype`, `riso-vermilion`, `phosphor`) synced live to an `<audio>` track's Web Audio FFT.”
 
 ```ts
 import { wrappedField } from 'asciify-engine/backgrounds';
 
 const fx = wrappedField(stageEl, {
-  style: 'topographic',
-  finish: 'bayer',
-  palette: 'cyanotype',
-  bpm: 116,
-  clear: headlineEl,
+  style: 'ribbon',
+  finish: 'gradient',
+  palette: 'wrapped-solar',
+  audio: audioEl,
+  reactivity: 0.9,
 });
 
 stageEl.onclick = () => fx.pulse(0.5, 0.5);
@@ -337,7 +337,7 @@ stepButton.onclick = () => counter.set(counter.value + 145);
 Category: AI Surfaces
 
 Prompt:
-“Add a volumetric Asciify WebGL2 voice orb for [our AI assistant]: a borderless marbled-silk glass sphere with a Retina micro-lattice (`mode: 'silk'`), live Dots and Braille modes, Aurora/Ember/Mono palettes, and on-demand microphone amplitude reactivity.”
+“Add a self-contained Asciify WebGL2 voice orb for [our AI assistant]: built-in volumetric aura glow (zero external glow CSS), 3D spherical shader patterns (`silk`, `topographic`, `ribbon`, `zine`) rendered as continuous Silk or floating 3D Dots, Braille, and ASCII glyphs with multi-stop shader palettes and live microphone or `<audio>` reactivity.”
 
 ```ts
 import { voiceOrb } from 'asciify-engine/components';
@@ -345,6 +345,7 @@ import { voiceOrb } from 'asciify-engine/components';
 const orb = voiceOrb(stageEl, {
   palette: 'aurora',
   mode: 'silk',
+  style: 'silk',
 });
 
 micButton.onclick = async () => { await orb.mic(); };

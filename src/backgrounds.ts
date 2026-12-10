@@ -41,6 +41,8 @@ export {
   subscribeGlobalLook,
   wrappedField,
   WRAPPED_PALETTES,
+  SHADER_PALETTES,
+  resolveShaderPalette,
   WRAPPED_STYLES,
   WRAPPED_FINISHES,
   WRAPPED_FIELD_DEFAULTS,
@@ -75,6 +77,7 @@ export type {
   WrappedStyle,
   WrappedFinish,
   WrappedPalette,
+  ShaderPaletteName,
 } from './kit';
 
 export { BACKGROUND_GROUPS } from './taxonomy';

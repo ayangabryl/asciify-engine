@@ -21,7 +21,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
   const effectOf = cursorEffects(own);
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
     const mine = look(s, dark), effect = effectOf(s);
-    return { ...mine, ...(asLetters(s, mine) ? lettersLook(s, letters) : {}), ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}), ...s.look };
+    return { ...mine, ...(asLetters(s, mine) ? lettersLook(s, letters) : {}), ...(s.ramp ? { ramp: s.ramp } : {}), ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}), ...s.look };
   };
   const inkFor = (dark: boolean) => { const s = context.settings(), g = asLetters(s, look(s, dark)) ? SIM_GRAPHITE : graphite; return dark ? g.dark : g.light; };
   // No hardware graphics: the same scene on a 2D canvas, so the background still moves.

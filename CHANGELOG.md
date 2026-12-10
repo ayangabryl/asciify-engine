@@ -2,6 +2,14 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.8 (2026-12-10)
+
+### Added
+
+- **Unified multi-stop `SHADER_PALETTES` across `background()`, `wrappedField()`, and `voiceOrb()`**: all 18 background presets now accept named 5-stop shader gradients (`'aurora'`, `'ember'`, `'cobalt'`, `'wrapped-acid'`, `'wrapped-solar'`, `'cyanotype'`, `'riso-vermilion'`, `'phosphor'`, `'editorial-ink'`) or custom 2–6 stop hex arrays via `palette`, flowing directly into WebGL2's `uRamp` color map across both `ramp` and `letters` textures.
+- **Self-contained volumetric glow & shader styles in `voiceOrb()`**: `voiceOrb()` now renders its own built-in volumetric aura glow natively in WebGL2 (zero external CSS glow div or circular wrapper clipping needed), removes the solid circle plate under `dots`, `braille`, and `ascii` modes so floating characters form the true sphere silhouette, adds 3D spherical shader styles (`style: 'silk' | 'topographic' | 'ribbon' | 'zine'`), and supports live Web Audio `<audio>` / `AnalyserNode` binding via `audio`.
+- **Smooth liquid `'gradient'` finish & safe media-element reuse in `wrappedField()`**: added `finish: 'gradient'` alongside `'ascii'`, `'bayer'`, `'halftone'`, and `'hybrid'`, plus all 9 `SHADER_PALETTES` and `WeakMap`-cached Web Audio `AnalyserNode` attachment for seamless track switching.
+
 ## 5.1.7 (2026-12-10)
 
 ### Improved

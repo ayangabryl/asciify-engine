@@ -9,8 +9,8 @@ import { background, type BackgroundClearRects, type BackgroundHandle, type Back
 export interface BackgroundConfig {
   /** The preset's id: one of `BACKGROUND_IDS`, or a key of the `presets` you pass for your own. */
   preset: string;
-  /** The ink, one colour or one per ground: a CSS colour, a custom property (`--brand`) or `var(--brand, #888)`. */
-  palette?: string | { light?: string; dark?: string };
+  /** The ink or shader gradient: a CSS colour, `{ light, dark }`, a named shader palette (`'wrapped-solar'`, `'aurora'`, ...), or an array of 2–6 colour stops. */
+  palette?: string | string[] | { light?: string; dark?: string };
   /** Peaks and signals, for the presets that draw them. */
   accent?: string;
   /** Animation speed, 0–5. */
@@ -208,9 +208,11 @@ export function parseBackgroundConfig(input: unknown): ParsedBackgroundConfig {
       if (typeof value === 'string' && CHOICES[key].includes(value)) out[key] = value; else drop(key, `must be one of ${CHOICES[key].join(', ')}`);
     } else if (key === 'palette') {
       if (text(value)) config.palette = value;
-      else if (plain(value) && (text(value.light) || text(value.dark))) {
+      else if (Array.isArray(value) && value.length >= 2 && value.length <= 6 && value.every(text)) {
+        config.palette = value.map(v => v.trim());
+      } else if (plain(value) && (text(value.light) || text(value.dark))) {
         config.palette = { ...(text(value.light) ? { light: value.light } : {}), ...(text(value.dark) ? { dark: value.dark } : {}) };
-      } else drop(key, 'must be a colour or { light, dark }');
+      } else drop(key, 'must be a colour, a 2–6 colour ramp array, or { light, dark }');
     } else if (key === 'cursor') {
       if (typeof value === 'boolean' || (typeof value === 'string' && CURSORS.includes(value))) config.cursor = value as BackgroundConfig['cursor'];
       else drop(key, `must be true, false or one of ${CURSORS.join(', ')}`);

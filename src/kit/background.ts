@@ -2,6 +2,7 @@ import type { GlyphField, GlyphFieldOptions, FieldClearElement, FieldClearRects,
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
+import { resolveShaderPalette, shaderPaletteAccent, type ShaderPaletteName } from './shader-palettes';
 import type { TapStyle } from '../surface/surface-tap';
 
 /**
@@ -21,8 +22,8 @@ export type BackgroundAudio = false | null | HTMLMediaElement | MediaStream | An
 export interface BackgroundOptions extends KitOptions {
   /** The background to draw, imported by name: `import { background, aurora } from 'asciify-engine/kit'`. */
   preset: BackgroundPreset;
-  /** The ink, one colour or one per ground. Wins over `color` and `ink`. Default: the preset's graphite for the ground. */
-  palette?: string | { light?: string; dark?: string };
+  /** The ink or multi-stop shader gradient: a CSS colour, `{ light, dark }`, a named `ShaderPaletteName` (`'wrapped-acid'`, `'wrapped-solar'`, `'aurora'`, `'cyanotype'`, ...), or a 2–6 stop hex array. */
+  palette?: string | ShaderPaletteName | readonly string[] | { light?: string; dark?: string };
   /** One ink for both grounds. Same as `ink`. */
   color?: string;
   /** Peaks, heads and signals, for the presets that draw them. Default: the preset's own accent, or one mixed from the ink. */
@@ -105,6 +106,8 @@ export interface BackgroundSettings {
   clearMap: { padding: number; softness: number; strength: number };
   dither: number;
   accent: string | undefined;
+  /** Resolved multi-stop GPU shader gradient ramp when `palette` is a named shader palette or hex array. */
+  ramp: string[] | undefined;
   text: string;
   look: GlyphFieldOptions | undefined;
   /** Whether to draw on the CPU where there is no hardware WebGL2. */
@@ -203,6 +206,7 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       clearMap: { padding: num(o.clearPadding, 8, 0, 400), softness: num(o.clearSoftness, 28, 0, 600), strength: num(o.clearStrength, 0.85, 0, 1) },
       dither: num(o.dither, 0, 0, 1),
       accent: o.accent,
+      ramp: resolveShaderPalette(o.palette) ?? undefined,
       text: o.text?.trim() || 'ASCIIFY',
       look: o.look,
       cpuFallback: o.cpuFallback !== false,
@@ -211,7 +215,10 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
   };
   const ink = (dark: boolean) => {
     const o = state.current, p = o.palette;
-    return (typeof p === 'string' ? p : p?.[dark ? 'dark' : 'light']) ?? o.color ?? o.ink;
+    const shaderStop = shaderPaletteAccent(p);
+    if (shaderStop) return shaderStop;
+    if (Array.isArray(p)) return p[p.length - 1];
+    return (typeof p === 'string' ? p : (p as { light?: string; dark?: string } | undefined)?.[dark ? 'dark' : 'light']) ?? o.color ?? o.ink;
   };
   const opacity = () => String(num(state.current.opacity, state.current.preset.opacity ?? 1, 0, 1));
   const still = () => !!(state.current.reducedMotion ?? prefersReduced());

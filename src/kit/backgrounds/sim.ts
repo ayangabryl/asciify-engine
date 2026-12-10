@@ -91,6 +91,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? spec.charset, ...glyphCells(s) }),
         clear: clearOf(s, { padding: 0, feather: spec.feather ?? 0.3, shape: 'ellipse' }),
         ...spec.tune?.(s),
+        ...(s.ramp ? { ramp: s.ramp } : {}),
         // A hover written as an effect draws over the simulation, beside the simulation's own answer to the pointer.
         ...(effect ? { effects: [effect] } : {}), ...s.look,
       } satisfies GlyphFieldOptions;
