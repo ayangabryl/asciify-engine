@@ -15,7 +15,7 @@ Build components in the host project's own framework, tokens, and lifecycle. In 
 Category: Reveals
 
 Prompt:
-“Wrap [our generated or featured image] with Asciify Silk Veil: a 3D depth-mask organza mesh that contours around the subject, sweeping volumetric wave-lights during generation, a real blurred ambient bokeh aura, 4-edge rectangular feathering, and gentle 3D floating perspective tilt. Let the user switch between Dots, ASCII, Braille, and Bayer dither and click Replay.”
+“Wrap [our generated or featured image] with Asciify Silk Veil: a vivid content-aware 3D folding organza mesh, curved prismatic RGB laser scan-beam on reveal, blurred ambient bokeh aura, adaptive 4-edge feathering, and gentle 3D perspective tilt. Let the user switch Dots, ASCII, Braille, and Bayer, trigger Scan, or Replay.”
 
 ```ts
 import { silkVeil } from 'asciify-engine/components';
@@ -31,6 +31,7 @@ const veil = silkVeil(stageEl, {
   click: 'ripple',
 });
 
+scanButton.onclick = () => veil.scan(1050);
 replayButton.onclick = () => veil.replay(2400).then(() => veil.setState('refining'));
 ```
 
@@ -237,17 +238,18 @@ toggleButton.onclick = () => player.toggle();
 Category: Media
 
 Prompt:
-“Add a drag-and-drop Asciify photo converter box supporting PNG, JPG, WebP, and iPhone HEIC photos: dropping or choosing an image immediately renders it live in shape-matched GPU characters with one-click PNG export and reset.”
+“Add a drag-and-drop Asciify photo dropzone supporting PNG, JPG, WebP, and iPhone HEIC photos: animate Asciify's character ring and radial develop reveal on upload, and let the user toggle between live GPU ASCII output (with PNG export) or a clean un-asciified Original photo preview.”
 
 ```ts
 import { dropzone } from 'asciify-engine/components';
 
 const dz = dropzone(zoneEl, {
+  preview: 'ascii', // or 'photo' for sharp un-asciified original image previews
   prepareFile: normalizeHeicIfNeeded,
   onState: (state, file) => { statusEl.textContent = state === 'done' ? file : 'Drop PNG, JPG, WebP, or HEIC'; },
 });
 
-await dz.setImage('/images/sample.webp');
+modeToggle.onclick = () => dz.setPreview(dz.preview === 'ascii' ? 'photo' : 'ascii');
 downloadButton.onclick = () => dz.download();
 ```
 
@@ -336,14 +338,14 @@ stepButton.onclick = () => counter.set(counter.value + 145);
 Category: AI Surfaces
 
 Prompt:
-“Add a circular fluid Asciify voice orb for [our AI assistant]: a perfectly round luminous sphere of micro-dots or characters with Aurora, Cobalt, Ember, and Mono palettes that swells with speech and requests microphone access only when clicked.”
+“Add a volumetric Asciify WebGL2 voice orb for [our AI assistant]: a borderless marbled-silk glass sphere with a Retina micro-lattice (`mode: 'silk'`), live Dots and Braille modes, Aurora/Ember/Mono palettes, and on-demand microphone amplitude reactivity.”
 
 ```ts
 import { voiceOrb } from 'asciify-engine/components';
 
 const orb = voiceOrb(stageEl, {
   palette: 'aurora',
-  mode: 'dots',
+  mode: 'silk',
 });
 
 micButton.onclick = async () => { await orb.mic(); };
@@ -353,13 +355,13 @@ micButton.onclick = async () => { await orb.mic(); };
 Category: AI Surfaces
 
 Prompt:
-“Render [our modern AI agent reply] with Asciify streamText: show compact live reasoning steps above the answer while incoming tokens roll smoothly through optical glyphs into crisp typography with a Stop/Replay control.”
+“Render [our modern AI agent reply] with Asciify streamText: borderless darkroom thread typography showing compact live reasoning steps above the answer while incoming tokens roll smoothly through optical glyphs with a Stop/Stream control.”
 
 ```ts
 import { streamText } from 'asciify-engine/components';
 
 const stream = streamText(outputEl, { transition: 'roll', caret: true });
-stream.reasoning('Inspecting src/kit/wave-transition.ts');
+stream.reasoning('Reading dist/worker.js (142 kB gzip)');
 for await (const token of tokenStream()) stream.write(token);
 await stream.done();
 ```
@@ -368,17 +370,17 @@ await stream.done();
 Category: AI Surfaces
 
 Prompt:
-“Add a modern collapsible AI reasoning block using Asciify thinking: an animated optical glyph cadence on the status header ('Thinking...' -> 'Thought for 2s') paired with compact tool traces and word-by-word answer streaming.”
+“Add a borderless collapsible AI reasoning block using Asciify thinking: a kinetic optical glyph cadence on the status header ('Reasoning…' -> 'Thought for 2s') paired with compact file-edit tool traces and word-by-word answer streaming.”
 
 ```ts
 import { thinking } from 'asciify-engine/components';
 
 const reply = thinking(answerEl, {
   label: statusLabelEl,
-  labels: { thinking: 'Thinking…', done: s => `Thought for ${s}s` },
+  labels: { thinking: 'Reasoning…', done: s => `Thought for ${s}s` },
 });
 
-await reply.stream('Switched to a shared WebGL2 pool. Latency dropped 18% with zero dropped frames.');
+await reply.stream('Switched JWT verification to Web Crypto subtle.verify with zero Node polyfills.');
 ```
 
 ## Advanced: raw field

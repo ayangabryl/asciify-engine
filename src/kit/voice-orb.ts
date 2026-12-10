@@ -159,27 +159,30 @@ void main() {
   float ripple = sin(r * 18.0 - uTime * 4.8) * 0.5 + 0.5;
   caustic += ripple * uLevel * 0.22 * smoothstep(0.15, 0.9, z);
 
-  // Rich 4-stop volumetric color weave
-  vec3 col = mix(uC0, uC1, smoothstep(0.14, 0.68, field));
-  col = mix(col, uC2, smoothstep(0.28, 0.85, ribbon * 0.72 + w1.y * 0.42));
-  col = mix(col, uC3, clamp(caustic * (0.78 + 0.34 * uLevel), 0.0, 1.0));
+  // Rich 4-stop volumetric color weave with deeper velvet core contrast
+  vec3 col = mix(uC0 * 0.72, uC1, smoothstep(0.18, 0.72, field));
+  col = mix(col, uC2, smoothstep(0.32, 0.88, ribbon * 0.68 + w1.y * 0.4));
+  col = mix(col, uC3, clamp(caustic * (0.64 + 0.34 * uLevel), 0.0, 0.92));
 
   // Subtle Retina optical micro-dot texture integrated into the luminous silk currents (signature Asciify touch)
   vec2 cellUv = fract(gl_FragCoord.xy / 4.2) - 0.5;
   float microDot = 1.0 - smoothstep(0.14, 0.34, length(cellUv));
-  float latticeLift = microDot * caustic * (0.18 + 0.14 * uLevel);
+  float latticeLift = microDot * caustic * (0.16 + 0.14 * uLevel);
   col += uC3 * latticeLift;
 
   // 3D glass depth shading + Fresnel rim + crisp top-left studio softbox highlight
-  float fresnel = pow(1.0 - z, 2.7);
+  float fresnel = pow(1.0 - z, 3.1);
   vec3 lightDir = normalize(vec3(-0.48, 0.56, 0.68));
-  float spec = pow(max(dot(N, lightDir), 0.0), 14.0) * 0.48;
-  float softSpec = pow(max(dot(N, normalize(vec3(-0.32, 0.45, 0.84))), 0.0), 4.0) * 0.18;
-  float innerShade = 0.54 + 0.46 * pow(z, 0.48);
+  float spec = pow(max(dot(N, lightDir), 0.0), 18.0) * 0.36;
+  float softSpec = pow(max(dot(N, normalize(vec3(-0.32, 0.45, 0.84))), 0.0), 4.5) * 0.14;
+  float innerShade = 0.46 + 0.54 * pow(z, 0.52);
 
-  col = col * innerShade + uC3 * (spec + softSpec) + mix(uC2, uC3, 0.55) * fresnel * (0.78 + 0.32 * uLevel);
+  col = col * innerShade + uC3 * (spec + softSpec) + mix(uC2, uC3, 0.48) * fresnel * (0.64 + 0.28 * uLevel);
   // Subtle dark rim vignette right before Fresnel edge gives tactile glass thickness
-  col *= 1.0 - 0.22 * smoothstep(0.72, 0.93, sqrt(r2)) * (1.0 - fresnel);
+  col *= 1.0 - 0.26 * smoothstep(0.7, 0.92, sqrt(r2)) * (1.0 - fresnel);
+
+  // Filmic ACES tone mapping prevents highlight blowout and preserves silky velvet saturation
+  col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
 
   if (uMono > 0.5) {
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));

@@ -658,27 +658,36 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
         }
       }
 
-      // 2. Curved iridescent optical bloom + razor-hot white laser arc
+      // 2. Curved iridescent optical bloom + razor-hot white laser arc with silky horizontal end-taper (zero hard clip!)
       ctx.globalCompositeOperation = 'screen';
       const traceArc = (offsetY: number) => {
         ctx.beginPath();
-        ctx.moveTo(fx0 - 8, beamY + offsetY);
-        ctx.quadraticCurveTo(fx0 + fW * 0.5, beamY - bow + offsetY, fx0 + fW + 8, beamY + offsetY);
+        ctx.moveTo(fx0, beamY + offsetY);
+        ctx.quadraticCurveTo(fx0 + fW * 0.5, beamY - bow + offsetY, fx0 + fW, beamY + offsetY);
+      };
+      const horizFade = (r: number, g: number, b: number, a: number) => {
+        const lg = ctx.createLinearGradient(fx0, 0, fx0 + fW, 0);
+        lg.addColorStop(0, `rgba(${r},${g},${b},0)`);
+        lg.addColorStop(0.12, `rgba(${r},${g},${b},${(a * 0.85).toFixed(3)})`);
+        lg.addColorStop(0.5, `rgba(${r},${g},${b},${a.toFixed(3)})`);
+        lg.addColorStop(0.88, `rgba(${r},${g},${b},${(a * 0.85).toFixed(3)})`);
+        lg.addColorStop(1, `rgba(${r},${g},${b},0)`);
+        return lg;
       };
       ctx.lineCap = 'round';
       // Wide cool cyan-indigo optical veil glow
       traceArc(0);
-      ctx.strokeStyle = `rgba(130, 212, 255, ${(0.34 * env).toFixed(3)})`;
+      ctx.strokeStyle = horizFade(130, 212, 255, 0.36 * env);
       ctx.lineWidth = Math.max(14, fH * 0.048);
       ctx.stroke();
       // Chromatic violet-rose trailing fringe
       traceArc(scanState.direction > 0 ? 5 : -5);
-      ctx.strokeStyle = `rgba(244, 130, 255, ${(0.24 * env).toFixed(3)})`;
+      ctx.strokeStyle = horizFade(244, 130, 255, 0.25 * env);
       ctx.lineWidth = Math.max(7, fH * 0.022);
       ctx.stroke();
       // Razor-hot pearlescent white core
       traceArc(0);
-      ctx.strokeStyle = `rgba(255, 254, 250, ${(0.96 * env).toFixed(3)})`;
+      ctx.strokeStyle = horizFade(255, 254, 250, 0.96 * env);
       ctx.lineWidth = Math.max(2.0, fH * 0.0065);
       ctx.stroke();
       ctx.restore();
