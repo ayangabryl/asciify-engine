@@ -329,9 +329,15 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
           const y = v0 * h - (d - 0.46) * reliefScale;
           if (useSourceColor && grid.colors) {
             const p = (r * grid.columns + c) * 3;
-            const cr = Math.min(255, Math.round(grid.colors[p] * (lightGround ? 0.85 : 1.15)));
-            const cg = Math.min(255, Math.round(grid.colors[p + 1] * (lightGround ? 0.85 : 1.15)));
-            const cb = Math.min(255, Math.round(grid.colors[p + 2] * (lightGround ? 0.85 : 1.15)));
+            const r0 = grid.colors[p];
+            const g0 = grid.colors[p + 1];
+            const b0 = grid.colors[p + 2];
+            const avg = (r0 + g0 + b0) / 3;
+            const sat = 1.32;
+            const gain = lightGround ? 0.86 : 1.18;
+            const cr = Math.max(0, Math.min(255, Math.round((avg + (r0 - avg) * sat) * gain)));
+            const cg = Math.max(0, Math.min(255, Math.round((avg + (g0 - avg) * sat) * gain)));
+            const cb = Math.max(0, Math.min(255, Math.round((avg + (b0 - avg) * sat) * gain)));
             baseCtx.fillStyle = `rgb(${cr},${cg},${cb})`;
           } else {
             // Subtle 3D depth shading so foreground characters pop cleanly from background

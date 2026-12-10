@@ -321,6 +321,7 @@ const BLOCKS_RAMP: readonly string[] = [...' ·░▒▓█'];
 
 const MORPH_VERT = `#version 300 es
 precision highp float;
+precision highp int;
 
 const vec2 QUAD[4] = vec2[4](
   vec2(-0.5, -0.5),
@@ -394,6 +395,7 @@ void main() {
 
 const MORPH_FRAG = `#version 300 es
 precision highp float;
+precision highp int;
 
 uniform sampler2D uAtlas;
 uniform int uMark;

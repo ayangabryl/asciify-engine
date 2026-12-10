@@ -2,6 +2,13 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.21 (2026-12-11)
+
+### Fixed
+
+- **`semanticMorph` WebGL2 uniform precision**: Added explicit `precision highp int;` to both vertex and fragment shaders in `src/kit/semantic-morph.ts` so `uniform int uMark` links cleanly across ANGLE, Metal, and strict GLSL ES 3.00 drivers.
+- **`contourField` source color vibrance**: Added balanced saturation lift when `ink: 'source'` is used in `mode: 'ascii'` so low-saturation coastal and portrait tones stay vibrant against darkroom grounds.
+
 ## 5.1.20 (2026-12-11)
 
 ### Changed
