@@ -15,7 +15,7 @@ Build components in the host project's own framework, tokens, and lifecycle. In 
 Category: Reveals
 
 Prompt:
-“Wrap [our generated or featured image] with Asciify Silk Veil: a vivid content-aware 3D folding organza mesh, curved prismatic RGB laser scan-beam on reveal, blurred ambient bokeh aura, adaptive 4-edge feathering, and gentle 3D perspective tilt. Let the user switch Dots, ASCII, Braille, and Bayer, trigger Scan, or Replay.”
+“Wrap [our generated or featured image] with Asciify Silk Veil: a vivid content-aware 3D folding organza mesh, soft volumetric wave-lights, blurred ambient bokeh aura, adaptive 4-edge feathering, and gentle 3D perspective tilt. Let the user switch Dots, ASCII, Braille, and Bayer, or Replay.”
 
 ```ts
 import { silkVeil } from 'asciify-engine/components';
@@ -31,7 +31,6 @@ const veil = silkVeil(stageEl, {
   click: 'ripple',
 });
 
-scanButton.onclick = () => veil.scan(1050);
 replayButton.onclick = () => veil.replay(2400).then(() => veil.setState('refining'));
 ```
 
@@ -296,10 +295,10 @@ import { wordmark } from 'asciify-engine/components';
 
 const mark = wordmark(footerMarkEl, {
   text: 'asciify',
-  font: '"Fraunces", Georgia, serif',
+  font: '"Geist", "Inter", system-ui, sans-serif',
   fontWeight: 600,
-  artHeight: 300,
-  look: { cellSize: 5, hover: 'fluid' },
+  artHeight: 480,
+  look: { cellSize: 3, hover: 'fluid' },
 });
 
 inputEl.oninput = () => mark.setText(inputEl.value);
@@ -370,14 +369,14 @@ await stream.done();
 Category: AI Surfaces
 
 Prompt:
-“Add a borderless collapsible AI reasoning block using Asciify thinking: a kinetic optical glyph cadence on the status header ('Reasoning…' -> 'Thought for 2s') paired with compact file-edit tool traces and word-by-word answer streaming.”
+“Add a T3 Code-inspired collapsible work log and AI reasoning block using Asciify thinking: right-aligned user prompt bubble, calm monochrome WorkLog disclosure ('Thinking' -> 'Worked for 2s') with compact Read/Edit/Run rows, and crisp bare prose streaming.”
 
 ```ts
 import { thinking } from 'asciify-engine/components';
 
 const reply = thinking(answerEl, {
   label: statusLabelEl,
-  labels: { thinking: 'Reasoning…', done: s => `Thought for ${s}s` },
+  labels: { thinking: 'Thinking', done: s => `Worked for ${s}s` },
 });
 
 await reply.stream('Switched JWT verification to Web Crypto subtle.verify with zero Node polyfills.');

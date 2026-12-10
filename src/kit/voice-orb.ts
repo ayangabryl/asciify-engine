@@ -77,6 +77,8 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uLevel;
 uniform float uMono;
+uniform float uMode;
+uniform float uDpr;
 uniform vec3 uC0;
 uniform vec3 uC1;
 uniform vec3 uC2;
@@ -111,38 +113,17 @@ float fbm(vec2 p) {
   return v;
 }
 
-void main() {
-  vec2 p = (vUv - 0.5) * 2.0;
-  float aspect = uRes.x / max(uRes.y, 1.0);
-  p.x *= aspect;
-
-  float R = 0.84 + 0.035 * uLevel;
-  float r = length(p);
-  float px = 2.0 / max(min(uRes.x, uRes.y), 1.0);
-
-  // Subtle exterior volumetric halo that melts organically into darkroom ground
-  float halo = exp(-max(0.0, r - R * 0.92) * 5.8) * (0.24 + 0.28 * uLevel);
-  vec3 haloCol = mix(uC1, uC2, 0.5 + 0.5 * sin(atan(p.y, p.x) * 2.0 - uTime * 0.7));
-
-  float sphereMask = 1.0 - smoothstep(R - px * 1.6, R + px * 1.1, r);
-  if (sphereMask <= 0.001) {
-    fragColor = vec4(haloCol * halo, clamp(halo, 0.0, 1.0));
-    return;
-  }
-
-  // Exact 3D hemisphere normal & spherical UV refraction
-  vec2 q = p / R;
+vec3 sampleVolumetricOrb(vec2 pos, float R, out float outFresnel, out float outCaustic) {
+  vec2 q = pos / R;
   float r2 = clamp(dot(q, q), 0.0, 1.0);
   float z = sqrt(max(0.0, 1.0 - r2));
   vec3 N = normalize(vec3(q, z));
 
   float t = uTime * (0.34 + 0.55 * uLevel);
-  // Refract internal coordinates along the glass shell so silk flows curve over the 3D sphere
   vec2 sp = q / (0.62 + 0.58 * z);
   float cT = cos(t * 0.28), sT = sin(t * 0.28);
   sp = mat2(cT, -sT, sT, cT) * sp;
 
-  // Dual-stage domain-warped curl liquid silk currents (ElevenLabs-grade fluid marbling)
   vec2 w1 = vec2(
     fbm(sp * 1.45 + vec2(t * 0.55, -t * 0.35)),
     fbm(sp * 1.45 + vec2(-t * 0.42 + 4.3, t * 0.48 + 2.1))
@@ -152,38 +133,116 @@ void main() {
     fbm(sp * 2.1 + w1 * (1.75 + 0.55 * uLevel) + vec2(-1.8, -t * 0.38))
   );
 
-  // Flowing curved liquid silk bands + audio-excited caustic ridge
   float field = fbm(sp * 1.7 + w2 * 1.65);
   float ribbon = 0.5 + 0.5 * sin((sp.x * 2.2 - sp.y * 1.6) + w2.x * 5.2 - t * 1.15);
-  float caustic = pow(smoothstep(0.42, 0.95, ribbon * 0.65 + field * 0.55), 2.1);
-  float ripple = sin(r * 18.0 - uTime * 4.8) * 0.5 + 0.5;
+  float caustic = pow(smoothstep(0.40, 0.95, ribbon * 0.65 + field * 0.55), 2.0);
+  float ripple = sin(length(pos) * 18.0 - uTime * 4.8) * 0.5 + 0.5;
   caustic += ripple * uLevel * 0.22 * smoothstep(0.15, 0.9, z);
 
-  // Rich 4-stop volumetric color weave with deeper velvet core contrast
   vec3 col = mix(uC0 * 0.72, uC1, smoothstep(0.18, 0.72, field));
   col = mix(col, uC2, smoothstep(0.32, 0.88, ribbon * 0.68 + w1.y * 0.4));
   col = mix(col, uC3, clamp(caustic * (0.64 + 0.34 * uLevel), 0.0, 0.92));
 
-  // Subtle Retina optical micro-dot texture integrated into the luminous silk currents (signature Asciify touch)
-  vec2 cellUv = fract(gl_FragCoord.xy / 4.2) - 0.5;
-  float microDot = 1.0 - smoothstep(0.14, 0.34, length(cellUv));
-  float latticeLift = microDot * caustic * (0.16 + 0.14 * uLevel);
-  col += uC3 * latticeLift;
-
-  // 3D glass depth shading + Fresnel rim + crisp top-left studio softbox highlight
-  float fresnel = pow(1.0 - z, 3.1);
+  float fresnel = pow(1.0 - z, 3.0);
   vec3 lightDir = normalize(vec3(-0.48, 0.56, 0.68));
-  float spec = pow(max(dot(N, lightDir), 0.0), 18.0) * 0.36;
-  float softSpec = pow(max(dot(N, normalize(vec3(-0.32, 0.45, 0.84))), 0.0), 4.5) * 0.14;
+  float spec = pow(max(dot(N, lightDir), 0.0), 18.0) * 0.38;
+  float softSpec = pow(max(dot(N, normalize(vec3(-0.32, 0.45, 0.84))), 0.0), 4.5) * 0.15;
   float innerShade = 0.46 + 0.54 * pow(z, 0.52);
 
-  col = col * innerShade + uC3 * (spec + softSpec) + mix(uC2, uC3, 0.48) * fresnel * (0.64 + 0.28 * uLevel);
-  // Subtle dark rim vignette right before Fresnel edge gives tactile glass thickness
-  col *= 1.0 - 0.26 * smoothstep(0.7, 0.92, sqrt(r2)) * (1.0 - fresnel);
-
-  // Filmic ACES tone mapping prevents highlight blowout and preserves silky velvet saturation
+  col = col * innerShade + uC3 * (spec + softSpec) + mix(uC2, uC3, 0.48) * fresnel * (0.66 + 0.28 * uLevel);
+  col *= 1.0 - 0.24 * smoothstep(0.7, 0.92, sqrt(r2)) * (1.0 - fresnel);
   col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
 
+  outFresnel = fresnel;
+  outCaustic = caustic;
+  return col;
+}
+
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0;
+  float aspect = uRes.x / max(uRes.y, 1.0);
+  p.x *= aspect;
+
+  float R = 0.84 + 0.035 * uLevel;
+  float r = length(p);
+  float px = 2.0 / max(min(uRes.x, uRes.y), 1.0);
+
+  float halo = exp(-max(0.0, r - R * 0.92) * 5.8) * (0.24 + 0.28 * uLevel);
+  vec3 haloCol = mix(uC1, uC2, 0.5 + 0.5 * sin(atan(p.y, p.x) * 2.0 - uTime * 0.7));
+
+  float sphereMask = 1.0 - smoothstep(R - px * 1.6, R + px * 1.1, r);
+  if (sphereMask <= 0.001) {
+    fragColor = vec4(haloCol * halo, clamp(halo, 0.0, 1.0));
+    return;
+  }
+
+  float fresnel = 0.0;
+  float caustic = 0.0;
+  vec3 col = sampleVolumetricOrb(p, R, fresnel, caustic);
+
+  if (uMode < 0.5) {
+    // Silk mode: continuous ElevenLabs-grade liquid glass sphere with whisper-fine optical sheen
+    vec2 cellUv = fract(gl_FragCoord.xy / (4.2 * uDpr)) - 0.5;
+    float microDot = 1.0 - smoothstep(0.14, 0.34, length(cellUv));
+    col += uC3 * microDot * caustic * (0.14 + 0.12 * uLevel);
+  } else if (uMode < 1.5) {
+    // Dots mode: jewel-fine 3D halftone sphere preserving full ACES sapphire/amber marbling (zero highlight blowout)
+    float stepPx = 4.2 * uDpr;
+    vec2 cellCenter = (floor(gl_FragCoord.xy / stepPx) + 0.5) * stepPx;
+    vec2 local = (gl_FragCoord.xy - cellCenter) / stepPx;
+    vec2 pCell = (cellCenter / uRes - 0.5) * 2.0;
+    pCell.x *= aspect;
+    float cFresnel = 0.0, cCaustic = 0.0;
+    vec3 cCol = sampleVolumetricOrb(pCell, R, cFresnel, cCaustic);
+    float cLum = clamp(dot(cCol, vec3(0.26, 0.56, 0.18)) * 1.05 + cCaustic * 0.16 + cFresnel * 0.22, 0.0, 1.0);
+    float dotR = mix(0.14, 0.43, pow(cLum, 0.82));
+    float aa = 1.15 / stepPx;
+    float dotMask = (1.0 - smoothstep(dotR - aa, dotR + aa, length(local))) * step(length(pCell), R * 0.992);
+    vec3 glassBase = col * 0.28 + mix(uC1, uC2, 0.5) * fresnel * 0.24;
+    vec3 dotCol = clamp(cCol * 1.16 + uC3 * (cFresnel * 0.16 + cCaustic * 0.10), 0.0, 1.0);
+    col = mix(glassBase, dotCol, dotMask);
+  } else {
+    // Braille mode: fine sculpted 2x4 optical Braille pin matrix with smooth per-pin volumetric color & zero striping
+    vec2 cellSize = vec2(5.2, 8.4) * uDpr;
+    vec2 cellIdx = floor(gl_FragCoord.xy / cellSize);
+    vec2 cellCenter = (cellIdx + 0.5) * cellSize;
+    vec2 cellUv = fract(gl_FragCoord.xy / cellSize);
+
+    vec2 subGrid = vec2(2.0, 4.0);
+    vec2 subPos = cellUv * subGrid;
+    vec2 subIdx = floor(subPos);
+    vec2 subLocal = fract(subPos) - 0.5;
+    vec2 pinPx = cellIdx * cellSize + (subIdx + 0.5) * (cellSize / subGrid);
+    vec2 pPin = (mix(cellCenter, pinPx, 0.72) / uRes - 0.5) * 2.0;
+    pPin.x *= aspect;
+
+    float cFresnel = 0.0, cCaustic = 0.0;
+    vec3 cCol = sampleVolumetricOrb(pPin, R, cFresnel, cCaustic);
+    float cLum = clamp(dot(cCol, vec3(0.26, 0.56, 0.18)) * 1.08 + cCaustic * 0.16 + cFresnel * 0.24, 0.0, 1.0);
+
+    // Balanced diagonal 2x4 Braille pin order so light flows smoothly across 3D contours with zero horizontal banding
+    int ix = int(subIdx.x);
+    int iy = int(subIdx.y);
+    float rank = 0.0;
+    if (ix == 0 && iy == 0) rank = 0.05;
+    else if (ix == 1 && iy == 2) rank = 0.14;
+    else if (ix == 0 && iy == 2) rank = 0.23;
+    else if (ix == 1 && iy == 0) rank = 0.32;
+    else if (ix == 0 && iy == 1) rank = 0.42;
+    else if (ix == 1 && iy == 3) rank = 0.52;
+    else if (ix == 0 && iy == 3) rank = 0.62;
+    else rank = 0.72;
+
+    float pinOn = smoothstep(rank - 0.12, rank + 0.08, cLum);
+    float pinR = mix(0.20, 0.31, cLum);
+    float aa = 1.4 / (cellSize.x * 0.5);
+    float pinMask = (1.0 - smoothstep(pinR - aa, pinR + aa, length(subLocal))) * pinOn * step(length(pPin), R * 0.992);
+    vec3 glassBase = col * 0.26 + mix(uC1, uC2, 0.5) * fresnel * 0.24;
+    vec3 pinCol = clamp(cCol * 1.18 + uC3 * (cFresnel * 0.18 + cCaustic * 0.10), 0.0, 1.0);
+    col = mix(glassBase, pinCol, pinMask);
+  }
+
+  col = clamp(col, 0.0, 1.0);
   if (uMono > 0.5) {
     float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = vec3(l * 0.98, l * 0.97, l * 0.94);
@@ -196,7 +255,7 @@ void main() {
 
 interface SilkGl {
   canvas: HTMLCanvasElement;
-  render(sec: number, lv: number, stops: string[], mono: boolean): void;
+  render(sec: number, lv: number, stops: string[], mono: boolean, mode: VoiceMode): void;
   destroy(): void;
 }
 
@@ -238,6 +297,8 @@ function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
   const uTime = gl.getUniformLocation(prog, 'uTime');
   const uLevel = gl.getUniformLocation(prog, 'uLevel');
   const uMono = gl.getUniformLocation(prog, 'uMono');
+  const uMode = gl.getUniformLocation(prog, 'uMode');
+  const uDpr = gl.getUniformLocation(prog, 'uDpr');
   const uC0 = gl.getUniformLocation(prog, 'uC0');
   const uC1 = gl.getUniformLocation(prog, 'uC1');
   const uC2 = gl.getUniformLocation(prog, 'uC2');
@@ -245,7 +306,7 @@ function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
 
   host.appendChild(canvas);
 
-  const render = (sec: number, lv: number, stops: string[], mono: boolean) => {
+  const render = (sec: number, lv: number, stops: string[], mono: boolean, mode: VoiceMode) => {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
     const w = Math.max(2, Math.round((rect.width || host.offsetWidth || 160) * dpr));
@@ -264,10 +325,13 @@ function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
     const [r1, g1, b1] = parseHex3(pal[1]);
     const [r2, g2, b2] = parseHex3(pal[2]);
     const [r3, g3, b3] = parseHex3(pal[3]);
+    const modeNum = mode === 'silk' ? 0 : mode === 'dots' ? 1 : 2;
     gl!.uniform2f(uRes, w, h);
     gl!.uniform1f(uTime, sec);
     gl!.uniform1f(uLevel, lv);
     gl!.uniform1f(uMono, mono ? 1 : 0);
+    gl!.uniform1f(uMode, modeNum);
+    gl!.uniform1f(uDpr, dpr);
     gl!.uniform3f(uC0, r0, g0, b0);
     gl!.uniform3f(uC1, r1, g1, b1);
     gl!.uniform3f(uC2, r2, g2, b2);
@@ -442,10 +506,11 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   };
   let silkGl: SilkGl | null = null;
   const syncSilkLayer = () => {
-    const wantSilk = state.current.mode === 'silk';
-    if (wantSilk && !silkGl && surface) {
+    const mode = state.current.mode;
+    const wantGl = mode === 'silk' || mode === 'dots' || mode === 'braille';
+    if (wantGl && !silkGl && surface) {
       silkGl = mountSilkOrbGl(element);
-    } else if (!wantSilk && silkGl) {
+    } else if (!wantGl && silkGl) {
       silkGl.destroy();
       silkGl = null;
     }
@@ -483,7 +548,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       else shown += (want - shown) * (1 - (1 - (want > shown ? 0.45 : 0.12)) ** (dt / 16.7));
       if (!still) swell(shown);
       if (silkGl) {
-        silkGl.render(still ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono');
+        silkGl.render(still ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', state.current.mode ?? 'silk');
       } else {
         paintOrb(pen, w, h, still ? 0 : now / 1000, shown, stops);
       }

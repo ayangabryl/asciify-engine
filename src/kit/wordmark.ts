@@ -31,13 +31,24 @@ export interface WordmarkHandle extends KitHandle<WordmarkOptions> {
 
 const DEFAULTS = { font: 'Georgia, "Times New Roman", serif', fontWeight: 600 };
 
-/** The word on an 1800 x 520 canvas (or `height`), as large as fits, so the field sets it in characters. */
+/** The word on an 1800 x 520 canvas (or `height`), sized cleanly to preserve full ascenders and descenders without clipping. */
 export function wordArt(word: string, font = DEFAULTS.font, weight = DEFAULTS.fontWeight, height = 520) {
-  const { canvas, pen } = blank(1800, Math.max(1, Math.round(height)));
-  const size = Math.min(400, 1700 / Math.max(3, [...word].length * 0.56));
-  pen.fillStyle = '#fff'; pen.textAlign = 'center'; pen.textBaseline = 'middle';
+  const h = Math.max(1, Math.round(height));
+  const { canvas, pen } = blank(1800, h);
+  const label = word || ' ';
+  let size = Math.min(h * 0.7, 390, 1620 / Math.max(3, [...label].length * 0.58));
+  pen.fillStyle = '#fff';
+  pen.textAlign = 'center';
+  pen.textBaseline = 'middle';
   pen.font = `${weight} ${size}px ${font}`;
-  pen.fillText(word || ' ', canvas.width / 2, canvas.height / 2 + size * 0.05);
+  if (typeof pen.measureText === 'function') {
+    const measured = pen.measureText(label).width;
+    if (measured > 1620) {
+      size = size * (1620 / measured);
+      pen.font = `${weight} ${size}px ${font}`;
+    }
+  }
+  pen.fillText(label, canvas.width / 2, canvas.height / 2);
   return canvas;
 }
 

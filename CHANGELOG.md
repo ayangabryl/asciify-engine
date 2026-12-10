@@ -2,6 +2,18 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.7 (2026-12-10)
+
+### Improved
+
+- **Pure 3D Organza Cloth in `silkVeil()`, 60fps WebGL2 `dots` & `braille` modes in `voiceOrb()`, and unclipped typography in `wordmark()`**: removed the sliding scan-bar overlay (`scan()`) from `silkVeil` so it stays focused on vivid content-aware 3D cloth ribbons; upgraded `voiceOrb()` `dots` and `braille` modes to render inside the same 60fps WebGL2 volumetric 3D sphere shader with ACES filmic lighting and crisp Fresnel rims; and fixed `wordArt()` vertical sizing so short `artHeight` canvases preserve full ascenders and descenders without clipping.
+
+## 5.1.6 (2026-12-10)
+
+### Improved
+
+- **Volumetric liquid-glass `voiceOrb()` (`mode: 'silk'`), original photo preview in `dropzone()` (`preview: 'ascii' | 'photo'`), and vivid 3D content-aware `silkVeil()`**: added a 60fps WebGL2 ACES filmic marbled-silk glass sphere mode for `voiceOrb`, added `preview` / `setPreview()` on `dropzone` for real apps that keep the original photo after Asciify's optical reveal, and lifted `silkVeil`'s content-aware chroma and 3D cloth perspective.
+
 ## 5.1.2 (2026-12-10)
 
 ### Improved

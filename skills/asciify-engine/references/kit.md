@@ -1001,4 +1001,4 @@ veil.setState('refining');
 | `density` | responsive | Base lattice pitch in CSS px (auto-scales on mobile) |
 | `audio` | `false` | Optional `HTMLMediaElement`, `MediaStream`, `AnalyserNode`, or `{ bpm }` |
 
-Methods: `setState(next)`, `setMode(mode, charset?)`, `ripple(x?, y?)`, `scan(durationMs?)` (curved prismatic RGB dispersion scan-beam), `replay(durationMs?)`, `refreshContent()`, `setEnergy(0..1)`, `update(patch)`, `play()`, `pause()`, `destroy()`.
+Methods: `setState(next)`, `setMode(mode, charset?)`, `ripple(x?, y?)`, `replay(durationMs?)`, `refreshContent()`, `setEnergy(0..1)`, `update(patch)`, `play()`, `pause()`, `destroy()`.
