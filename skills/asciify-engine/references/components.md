@@ -337,15 +337,15 @@ stepButton.onclick = () => counter.set(counter.value + 145);
 Category: AI Surfaces
 
 Prompt:
-“Add a self-contained Asciify WebGL2 voice orb for [our AI assistant]: built-in volumetric aura glow (zero external glow CSS), 3D spherical shader patterns (`silk`, `topographic`, `ribbon`, `zine`) rendered as continuous Silk or floating 3D Dots, Braille, and ASCII glyphs with multi-stop shader palettes and live microphone or `<audio>` reactivity.”
+“Add a self-contained Asciify WebGL2 voice orb for [our AI assistant]: choose between 3D Fibonacci geodesic point-cloud sculptures (`moon`, `ripple`, `drape`) and liquid shader spheres (`silk`, `topographic`, `ribbon`, `zine`) in Dots, Braille, ASCII, or Silk with Monochrome or multi-stop shader palettes, full 6-state voice feedback (`idle`, `listening`, `thinking`, `speaking`, `done`, `error`), and live microphone or `<audio>` reactivity.”
 
 ```ts
 import { voiceOrb } from 'asciify-engine/components';
 
 const orb = voiceOrb(stageEl, {
-  palette: 'aurora',
-  mode: 'silk',
-  style: 'silk',
+  style: 'moon',      // 'moon' | 'ripple' | 'drape' | 'silk' | 'topographic' | 'ribbon' | 'zine'
+  mode: 'dots',       // 'dots' | 'braille' | 'ascii' | 'silk'
+  palette: 'mono',    // 'mono' | 'aurora' | 'wrapped-solar' | 'wrapped-acid' | 'ember' | ...
 });
 
 micButton.onclick = async () => { await orb.mic(); };

@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.9 (2026-12-10)
+
+### Added
+
+- **True 3D Fibonacci Geodesic Orb Sculptures (`style: 'moon' | 'ripple' | 'drape'`) & full 6-state conversational lifecycle in `voiceOrb()`**: added a hardware depth-tested WebGL2 3D point-cloud pipeline (`2,800` golden-angle geodesic vertices) for `moon` (orbiting crescent terminator sphere), `ripple` (3D normal-displaced standing wave crests), and `drape` (sculpted 3D pleated silk skirt dome), plus `speak()` and `error()` states (`idle | listening | thinking | speaking | done | error`) across monochrome Braun/alabaster, all 9 multi-stop `SHADER_PALETTES`, and `dots`, `braille`, and `ascii` point-sprites.
+
 ## 5.1.8 (2026-12-10)
 
 ### Added
