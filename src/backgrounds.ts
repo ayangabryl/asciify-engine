@@ -12,7 +12,10 @@ export {
   defineBackground,
   defineHover,
   BACKGROUND_IDS,
-  // Full-color GPU Shaders (4)
+  // Full-color GPU Shaders (7)
+  shaderArcs,
+  shaderThermal,
+  shaderPrism,
   shaderRibbon,
   shaderTopo,
   shaderZine,

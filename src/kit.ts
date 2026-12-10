@@ -127,8 +127,8 @@ export { shockwave } from './kit/backgrounds/shockwave';
 export { topographic } from './kit/backgrounds/topographic';
 export { ribbon } from './kit/backgrounds/ribbon';
 export { zine } from './kit/backgrounds/zine';
-// Full-color WebGL2 shader backgrounds: liquid ribbons, topographic contours, orbital zines, and 35mm film grain.
-export { shaderRibbon, shaderTopo, shaderZine, shaderGrain } from './kit/backgrounds/shaders';
+// Full-color WebGL2 shader backgrounds: false-color thermal arcs/ribbons/prism, liquid ribbons, topographic contours, orbital zines, and 35mm film grain.
+export { shaderArcs, shaderThermal, shaderPrism, shaderRibbon, shaderTopo, shaderZine, shaderGrain } from './kit/backgrounds/shaders';
 // Retired (@deprecated): still exported so existing code runs, hidden from the site and docs.
 export { aurora } from './kit/backgrounds/aurora';
 export { halftone } from './kit/backgrounds/halftone';

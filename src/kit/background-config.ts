@@ -131,6 +131,9 @@ const LOADERS: Record<string, () => Promise<BackgroundPreset>> = {
   shaderTopo: () => import('./backgrounds/shaders').then(m => m.shaderTopo),
   shaderZine: () => import('./backgrounds/shaders').then(m => m.shaderZine),
   shaderGrain: () => import('./backgrounds/shaders').then(m => m.shaderGrain),
+  shaderArcs: () => import('./backgrounds/shaders').then(m => m.shaderArcs),
+  shaderThermal: () => import('./backgrounds/shaders').then(m => m.shaderThermal),
+  shaderPrism: () => import('./backgrounds/shaders').then(m => m.shaderPrism),
 };
 // `wordField` calls itself `field` (its id on the site); shader presets also accept kebab-case ids.
 const ALIASES: Record<string, string> = {
@@ -140,6 +143,9 @@ const ALIASES: Record<string, string> = {
   'shader-topo': 'shaderTopo',
   'shader-zine': 'shaderZine',
   'shader-grain': 'shaderGrain',
+  'shader-arcs': 'shaderArcs',
+  'shader-thermal': 'shaderThermal',
+  'shader-prism': 'shaderPrism',
 };
 
 /** The built-in presets a config can name. Each loads on first use, so a page downloads only the ones it shows. */

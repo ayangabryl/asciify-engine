@@ -9,10 +9,13 @@ import {
 
 describe('wrappedField', () => {
   it('exports Wrapped shader styles, finishes, and 5-stop palettes', () => {
-    expect(WRAPPED_STYLES).toEqual(['topographic', 'ribbon', 'zine']);
+    expect(WRAPPED_STYLES).toEqual(['topographic', 'ribbon', 'zine', 'arcs', 'thermal', 'prism']);
     expect(WRAPPED_FINISHES).toEqual(['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain']);
     expect(Object.keys(WRAPPED_PALETTES)).toEqual(
       expect.arrayContaining([
+        'thermal-violet',
+        'thermal-lime',
+        'thermal-prism',
         'wrapped-hyper',
         'wrapped-sunset',
         'wrapped-cyan',

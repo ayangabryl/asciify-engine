@@ -48,7 +48,7 @@ describe('parseBackgroundConfig', () => {
 
 describe('the built-in presets', () => {
   it('load by id, each with its own id, name and description', async () => {
-    expect(BACKGROUND_IDS).toEqual(['swell', 'drift', 'halo', 'caustics', 'contour', 'ripple', 'mesh', 'interference', 'constellation', 'cascade', 'wordField', 'fluid', 'estuary', 'capillary', 'shockwave', 'topographic', 'ribbon', 'zine', 'shaderRibbon', 'shaderTopo', 'shaderZine', 'shaderGrain']);
+    expect(BACKGROUND_IDS).toEqual(['swell', 'drift', 'halo', 'caustics', 'contour', 'ripple', 'mesh', 'interference', 'constellation', 'cascade', 'wordField', 'fluid', 'estuary', 'capillary', 'shockwave', 'topographic', 'ribbon', 'zine', 'shaderRibbon', 'shaderTopo', 'shaderZine', 'shaderGrain', 'shaderArcs', 'shaderThermal', 'shaderPrism']);
     const presets = await Promise.all(BACKGROUND_IDS.map(loadBackground));
     for (const [i, preset] of presets.entries()) {
       expect(typeof preset.mount).toBe('function');

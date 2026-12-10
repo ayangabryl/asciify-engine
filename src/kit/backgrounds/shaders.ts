@@ -175,3 +175,39 @@ export const shaderGrain = shaderPreset({
   cellSize: 10,
   speed: 0.9,
 });
+
+/** False-color thermal arcs rising from top and bottom edges over animated 24fps monochrome 35mm film grain. */
+export const shaderArcs = shaderPreset({
+  id: 'shaderArcs',
+  name: 'Thermal Arcs',
+  description: 'Mirrored false-color thermal ripples rising from top and bottom edges in moving 35mm film grain.',
+  style: 'arcs',
+  finish: 'grain',
+  palette: 'thermal-violet',
+  cellSize: 10,
+  speed: 1,
+});
+
+/** Diagonal false-color heat ribbons sweeping opposite corners over matte darkroom grain, leaving the center clear. */
+export const shaderThermal = shaderPreset({
+  id: 'shaderThermal',
+  name: 'Thermal Ribbons',
+  description: 'Sweeping diagonal false-color heat ribbons across matte film grain, calm through the middle.',
+  style: 'thermal',
+  finish: 'grain',
+  palette: 'thermal-lime',
+  cellSize: 10,
+  speed: 1,
+});
+
+/** Broad curved false-color spectrum crescents over moving 35mm monochrome grain — works in Grain, Hybrid, ASCII, or Kanji. */
+export const shaderPrism = shaderPreset({
+  id: 'shaderPrism',
+  name: 'Thermal Prism',
+  description: 'Broad curved spectrum heat bands floating over moving monochrome film grain.',
+  style: 'prism',
+  finish: 'grain',
+  palette: 'thermal-prism',
+  cellSize: 10,
+  speed: 1,
+});

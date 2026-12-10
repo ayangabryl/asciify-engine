@@ -2,12 +2,12 @@ import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studi
 import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
 import { attachMediaAnalyser, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
-export type WrappedStyle = 'topographic' | 'ribbon' | 'zine';
+export type WrappedStyle = 'topographic' | 'ribbon' | 'zine' | 'arcs' | 'thermal' | 'prism';
 export type WrappedFinish = 'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
 export type WrappedPalette = ShaderPaletteName | string[];
 
 export interface WrappedFieldOptions extends KitOptions {
-  /** Procedural composition: `'topographic'` (seismic contour landscape), `'ribbon'` (domain-warped fluid ribbons), or `'zine'` (kinetic optical mixtape). Default `'topographic'`. */
+  /** Procedural composition: `'topographic'`, `'ribbon'`, `'zine'`, `'arcs'` (mirrored thermal edge arcs), `'thermal'` (diagonal false-color heat ribbons), or `'prism'` (curved thermal spectrum bands). Default `'topographic'`. */
   style?: WrappedStyle;
   /** Surface rendering finish: `'plain'` (transparent Asciify characters on light/dark page), `'ascii'` (full-color HiDPI characters), `'bayer'` (64-level ordered dither), `'halftone'` (45° print dots), `'hybrid'` (liquid ribbons + etched characters), `'gradient'` (smooth silk shader), or `'grain'` (tactile 35mm risograph film grain). Default `'ascii'`. */
   finish?: WrappedFinish;
@@ -45,7 +45,7 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
 /** Curated 5-stop Asciify editorial shader palettes (ground → shadow → mid → accent → peak). */
 export const WRAPPED_PALETTES = SHADER_PALETTES;
 
-export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine'];
+export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine', 'arcs', 'thermal', 'prism'];
 export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'];
 
 const DEFAULT_CHARSET = ' .·:-=+*#%@';
@@ -95,7 +95,7 @@ uniform sampler2D uAtlas;
 uniform vec2 uRes;
 uniform float uDpr;
 uniform float uTime;
-uniform int uStyle;         // 0 = topographic, 1 = ribbon, 2 = zine
+uniform int uStyle;         // 0 = topographic, 1 = ribbon, 2 = zine, 3 = arcs, 4 = thermal, 5 = prism
 uniform int uFinish;        // 0 = ascii, 1 = bayer, 2 = halftone, 3 = hybrid, 4 = gradient, 5 = grain, 6 = plain
 uniform float uCellPx;
 uniform float uGlyphCount;
@@ -139,6 +139,18 @@ vec3 wrappedFilmGrain(vec3 col, vec2 fragCoord, float timeSec, float strength) {
   // Soft-light / additive hybrid keeps saturated neon stops electric instead of chalky grey.
   vec3 soft = mix(col + grain, col * (1.0 + grain * 1.45), 0.38);
   return clamp(soft, 0.0, 1.0);
+}
+
+// 24fps monochrome silver-halide film grain for false-color thermal camera scenes —
+// reads crisply across both matte darkroom charcoal and glowing false-color bands at 1x and Retina DPR.
+vec3 thermalFilmGrain(vec3 col, vec2 fragCoord, float dpr, float timeSec, float strength) {
+  uvec2 px = uvec2(fragCoord);
+  uvec2 cssPx = uvec2(fragCoord / max(1.0, dpr));
+  uint frame = uint(floor(timeSec * 24.0)) + 29u;
+  float fine = (randU(px, frame) + randU(px, frame + 1013u)) - 1.0;
+  float tooth = (randU(cssPx, frame + 2027u) + randU(cssPx, frame + 3041u)) - 1.0;
+  float mono = fine * 0.58 + tooth * 0.42;
+  return clamp(col + vec3(mono * strength), 0.0, 1.0);
 }
 
 float hash21(vec2 p) {
@@ -215,6 +227,22 @@ float sampleGlyph(float idx, vec2 cellUv) {
   return texture(uAtlas, atlasUv).a;
 }
 
+// One half of the mirrored diagonal thermal ribbon field (sweeping upward left-to-right across top-left & bottom-right corners).
+float thermalRibbonHalf(vec2 q, float t, float bass) {
+  float mask = smoothstep(0.09, 0.24, q.y);
+  if (mask <= 0.001) return 0.0;
+  float w1 = 0.072 * sin(q.x * 3.5 - t * 1.05) + 0.042 * cos(q.x * 6.0 + t * 0.78);
+  float w2 = (vnoise(vec2(q.x * 2.2 - t * 0.36, q.y * 2.1 + 1.7)) - 0.5) * 0.088;
+  float flow = w1 + w2;
+  float y1 = 0.27 + flow;
+  float y2 = 0.44 + flow * 0.84 + 0.038 * sin(q.x * 4.8 + t * 1.25);
+  float hot1 = 0.72 + 0.38 * (0.5 + 0.5 * sin(q.x * 3.4 - t * 1.35 + 0.4));
+  float hot2 = 0.66 + 0.42 * (0.5 + 0.5 * cos(q.x * 4.1 + t * 0.95));
+  float r1 = exp(-pow((q.y - y1) / (0.056 + bass * 0.012), 2.0)) * hot1;
+  float r2 = exp(-pow((q.y - y2) / (0.068 + bass * 0.014), 2.0)) * hot2;
+  return clamp((r1 + r2 * 0.94) * mask, 0.0, 1.0);
+}
+
 // Evaluates (elevation/colorIndex 0..1, contourLineMask 0..1, shockHighlight 0..1)
 vec3 evalWrappedField(vec2 uv) {
   float aspect = uRes.x / max(1.0, uRes.y);
@@ -285,23 +313,71 @@ vec3 evalWrappedField(vec2 uv) {
     return vec3(ribbonVal, clamp(ridge + shock * 0.25, 0.0, 1.0), clamp(ridge * 0.78 + shock * 0.42 + uTreble * 0.2, 0.0, 1.0));
   }
 
-  // Style 2: Sculptural domain-warped optical interference silk curtains (zero harsh blobs)
-  vec2 zw = vec2(
-    fbm(p * 1.25 + vec2(t * 0.55, -t * 0.42)),
-    fbm(p * 1.25 + vec2(-t * 0.38 + 3.7, t * 0.52 + 2.1))
-  );
-  vec2 zp = p + (zw - 0.5) * 0.44 * bassWarp;
-  vec2 c1 = vec2(sin(t * 1.15) * 0.44, cos(t * 0.92) * 0.30);
-  vec2 c2 = vec2(cos(t * 0.82 + 2.1) * 0.46, sin(t * 1.08 + 1.4) * 0.34);
-  float d1 = length(zp - c1);
-  float d2 = length(zp - c2);
-  float h1 = 0.5 + 0.5 * cos(d1 * (8.5 + uBass * 2.6) - uTime * 1.45);
-  float h2 = 0.5 + 0.5 * cos(d2 * (7.2 + uMid * 2.2) + uTime * 1.15);
-  float curtain = mix(h1 * h2 * 1.35, 0.5 + 0.5 * sin((d1 - d2) * 9.0 + zw.x * 3.8 - uTime * 0.9), 0.48);
-  float aura = smoothstep(0.95, 0.12, d1) * 0.42 + smoothstep(0.92, 0.14, d2) * 0.38;
-  float val = clamp(mix(aura, curtain, 0.64) + ptrWave * 0.32 + shock * 0.26, 0.0, 1.0);
-  float edge = pow(clamp(abs(h1 - h2), 0.0, 1.0), 2.4) * 0.75 + shock * 0.25;
-  return vec3(val, clamp(edge, 0.0, 1.0), clamp(edge * 0.65 + shock * 0.38 + uTreble * 0.24, 0.0, 1.0));
+  if (uStyle == 2) {
+    // Style 2: Sculptural domain-warped optical interference silk curtains (zero harsh blobs)
+    vec2 zw = vec2(
+      fbm(p * 1.25 + vec2(t * 0.55, -t * 0.42)),
+      fbm(p * 1.25 + vec2(-t * 0.38 + 3.7, t * 0.52 + 2.1))
+    );
+    vec2 zp = p + (zw - 0.5) * 0.44 * bassWarp;
+    vec2 c1 = vec2(sin(t * 1.15) * 0.44, cos(t * 0.92) * 0.30);
+    vec2 c2 = vec2(cos(t * 0.82 + 2.1) * 0.46, sin(t * 1.08 + 1.4) * 0.34);
+    float d1 = length(zp - c1);
+    float d2 = length(zp - c2);
+    float h1 = 0.5 + 0.5 * cos(d1 * (8.5 + uBass * 2.6) - uTime * 1.45);
+    float h2 = 0.5 + 0.5 * cos(d2 * (7.2 + uMid * 2.2) + uTime * 1.15);
+    float curtain = mix(h1 * h2 * 1.35, 0.5 + 0.5 * sin((d1 - d2) * 9.0 + zw.x * 3.8 - uTime * 0.9), 0.48);
+    float aura = smoothstep(0.95, 0.12, d1) * 0.42 + smoothstep(0.92, 0.14, d2) * 0.38;
+    float val = clamp(mix(aura, curtain, 0.64) + ptrWave * 0.32 + shock * 0.26, 0.0, 1.0);
+    float edge = pow(clamp(abs(h1 - h2), 0.0, 1.0), 2.4) * 0.75 + shock * 0.25;
+    return vec3(val, clamp(edge, 0.0, 1.0), clamp(edge * 0.65 + shock * 0.38 + uTreble * 0.24, 0.0, 1.0));
+  }
+
+  // Interactive thermal camera heat brush + click thermal bloom
+  float ptrHeat = uPointerOn * exp(-ptrDist * ptrDist * 8.2) * (0.58 + 0.18 * sin(ptrDist * 13.0 - uTime * 2.8));
+
+  if (uStyle == 3) {
+    // Style 3: Thermal Arcs — mirrored false-color heat ripples framing the center from top & bottom edges
+    float sy = abs(p.y);
+    float de = max(0.0, 0.5 - sy);
+    float sway = (vnoise(vec2(p.x * 3.4, sy * 3.8 - uTime * 0.36)) - 0.5) * 0.028;
+    // Center-facing lens curvature (frames the calm charcoal headline band cleanly from top & bottom)
+    float r = length(vec2(p.x * 0.72, sy + 0.06));
+    float halfW = 0.085 + max(0.0, 0.36 - de) * 0.54;
+    float horiz = exp(-pow(p.x / halfW, 2.0));
+    float vert = exp(-pow(de / 0.25, 1.42)) * smoothstep(0.37, 0.015, de);
+    float wave = pow(0.5 + 0.5 * cos(r * 86.0 + uTime * 1.85 + sway * 18.0 - uBass * 1.7), 1.32);
+    float rawHeat = horiz * vert * (0.04 + 1.24 * wave) * (1.0 + uBass * 0.24);
+    float heat = clamp(pow(max(0.0, rawHeat), 0.86) * 0.96 + ptrHeat + shock * 0.92, 0.0, 1.0);
+    float ridge = smoothstep(0.20, 0.80, heat);
+    return vec3(heat, ridge, clamp(smoothstep(0.68, 0.96, heat) * 0.6 + shock * 0.4 + uTreble * 0.18 * ridge, 0.0, 1.0));
+  }
+
+  if (uStyle == 4) {
+    // Style 4: Thermal Ribbons — mirrored diagonal false-color heat streams sweeping opposite corners with calm center
+    vec2 rp = mat2(0.898, 0.438, -0.438, 0.898) * p;
+    float hA = thermalRibbonHalf(rp, uTime * 0.55, uBass);
+    float hB = thermalRibbonHalf(-rp + vec2(0.10, 0.0), uTime * 0.55 + 1.35, uBass);
+    float heat = clamp(max(hA, hB) * (1.0 + uBass * 0.20) + ptrHeat + shock * 0.92, 0.0, 1.0);
+    float ridge = smoothstep(0.20, 0.80, heat);
+    return vec3(heat, ridge, clamp(smoothstep(0.68, 0.96, heat) * 0.62 + shock * 0.4 + uTreble * 0.18 * ridge, 0.0, 1.0));
+  }
+
+  // Style 5: Thermal Prism — broad curved spectrum crescents floating over quiet matte charcoal
+  vec2 tp = mat2(0.966, 0.259, -0.259, 0.966) * p;
+  vec2 c1 = vec2(-0.08 + sin(t * 0.62) * 0.055, -0.28 + cos(t * 0.46) * 0.024);
+  vec2 c2 = vec2(0.36 + cos(t * 0.54) * 0.055, 0.37 + sin(t * 0.52) * 0.024);
+  float dy1 = (tp.y - c1.y) + 0.42 * pow(tp.x - c1.x, 2.0);
+  float d1sq = pow((tp.x - c1.x) / 0.44, 2.0) + pow(dy1 / 0.21, 2.0);
+  float env1 = exp(-d1sq * 1.75) * smoothstep(1.85, 0.42, d1sq);
+  float h1 = env1 * (0.08 + 1.10 * pow(0.5 + 0.5 * cos(dy1 * 48.0 - uTime * 1.25 + uBass * 1.4), 1.32));
+  float dy2 = (tp.y - c2.y) + 0.42 * pow(tp.x - c2.x, 2.0);
+  float d2sq = pow((tp.x - c2.x) / 0.44, 2.0) + pow(dy2 / 0.21, 2.0);
+  float env2 = exp(-d2sq * 1.75) * smoothstep(1.85, 0.42, d2sq);
+  float h2 = env2 * (0.08 + 1.10 * pow(0.5 + 0.5 * cos(dy2 * 48.0 + uTime * 1.1 + uMid * 1.2), 1.32));
+  float heat = clamp(max(h1, h2) * (1.0 + uBass * 0.22) + ptrHeat + shock * 0.92, 0.0, 1.0);
+  float ridge = smoothstep(0.20, 0.80, heat);
+  return vec3(heat, ridge, clamp(smoothstep(0.68, 0.96, heat) * 0.62 + shock * 0.4 + uTreble * 0.18 * ridge, 0.0, 1.0));
 }
 
 void main() {
@@ -332,12 +408,19 @@ void main() {
     float val = f.x;
     float contour = f.y * calm;
     float accent = f.z * calm;
+    bool thermalAscii = uStyle >= 3;
 
-    float colorT = clamp(val * 0.82 + contour * 0.32 + accent * 0.2, 0.06, 1.0);
+    float colorT = thermalAscii
+      ? clamp(val * 1.10 + 0.08, 0.14, 1.0)
+      : clamp(val * 0.82 + contour * 0.32 + accent * 0.2, 0.06, 1.0);
     vec3 glyphCol = mix(samplePalette(colorT), uPal[4], accent * 0.32);
-    vec3 subCol = mix(ground, samplePalette(clamp(val * 0.55, 0.0, 1.0)), isLight > 0.5 ? 0.08 : 0.16);
+    vec3 subCol = thermalAscii
+      ? thermalFilmGrain(ground, gl_FragCoord.xy, uDpr, uTime, 0.044)
+      : mix(ground, samplePalette(clamp(val * 0.55, 0.0, 1.0)), isLight > 0.5 ? 0.08 : 0.16);
 
-    float density = clamp((uStyle == 0 ? (val * 0.54 + contour * 0.72) : (val * 0.78 + contour * 0.44)) * calm, 0.06, 0.99);
+    float density = thermalAscii
+      ? clamp(val * 1.15, 0.0, 0.99)
+      : clamp((uStyle == 0 ? (val * 0.54 + contour * 0.72) : (val * 0.78 + contour * 0.44)) * calm, 0.06, 0.99);
     float gIdx = density * (uGlyphCount - 1.0);
     float gAlpha = sampleGlyph(gIdx, cellUv);
 
@@ -346,7 +429,8 @@ void main() {
     float gB = sampleGlyph(gIdx, cellUv - vec2(chroma, 0.0));
     vec3 gMask = vec3(gR, gAlpha, gB);
 
-    vec3 col = mix(subCol, glyphCol, gMask * (0.72 + 0.28 * calm));
+    float vis = thermalAscii ? smoothstep(0.03, 0.14, val) : (0.72 + 0.28 * calm);
+    vec3 col = mix(subCol, glyphCol, gMask * vis);
     outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     return;
   }
@@ -355,14 +439,15 @@ void main() {
   float val = f.x;
   float contour = f.y * calm;
   float accent = f.z * calm;
-  float tCol = clamp(val * 0.88 + contour * 0.22 + accent * 0.12, 0.0, 1.0);
+  bool isThermal = uStyle >= 3;
+  float tCol = isThermal ? clamp(val, 0.0, 1.0) : clamp(val * 0.88 + contour * 0.22 + accent * 0.12, 0.0, 1.0);
 
   if (uFinish == 1) {
     // 1: 64-LEVEL ORDERED BAYER 8x8 WRAPPED PRINT DITHER
     float pitch = max(1.5, uCellPx * 0.22);
     vec2 px = gl_FragCoord.xy / max(1.0, uDpr);
     float b = bayer8(ivec2(floor(px / pitch)));
-    vec3 col = samplePaletteQuantized(tCol * mix(0.86, 1.0, calm), b);
+    vec3 col = samplePaletteQuantized(isThermal ? tCol : tCol * mix(0.86, 1.0, calm), b);
     outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     return;
   }
@@ -375,10 +460,10 @@ void main() {
     vec2 rot = mat2(c45, -c45, c45, c45) * px;
     vec2 local = fract(rot / pitch) - 0.5;
     float r = length(local);
-    float rad = sqrt(clamp(tCol * mix(0.75, 1.0, calm), 0.02, 0.98)) * 0.56;
-    float dotMask = smoothstep(rad + 0.06, rad - 0.06, r);
+    float rad = sqrt(clamp(isThermal ? tCol : tCol * mix(0.75, 1.0, calm), isThermal ? 0.0 : 0.02, 0.98)) * 0.54;
+    float dotMask = smoothstep(rad + 0.06, rad - 0.06, r) * (isThermal ? smoothstep(0.03, 0.12, tCol) : 1.0);
     vec3 inkCol = samplePalette(clamp(tCol * 0.92 + 0.16, 0.18, 1.0));
-    vec3 bgCol = mix(ground, samplePalette(tCol * 0.45), 0.14);
+    vec3 bgCol = isThermal ? ground : mix(ground, samplePalette(tCol * 0.45), 0.14);
     vec3 col = mix(bgCol, inkCol, dotMask);
     outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     return;
@@ -397,14 +482,16 @@ void main() {
     vec3 pf = evalWrappedField(cellUvNorm);
     // Keep hero copy crisp & readable in Plain mode with a gentler clear fade than opaque shaders
     float pCalm = 1.0;
-    if (uClear.w > 0.001) {
+    if (uClear.w > 0.001 && !isThermal) {
       vec2 ed = (cellUvNorm - uClear.xy) / max(vec2(0.08), uClear.zw * 1.65);
       pCalm = smoothstep(0.32, 1.35, length(ed));
     }
     float pVal = pf.x;
     float pContour = pf.y;
     float pAccent = pf.z;
-    float density = clamp((uStyle == 0 ? (pContour * 0.84 + pVal * 0.34) : (pVal * 0.68 + pContour * 0.52) - 0.14) * (0.28 + 0.72 * pCalm), 0.0, 0.99);
+    float density = isThermal
+      ? clamp(pVal * 1.05, 0.0, 0.99)
+      : clamp((uStyle == 0 ? (pContour * 0.84 + pVal * 0.34) : (pVal * 0.68 + pContour * 0.52) - 0.14) * (0.28 + 0.72 * pCalm), 0.0, 0.99);
     if (density < 0.06) {
       outColor = vec4(0.0);
       return;
@@ -418,7 +505,13 @@ void main() {
   }
 
   if (uFinish == 4) {
-    // 4: PURE SILK SHADER GRADIENT — smooth liquid audio-reactive shader gradient with contour bloom & whisper PCG grain
+    // 4: PURE SILK SHADER GRADIENT — smooth liquid audio-reactive shader gradient with whisper micro-dither
+    if (isThermal) {
+      vec3 thermalCol = samplePalette(clamp(val, 0.0, 1.0));
+      thermalCol = thermalFilmGrain(thermalCol, gl_FragCoord.xy, uDpr, uTime, 0.010);
+      outColor = vec4(thermalCol, 1.0);
+      return;
+    }
     vec3 gradCol = samplePalette(clamp(val * 0.88 + contour * 0.15 + accent * 0.1, 0.0, 1.0));
     gradCol = mix(gradCol, uPal[4], clamp(contour * 0.32 + accent * 0.4, 0.0, 0.76) * calm);
     gradCol = wrappedFilmGrain(gradCol, gl_FragCoord.xy, uTime, 0.022);
@@ -428,7 +521,13 @@ void main() {
   }
 
   if (uFinish == 5) {
-    // 5: 35MM RISOGRAPH FILM GRAIN — lush sculpted color folds + true isotropic Gaussian film emulsion grain (zero stripes)
+    // 5: 35MM FILM GRAIN — calibrated monochrome emulsion over false-color thermal camera OR sculpted risograph folds
+    if (isThermal) {
+      vec3 thermalBase = samplePalette(clamp(val, 0.0, 1.0));
+      vec3 thermalCol = thermalFilmGrain(thermalBase, gl_FragCoord.xy, uDpr, uTime, 0.082);
+      outColor = vec4(thermalCol, 1.0);
+      return;
+    }
     float tBase = clamp(val * 0.90 + contour * 0.16 + accent * 0.08, 0.0, 1.0);
     vec3 base = samplePalette(tBase);
     base = mix(base, uPal[4], clamp(contour * 0.30 + accent * 0.38, 0.0, 0.72) * calm);
@@ -442,9 +541,10 @@ void main() {
     return;
   }
 
-  // 3: HYBRID — Sculpted liquid ribbons + subtle 35mm film tooth + razor-sharp character etching along the contour ridges!
-  vec3 smoothCol = samplePalette(clamp(val * 0.86 + 0.04, 0.0, 1.0));
-  smoothCol = wrappedFilmGrain(smoothCol, gl_FragCoord.xy, uTime, 0.048);
+  // 3: HYBRID — Sculpted liquid/thermal surface + tactile 35mm film tooth + razor-sharp character etching along glowing crests!
+  vec3 smoothCol = isThermal
+    ? thermalFilmGrain(samplePalette(clamp(val, 0.0, 1.0)), gl_FragCoord.xy, uDpr, uTime, 0.045)
+    : wrappedFilmGrain(samplePalette(clamp(val * 0.86 + 0.04, 0.0, 1.0)), gl_FragCoord.xy, uTime, 0.048);
 
   vec2 cellDim = uWide > 0.5
     ? vec2(max(9.0, uCellPx * 1.08), max(9.0, uCellPx * 1.08))
@@ -455,10 +555,16 @@ void main() {
   vec2 cellUvNorm = clamp(((cellId + 0.5) * cellDim) / uRes, 0.001, 0.999);
   vec3 cf = evalWrappedField(cellUvNorm);
 
-  float gIdx = clamp((cf.y * 0.78 + cf.z * 0.35 + cf.x * 0.25), 0.1, 0.98) * (uGlyphCount - 1.0);
+  float gIdx = isThermal
+    ? clamp(cf.x * 1.02, 0.08, 0.99) * (uGlyphCount - 1.0)
+    : clamp((cf.y * 0.78 + cf.z * 0.35 + cf.x * 0.25), 0.1, 0.98) * (uGlyphCount - 1.0);
   float gAlpha = sampleGlyph(gIdx, cellUv);
-  float ridgeMask = smoothstep(0.18, 0.72, cf.y + cf.z * 0.45) * calm;
-  vec3 ridgeInk = mix(uPal[3], uPal[4], clamp(cf.z + 0.35, 0.0, 1.0));
+  float ridgeMask = isThermal
+    ? smoothstep(0.11, 0.46, cf.x)
+    : smoothstep(0.18, 0.72, cf.y + cf.z * 0.45) * calm;
+  vec3 ridgeInk = isThermal
+    ? mix(samplePalette(clamp(cf.x + 0.22, 0.25, 1.0)), uPal[4], smoothstep(0.45, 0.95, cf.x) * 0.65)
+    : mix(uPal[3], uPal[4], clamp(cf.z + 0.35, 0.0, 1.0));
   vec3 col = mix(smoothCol, ridgeInk, gAlpha * ridgeMask * 0.88);
   outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
@@ -514,6 +620,9 @@ const STYLE_ID: Record<WrappedStyle, number> = {
   topographic: 0,
   ribbon: 1,
   zine: 2,
+  arcs: 3,
+  thermal: 4,
+  prism: 5,
 };
 
 const FINISH_ID: Record<WrappedFinish, number> = {

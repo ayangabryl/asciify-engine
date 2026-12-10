@@ -4,6 +4,9 @@
  * Asciify surface speaks the same rich color vocabulary.
  */
 export const SHADER_PALETTES = {
+  'thermal-violet': ['#1a1a1c', '#4d44c4', '#6aa0b0', '#5d851e', '#d2f5ea'],
+  'thermal-lime': ['#1a1a1c', '#357a1c', '#e63c28', '#5e6cff', '#8cf2f6'],
+  'thermal-prism': ['#1a1a1c', '#c9431e', '#269a57', '#2596f3', '#dcf6ff'],
   'wrapped-hyper': ['#080710', '#4321c8', '#ff2a85', '#1ed760', '#f7ff6b'],
   'wrapped-sunset': ['#120711', '#991862', '#ff3b30', '#ff9f1c', '#fff4d6'],
   'wrapped-cyan': ['#050a14', '#16347a', '#00d4ff', '#cdf564', '#f0fff4'],
