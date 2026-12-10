@@ -23,6 +23,7 @@ import { serveMcp } from './cli/mcp';
 import { fixDiagram } from './diagram/fix';
 import { parseAsciicast, replayAsciicast, terminalFrameToAsciiGrid, terminalFrameToText } from './terminal/asciicast';
 import { framesToAnimatedSvg } from './terminal/svg';
+import { encodeProceduralField } from './headless/procedural-codec';
 
 /* asciify-engine on the command line: see `asciify-engine --help`. */
 
@@ -427,9 +428,56 @@ async function welcome() {
   await splash(out, { columns, rows, style, depth: style.on ? terminalColors() : false, light: ground && ground === 'light', motion: style.on });
 }
 
+/** `asciify-engine compress <video-or-gif> [-o out.apf.json]`: compresses a looping hero video into a ~20 KB APF1 procedural field. */
+async function compressHero(args: string[]) {
+  let input = '';
+  let output = '';
+  let rank = 5;
+  let harmonics = 5;
+  let width = 48;
+  let height = 28;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if ((a === '-o' || a === '--output') && args[i + 1]) output = args[++i];
+    else if (a === '--rank' && args[i + 1]) rank = Number(args[++i]) || 5;
+    else if (a === '--harmonics' && args[i + 1]) harmonics = Number(args[++i]) || 5;
+    else if (a === '--width' && args[i + 1]) width = Number(args[++i]) || 48;
+    else if (a === '--height' && args[i + 1]) height = Number(args[++i]) || 28;
+    else if (!a.startsWith('-')) input = a;
+  }
+  if (!input) throw new CliError('Usage: asciify-engine compress <video-or-gif> [-o hero.apf.json] [--rank 5] [--harmonics 5]');
+  const src = await openSource(input);
+  const frames: { data: Uint8ClampedArray; width: number; height: number }[] = [];
+  let durationSec = 6;
+  if (src.kind === 'video') {
+    let idx = 0;
+    for await (const frame of videoFrames(src.path, src.fps, 60, src.start, src.duration, src.crop, width, height)) {
+      frames.push({ data: frame.data, width: frame.width, height: frame.height });
+      if (++idx >= 48) break;
+    }
+    durationSec = Math.max(1, frames.length / Math.max(1, src.fps));
+  } else if (src.kind === 'frames') {
+    for (const f of src.frames.slice(0, 60)) frames.push({ data: f.data, width: f.width, height: f.height });
+    durationSec = Math.max(1, src.frames.reduce((s, f) => s + (f.delay || 80), 0) / 1000);
+  } else {
+    throw new CliError('compress requires an animated GIF or video input.');
+  }
+  const payload = encodeProceduralField(frames, { width, height, rank, harmonics, durationSec });
+  const json = JSON.stringify(payload);
+  if (output) {
+    await mkdir(dirname(output), { recursive: true });
+    await writeFile(output, json);
+    wrote(output, `APF1 ${width}x${height} rank=${payload.rank} harmonics=${payload.harmonics} (${frames.length} frames)`);
+  } else {
+    out.write(json + '\n');
+  }
+}
+
 async function main(argv: string[]) {
   // `asciify-engine mcp`: a Model Context Protocol server on stdio (a file called mcp in this folder is still a picture).
   if (argv.length === 1 && (argv[0] === '--mcp' || (argv[0] === 'mcp' && !(existsSync('mcp') && statSync('mcp').isFile())))) { await serveMcp(VERSION); return; }
+  // `asciify-engine compress <video-or-gif>`: zero-bandwidth APF1 procedural hero encoder.
+  if (argv[0] === 'compress' && !(existsSync('compress') && statSync('compress').isFile())) { await compressHero(argv.slice(1)); return; }
   const o = parseArgs(argv);
   if (o.help) { out.write(helpText(out.isTTY ? Math.max(60, Math.min(terminalSize().columns, 100)) : 80, styleFor(out))); return; }
   if (o.version) { out.write(`${VERSION}\n`); return; }

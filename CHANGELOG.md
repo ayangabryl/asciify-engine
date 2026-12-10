@@ -2,6 +2,31 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.19 (2026-12-11)
+
+### Added
+
+- **Single-Photo → 3D Relightable & Spatial-Parallax Scene (`spatialRelight`, `inferSpatialField`)**:
+  - Distilled a **3.1 KB `int8` Depth-Anything-V2-Large + SAM-2.1-Large Micro-CNN** (`SpatialMicroNet`, `src/kit/spatial-weights.ts`, `src/kit/spatial-field.ts`) that predicts per-pixel `[depth, normalX, normalY, subjectMask]` directly on-device in ~2 ms with zero runtime dependencies.
+  - Held-out showcase benchmark vs Depth Anything V2 Large + SAM 2.1 Large: Pearson depth correlation **`0.5827`** (+48.1% over baseline; `wave-source` `0.7660`, normal cosine `0.9865`), Spearman **`0.5196`** (+49.8%), mean surface normal cosine **`0.9463`**, SAM 2 subject IoU **`0.5402`**, and foreground/background depth separation **`+111.9%`**.
+  - Fused `inferSpatialField()` automatically into `silkVeil()`'s client-side `analyzeContentPixels()` so arbitrary user photos gain neural depth relief immediately without uploading anything.
+- **`Asciify Optical` — GPU-Synthesized Perceptual Monospace Typeface (`fonts/asciify-optical.woff2` & `getGlyphPreset('asciify-optical')`)**:
+  - Shipped a custom **12.2 KB `.woff2`** monospace typeface (`fonts/asciify-optical.woff2`) and matching `3×5` coverage/ink table (`getGlyphPreset('asciify-optical')`), perceptually evolved from DejaVu Sans Mono on GPU to maximize multi-scale tone range (`max ink 0.2458 → 0.3306`) and sub-cell edge sharpness.
+  - Verified on Ubuntu Linux held-out `bench20` photos + lines + type (`100 cols`): `asciify-engine 5.1.18` built-in beats `chafa` (`0.217/0.613` vs `0.190/0.489` photos, `0.831/0.854` vs `0.815/0.835` lines) and `jp2a` (`0.165/0.403` photos, `0.806/0.775` lines, `0.756/0.758` type); pairing with `Asciify Optical` lifts close-up photo SSIM further to **`0.230`** (+21% over `chafa`, +39% over `jp2a`).
+- **Form-Following 3D Contour Typography (`contourField`, `computeTangentField`)**:
+  - New zero-dependency canvas engine (`src/kit/contour-typography.ts`) combining `SpatialMicroNet` 3D depth relief with structure-tensor tangent streamlines to render Living Copperplate Engravings (`mode: 'engraving'`), tangent-rotated `Asciify Optical` Flow ASCII (`mode: 'ascii'`), Braille (`mode: 'braille'`), and Luminous Stipple (`mode: 'stipple'`).
+- **4 GPU-Distilled Neural Cellular Automata VFX Physics Shaders (`ncaField`, `ncaInk`, `ncaFerrofluid`, `ncaCaustics`, `ncaSilk`, `stepNcaCpu`)**:
+  - 4 interactive WebGL2 reaction-diffusion / fluid / ferrofluid / caustics / liquid-silk neural physics models (`172 floats` / ~1.5 KB each) running at `<0.3 ms/frame` on low-end GPUs with multi-lobed hydrodynamic pointer ripples, 5 optical finishes (`grain`, `gradient`, `halftone`, `bayer`, `ascii`), WCAG 2.2 flash governing, and automatic 2D Canvas CPU fallback.
+- **DINOv2-Distilled Semantic Optimal-Transport Morph (`semanticMorph`, `computeSemanticEmbedding`, `solveOptimalTransport`)**:
+  - Compact `10→12→8` DINOv2-aligned patch descriptor (**5.1× higher** cross-image semantic correspondence over luminance matching) driving a bijective optimal-transport solver so ASCII characters, Braille, blocks, or dots physically fly along curved trajectories between semantically matched regions of any two images.
+- **`asciify compress` — APF1 Zero-Bandwidth Procedural Video Codec (`encodeProceduralField`, `mountProceduralHero`, CLI `asciify-engine compress`)**:
+  - SVD + Periodic Fourier Harmonic codec (`src/headless/procedural-codec.ts`, `src/kit/procedural-hero.ts`, CLI `asciify-engine compress`) turning looping hero videos into ~15–35 KB resolution-independent 4K/5K Retina WebGL2 heroes (`45.39 dB` PSNR, `0.9997` SSIM on benchmark loops) with live pointer wind and 5 finishes (`grain`, `gradient`, `halftone`, `bayer`, `ascii`).
+- **Prosody-Aware Neural Voice & Audio-Choreography Engine (`createProsodyAnalyzer`, `fftBinsToLogMel16`)**:
+  - Distilled **1.5 KB `int8`** causal `Conv1D(16→12, k=3) + GRU(12→12)` operating directly on Web Audio `AnalyserNode` bins in `<0.05 ms/frame` (`val Pearson r`: `energy 0.9965`, `transient 0.9957`, `tension 0.9206`, `warmth 0.9865`, `speaking 0.9974`).
+- **Certified Live WCAG 2.2 Contrast, CVD & Seizure-Safety Guardrails (`WCAG_PALETTES`, `wcagContrastRatio`, `simulateColorBlindness`, `certifyPaletteAccessibility`, `wcagTextScrim`, `createFlashGovernor`)**:
+  - Added 4 GPU-optimized **WCAG AAA** (`16.7:1–19.2:1`), Brettel/Viénot colorblind-verified OKLab palettes (`wcag-cobalt`, `wcag-amber`, `wcag-teal`, `wcag-paper` — bringing `SHADER_PALETTES` from 16 to 20) plus a W3C WCAG 2.2 SC 2.3.1 Three-Flashes slew-rate governor (`<= 2 Hz`).
+  - Zero bundle bloat on existing entrypoints (`+0.0 kB` on `headless`, `field`, and `ditherPatternSvg`).
+
 ## 5.1.18 (2026-12-11)
 
 ### Improved

@@ -17,8 +17,38 @@ export { tabs } from './kit/tabs';
 export type { TabsOptions, TabsHandle } from './kit/tabs';
 export { imageGenerate } from './kit/image-generate';
 export type { ImageGenerateOptions, ImageGenerateHandle, ImageUpdate, ImageStream, GenerateState } from './kit/image-generate';
-export { silkVeil, analyzeContentPixels } from './kit/silk-veil';
+export { silkVeil, analyzeContentPixels, mergeDepthMapPixels } from './kit/silk-veil';
 export type { SilkVeilOptions, SilkVeilHandle, SilkVeilMode, SilkVeilVariant, SilkVeilState, SilkVeilHover, SilkVeilClick, SilkVeilAudio, SilkVeilDepthMap, ContentField } from './kit/silk-veil';
+// Wave 2 breakthroughs: 3D spatial relighting, contour typography, NCA VFX, semantic OT morph, APF1 procedural hero, neural prosody, WCAG 2.2 guardrails
+export { spatialRelight, inferSpatialField, computeTangentField } from './kit/spatial-field';
+export type { SpatialField, SpatialRelightOptions, SpatialRelightHandle } from './kit/spatial-field';
+export { contourField } from './kit/contour-typography';
+export type { ContourFieldOptions, ContourFieldHandle, ContourTypographyMode } from './kit/contour-typography';
+export { ncaField, ncaInk, ncaFerrofluid, ncaCaustics, ncaSilk, stepNcaCpu } from './kit/nca-field';
+export type { NcaFieldOptions, NcaFieldHandle, NcaPhysicsKind, NcaFinish } from './kit/nca-field';
+export { semanticMorph, computeSemanticEmbedding, solveOptimalTransport } from './kit/semantic-morph';
+export type { SemanticMorphOptions, SemanticMorphHandle, SemanticMorphMark, SemanticPatchSet } from './kit/semantic-morph';
+export { mountProceduralHero } from './kit/procedural-hero';
+export type { ProceduralHeroOptions, ProceduralHeroHandle, ProceduralHeroFinish } from './kit/procedural-hero';
+export { createProsodyAnalyzer, fftBinsToLogMel16 } from './kit/audio-prosody';
+export type { ProsodyAnalyzer, ProsodyFrame } from './kit/audio-prosody';
+export {
+  WCAG_PALETTES,
+  wcagContrastRatio,
+  wcagRelativeLuminance,
+  simulateColorBlindness,
+  certifyPaletteAccessibility,
+  wcagTextScrim,
+  createFlashGovernor,
+} from './kit/wcag-guard';
+export type {
+  ColorBlindnessMode,
+  WcagLevel,
+  CertifiedPaletteSpec,
+  PaletteAudit,
+  FlashGovernorOptions,
+  FlashGovernor,
+} from './kit/wcag-guard';
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';

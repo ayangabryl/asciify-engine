@@ -41,6 +41,19 @@ export {
   estuary,
   capillary,
   shockwave,
+  // Neural Cellular Automata VFX (4 distilled GPU physics models)
+  ncaField,
+  ncaInk,
+  ncaFerrofluid,
+  ncaCaustics,
+  ncaSilk,
+  // Zero-bandwidth APF1 procedural hero player & WCAG 2.2 enterprise guardrails
+  mountProceduralHero,
+  WCAG_PALETTES,
+  wcagContrastRatio,
+  certifyPaletteAccessibility,
+  wcagTextScrim,
+  createFlashGovernor,
   // Shared global look & budget controls
   setFieldBudget,
   getFieldBudget,
@@ -86,6 +99,19 @@ export type {
   WrappedFinish,
   WrappedPalette,
   ShaderPaletteName,
+  NcaFieldOptions,
+  NcaFieldHandle,
+  NcaPhysicsKind,
+  NcaFinish,
+  ProceduralHeroOptions,
+  ProceduralHeroHandle,
+  ProceduralHeroFinish,
+  CertifiedPaletteSpec,
+  PaletteAudit,
+  FlashGovernorOptions,
+  FlashGovernor,
+  WcagLevel,
+  ColorBlindnessMode,
 } from './kit';
 
 export { BACKGROUND_GROUPS } from './taxonomy';

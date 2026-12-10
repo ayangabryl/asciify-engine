@@ -20,6 +20,11 @@ export const SHADER_PALETTES = {
   'riso-vermilion': ['#140907', '#7a190e', '#e8481e', '#f5ac6e', '#fcf3e8'],
   phosphor: ['#040906', '#0b381e', '#17a354', '#69ff9f', '#e8fff0'],
   'editorial-ink': ['#f4f1ea', '#d6cfc2', '#8f887b', '#383530', '#121110'],
+  // GPU-optimized WCAG 2.2 AAA (>=16.7:1) + Brettel/Viénot colorblind-verified OKLab palettes (min ΔE >= 0.23 across normal, protanopia, deuteranopia, tritanopia)
+  'wcag-cobalt': ['#0a0b0f', '#0529b2', '#5b92fd', '#e89906', '#fefcfd'],
+  'wcag-amber': ['#0a0b0f', '#4d20c1', '#ae3b11', '#fc9e0b', '#f6fefe'],
+  'wcag-teal': ['#0a0b0f', '#104d81', '#2f9ffa', '#fa950e', '#e9fdfe'],
+  'wcag-paper': ['#f5f2eb', '#8f90fe', '#1c25c2', '#c34808', '#121217'],
 } as const;
 
 export type ShaderPaletteName = keyof typeof SHADER_PALETTES;

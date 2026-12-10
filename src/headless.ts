@@ -17,3 +17,16 @@ export { toBlockGrid } from './headless/blocks';
 export type { BlockMode, BlockGridOptions } from './headless/blocks';
 export { gridToText, gridToAnsi, gridToSvg, gridsToAnimatedSvg, gridToHtml } from './headless/format';
 export type { AnsiOptions, MarkupOptions, AnimatedSvgOptions } from './headless/format';
+export {
+  encodeProceduralField,
+  unpackProceduralField,
+  evaluateProceduralWeights,
+  decodeProceduralFrame,
+  createDemoProceduralField,
+} from './headless/procedural-codec';
+export type {
+  ProceduralFieldPayload,
+  EncodeProceduralOptions,
+  RawRgbaFrame,
+  DecodedProceduralField,
+} from './headless/procedural-codec';

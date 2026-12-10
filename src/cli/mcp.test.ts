@@ -41,7 +41,7 @@ describe('asciify-engine MCP server', () => {
     expect(catalogTool?.annotations?.readOnlyHint).toBe(true);
   });
 
-  it('returns the full v5 catalog (25 backgrounds, 7 finishes, 16 palettes, 23 charsets, 20 components, 12 recipes)', async () => {
+  it('returns the full v5 catalog (25 backgrounds, 7 finishes, 20 palettes, 23 charsets, 20 components, 12 recipes)', async () => {
     const res = await handler.handleRequest({
       jsonrpc: '2.0',
       id: 3,
@@ -51,7 +51,7 @@ describe('asciify-engine MCP server', () => {
     const data = JSON.parse(res.result.content[0].text);
     expect(data.counts.backgrounds).toBe(25);
     expect(data.counts.finishes).toBe(7);
-    expect(data.counts.shaderPalettes).toBe(16);
+    expect(data.counts.shaderPalettes).toBe(20);
     expect(data.counts.charsets).toBe(23);
     expect(data.counts.components).toBe(20);
     expect(data.counts.recipes).toBe(MCP_RECIPES.length);

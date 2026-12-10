@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "5.1.18"
+  tested-engine: "5.1.19"
   updated: "2026-12-11"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **5.1.18**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **5.1.19**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Hosted MCP (Streamable HTTP, zero install): `https://asciify.org/mcp` · Local stdio MCP (adds image/GIF/video/3D/FIGlet tools): `npx -y asciify-engine mcp`
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
@@ -20,7 +20,7 @@ Use the published `asciify-engine` npm package. Tested against **5.1.18**. Check
 npm install asciify-engine@latest
 ```
 
-Entries: `asciify-engine` (root quickstart + unified `CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`); `/backgrounds` for all 25 curated generative canvases (full-color GPU shaders `shaderArcs`/`shaderThermal`/`shaderPrism`/`shaderRibbon`/`shaderTopo`/`shaderZine`/`shaderGrain`, atmospheric, editorial `topographic`/`ribbon`/`zine`, and simulations — all sharing unified `finish: 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`, 16 `SHADER_PALETTES` including `thermal-violet`, `thermal-lime`, and `thermal-prism`, all 23 `CHARACTER_SETS`, and optional `audio`/`bpm`); `/components` for drop-in UI primitives, photo-adaptive WebGL2 depth-relighting `silkVeil`, `waveTransition`, and zero-WebGL SVG dither; `/studio` for art styles, 19 OKLab dither engines, looks, and export; `/react` and `/terminal` for framework and CLI bindings; plus full backward-compatible entries (`/kit`, `/core`, `/field`, `/hover`, `/headless`, `/model`, `/decode`, `/diagram`, `/live`). Each optional entry loads only when imported. The engine has zero runtime dependencies.
+Entries: `asciify-engine` (root quickstart + unified `CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`); `/backgrounds` for all 25 curated generative canvases + 4 distilled Neural Cellular Automata physics fields (`ncaInk`, `ncaFerrofluid`, `ncaCaustics`, `ncaSilk`) + APF1 zero-bandwidth procedural video heroes (`mountProceduralHero`) — sharing unified `finish: 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`, 20 `SHADER_PALETTES` (including 4 WCAG AAA colorblind-verified palettes `wcag-cobalt`, `wcag-amber`, `wcag-teal`, `wcag-paper`), all 23 `CHARACTER_SETS`, and optional `audio`/`bpm`; `/components` for drop-in UI primitives, photo-adaptive WebGL2 depth-relighting `silkVeil`, 3D single-photo relighting `spatialRelight`, form-following 3D contour typography `contourField`, DINOv2 semantic optimal-transport `semanticMorph`, neural voice prosody `createProsodyAnalyzer`, WCAG 2.2 guardrails (`certifyPaletteAccessibility`, `createFlashGovernor`, `wcagTextScrim`), `waveTransition`, and zero-WebGL SVG dither; `/studio` for art styles, 19 OKLab dither engines, looks, and export; `/react` and `/terminal` for framework and CLI bindings (including `asciify-engine compress`); plus full backward-compatible entries (`/kit`, `/core`, `/field`, `/hover`, `/headless`, `/model`, `/decode`, `/diagram`, `/live`). Each optional entry loads only when imported. The engine has zero runtime dependencies.
 
 ## Asciify an attachment
 
