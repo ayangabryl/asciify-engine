@@ -49,6 +49,25 @@ export type {
   FlashGovernorOptions,
   FlashGovernor,
 } from './kit/wcag-guard';
+// Wave 3 breakthroughs: Living Still, Semantic-Material Art Director, 360° 3D Character Light-Field, Flow-Locked Video ASCII, Dual-Reality Illusion & Variable-Font Copy
+export { livingStill, inferMotionField } from './kit/living-still';
+export type { LivingStillOptions, LivingStillHandle, LivingStillFinish, MotionField } from './kit/living-still';
+export { materialArtDirector, inferMaterialMap, SEMANTIC_MATERIAL_CLASSES } from './kit/material-art';
+export type { MaterialArtDirectorOptions, MaterialArtDirectorHandle, MaterialMap, SemanticMaterialClass } from './kit/material-art';
+export { glyphLightField, unpackLightFieldPreset } from './kit/lightfield-3d';
+export type { GlyphLightFieldOptions, GlyphLightFieldHandle, LightFieldCloud, LightFieldMark, LightFieldPresetId } from './kit/lightfield-3d';
+export { flowLockedAscii, createFlowLockedTracker } from './kit/flow-locked-ascii';
+export type { FlowLockedAsciiOptions, FlowLockedAsciiHandle, FlowLockedTracker, FlowLockedTrackerOptions, FlowLockedStepResult } from './kit/flow-locked-ascii';
+export { dualRealityField, toDualRealityGrid, variableCopyField } from './kit/dual-reality';
+export type {
+  DualRealityCell,
+  DualRealityGrid,
+  DualRealityGridOptions,
+  DualRealityFieldOptions,
+  DualRealityFieldHandle,
+  VariableCopyFieldOptions,
+  VariableCopyFieldHandle,
+} from './kit/dual-reality';
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';

@@ -2,6 +2,24 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.23 (2026-12-11)
+
+### Added
+
+- **On-Device "Living Still" (`livingStill`, `inferMotionField`)**:
+  - Distilled a 3.1 KB `int8` `MotionPriorNet` (`PyramidMicroNet`) from OpenCLIP ViT-B-32 + physical fluid flow across 1,200 real photos (held-out mask Pearson `r = 0.6691`, MAE `0.0885`) running in ~2 ms on CPU with zero ML dependencies.
+  - Drives a 0.3 ms dual-phase seamless Eulerian WebGL2 flow-map advection shader (`finish: 'photo' | 'ascii' | 'sextant' | 'blueprint'`) that animates water, clouds, mist, and foliage endlessly while keeping faces, marble, and architecture locked solid, with interactive pointer/touch fluid wakes.
+- **Semantic-Material "Art-Director" (`materialArtDirector`, `inferMaterialMap`)**:
+  - Distilled a 3.1 KB `int8` `MaterialArtNet` predicting 5 semantic visual materials (`portrait`, `water`, `architecture`, `organic`, `atmosphere`; held-out top-1 `65.9%`, top-2 `84.3%`) to blend 5 bespoke Asciify techniques simultaneously in one 0.35 ms WebGL2 pass — with an interactive X-Ray / Photo inspection lens.
+- **360° Interactive 3D Character Light-Field (`glyphLightField`, `unpackLightFieldPreset`)**:
+  - GPU-compiled 3 ambient-occluded 1,200-splat 360° 3D sculptures (`winged`, `knot`, `nautilus`, 10.8 KB raw each, zero Three.js / zero `.glb`) rendered in one 120fps WebGL2 instanced pass with hardware Z-buffer occlusion, studio 3-point relighting, 4 marks (`ascii`, `braille`, `sextant`, `dots`), and smooth mouse/1-finger 360° touch orbit.
+- **Flow-Locked Video & Camera ASCII (`flowLockedAscii`, `createFlowLockedTracker`)**:
+  - Added fast 2D translational optical-flow glyph advection + GPU-calibrated edge/motion hysteresis cutting Lagrangian pan churn by 25% across realistic moving video/camera streams, with optional live split-screen Naive vs Flow-Locked comparison.
+- **Dual-Reality Light/Dark Optical Illusion & Variable-Font Readable Photo Typography (`toDualRealityGrid`, `dualRealityField`, `variableCopyField`)**:
+  - Exact dual-polarity `(ink, alpha)` solver (`1.000` Light & Dark reconstruction correlation) producing a single transparent Canvas or copy-pasteable SVG (`toSvg()`) that reveals Image A on Light surfaces and Image B on Dark surfaces.
+  - `variableCopyField()` sculpts any photo using real readable brand copy / manifesto text via continuous variable-font stroke weight (`wght 200..900`) and perceptual opacity, plus an interactive optical reading loupe.
+- **Shared `micro-net.ts` Runner**: Consolidated `PyramidMicroNet` inference across `SpatialMicroNet`, `MotionPriorNet`, and `MaterialArtNet`.
+
 ## 5.1.22 (2026-12-11)
 
 ### Added & Improved
