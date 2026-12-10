@@ -16,6 +16,7 @@
  */
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { SPATIAL_NET_CH, SPATIAL_NET_LAYERS, SPATIAL_NET_WEIGHTS_B64, type SpatialLayerSpec } from './spatial-weights';
+import { coverUvTransform, observeVisible } from './wave2-gl';
 
 export interface SpatialField {
   readonly width: number;
@@ -481,8 +482,13 @@ uniform int uMark;             // 0=none, 1=dots, 2=ascii/cross, 3=engraving
 uniform vec3 uLightCol;
 uniform vec3 uRimCol;
 uniform float uTime;
+uniform vec4 uCoverUv;         // xy = scale, zw = offset for object-fit: cover
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+vec2 toPhotoUv(vec2 uv) {
+  return clamp(uv * uCoverUv.xy + uCoverUv.zw, vec2(0.001), vec2(0.999));
+}
 
 void main() {
   // 4-step iterative disocclusion-aware inverse 3D parallax raymarch (prevents background halo tear!)
@@ -497,18 +503,19 @@ void main() {
   }
   // Gentle edge zoom so parallax never exposes black borders
   vec2 zUv = clamp((uv - 0.5) * (1.0 - uParallax * 0.055) + 0.5, vec2(0.001), vec2(0.999));
+  vec2 pUv = toPhotoUv(zUv);
 
-  vec3 col = texture(uPhoto, zUv).rgb;
+  vec3 col = texture(uPhoto, pUv).rgb;
   vec4 sp = texture(uSpatial, zUv);
   float d = sp.r;
   float subj = sp.a;
 
   // Combine predicted 3D neural normal with full-res pixel micro-bump normal
-  vec2 px = vec2(1.0) / max(uRes, vec2(64.0));
-  float lL = lumaOf(texture(uPhoto, clamp(zUv - vec2(px.x * 1.5, 0.0), 0.001, 0.999)).rgb);
-  float lR = lumaOf(texture(uPhoto, clamp(zUv + vec2(px.x * 1.5, 0.0), 0.001, 0.999)).rgb);
-  float lU = lumaOf(texture(uPhoto, clamp(zUv - vec2(0.0, px.y * 1.5), 0.001, 0.999)).rgb);
-  float lD = lumaOf(texture(uPhoto, clamp(zUv + vec2(0.0, px.y * 1.5), 0.001, 0.999)).rgb);
+  vec2 px = (vec2(1.0) / max(uRes, vec2(64.0))) * uCoverUv.xy;
+  float lL = lumaOf(texture(uPhoto, clamp(pUv - vec2(px.x * 1.5, 0.0), 0.001, 0.999)).rgb);
+  float lR = lumaOf(texture(uPhoto, clamp(pUv + vec2(px.x * 1.5, 0.0), 0.001, 0.999)).rgb);
+  float lU = lumaOf(texture(uPhoto, clamp(pUv - vec2(0.0, px.y * 1.5), 0.001, 0.999)).rgb);
+  float lD = lumaOf(texture(uPhoto, clamp(pUv + vec2(0.0, px.y * 1.5), 0.001, 0.999)).rgb);
 
   vec2 nPred = (sp.gb - 0.5) * 2.0;
   vec3 N = normalize(vec3(nPred.x * 1.45 - (lR - lL) * 1.8, nPred.y * 1.45 - (lD - lU) * 1.8, 0.72));
@@ -587,8 +594,11 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
 
   let destroyed = false;
   let paused = false;
+  let visible = true;
   let raf = 0;
   let time = 0;
+  let photoW = 1;
+  let photoH = 1;
   let spatial: SpatialField | null = null;
   const pointer = { tx: 0.5, ty: 0.45, x: 0.5, y: 0.45, active: false };
   const getImg = () => cfg.image ?? element.querySelector<HTMLImageElement>('img');
@@ -652,7 +662,7 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([20, 20, 24, 255]));
       gl.bindTexture(gl.TEXTURE_2D, texSpatial);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 128]));
-      for (const name of ['uPhoto', 'uSpatial', 'uRes', 'uTilt', 'uLightPos', 'uParallax', 'uLightGain', 'uRimGain', 'uMark', 'uLightCol', 'uRimCol', 'uTime']) {
+      for (const name of ['uPhoto', 'uSpatial', 'uRes', 'uTilt', 'uLightPos', 'uParallax', 'uLightGain', 'uRimGain', 'uMark', 'uLightCol', 'uRimCol', 'uTime', 'uCoverUv']) {
         loc[name] = gl.getUniformLocation(prog, name);
       }
     } else {
@@ -667,11 +677,18 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     if (!img || !img.complete || img.naturalWidth < 2) return;
     try {
       const sz = cfg.resolution;
+      const rect = element.getBoundingClientRect();
+      const dstW = Math.max(2, rect.width || element.clientWidth || 480);
+      const dstH = Math.max(2, rect.height || element.clientHeight || 360);
+      photoW = img.naturalWidth;
+      photoH = img.naturalHeight;
       const scratch = document.createElement('canvas');
       scratch.width = sz; scratch.height = sz;
       const g = scratch.getContext('2d', { willReadFrequently: true });
       if (!g) return;
-      g.drawImage(img, 0, 0, sz, sz);
+      // Cover-crop spatial analysis to match container aspect ratio!
+      const [scX, scY, offX, offY] = coverUvTransform(photoW, photoH, dstW, dstH);
+      g.drawImage(img, offX * photoW, offY * photoH, scX * photoW, scY * photoH, 0, 0, sz, sz);
       const px = g.getImageData(0, 0, sz, sz).data;
       spatial = inferSpatialField(px, sz, sz);
 
@@ -741,6 +758,8 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     gl.uniform1i(loc.uMark, markId);
     gl.uniform3f(loc.uLightCol, lCol[0], lCol[1], lCol[2]);
     gl.uniform3f(loc.uRimCol, rCol[0], rCol[1], rCol[2]);
+    const [cSx, cSy, cOx, cOy] = coverUvTransform(photoW, photoH, pw, ph);
+    gl.uniform4f(loc.uCoverUv, cSx, cSy, cOx, cOy);
     gl.uniform1f(loc.uTime, time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
@@ -763,11 +782,13 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     else img0.addEventListener('load', onImgLoad, { once: true });
   }
 
+  const stopVisible = observeVisible(element, (v) => { visible = v; });
+
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
     if (destroyed) return;
     raf = requestAnimationFrame(loop);
-    if (paused) { last = now; return; }
+    if (paused || !visible) { last = now; return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;
@@ -799,6 +820,7 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      stopVisible();
       if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);

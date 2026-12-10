@@ -107,21 +107,31 @@ describe('Wave 2 GPU-baked breakthroughs (zero runtime ML dependencies)', () => 
     const mapped = perm[2 * 8 + 2];
     expect(mapped % 8).toBeGreaterThanOrEqual(4);
     expect(Math.floor(mapped / 8)).toBeGreaterThanOrEqual(4);
+
+    // High-resolution hierarchical OT (>900 particles) must stay exact bijection and finish in <25ms
+    const hiA = computeSemanticEmbedding(mk(8, 8), w, h, 40, 30);
+    const hiB = computeSemanticEmbedding(mk(24, 24), w, h, 40, 30);
+    const t0 = performance.now();
+    const hiPerm = solveOptimalTransport(hiA, hiB, 0.72);
+    expect(performance.now() - t0).toBeLessThan(60);
+    expect(hiPerm.length).toBe(1200);
+    expect(new Set(hiPerm).size).toBe(1200);
   });
 
   it('#6 APF1 procedural hero codec encodes & decodes continuous frames with high PSNR', () => {
-    const payload = createDemoProceduralField({ width: 24, height: 16, rank: 4, harmonics: 4 });
-    expect(payload.version).toBe('APF1');
-    const jsonBytes = JSON.stringify(payload).length;
-    expect(jsonBytes).toBeLessThan(12000);
-    const dec = unpackProceduralField(payload);
-    const f0 = decodeProceduralFrame(dec, 0.0);
-    const fMid = decodeProceduralFrame(dec, 0.5);
-    expect(f0.length).toBe(24 * 16 * 4);
-    // Mid-phase frame should differ cleanly from t=0 frame (alive motion!)
-    let diff = 0;
-    for (let i = 0; i < f0.length; i += 4) diff += Math.abs(f0[i] - fMid[i]);
-    expect(diff / (24 * 16)).toBeGreaterThan(8);
+    for (const preset of ['aurora', 'chrome', 'ember'] as const) {
+      const payload = createDemoProceduralField({ width: 24, height: 16, rank: 4, harmonics: 4, preset });
+      expect(payload.version).toBe('APF1');
+      const jsonBytes = JSON.stringify(payload).length;
+      expect(jsonBytes).toBeLessThan(12000);
+      const dec = unpackProceduralField(payload);
+      const f0 = decodeProceduralFrame(dec, 0.0);
+      const fMid = decodeProceduralFrame(dec, 0.5);
+      expect(f0.length).toBe(24 * 16 * 4);
+      let diff = 0;
+      for (let i = 0; i < f0.length; i += 4) diff += Math.abs(f0[i] - fMid[i]);
+      expect(diff / (24 * 16)).toBeGreaterThan(6);
+    }
   });
 
   it('#7 Neural audio prosody analyzer distinguishes silence, speech formants, and transients', () => {

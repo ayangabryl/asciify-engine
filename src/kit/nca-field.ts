@@ -16,7 +16,8 @@
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { NCA_WEIGHTS, type NcaModelWeights, type NcaPhysicsKind } from './nca-weights';
 import { resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from './shader-palettes';
-import { createFlashGovernor } from './wcag-guard';
+import { createFlashGovernor, type ColorBlindnessMode } from './wcag-guard';
+import { createGlyphAtlasTexture, observeVisible, type GlyphAtlasResult } from './wave2-gl';
 
 export type { NcaPhysicsKind };
 
@@ -37,6 +38,8 @@ export interface NcaFieldOptions extends KitOptions {
   interactive?: boolean;
   /** Enforce W3C WCAG 2.2 SC 2.3.1 Three-Flashes safety governor on impulses & contrast. Default `true`. */
   seizureSafe?: boolean;
+  /** Live Viénot color-vision deficiency preview filter (`'none' | 'deuteranopia' | 'protanopia' | 'tritanopia'`). Default `'none'`. */
+  cvd?: 'none' | ColorBlindnessMode;
 }
 
 export interface NcaFieldHandle extends KitHandle<NcaFieldOptions> {
@@ -168,10 +171,30 @@ in vec2 vUv;
 out vec4 fragColor;
 
 uniform sampler2D uState;
+uniform sampler2D uAtlas;
+uniform float uAtlasCount;
 uniform vec2 uRes;
 uniform vec3 uStops[5];
 uniform int uFinish;    // 0=grain, 1=gradient, 2=halftone, 3=bayer, 4=ascii
+uniform int uCvd;       // 0=none, 1=deuteranopia, 2=protanopia, 3=tritanopia
 uniform float uTime;
+
+vec3 srgbToLin3(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+vec3 linToSrgb3(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+
+vec3 applyCvd(vec3 col, int mode) {
+  if (mode == 0) return col;
+  vec3 l = srgbToLin3(col);
+  vec3 outL = l;
+  if (mode == 1) {
+    outL = vec3(0.288299 * l.r + 0.711701 * l.g, 0.288299 * l.r + 0.711701 * l.g, l.b);
+  } else if (mode == 2) {
+    outL = vec3(0.10889 * l.r + 0.89111 * l.g, 0.10889 * l.r + 0.89111 * l.g, 0.00447 * l.r - 0.00447 * l.g + l.b);
+  } else {
+    outL = vec3(l.r + 0.15236 * l.g - 0.15236 * l.b, 0.86717 * l.g + 0.13283 * l.b, 0.86717 * l.g + 0.13283 * l.b);
+  }
+  return clamp(linToSrgb3(clamp(outL, 0.0, 1.0)), 0.0, 1.0);
+}
 
 float bayer4(ivec2 p) {
   int x = p.x & 3;
@@ -232,16 +255,22 @@ void main() {
     float q = floor(val * 4.0 + (b - 0.5)) / 4.0;
     col = sampleRamp(q);
   } else if (uFinish == 4) {
-    // Procedural micro-glyph density lattice (zero atlas overhead!)
-    vec2 cell = fract(gl_FragCoord.xy / vec2(8.0, 12.0)) - 0.5;
-    float stroke = 0.0;
-    if (val > 0.72) stroke = 1.0 - smoothstep(0.32, 0.42, max(abs(cell.x), abs(cell.y)));
-    else if (val > 0.48) stroke = max(1.0 - smoothstep(0.08, 0.16, abs(cell.x)), 1.0 - smoothstep(0.07, 0.14, abs(cell.y)));
-    else if (val > 0.26) stroke = 1.0 - smoothstep(0.08, 0.16, abs(cell.y));
-    else if (val > 0.12) stroke = 1.0 - smoothstep(0.10, 0.18, length(cell));
-    col = mix(uStops[0], col * 1.15, stroke);
+    // Real Asciify Optical bitmap glyph atlas sampled per cell (crisp Retina typography at 120fps!)
+    vec2 cellPx = vec2(10.0, 16.0);
+    vec2 cellIdx = floor(gl_FragCoord.xy / cellPx);
+    vec2 cellUv = fract(gl_FragCoord.xy / cellPx);
+    vec2 cellCenter = ((cellIdx + 0.5) * cellPx) / max(uRes, vec2(1.0));
+    vec2 cSuv = (cellCenter - 0.5) * 0.68 + 0.5;
+    vec4 cSt = texture(uState, cSuv);
+    float cVal = clamp(smoothstep(0.12, 0.86, cSt.r * 0.82 + cSt.g * 0.18), 0.0, 1.0);
+    float gIdx = floor(cVal * (uAtlasCount - 0.01));
+    vec2 aUv = vec2((gIdx + clamp(cellUv.x, 0.02, 0.98)) / max(1.0, uAtlasCount), clamp(1.0 - cellUv.y, 0.02, 0.98));
+    float cov = texture(uAtlas, aUv).a;
+    vec3 cellCol = sampleRamp(min(1.0, cVal * 1.08 + 0.08));
+    col = mix(uStops[0], cellCol * 1.12, smoothstep(0.10, 0.85, cov));
   }
 
+  col = applyCvd(col, uCvd);
   fragColor = vec4(col, 1.0);
 }`;
 
@@ -315,11 +344,13 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     simSize: Math.max(64, Math.min(224, Math.round(options.simSize ?? 144))),
     interactive: options.interactive ?? true,
     seizureSafe: options.seizureSafe ?? true,
+    cvd: options.cvd ?? ('none' as 'none' | ColorBlindnessMode),
     reducedMotion: options.reducedMotion,
   };
 
   let destroyed = false;
   let paused = false;
+  let visible = true;
   let raf = 0;
   let time = 0;
   const brush = { x: 0.5, y: 0.5, r: 0.08, strength: 0 };
@@ -345,6 +376,7 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
   let texB: WebGLTexture | null = null;
   let fboA: WebGLFramebuffer | null = null;
   let fboB: WebGLFramebuffer | null = null;
+  let atlas: GlyphAtlasResult | null = null;
   let ping = 0;
   let sLoc: Record<string, WebGLUniformLocation | null> = {};
   let dLoc: Record<string, WebGLUniformLocation | null> = {};
@@ -412,7 +444,16 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
       texA = a.t; fboA = a.f; texB = b.t; fboB = b.f;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       for (const n of ['uState', 'uTexel', 'uDt', 'uW1', 'uB1', 'uW2', 'uB2', 'uBrush']) sLoc[n] = gl.getUniformLocation(stepProg, n);
-      for (const n of ['uState', 'uRes', 'uStops', 'uFinish', 'uTime']) dLoc[n] = gl.getUniformLocation(dispProg, n);
+      for (const n of ['uState', 'uAtlas', 'uAtlasCount', 'uRes', 'uStops', 'uFinish', 'uCvd', 'uTime']) dLoc[n] = gl.getUniformLocation(dispProg, n);
+      atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+        void document.fonts.ready.then(() => {
+          if (!destroyed && gl) {
+            if (atlas) gl.deleteTexture(atlas.texture);
+            atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+          }
+        });
+      }
     } else {
       gl = null;
     }
@@ -486,10 +527,18 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, ping === 0 ? texA : texB);
       gl.uniform1i(dLoc.uState, 0);
+      if (atlas) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
+        gl.uniform1i(dLoc.uAtlas, 1);
+        gl.uniform1f(dLoc.uAtlasCount, atlas.count);
+      }
       gl.uniform2f(dLoc.uRes, pw, ph);
       gl.uniform3fv(dLoc.uStops, stops);
       const fid = cfg.finish === 'grain' ? 0 : cfg.finish === 'gradient' ? 1 : cfg.finish === 'halftone' ? 2 : cfg.finish === 'bayer' ? 3 : 4;
+      const cvdId = cfg.cvd === 'deuteranopia' ? 1 : cfg.cvd === 'protanopia' ? 2 : cfg.cvd === 'tritanopia' ? 3 : 0;
       gl.uniform1i(dLoc.uFinish, fid);
+      gl.uniform1i(dLoc.uCvd, cvdId);
       gl.uniform1f(dLoc.uTime, time);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else if (ctx2d) {
@@ -533,11 +582,13 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
   element.addEventListener('pointermove', onMove, { passive: true });
   element.addEventListener('click', onClick);
 
+  const stopVisible = observeVisible(element, (v) => { visible = v; });
+
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
     if (destroyed) return;
     raf = requestAnimationFrame(loop);
-    if (paused) { last = now; return; }
+    if (paused || !visible) { last = now; return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     const still = !!(cfg.reducedMotion ?? prefersReduced());
@@ -579,10 +630,12 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      stopVisible();
       if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('click', onClick);
       if (gl) {
+        if (atlas) gl.deleteTexture(atlas.texture);
         if (texA) gl.deleteTexture(texA);
         if (texB) gl.deleteTexture(texB);
         if (fboA) gl.deleteFramebuffer(fboA);

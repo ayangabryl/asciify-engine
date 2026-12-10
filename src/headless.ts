@@ -27,6 +27,7 @@ export {
 export type {
   ProceduralFieldPayload,
   EncodeProceduralOptions,
+  DemoProceduralPreset,
   RawRgbaFrame,
   DecodedProceduralField,
 } from './headless/procedural-codec';

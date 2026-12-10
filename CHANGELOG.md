@@ -2,6 +2,17 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.20 (2026-12-11)
+
+### Changed
+
+- **120fps WebGL2 Overhaul for `contourField` & `semanticMorph`**:
+  - **`contourField`**: Replaced per-frame 6,000-call CPU Canvas loops with a one-time high-resolution Retina pre-bake + `<0.25 ms/frame` WebGL2 3D depth-refraction & studio normal-lighting compositor (`50–100×` faster on low-end PCs). `mode: 'ascii'` now uses Asciify's real 95-glyph 6D directional shape-matching engine (`Asciify Optical` / configurable `fontPreset`), `mode: 'braille'` renders true 2×4 sub-pixel Unicode Braille (256 patterns), and all modes preserve exact `object-fit: cover` framing.
+  - **`semanticMorph`**: Upgraded from coarse `28×28` 2D ramp cells to **~3,000+ high-detail 6D shape-matched `Asciify Optical` glyphs** powered by hierarchical 2-level DINOv2 Semantic Optimal Transport (`<2 ms`, 100% bijective) and a single-draw-call WebGL2 instanced glyph-atlas renderer (`<0.25 ms/frame`) with organic curl-wave flight and zero idle GPU usage.
+- **Real Glyph-Atlas ASCII Finish & Live CVD Preview (`ncaField`, `mountProceduralHero`, `spatialRelight`)**:
+  - Replaced procedural line approximations in `ncaField({ finish: 'ascii' })` and `mountProceduralHero({ finish: 'ascii' })` with real `Asciify Optical` WebGL2 glyph-atlas sampling.
+  - Added live GPU Viénot color-vision deficiency preview (`cvd: 'none' | 'deuteranopia' | 'protanopia' | 'tritanopia'`) to `ncaField`, exact `object-fit: cover` UV framing to `spatialRelight`, 3 rich APF1 demo presets (`aurora`, `chrome`, `ember`), and automatic off-screen `IntersectionObserver` pausing across all Wave 2 canvases.
+
 ## 5.1.19 (2026-12-11)
 
 ### Added

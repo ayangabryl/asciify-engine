@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "5.1.19"
+  tested-engine: "5.1.20"
   updated: "2026-12-11"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **5.1.19**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **5.1.20**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Hosted MCP (Streamable HTTP, zero install): `https://asciify.org/mcp` · Local stdio MCP (adds image/GIF/video/3D/FIGlet tools): `npx -y asciify-engine mcp`
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).

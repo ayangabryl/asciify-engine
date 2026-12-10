@@ -28,6 +28,8 @@ export interface ProceduralFieldPayload {
   readonly basesB64: string;
 }
 
+export type DemoProceduralPreset = 'aurora' | 'chrome' | 'ember';
+
 export interface EncodeProceduralOptions {
   /** Target spatial basis width (default `48`). Upscaled smoothly on GPU to infinite Retina resolution! */
   width?: number;
@@ -39,6 +41,8 @@ export interface EncodeProceduralOptions {
   harmonics?: number;
   /** Loop duration in seconds (default `6.0`). */
   durationSec?: number;
+  /** Built-in synthetic hero scene preset when calling `createDemoProceduralField`. Default `'aurora'`. */
+  preset?: DemoProceduralPreset;
 }
 
 export interface RawRgbaFrame {
@@ -305,6 +309,7 @@ export function decodeProceduralFrame(
 export function createDemoProceduralField(options: EncodeProceduralOptions = {}): ProceduralFieldPayload {
   const w = options.width ?? 48;
   const h = options.height ?? 28;
+  const preset = options.preset ?? 'aurora';
   const T = 36;
   const frames: RawRgbaFrame[] = [];
   for (let t = 0; t < T; t++) {
@@ -314,17 +319,39 @@ export function createDemoProceduralField(options: EncodeProceduralOptions = {})
       const v = y / Math.max(1, h - 1);
       for (let x = 0; x < w; x++) {
         const u = x / Math.max(1, w - 1);
-        const w1 = Math.sin(u * 5.6 - ph + 0.85 * Math.cos(v * 4.2 + ph));
-        const w2 = Math.cos(v * 4.8 + ph - 0.72 * Math.sin(u * 3.8 - ph));
-        const crest = Math.pow(Math.max(0, Math.min(1, 0.5 + 0.5 * (0.62 * w1 + 0.38 * w2))), 1.55);
-        const dx = u - 0.5 - 0.16 * Math.cos(ph);
-        const dy = v - 0.48 - 0.10 * Math.sin(ph);
-        const glow = Math.exp(-(dx * dx / 0.14 + dy * dy / 0.18));
         const p = (y * w + x) * 4;
-        data[p] = Math.min(255, Math.round((0.05 + crest * 0.88 + glow * 0.30) * 255));
-        data[p + 1] = Math.min(255, Math.round((0.04 + crest * 0.40 + glow * 0.24) * 255));
-        data[p + 2] = Math.min(255, Math.round((0.08 + (1 - crest) * 0.34 + glow * 0.48) * 255));
-        data[p + 3] = 255;
+        if (preset === 'chrome') {
+          // Sculpted liquid-chrome wave caustics with crisp horizon highlight
+          const r1 = Math.sin(u * 7.2 - ph + 1.15 * Math.sin(v * 5.2 + ph));
+          const r2 = Math.cos((u * 4.4 - v * 6.0) + ph + 0.7 * Math.cos(u * 3.1 - ph));
+          const band = Math.pow(Math.max(0, Math.min(1, 0.5 + 0.5 * (0.55 * r1 + 0.45 * r2))), 2.2);
+          const core = Math.exp(-(((u - 0.52 - 0.14 * Math.sin(ph)) ** 2) / 0.11 + ((v - 0.5 + 0.08 * Math.cos(ph)) ** 2) / 0.16));
+          data[p] = Math.min(255, Math.round((0.05 + band * 0.76 + core * 0.34) * 255));
+          data[p + 1] = Math.min(255, Math.round((0.07 + band * 0.84 + core * 0.38) * 255));
+          data[p + 2] = Math.min(255, Math.round((0.12 + band * 0.96 + core * 0.42) * 255));
+          data[p + 3] = 255;
+        } else if (preset === 'ember') {
+          // Warm silk ribbon folds (editorial amber & crimson)
+          const fold = Math.sin(u * 5.2 + Math.cos(v * 4.4 - ph) * 1.4 - ph);
+          const ribbon = Math.pow(Math.max(0, Math.min(1, 0.5 + 0.5 * fold)), 1.65);
+          const glow = Math.exp(-(((u - 0.48 + 0.18 * Math.cos(ph)) ** 2) / 0.15 + ((v - 0.52 - 0.12 * Math.sin(ph)) ** 2) / 0.14));
+          data[p] = Math.min(255, Math.round((0.08 + ribbon * 0.88 + glow * 0.36) * 255));
+          data[p + 1] = Math.min(255, Math.round((0.03 + ribbon * 0.38 + glow * 0.32) * 255));
+          data[p + 2] = Math.min(255, Math.round((0.04 + (1 - ribbon) * 0.18 + glow * 0.14) * 255));
+          data[p + 3] = 255;
+        } else {
+          // Luminous aurora ribbons (cobalt, cyan, violet & pearl crest)
+          const w1 = Math.sin(u * 5.6 - ph + 0.95 * Math.cos(v * 4.2 + ph));
+          const w2 = Math.cos(v * 4.8 + ph - 0.78 * Math.sin(u * 3.8 - ph));
+          const crest = Math.pow(Math.max(0, Math.min(1, 0.5 + 0.5 * (0.62 * w1 + 0.38 * w2))), 1.6);
+          const dx = u - 0.5 - 0.16 * Math.cos(ph);
+          const dy = v - 0.48 - 0.10 * Math.sin(ph);
+          const glow = Math.exp(-(dx * dx / 0.14 + dy * dy / 0.18));
+          data[p] = Math.min(255, Math.round((0.04 + crest * 0.28 + glow * 0.56) * 255));
+          data[p + 1] = Math.min(255, Math.round((0.06 + crest * 0.68 + glow * 0.42) * 255));
+          data[p + 2] = Math.min(255, Math.round((0.12 + crest * 0.94 + glow * 0.48) * 255));
+          data[p + 3] = 255;
+        }
       }
     }
     frames.push({ data, width: w, height: h });

@@ -13,6 +13,7 @@ import {
   type ProceduralFieldPayload,
 } from '../headless/procedural-codec';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { createGlyphAtlasTexture, observeVisible, type GlyphAtlasResult } from './wave2-gl';
 
 export type ProceduralHeroFinish = 'grain' | 'smooth' | 'halftone' | 'ascii';
 
@@ -51,6 +52,8 @@ out vec4 fragColor;
 
 uniform sampler2D uMean;
 uniform sampler2D uBases;     // stacked vertically: rank strips of height H!
+uniform sampler2D uAtlas;
+uniform float uAtlasCount;
 uniform vec2 uMeanRange;
 uniform vec2 uBasisRange;
 uniform int uRank;
@@ -99,14 +102,30 @@ void main() {
     float m = 1.0 - smoothstep(lum * 0.50 - 0.07, lum * 0.50 + 0.07, d);
     col = mix(col * 0.14, col * 1.18, m);
   } else if (uFinish == 3) {
-    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    vec2 cell = fract(gl_FragCoord.xy / vec2(8.0, 12.0)) - 0.5;
-    float s = 0.0;
-    if (lum > 0.70) s = 1.0 - smoothstep(0.30, 0.42, max(abs(cell.x), abs(cell.y)));
-    else if (lum > 0.45) s = max(1.0 - smoothstep(0.08, 0.16, abs(cell.x)), 1.0 - smoothstep(0.07, 0.14, abs(cell.y)));
-    else if (lum > 0.22) s = 1.0 - smoothstep(0.08, 0.16, abs(cell.y));
-    else if (lum > 0.09) s = 1.0 - smoothstep(0.10, 0.18, length(cell));
-    col = mix(col * 0.10, col * 1.25, s);
+    // Real Asciify Optical bitmap glyph atlas per cell (crisp 120fps ASCII playback of compressed hero video!)
+    vec2 cellPx = vec2(10.0, 16.0);
+    vec2 cellIdx = floor(gl_FragCoord.xy / cellPx);
+    vec2 cellUv = fract(gl_FragCoord.xy / cellPx);
+    vec2 cUv = ((cellIdx + 0.5) * cellPx) / max(uRes, vec2(1.0));
+    cUv = vec2(cUv.x, 1.0 - cUv.y);
+    if (uPointerOn > 0.01 && uWarp > 0.01) {
+      vec2 cd = cUv - uPointer;
+      cUv -= cd * exp(-dot(cd, cd) * 14.0) * uPointerOn * uWarp * 0.08;
+    }
+    cUv = clamp(cUv, vec2(0.002), vec2(0.998));
+    vec3 cCol = texture(uMean, cUv).rgb * (uMeanRange.y - uMeanRange.x) + uMeanRange.x;
+    for (int k = 0; k < 8; k++) {
+      if (k >= uRank) break;
+      float sV = (float(k) + clamp(cUv.y, 0.02, 0.98)) * invR;
+      vec3 cb = texture(uBases, vec2(cUv.x, sV)).rgb * (uBasisRange.y - uBasisRange.x) + uBasisRange.x;
+      cCol += uWeights[k] * cb;
+    }
+    cCol = clamp(cCol, 0.0, 1.0);
+    float lum = dot(cCol, vec3(0.2126, 0.7152, 0.0722));
+    float gIdx = floor(clamp(lum * 1.12, 0.0, 0.999) * uAtlasCount);
+    vec2 aUv = vec2((gIdx + clamp(cellUv.x, 0.02, 0.98)) / max(1.0, uAtlasCount), clamp(1.0 - cellUv.y, 0.02, 0.98));
+    float cov = texture(uAtlas, aUv).a;
+    col = mix(vec3(0.03, 0.035, 0.05), cCol * 1.32 + vec3(0.05), smoothstep(0.10, 0.85, cov));
   }
 
   fragColor = vec4(col, 1.0);
@@ -143,6 +162,7 @@ export function mountProceduralHero(
 
   let destroyed = false;
   let paused = false;
+  let visible = true;
   let raf = 0;
   let phase = 0;
   let time = 0;
@@ -165,6 +185,7 @@ export function mountProceduralHero(
   let vao: WebGLVertexArrayObject | null = null;
   let texMean: WebGLTexture | null = null;
   let texBases: WebGLTexture | null = null;
+  let atlas: GlyphAtlasResult | null = null;
   let loc: Record<string, WebGLUniformLocation | null> = {};
 
   try {
@@ -206,8 +227,17 @@ export function mountProceduralHero(
       };
       texMean = uploadRgb(fromBase64(activePayload.meanB64), activePayload.width, activePayload.height);
       texBases = uploadRgb(fromBase64(activePayload.basesB64), activePayload.width, activePayload.height * activePayload.rank);
-      for (const n of ['uMean', 'uBases', 'uMeanRange', 'uBasisRange', 'uRank', 'uWeights', 'uRes', 'uPointer', 'uPointerOn', 'uWarp', 'uFinish', 'uTime']) {
+      for (const n of ['uMean', 'uBases', 'uAtlas', 'uAtlasCount', 'uMeanRange', 'uBasisRange', 'uRank', 'uWeights', 'uRes', 'uPointer', 'uPointerOn', 'uWarp', 'uFinish', 'uTime']) {
         loc[n] = gl.getUniformLocation(prog, n);
+      }
+      atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+      if (typeof document !== 'undefined' && document.fonts?.ready) {
+        void document.fonts.ready.then(() => {
+          if (!destroyed && gl) {
+            if (atlas) gl.deleteTexture(atlas.texture);
+            atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+          }
+        });
       }
     } else {
       gl = null;
@@ -236,6 +266,12 @@ export function mountProceduralHero(
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBases);
       gl.uniform1i(loc.uMean, 0);
       gl.uniform1i(loc.uBases, 1);
+      if (atlas) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
+        gl.uniform1i(loc.uAtlas, 2);
+        gl.uniform1f(loc.uAtlasCount, atlas.count);
+      }
       gl.uniform2f(loc.uMeanRange, activePayload.meanRange[0], activePayload.meanRange[1]);
       gl.uniform2f(loc.uBasisRange, activePayload.basisRange[0], activePayload.basisRange[1]);
       gl.uniform1i(loc.uRank, activePayload.rank);
@@ -268,13 +304,15 @@ export function mountProceduralHero(
   element.addEventListener('pointermove', onMove, { passive: true });
   element.addEventListener('pointerleave', onLeave, { passive: true });
 
+  const stopVisible = observeVisible(element, (v) => { visible = v; });
+
   draw();
 
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
     if (destroyed) return;
     raf = requestAnimationFrame(loop);
-    if (paused) { last = now; return; }
+    if (paused || !visible) { last = now; return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     const still = !!(cfg.reducedMotion ?? prefersReduced());
@@ -303,10 +341,12 @@ export function mountProceduralHero(
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      stopVisible();
       if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);
       if (gl) {
+        if (atlas) gl.deleteTexture(atlas.texture);
         if (texMean) gl.deleteTexture(texMean);
         if (texBases) gl.deleteTexture(texBases);
         if (vao) gl.deleteVertexArray(vao);
