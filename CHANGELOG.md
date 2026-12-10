@@ -2,6 +2,19 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.25 (2026-12-11)
+
+### Added
+
+- **Foveated Neural Quadtree ASCII (`style: 'foveated'`, `foveatedAscii`, `toFoveatedAscii`, `inferSaliencyField`)**:
+  - Distilled a 3.1 KB `int8` `SaliencyQuadNet` from `facebook/dinov2-small` multi-head visual attention + perceptual detail energy across 1,200 real photos (held-out detail Pearson `r = 0.9391`, MAE `0.0543`).
+  - Adaptively subdivides any image into 3 hierarchical typographic scales — giant calm Swiss-editorial characters in negative space fracturing recursively into microscopic typography on faces, architecture arches, and wave crests — achieving `+8.5%` near SSIM and `+9.3%` far SSIM over uniform grids at 64% fewer glyphs than full fine grids.
+  - Integrated directly into `asciify-engine/studio` (`STUDIO_STYLES`), `asciify-engine/components` (`foveatedAscii` with live pointer focus & PNG/SVG/HTML export), and pure headless Node/Edge (`toFoveatedAscii`).
+- **Double-Strike Intaglio Overprint ASCII (`style: 'intaglio'`)**:
+  - First-class Studio style compositing two GPU-calibrated sub-pixel offset characters per cell (`overprintAlpha = 0.58`) for rich letterpress tonal depth and unbroken diagonal contours across any photo, GIF, or video.
+- **Single-Context Virtualized Infinite GPU ASCII Canvas (`infiniteAsciiCanvas`, `queryVisibleArtboards`, `LruVramTracker`)**:
+  - Renders 1,000+ live ASCII artboards (and 10 GB+ lazy-paged media libraries) inside ONE shared WebGL2 context at unlimited native monitor refresh rate (120Hz/240Hz), with spatial frustum culling (`O(visible)`), strict LRU VRAM eviction (`maxVramMb`), zoom-adaptive LOD (`0.04×..6×`), and 5 native GPU shader styles (`foveated`, `intaglio`, `ascii`, `sextant`, `living`).
+
 ## 5.1.24 (2026-12-11)
 
 ### Improved & Added

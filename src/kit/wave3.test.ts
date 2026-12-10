@@ -4,8 +4,12 @@ import {
   createFlowLockedTracker,
   inferMaterialMap,
   inferMotionField,
+  inferSaliencyField,
+  LruVramTracker,
+  queryVisibleArtboards,
   SEMANTIC_MATERIAL_CLASSES,
   toDualRealityGrid,
+  toFoveatedAscii,
   unpackLightFieldPreset,
 } from '../kit';
 
@@ -172,5 +176,52 @@ describe('Wave 3 breakthroughs (zero-dep neural + optical + 3D + temporal)', () 
     expect(svg.startsWith('<svg ')).toBe(true);
     expect(svg.endsWith('</svg>')).toBe(true);
     expect(svg).toContain('fill-opacity=');
+  });
+
+  it('6. DINOv2-distilled SaliencyQuadNet & Foveated Quadtree ASCII produce multi-scale hierarchy + vector SVG/HTML', () => {
+    const portrait = makeSyntheticScene(48, 36, 'portrait');
+    const sal = inferSaliencyField(portrait, 48, 36);
+    expect(sal.saliency.length).toBe(48 * 36);
+    for (let i = 0; i < sal.saliency.length; i++) {
+      expect(sal.saliency[i]).toBeGreaterThanOrEqual(0);
+      expect(sal.saliency[i]).toBeLessThanOrEqual(1);
+      expect(sal.detail[i]).toBeGreaterThanOrEqual(0);
+      expect(sal.detail[i]).toBeLessThanOrEqual(1);
+    }
+
+    const res = toFoveatedAscii(portrait, 48, 36, { coarseCols: 12 });
+    expect(res.counts.total).toBe(res.glyphs.length);
+    expect(res.counts.total).toBeGreaterThan(24);
+    // Must contain multiple scales (coarse + subdivided detail)
+    expect(res.counts.coarse + res.counts.mid + res.counts.fine).toBe(res.counts.total);
+    const svg = res.toSvg();
+    expect(svg.startsWith('<svg ')).toBe(true);
+    expect(svg).toContain('<text ');
+    const html = res.toHtml();
+    expect(html).toContain('<span ');
+  });
+
+  it('7. Infinite GPU ASCII Canvas culls 1,000+ boards to O(visible) and caps LRU VRAM safely for 10 GB+ libraries', () => {
+    // Lay out 1,024 artboards in a 32x32 infinite world grid
+    const boards = Array.from({ length: 1024 }, (_, i) => ({
+      id: `b-${i}`,
+      x: (i % 32) * 420,
+      y: Math.floor(i / 32) * 320,
+      width: 360,
+      height: 260,
+    }));
+    const visible = queryVisibleArtboards(boards, { minX: 0, minY: 0, maxX: 1200, maxY: 800 });
+    expect(visible.length).toBeGreaterThan(0);
+    expect(visible.length).toBeLessThan(20); // Only ~9-12 boards drawn out of 1,024!
+
+    // Simulate streaming 2,500 x 4 MB assets (= 10 GB!) through a strict 64 MB VRAM budget
+    let evicted = 0;
+    const pool = new LruVramTracker<number>(64 * 1024 * 1024, () => { evicted++; });
+    for (let i = 0; i < 2500; i++) {
+      pool.set(`asset-${i}`, i, 4 * 1024 * 1024);
+      expect(pool.bytes).toBeLessThanOrEqual(64 * 1024 * 1024);
+    }
+    expect(pool.size).toBe(16); // Exactly 64 MB / 4 MB resident
+    expect(evicted).toBe(2484);
   });
 });

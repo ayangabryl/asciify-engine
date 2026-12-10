@@ -68,6 +68,24 @@ export type {
   VariableCopyFieldOptions,
   VariableCopyFieldHandle,
 } from './kit/dual-reality';
+export { foveatedAscii, toFoveatedAscii, inferSaliencyField } from './kit/foveated-ascii';
+export type {
+  SaliencyField,
+  FoveatedGlyph,
+  FoveatedAsciiOptions,
+  FoveatedAsciiResult,
+  FoveatedAsciiComponentOptions,
+  FoveatedAsciiHandle,
+} from './kit/foveated-ascii';
+export { infiniteAsciiCanvas, queryVisibleArtboards, LruVramTracker } from './kit/infinite-canvas';
+export type {
+  InfiniteCanvasStyle,
+  InfiniteArtboard,
+  InfiniteCanvasStats,
+  InfiniteCanvasOptions,
+  InfiniteCanvasHandle,
+  ViewportRect,
+} from './kit/infinite-canvas';
 export { elementSource, supportsHtmlInCanvas } from './kit/element-source';
 export type { ElementSource, ElementSourceOptions } from './kit/element-source';
 export { mountSurface, resolveColor } from './kit/core';
