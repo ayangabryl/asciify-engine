@@ -221,19 +221,25 @@ vec3 evalWrappedField(vec2 uv) {
   vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
   float t = uTime * 0.28;
 
-  // Interactive pointer lens swell + expanding click shockwave ring
+  // Interactive pointer lens swell + C-infinity smooth decelerating liquid-silk press bloom (zero pinch, zero harsh ring)
   vec2 ptr = (uPointer - 0.5) * vec2(aspect, 1.0);
-  float ptrDist = length(p - ptr);
-  float ptrWave = uPointerOn * exp(-ptrDist * ptrDist * 5.5) * (0.28 + 0.14 * sin(ptrDist * 18.0 - uTime * 4.2));
+  vec2 ptrDelta = p - ptr;
+  float ptrDist = length(ptrDelta);
+  float ptrWave = uPointerOn * exp(-ptrDist * ptrDist * 4.2) * (0.16 + 0.05 * sin(ptrDist * 8.0 - uTime * 2.8));
+  p -= ptrDelta * (uPointerOn * exp(-ptrDist * ptrDist * 5.0) * 0.14);
 
   float shock = 0.0;
-  if (uPulse.z >= 0.0 && uPulse.z < 2.2) {
+  if (uPulse.z >= 0.0 && uPulse.z < 2.6) {
     vec2 po = (uPulse.xy - 0.5) * vec2(aspect, 1.0);
-    float d = length(p - po);
-    float radius = uPulse.z * 1.15;
-    float ring = exp(-pow((d - radius) * 11.0, 2.0)) * exp(-uPulse.z * 1.45);
-    shock = ring;
-    p += normalize(p - po + vec2(1e-4)) * (-ring * 0.09);
+    vec2 delta = p - po;
+    float d = length(delta);
+    float radius = 0.78 * (1.0 - exp(-uPulse.z * 2.0));
+    float warp = (vnoise(p * 3.2 + vec2(t * 0.9, -t * 0.7)) - 0.5) * 0.16;
+    float wave = exp(-pow((d + warp - radius) * 3.8, 2.0)) * exp(-uPulse.z * 1.45) * smoothstep(0.0, 0.07, uPulse.z);
+    float bloom = exp(-d * d * 5.5) * exp(-uPulse.z * 1.9) * smoothstep(0.0, 0.05, uPulse.z);
+    // Smooth vector field (vanishes cleanly at d=0 — zero center pinch or dot artifact)
+    p -= delta * (wave * 0.22) + vec2(-delta.y, delta.x) * (bloom * 0.52 + wave * 0.18);
+    shock = clamp(wave * 0.22 + bloom * 0.18, 0.0, 0.30);
   }
 
   float bassWarp = 1.0 + uBass * 0.42;
@@ -249,7 +255,7 @@ vec3 evalWrappedField(vec2 uv) {
       fbm(p * 1.9 + 1.45 * q * bassWarp + vec2(1.7, 9.2) + t * 0.35),
       fbm(p * 1.9 + 1.45 * q * bassWarp + vec2(8.3, 2.8) - t * 0.3)
     );
-    float elev = fbm(p * 1.75 + 1.25 * r) + ptrWave * 0.45 + shock * 0.55;
+    float elev = fbm(p * 1.75 + 1.25 * r) + ptrWave * 0.35 + shock * 0.32;
     elev = clamp(elev * 1.24 - 0.12 + midShift * 0.25, 0.0, 1.0);
 
     // Concentric topographic isolines + heavier every-5th index contour
@@ -259,8 +265,8 @@ vec3 evalWrappedField(vec2 uv) {
     float majorF = abs(fract(bands * 0.2 - 0.5) - 0.5) * 2.0;
     float minorLine = 1.0 - smoothstep(0.08, 0.24, f);
     float majorLine = 1.0 - smoothstep(0.025, 0.09, majorF);
-    float contour = clamp(minorLine * 0.72 + majorLine * 0.95 + shock * 0.65, 0.0, 1.0);
-    return vec3(elev, contour, clamp(majorLine * 0.6 + shock + uTreble * 0.25 * minorLine, 0.0, 1.0));
+    float contour = clamp(minorLine * 0.72 + majorLine * 0.95 + shock * 0.22, 0.0, 1.0);
+    return vec3(elev, contour, clamp(majorLine * 0.58 + shock * 0.45 + uTreble * 0.22 * minorLine, 0.0, 1.0));
   }
 
   if (uStyle == 1) {
@@ -274,25 +280,28 @@ vec3 evalWrappedField(vec2 uv) {
       fbm(p * 1.65 + 2.35 * q * bassWarp + vec2(-t * 0.45 + 3.1, t * 0.55 + 7.4))
     );
     float fold = sin((p.x * 2.4 + p.y * 1.7) + dot(r, vec2(4.2, -3.6)) * bassWarp + t * 1.5);
-    float ribbonVal = clamp(0.5 + 0.46 * fold + (q.x - 0.5) * 0.35 + ptrWave * 0.5 + shock * 0.45, 0.0, 1.0);
+    float ribbonVal = clamp(0.5 + 0.46 * fold + (q.x - 0.5) * 0.35 + ptrWave * 0.36 + shock * 0.28, 0.0, 1.0);
     float ridge = pow(max(0.0, 1.0 - abs(fold)), 4.5);
-    return vec3(ribbonVal, clamp(ridge + shock * 0.7, 0.0, 1.0), clamp(ridge * 0.85 + shock + uTreble * 0.2, 0.0, 1.0));
+    return vec3(ribbonVal, clamp(ridge + shock * 0.25, 0.0, 1.0), clamp(ridge * 0.78 + shock * 0.42 + uTreble * 0.2, 0.0, 1.0));
   }
 
-  // Style 2: Kinetic orbital exclusion plates & optical moiré
-  vec2 c1 = vec2(sin(t * 1.3) * 0.38, cos(t * 1.1) * 0.28);
-  vec2 c2 = vec2(cos(t * 0.9 + 2.1) * 0.42, sin(t * 1.2 + 1.4) * 0.32);
-  vec2 c3 = vec2(sin(t * 0.7 - 1.2) * 0.28, cos(t * 0.8 + 2.6) * 0.36);
-  float d1 = length(p - c1);
-  float d2 = length(p - c2);
-  float d3 = length(p - c3);
-  float w1 = sin(d1 * (16.0 + uBass * 5.0) - uTime * 2.2);
-  float w2 = sin(d2 * (14.0 + uMid * 4.0) + uTime * 1.7);
-  float moire = abs(w1 - w2) * 0.5;
-  float plate = smoothstep(0.62, 0.14, d1) * 0.5 + smoothstep(0.58, 0.12, d2) * 0.5 + smoothstep(0.5, 0.1, d3) * 0.45;
-  float val = clamp(mix(plate, moire, 0.46) + ptrWave * 0.45 + shock * 0.5, 0.0, 1.0);
-  float edge = smoothstep(0.72, 0.96, moire) + shock * 0.7;
-  return vec3(val, clamp(edge, 0.0, 1.0), clamp(edge * 0.7 + shock + uTreble * 0.3, 0.0, 1.0));
+  // Style 2: Sculptural domain-warped optical interference silk curtains (zero harsh blobs)
+  vec2 zw = vec2(
+    fbm(p * 1.25 + vec2(t * 0.55, -t * 0.42)),
+    fbm(p * 1.25 + vec2(-t * 0.38 + 3.7, t * 0.52 + 2.1))
+  );
+  vec2 zp = p + (zw - 0.5) * 0.44 * bassWarp;
+  vec2 c1 = vec2(sin(t * 1.15) * 0.44, cos(t * 0.92) * 0.30);
+  vec2 c2 = vec2(cos(t * 0.82 + 2.1) * 0.46, sin(t * 1.08 + 1.4) * 0.34);
+  float d1 = length(zp - c1);
+  float d2 = length(zp - c2);
+  float h1 = 0.5 + 0.5 * cos(d1 * (8.5 + uBass * 2.6) - uTime * 1.45);
+  float h2 = 0.5 + 0.5 * cos(d2 * (7.2 + uMid * 2.2) + uTime * 1.15);
+  float curtain = mix(h1 * h2 * 1.35, 0.5 + 0.5 * sin((d1 - d2) * 9.0 + zw.x * 3.8 - uTime * 0.9), 0.48);
+  float aura = smoothstep(0.95, 0.12, d1) * 0.42 + smoothstep(0.92, 0.14, d2) * 0.38;
+  float val = clamp(mix(aura, curtain, 0.64) + ptrWave * 0.32 + shock * 0.26, 0.0, 1.0);
+  float edge = pow(clamp(abs(h1 - h2), 0.0, 1.0), 2.4) * 0.75 + shock * 0.25;
+  return vec3(val, clamp(edge, 0.0, 1.0), clamp(edge * 0.65 + shock * 0.38 + uTreble * 0.24, 0.0, 1.0));
 }
 
 void main() {

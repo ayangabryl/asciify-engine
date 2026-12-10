@@ -2,6 +2,13 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.12 (2026-12-10)
+
+### Improved
+
+- **Organic Liquid-Silk Click Bloom & Refined `zine` Harmonics in `wrappedField()`**: replaced the sharp bullseye shockwave ring on click with a decelerating, FBM-warped liquid swirl and subtle palette-warmth bloom that bends organically with the shader folds, and upgraded `zine` from geometric rings to flowing domain-warped interference silk curtains.
+- **Full 5-Stop Palette Range Across Every Classic Background Preset**: lifted tonal headroom (`contrast` / `brightness`) and coupled multi-stop flowing color fields into `GlyphField`'s `uSurface` finishes so presets with subtle plain-mode tuning (such as `swell`, `drift`, `halo`, `shockwave`, `estuary`, and `capillary`) reveal all 5 stops of every `SHADER_PALETTES` gradient across `grain`, `gradient`, `hybrid`, `ascii`, `bayer`, and `halftone`.
+
 ## 5.1.11 (2026-12-10)
 
 ### Added

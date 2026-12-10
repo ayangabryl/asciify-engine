@@ -609,8 +609,11 @@ vec3 sampleSurfField(vec2 frag){
       gy+=v*(wx*dwy);
     }
   }
-  float ridge=clamp(length(vec2(gx.g,gy.g))*2.6,0.,1.);
-  float val=clamp(mix(sum.g*.82,sum.r,.42)+sum.b*.24,0.,1.);
+  float ridge=clamp(length(vec2(gx.g,gy.g))*3.0,0.,1.);
+  // Normalize full scene range (using un-cleared sum.g + gentle center calm) so all 5 stops of every palette shine vibrantly.
+  float raw=smoothstep(.02,.76,sum.g);
+  float calmMix=mix(raw,smoothstep(.02,.76,sum.r),.26);
+  float val=clamp(calmMix+sum.b*.32,0.,1.);
   return vec3(val,ridge,sum.b);
 }
 // The Studio's print defaults: roughness .35, seed 7, registration .2 and its coral second ink. The screen angle is uDir (-35deg).
@@ -829,32 +832,34 @@ void main(){
   if(uSurface>0){
     vec2 uv=frag/max(vec2(1.),uResolution);
     vec3 sf=sampleSurfField(frag);
-    float tt=uSurfaceInfo.x*.26;
-    // Sculpted low-frequency ambient atmosphere so sparse scenes have lush multi-stop editorial depth even in quiet zones
-    float atmo=.16+.14*sin(uv.x*2.4+uv.y*1.3+tt)*cos(uv.y*2.0-uv.x*1.1-tt*.82)+.06*sin((uv.x-uv.y)*3.2+tt*.65);
-    float val=clamp(max(sf.x*.96,atmo)+sf.x*.28,0.,1.);
+    float tt=uSurfaceInfo.x*.28;
+    // Flowing multi-stop editorial color field coupled with the preset's live geometry so ALL 5 palette stops read cleanly on every background
+    float w1=sin(uv.x*2.6+uv.y*1.4+tt+sf.x*2.1);
+    float w2=cos(uv.y*2.2-uv.x*1.5-tt*.78+sf.x*1.6);
+    float atmo=.22+.24*(.5+.5*w1*w2)+.16*(.5+.5*sin((uv.x*1.8-uv.y*1.3)+tt*.55));
+    float val=clamp(mix(atmo,clamp(sf.x*1.12+sf.y*.22,0.,1.),clamp(.36+sf.x*.78,0.,1.))+sf.z*.25,0.,1.);
     float ridge=sf.y,wake=sf.z;
     vec3 ground=uRampCount>1.5?uRamp[0]:vec3(.04,.045,.06);
     vec3 peak=uRampCount>1.5?rampAt(1.):vec3(.96);
-    vec3 palVal=uRampCount>1.5?rampAt(clamp(val*.92+ridge*.14+wake*.12,0.,1.)):mix(ground,peak,val);
+    vec3 palVal=uRampCount>1.5?rampAt(clamp(val*.96+ridge*.14+wake*.12,0.,1.)):mix(ground,peak,val);
     if(uSurface==1){
-      vec3 bg=mix(ground,palVal,.18);
-      vec3 gCol=mix(palVal,peak,clamp(ridge*.35+wake*.45,0.,.78));
+      vec3 bg=mix(ground,palVal,.24);
+      vec3 gCol=mix(palVal,peak,clamp(ridge*.32+wake*.42,0.,.72));
       c=vec4(mix(bg,gCol,clamp(c.a*1.18,0.,1.)),1.);
     } else if(uSurface==2){
-      vec3 base=mix(palVal,peak,clamp(ridge*.24+wake*.28,0.,.66));
+      vec3 base=mix(palVal,peak,clamp(ridge*.26+wake*.28,0.,.66));
       base=surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.048);
-      vec3 rInk=mix(uRampCount>1.5?rampAt(.8):peak,peak,clamp(ridge+wake+.25,0.,1.));
-      float mask=clamp(c.a*smoothstep(.12,.64,sf.x+ridge*.55+wake*.5),0.,1.);
+      vec3 rInk=mix(uRampCount>1.5?rampAt(.84):peak,peak,clamp(ridge+wake+.25,0.,1.));
+      float mask=clamp(c.a*smoothstep(.10,.60,sf.x+ridge*.55+wake*.5),0.,1.);
       c=vec4(mix(base,rInk,mask*.9),1.);
     } else if(uSurface==3){
-      vec3 base=mix(palVal,peak,clamp(ridge*.30+wake*.36,0.,.74));
-      float vig=1.-smoothstep(.46,1.12,length(uv-.5)*1.32)*.18;
+      vec3 base=mix(palVal,peak,clamp(ridge*.32+wake*.34,0.,.72));
+      float vig=1.-smoothstep(.48,1.16,length(uv-.5)*1.28)*.16;
       base*=vig;
       base=clamp((base*(2.51*base+.03))/(base*(2.43*base+.59)+.14),0.,1.);
       c=vec4(surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.135),1.);
     } else if(uSurface==4){
-      vec3 base=mix(palVal,peak,clamp(ridge*.32+wake*.38,0.,.78));
+      vec3 base=mix(palVal,peak,clamp(ridge*.34+wake*.36,0.,.74));
       base=surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.022);
       base=clamp((base*(2.51*base+.03))/(base*(2.43*base+.59)+.14),0.,1.);
       c=vec4(base,1.);
@@ -862,7 +867,7 @@ void main(){
       float pitch=max(1.5,uPitch.y/max(1.,uSurfaceInfo.y)*.24);
       vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
       float b=bayer8(ivec2(floor(px/pitch)));
-      vec3 col=uRampCount>1.5?rampQuant(clamp(val*.94+ridge*.16,0.,1.),b):mix(ground,peak,step(b,val));
+      vec3 col=uRampCount>1.5?rampQuant(clamp(val*.96+ridge*.14,0.,1.),b):mix(ground,peak,step(b,val));
       c=vec4(col,1.);
     } else {
       float pitch=max(4.,uPitch.y/max(1.,uSurfaceInfo.y)*.62);
@@ -870,11 +875,11 @@ void main(){
       float c45=.70710678;
       vec2 rot=mat2(c45,-c45,c45,c45)*px;
       float r=length(fract(rot/pitch)-.5);
-      float tHt=clamp(val*.94+ridge*.18,.02,.98);
+      float tHt=clamp(val*.96+ridge*.16,.02,.98);
       float rad=sqrt(tHt)*.56;
       float dotMask=smoothstep(rad+.06,rad-.06,r);
       vec3 inkCol=uRampCount>1.5?rampAt(clamp(tHt*.92+.14,.16,1.)):peak;
-      vec3 bgCol=mix(ground,uRampCount>1.5?rampAt(tHt*.42):ground,.14);
+      vec3 bgCol=mix(ground,uRampCount>1.5?rampAt(tHt*.42):ground,.16);
       c=vec4(mix(bgCol,inkCol,dotMask),1.);
     }
   }
