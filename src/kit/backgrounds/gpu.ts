@@ -42,7 +42,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       ...shaderTone,
       ...(shaderChars && mine.mark === 'dot' ? { mark: 'glyph' as const, charset: s.charset ?? RAMP, ...glyphCells(s) } : {}),
       ...(asLetters(s, mine) ? lettersLook(s, letters) : {}),
-      ...(ramp ? { ramp } : {}),
+      ramp: ramp ?? [],
       surface,
       ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}),
       ...s.look,

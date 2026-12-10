@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.14 (2026-12-10)
+
+### Fixed
+
+- **Clear `GlyphField` `ramp` when switching from a multi-stop shader palette back to a single ink color**: `mountField()` (`gpu.ts`) and `mountSim()` (`sim.ts`) now pass `ramp: ramp ?? []` on refresh so selecting a single ink color (such as `#f3ba32` or Graphite) in `plain` mode immediately clears any previously active shader palette ramp instead of leaving the field tinted in the old gradient.
+
 ## 5.1.13 (2026-12-10)
 
 ### Added
