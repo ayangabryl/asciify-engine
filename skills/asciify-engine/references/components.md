@@ -291,20 +291,21 @@ replayButton.onclick = () => title.replay();
 Category: Typography
 
 Prompt:
-“Render [our monumental brand wordmark] as a theme-adaptive reactive footer or hero glyph field that respects transparent light and dark page surfaces, reacts smoothly to cursor fluid physics, and updates text live.”
+“Render [our monumental brand wordmark] as a background-respecting reactive footer or hero glyph wordmark whose canvas stays 100% transparent over our light or dark page surface while fluid or trail hovers react strictly inside the letterform font strokes.”
 
 ```ts
 import { wordmark } from 'asciify-engine/components';
 
+await document.fonts?.load('600 100px "Fraunces", Georgia, serif', 'asciify');
 const mark = wordmark(footerMarkEl, {
   text: 'asciify',
-  font: '"Geist", "Inter", system-ui, sans-serif',
+  font: '"Fraunces", Georgia, serif',
   fontWeight: 600,
-  artHeight: 480,
-  look: { cellSize: 3, hover: 'fluid' },
+  // Transparent WebGL2 canvas respects your footer background; ink tracks light & dark themes:
+  ink: { light: '#141413', dark: '#f4f3ef' },
+  // Hover disturbs ONLY the rendered font glyph area, leaving empty footer space untouched:
+  look: { cellSize: 6, hover: 'fluid' },
 });
-
-inputEl.oninput = () => mark.setText(inputEl.value);
 ```
 
 ## ascii-chart: Character Block Chart

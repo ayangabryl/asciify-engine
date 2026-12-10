@@ -2,6 +2,17 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.17 (2026-12-10)
+
+### Added
+
+- **Zero-Gap MCP Core (`asciify-engine/mcp`) & Upgraded `asciify-engine mcp` Server**:
+  - New zero-dependency, edge-safe `asciify-engine/mcp` entry powering both local stdio (`npx -y asciify-engine mcp`) and hosted Streamable HTTP (`https://asciify.org/mcp`) with zero drift.
+  - Supports MCP `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05` with full `annotations` (`readOnlyHint`, `idempotentHint`, `openWorldHint`) for frictionless auto-approval in Claude Code, Cursor, VS Code, and Zed.
+  - Added 4 v5 flagship MCP tools alongside existing media/diagram tools: `asciify_catalog` (all 25 backgrounds, 7 Retina finishes, 16 shader palettes, 23 charsets, 20 components, 19 dither engines), `asciify_recipe` (12 production recipes including background-respecting `footer-wordmark` with font-area hovers, `shader-background`, `hybrid-hero`, `silk-veil-reveal`, `ai-agent-ide`, `custom-hover-effect`, and `zero-webgl-dither`), `asciify_background_code` (framework code generator for React, Next.js, Vanilla TS, and `<asciify-background>`), and `asciify_dither_svg` (in-process zero-WebGL SVG/CSS dither generator).
+  - Exposed shipped `SKILL.md`, `catalog.json`, and all 25 reference guides as native MCP resources (`asciify://skill`, `asciify://catalog`, `asciify://docs/<topic>`) plus 4 ready-to-run MCP prompts (`add-footer-wordmark`, `add-shader-background`, `add-ai-agent-ui`, `setup-asciify-mcp`).
+  - Added `image/heic` / `image/heif` base64 support, CLI flag-injection protection on `asciify_image` `source`, and full unit tests (`src/cli/mcp.test.ts`).
+
 ## 5.1.16 (2026-12-10)
 
 ### Added
