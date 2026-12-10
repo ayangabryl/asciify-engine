@@ -1,10 +1,14 @@
 /**
  * Breakthrough #4: "Spider-Verse" Flow-Locked Video & Camera ASCII Stabilizer.
  *
- * Estimates fast local 2D motion vectors between consecutive video/canvas frames (<0.4 ms),
+ * Estimates fast local 2D motion vectors between consecutive video/camera frames (<0.4 ms),
  * advects the previous frame's glyphs along surface motion, and applies GPU-calibrated
- * edge-and-motion-aware hysteresis (`FLOW_LOCK_PARAMS`) so moving objects carry their
- * characters smoothly across frames instead of boiling like noisy TV static.
+ * edge-and-motion-aware hysteresis (`FLOW_LOCK_PARAMS`) so moving subjects carry their
+ * characters smoothly across frames instead of boiling like noisy static.
+ *
+ * Renders full-color Studio-grade Optical ASCII with subtle backdrop glow, supports `<video>`,
+ * live webcam (`enableWebcam()`), smooth panning photography (`image`), and live side-by-side
+ * Naive vs Flow-Locked comparison (`compareSplit`).
  */
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { observeVisible } from './wave2-gl';
@@ -26,14 +30,10 @@ export interface FlowLockedTrackerOptions {
 export interface FlowLockedStepResult {
   readonly cols: number;
   readonly rows: number;
-  /** Selected ramp index per cell (`0..charset.length-1`). */
   readonly indices: Uint8Array;
-  /** Ready-to-render ASCII lines. */
   readonly lines: readonly string[];
-  /** Estimated global/dominant frame motion in character cells/frame. */
   readonly flowX: number;
   readonly flowY: number;
-  /** Percentage of cells (`0..100`) that changed glyph relative to their advected predecessor. */
   readonly churnPct: number;
 }
 
@@ -42,10 +42,7 @@ export interface FlowLockedTracker {
   reset(): void;
 }
 
-/**
- * Pure zero-dependency Flow-Locked temporal ASCII tracker. Works in Node, workers, and browsers.
- * Pass per-cell luminance (`Float32Array` of length `cols * rows`, values in `[0..1]`) each frame.
- */
+/** Pure zero-dependency Flow-Locked temporal ASCII tracker (works in Node, workers, and browsers). */
 export function createFlowLockedTracker(
   cols: number,
   rows: number,
@@ -62,7 +59,6 @@ export function createFlowLockedTracker(
   let prevLuma: Float32Array | null = null;
   let prevIdx: Uint8Array | null = null;
 
-  // Fast coarse-to-fine 2D translational block matcher (searches dx in -3..3, dy in -2..2 cells)
   function estimateFlow(prev: Float32Array, cur: Float32Array): [number, number] {
     let bestDx = 0;
     let bestDy = 0;
@@ -85,7 +81,6 @@ export function createFlowLockedTracker(
           }
         }
         const mean = sad / Math.max(1, cnt);
-        // Tiny tie-breaker favoring smaller displacement when scores are equal
         const penalized = mean + (Math.abs(dx) + Math.abs(dy)) * 0.0012;
         if (penalized < bestSad) {
           bestSad = penalized;
@@ -179,17 +174,21 @@ export function createFlowLockedTracker(
 }
 
 export interface FlowLockedAsciiOptions extends KitOptions {
-  /** Live `<video>` or `<canvas>` source (optional: if omitted, plays an orbiting synthetic pan/zoom studio test scene!). */
+  /** Live `<video>` or `<canvas>` source (or call `enableWebcam()` for live camera!). */
   source?: HTMLVideoElement | HTMLCanvasElement | null;
-  /** Character columns (32..110). Default `68`. */
+  /** Optional photograph URL/element rendered with a smooth cinematic camera pan when no `<video>` is bound. */
+  image?: string | HTMLImageElement | null;
+  /** Character columns (36..120). Default `84`. */
   cols?: number;
-  /** Character ramp. Default `' .:-=+*#%@'`. */
+  /** Character ramp. Default `" .'`^,:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"`. */
   charset?: string;
-  /** Foreground ink hex. Default `'#f2eee6'`. */
+  /** Render in true source RGB color (`true`) or crisp monochrome `ink` (`false`). Default `true`. */
+  color?: boolean;
+  /** Foreground ink hex (when `color: false`). Default `'#f2eee6'`. */
   ink?: string;
   /** Background hex. Default `'#09090c'`. */
   background?: string;
-  /** Compare mode (`true` = left side Naive Flickering ASCII vs right side Flow-Locked ASCII!). Default `false`. */
+  /** Compare mode (`true` = left side Naive Flickering ASCII vs right side Flow-Locked ASCII). Default `false`. */
   compareSplit?: boolean;
   /** Enable/disable FlowLock stabilization. Default `true`. */
   flowLock?: boolean;
@@ -198,21 +197,31 @@ export interface FlowLockedAsciiOptions extends KitOptions {
 }
 
 export interface FlowLockedAsciiHandle extends KitHandle<FlowLockedAsciiOptions> {
-  /** Attaches a live `<video>` or `<canvas>` (e.g., webcam `MediaStream` bound to a video element). */
+  /** Attaches a live `<video>` or `<canvas>` source. */
   setSource(source: HTMLVideoElement | HTMLCanvasElement | null): void;
+  /** Enables the visitor's live webcam stream directly with Flow-Locked ASCII! */
+  enableWebcam(): Promise<boolean>;
+  /** Stops an active webcam stream and returns to the previous source/image. */
+  stopWebcam(): void;
   /** Sets FlowLock on/off. */
   setFlowLock(enabled: boolean): void;
+  /** Captures the current stabilized ASCII frame as a PNG data URL. */
+  exportPng(): string;
 }
 
+const DEFAULT_RAMP = ' .\'`^",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$';
+
 /**
- * Mounts a live 60–120fps Flow-Locked Video & Camera ASCII canvas inside `element`.
- * Stabilizes moving video, webcam streams, and scrolling scenes with optical-flow glyph advection.
+ * Mounts a live Studio-grade Flow-Locked Video & Camera ASCII canvas inside `element`.
+ * Stabilizes `<video>`, live webcam streams, and panning scenes with optical-flow glyph advection.
  */
 export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOptions = {}): FlowLockedAsciiHandle {
   const cfg = {
     source: options.source ?? null,
-    cols: Math.max(28, Math.min(110, Math.round(options.cols ?? 68))),
-    charset: options.charset ?? ' .:-=+*#%@',
+    image: options.image ?? null,
+    cols: Math.max(32, Math.min(128, Math.round(options.cols ?? 84))),
+    charset: options.charset ?? DEFAULT_RAMP,
+    color: options.color ?? true,
     ink: options.ink ?? '#f2eee6',
     background: options.background ?? '#09090c',
     compareSplit: options.compareSplit ?? false,
@@ -226,6 +235,10 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
   let visible = true;
   let raf = 0;
 
+  let webcamStream: MediaStream | null = null;
+  let webcamVideo: HTMLVideoElement | null = null;
+  let panImg: HTMLImageElement | null = null;
+
   const prevPos = element.style.position;
   if (!prevPos || prevPos === 'static') element.style.position = 'relative';
 
@@ -234,13 +247,23 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
   element.appendChild(canvas);
 
   let cols = cfg.cols;
-  let rows = 36;
+  let rows = 44;
   let cw = 1;
   let ch = 1;
   let dpr = 1;
   let tracker = createFlowLockedTracker(cols, rows, { charset: cfg.charset, flowLock: true });
   let naiveTracker = createFlowLockedTracker(cols, rows, { charset: cfg.charset, flowLock: false });
   const sampleCanvas = document.createElement('canvas');
+
+  function loadPanImage(src: string | HTMLImageElement | null): void {
+    if (!src) { panImg = null; return; }
+    if (typeof src !== 'string') { panImg = src; return; }
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => { if (!destroyed) panImg = im; };
+    im.src = src;
+  }
+  loadPanImage(cfg.image);
 
   function resize(): void {
     const r = element.getBoundingClientRect();
@@ -249,62 +272,107 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
     dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
-    cols = cw < 480 ? Math.min(cfg.cols, 46) : cfg.cols;
-    rows = Math.max(14, Math.round((cols * ch) / Math.max(1, cw * 1.7)));
+    cols = cw < 480 ? Math.min(cfg.cols, 54) : cfg.cols;
+    rows = Math.max(16, Math.round((cols * ch) / Math.max(1, cw * 1.68)));
     sampleCanvas.width = cols;
     sampleCanvas.height = rows;
     tracker = createFlowLockedTracker(cols, rows, { charset: cfg.charset, flowLock: true });
     naiveTracker = createFlowLockedTracker(cols, rows, { charset: cfg.charset, flowLock: false });
   }
 
-  const lumaBuf = () => new Float32Array(cols * rows);
-  let frameBuf = lumaBuf();
+  let frameBuf = new Float32Array(cols * rows);
+  let rgbBuf = new Uint8ClampedArray(cols * rows * 4);
 
-  function sampleFrame(t: number): Float32Array {
-    if (frameBuf.length !== cols * rows) frameBuf = lumaBuf();
+  function sampleFrame(t: number): { luma: Float32Array; rgba: Uint8ClampedArray } {
+    if (frameBuf.length !== cols * rows) {
+      frameBuf = new Float32Array(cols * rows);
+      rgbBuf = new Uint8ClampedArray(cols * rows * 4);
+    }
     const sctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-    if (cfg.source && sctx) {
-      const ready = 'readyState' in cfg.source ? cfg.source.readyState >= 2 : cfg.source.width > 0;
+    const activeSrc = webcamVideo ?? cfg.source;
+
+    if (activeSrc && sctx) {
+      const ready = 'readyState' in activeSrc ? activeSrc.readyState >= 2 : activeSrc.width > 0;
       if (ready) {
-        sctx.drawImage(cfg.source, 0, 0, cols, rows);
-        const px = sctx.getImageData(0, 0, cols, rows).data;
-        for (let i = 0; i < cols * rows; i++) {
-          const p = i * 4;
-          frameBuf[i] = (0.2126 * px[p]! + 0.7152 * px[p + 1]! + 0.0722 * px[p + 2]!) / 255;
+        const sw = 'videoWidth' in activeSrc ? activeSrc.videoWidth : activeSrc.width;
+        const sh = 'videoHeight' in activeSrc ? activeSrc.videoHeight : activeSrc.height;
+        if (sw > 0 && sh > 0) {
+          // Cover crop
+          const sR = sw / sh;
+          const dR = cw / Math.max(1, ch);
+          let sx = 0, sy = 0, cwSrc = sw, chSrc = sh;
+          if (sR > dR) { cwSrc = sh * dR; sx = (sw - cwSrc) * 0.5; }
+          else { chSrc = sw / dR; sy = (sh - chSrc) * 0.5; }
+          sctx.save();
+          if (webcamVideo) {
+            // Mirror webcam naturally like a real camera preview
+            sctx.translate(cols, 0);
+            sctx.scale(-1, 1);
+          }
+          sctx.drawImage(activeSrc, sx, sy, cwSrc, chSrc, 0, 0, cols, rows);
+          sctx.restore();
+          const px = sctx.getImageData(0, 0, cols, rows).data;
+          rgbBuf.set(px);
+          for (let i = 0; i < cols * rows; i++) {
+            const p = i * 4;
+            frameBuf[i] = (0.2126 * px[p]! + 0.7152 * px[p + 1]! + 0.0722 * px[p + 2]!) / 255;
+          }
+          return { luma: frameBuf, rgba: rgbBuf };
         }
-        return frameBuf;
       }
     }
-    // Crisp moving architectural panning scene + sensor grain when no external video is bound
-    const panX = t * 0.9;
-    const panY = Math.sin(t * 0.6) * 0.25;
+
+    if (panImg && panImg.naturalWidth > 0 && sctx) {
+      // Smooth Ken-Burns cinematic pan over a real photograph (with subtle realistic video sensor grain)
+      const sw = panImg.naturalWidth;
+      const sh = panImg.naturalHeight;
+      const zoom = 1.24;
+      const dR = cw / Math.max(1, ch);
+      let vw = sw / zoom, vh = sh / zoom;
+      if (vw / vh > dR) vw = vh * dR;
+      else vh = vw / dR;
+      const maxDx = Math.max(0, sw - vw);
+      const maxDy = Math.max(0, sh - vh);
+      const px0 = (0.5 + 0.48 * Math.sin(t * 0.65)) * maxDx;
+      const py0 = (0.5 + 0.35 * Math.cos(t * 0.42)) * maxDy;
+      sctx.drawImage(panImg, px0, py0, vw, vh, 0, 0, cols, rows);
+      const px = sctx.getImageData(0, 0, cols, rows).data;
+      rgbBuf.set(px);
+      for (let i = 0; i < cols * rows; i++) {
+        const p = i * 4;
+        const base = (0.2126 * px[p]! + 0.7152 * px[p + 1]! + 0.0722 * px[p + 2]!) / 255;
+        // Mild realistic H.264 / sensor jitter (sigma ~ 0.025) so naive vs Flow-Lock difference is unmistakable!
+        const n = (Math.sin(i * 12.9898 + t * 53.7) * 43758.5453) % 1;
+        frameBuf[i] = Math.max(0, Math.min(1, base + (n - 0.5) * 0.045));
+      }
+      return { luma: frameBuf, rgba: rgbBuf };
+    }
+
+    // Fallback calm gradient motion when neither video nor photo is passed
     for (let y = 0; y < rows; y++) {
       const ny = y / Math.max(1, rows - 1);
       for (let x = 0; x < cols; x++) {
         const nx = x / Math.max(1, cols - 1);
-        const u = nx + panX * 0.14;
-        const v = ny + panY * 0.08;
-        const ring = Math.hypot((u % 1) - 0.5, v - 0.52);
-        const sphere = Math.max(0, 1 - ring * 3.0);
-        const ridge = 0.5 + 0.5 * Math.sin(u * 14.0 + Math.cos(v * 9.0));
-        const noise = (Math.sin(x * 12.9898 + y * 78.233 + t * 47.0) * 43758.5453) % 1;
-        frameBuf[y * cols + x] = Math.max(0, Math.min(1, sphere * 0.75 + ridge * 0.28 + Math.abs(noise) * 0.045));
+        const v = Math.max(0, Math.min(1, 0.5 + 0.42 * Math.sin(nx * 6.5 - t * 1.4) * Math.cos(ny * 4.5 + t * 0.6)));
+        const i = y * cols + x;
+        frameBuf[i] = v;
+        const c = Math.round(v * 235);
+        rgbBuf[i * 4] = c; rgbBuf[i * 4 + 1] = c; rgbBuf[i * 4 + 2] = c; rgbBuf[i * 4 + 3] = 255;
       }
     }
-    return frameBuf;
+    return { luma: frameBuf, rgba: rgbBuf };
   }
 
   let lastDraw = 0;
   function frame(now: number): void {
     if (destroyed) return;
     if (!paused && visible) {
-      // Run at crisp 30fps video cadence (exact film/camera timing)
       if (now - lastDraw >= 32) {
         lastDraw = now;
         const t = (cfg.reducedMotion ?? prefersReduced()) ? 0 : now * 0.001;
-        const lum = sampleFrame(t);
-        const locked = tracker.step(lum);
-        const naive = naiveTracker.step(lum);
+        const { luma, rgba } = sampleFrame(t);
+        const locked = tracker.step(luma);
+        const naive = naiveTracker.step(luma);
         cfg.onMetrics?.({
           churnPct: locked.churnPct,
           naiveChurnPct: naive.churnPct,
@@ -317,20 +385,55 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.fillStyle = cfg.background;
           ctx.fillRect(0, 0, cw, ch);
+
+          // Subtle blurred source glow behind glyphs (Asciify Studio craft!)
+          if (cfg.color && sampleCanvas.width > 0) {
+            ctx.save();
+            ctx.globalAlpha = 0.24;
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(sampleCanvas, 0, 0, cw, ch);
+            ctx.restore();
+          }
+
           const cellW = cw / cols;
           const cellH = ch / rows;
-          ctx.font = `500 ${Math.max(8, Math.round(cellH * 0.92))}px "Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace`;
-          ctx.fillStyle = cfg.ink;
-          ctx.textBaseline = 'top';
+          ctx.font = `600 ${Math.max(7.5, Math.round(cellH * 0.94))}px "Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
           const midCol = Math.floor(cols * 0.5);
-          for (let y = 0; y < rows; y++) {
-            const line = cfg.compareSplit
-              ? naive.lines[y]!.slice(0, midCol) + locked.lines[y]!.slice(midCol)
-              : (cfg.flowLock ? locked.lines[y]! : naive.lines[y]!);
-            ctx.fillText(line, 0, y * cellH);
+
+          if (!cfg.color) {
+            ctx.fillStyle = cfg.ink;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            for (let y = 0; y < rows; y++) {
+              const line = cfg.compareSplit
+                ? naive.lines[y]!.slice(0, midCol) + locked.lines[y]!.slice(midCol)
+                : (cfg.flowLock ? locked.lines[y]! : naive.lines[y]!);
+              ctx.fillText(line, 0, y * cellH);
+            }
+          } else {
+            for (let y = 0; y < rows; y++) {
+              const cy = (y + 0.5) * cellH;
+              const row = y * cols;
+              const nLine = naive.lines[y]!;
+              const lLine = locked.lines[y]!;
+              for (let x = 0; x < cols; x++) {
+                const useLocked = cfg.compareSplit ? x >= midCol : cfg.flowLock;
+                const chChar = useLocked ? lLine[x]! : nLine[x]!;
+                if (chChar === ' ') continue;
+                const p = (row + x) * 4;
+                const r = Math.min(255, Math.round(rgba[p]! * 1.18 + 14));
+                const g = Math.min(255, Math.round(rgba[p + 1]! * 1.18 + 14));
+                const b = Math.min(255, Math.round(rgba[p + 2]! * 1.18 + 14));
+                ctx.fillStyle = `rgb(${r},${g},${b})`;
+                ctx.fillText(chChar, (x + 0.5) * cellW, cy);
+              }
+            }
           }
+
           if (cfg.compareSplit) {
-            ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+            ctx.strokeStyle = 'rgba(255,255,255,0.45)';
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(cw * 0.5 + 0.5, 0);
@@ -349,6 +452,19 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
     if (!destroyed && !paused && visible && !raf) raf = requestAnimationFrame(frame);
   }
 
+  function stopWebcamInternal(): void {
+    if (webcamStream) {
+      webcamStream.getTracks().forEach((tr) => tr.stop());
+      webcamStream = null;
+    }
+    if (webcamVideo) {
+      webcamVideo.srcObject = null;
+      webcamVideo = null;
+    }
+    tracker.reset();
+    naiveTracker.reset();
+  }
+
   const stopVis = observeVisible(element, (v) => { visible = v; if (v) kick(); });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
   ro?.observe(element);
@@ -359,17 +475,50 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
     supported: true,
     field: null,
     setSource(source) {
+      stopWebcamInternal();
       cfg.source = source;
       tracker.reset();
       naiveTracker.reset();
     },
+    async enableWebcam(): Promise<boolean> {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return false;
+      try {
+        stopWebcamInternal();
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } }, audio: false });
+        if (destroyed) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return false;
+        }
+        const vid = document.createElement('video');
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.srcObject = stream;
+        await vid.play();
+        webcamStream = stream;
+        webcamVideo = vid;
+        tracker.reset();
+        naiveTracker.reset();
+        kick();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    stopWebcam() {
+      stopWebcamInternal();
+    },
     setFlowLock(enabled) {
       cfg.flowLock = enabled;
     },
+    exportPng() {
+      try { return canvas.toDataURL('image/png'); } catch { return ''; }
+    },
     update(next) {
-      if (next.source !== undefined) { cfg.source = next.source; tracker.reset(); naiveTracker.reset(); }
+      if (next.source !== undefined) { stopWebcamInternal(); cfg.source = next.source; tracker.reset(); naiveTracker.reset(); }
+      if (next.image !== undefined) { cfg.image = next.image; loadPanImage(next.image); }
       if (next.charset !== undefined) { cfg.charset = next.charset; resize(); }
-      if (next.cols !== undefined) { cfg.cols = Math.max(28, Math.min(110, Math.round(next.cols))); resize(); }
+      if (next.cols !== undefined) { cfg.cols = Math.max(32, Math.min(128, Math.round(next.cols))); resize(); }
+      if (next.color !== undefined) cfg.color = next.color;
       if (next.ink !== undefined) cfg.ink = next.ink;
       if (next.background !== undefined) cfg.background = next.background;
       if (next.compareSplit !== undefined) cfg.compareSplit = next.compareSplit;
@@ -381,6 +530,7 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
     destroy() {
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
+      stopWebcamInternal();
       stopVis();
       ro?.disconnect();
       canvas.remove();

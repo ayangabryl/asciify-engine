@@ -58,6 +58,8 @@ export interface MaterialArtDirectorOptions extends KitOptions {
 
 export interface MaterialArtDirectorHandle extends KitHandle<MaterialArtDirectorOptions> {
   readonly materials: MaterialMap | null;
+  /** Captures the current art-directed artwork as a PNG data URL. */
+  exportPng(): string;
   refresh(): void;
 }
 
@@ -166,52 +168,52 @@ void main() {
   float wOrg = m4.a;
   float wAtm = max(0.0, 1.0 - (wPort + wWater + wArch + wOrg));
 
-  // Normalize crisp semantic weights with subtle sharpening so each material reads distinctively
-  vec3 bg = vec3(0.036, 0.038, 0.048);
+  // Normalize crisp semantic weights — zero screen-door grids, pure Studio-grade multi-material craft!
+  vec3 bg = mix(vec3(0.038, 0.040, 0.048), photo * 0.36, 0.42);
   vec3 baseCol = mix(vec3(lum), photo, uColor);
 
-  // 1. PORTRAIT -> Fine Optical ASCII + warm micro-stipple (preserves facial clarity!)
-  vec2 pCell = vec2(7.0, 11.0);
-  vec2 pGrid = max(vec2(24.0), floor(uRes / pCell));
+  // 1. PORTRAIT -> Ultra-fine Optical ASCII over soft luminous skin glow (preserves eyes & expression!)
+  vec2 pCell = vec2(6.5, 10.0);
+  vec2 pGrid = max(vec2(28.0), floor(uRes / pCell));
   vec2 pCenter = (floor(vUv * pGrid) + 0.5) / pGrid;
   vec2 pSub = fract(vUv * pGrid);
   vec3 pRgb = texture(uPhoto, pCenter * uCover.xy + uCover.zw).rgb;
   float pLum = dot(pRgb, vec3(0.2126, 0.7152, 0.0722));
-  float gIdx = floor(clamp(pLum, 0.0, 0.999) * uAtlasCount);
+  float gIdx = floor(clamp((pLum - 0.5) * 1.2 + 0.52, 0.0, 0.999) * uAtlasCount);
   float gMask = texture(uAtlas, vec2((gIdx + pSub.x) / uAtlasCount, pSub.y)).a;
-  vec3 matPortrait = mix(bg, mix(vec3(pLum), pRgb * 1.15 + 0.04, uColor), gMask);
+  vec3 matPortrait = mix(bg, mix(vec3(pLum), pRgb * 1.18 + 0.03, uColor), gMask);
 
-  // 2. WATER -> Flowing animated horizontal copperplate engraving waves!
-  float wavePhase = vUv.y * uRes.y * 0.42 + sin(vUv.x * 26.0 - uTime * 2.2) * 2.2 + lum * 4.0;
-  float waveLine = smoothstep(0.18, 0.72, sin(wavePhase) * 0.5 + 0.5 + (lum - 0.45) * 0.85);
-  vec3 waterTint = mix(vec3(lum), photo * vec3(0.95, 1.06, 1.18), uColor);
-  vec3 matWater = mix(bg, waterTint * 1.15, waveLine);
+  // 2. WATER -> Clean flowing copperplate contour engraving gliding along wave crests!
+  float wavePhase = vUv.y * uRes.y * 0.36 + sin(vUv.x * 22.0 - uTime * 2.0) * 2.0 + lum * 3.5;
+  float waveLine = smoothstep(0.15, 0.70, sin(wavePhase) * 0.5 + 0.5 + (lum - 0.44) * 0.9);
+  vec3 waterTint = mix(vec3(lum), photo * vec3(0.96, 1.06, 1.16), uColor);
+  vec3 matWater = mix(bg, waterTint * 1.18, waveLine);
 
-  // 3. ARCHITECTURE -> Razor-sharp geometric 2x3 sextant blocks + crisp 45° drafting hatch
-  vec2 aGrid = max(vec2(24.0), floor(uRes / vec2(9.0, 13.0)));
+  // 3. ARCHITECTURE / STONE -> Crisp high-contrast architectural Optical ASCII (zero ugly grid mesh!)
+  vec2 aCell = vec2(8.0, 12.0);
+  vec2 aGrid = max(vec2(24.0), floor(uRes / aCell));
+  vec2 aCenter = (floor(vUv * aGrid) + 0.5) / aGrid;
   vec2 aSub = fract(vUv * aGrid);
-  vec2 aSubIdx = floor(aSub * vec2(2.0, 3.0));
-  vec2 aSample = (floor(vUv * aGrid) + (aSubIdx + 0.5) / vec2(2.0, 3.0)) / aGrid;
-  vec3 aRgb = texture(uPhoto, aSample * uCover.xy + uCover.zw).rgb;
+  vec3 aRgb = texture(uPhoto, aCenter * uCover.xy + uCover.zw).rgb;
   float aLum = dot(aRgb, vec3(0.2126, 0.7152, 0.0722));
-  float hatch = step(0.32, fract((vUv.x * uRes.x + vUv.y * uRes.y) * 0.14));
-  float bevel = smoothstep(0.0, 0.12, aSub.x) * smoothstep(0.0, 0.12, 1.0 - aSub.x);
-  vec3 matArch = mix(vec3(aLum), aRgb, uColor) * mix(0.74, 1.08, hatch * 0.35 + bevel * 0.65);
+  float aIdx = floor(clamp((aLum - 0.5) * 1.38 + 0.54, 0.0, 0.999) * uAtlasCount);
+  float aMask = texture(uAtlas, vec2((aIdx + aSub.x) / uAtlasCount, aSub.y)).a;
+  vec3 matArch = mix(vec3(0.035, 0.037, 0.045), mix(vec3(aLum), aRgb * 1.12, uColor), aMask);
 
-  // 4. ORGANIC / FOLIAGE -> Tactile 2x4 Braille stipple matrix
-  vec2 oGrid = max(vec2(30.0), floor(uRes / vec2(5.5, 5.5)));
+  // 4. ORGANIC / FOLIAGE -> Fine tactile botanical stipple dots
+  vec2 oGrid = max(vec2(36.0), floor(uRes / vec2(5.2, 5.2)));
   vec2 oSub = fract(vUv * oGrid) - 0.5;
   vec2 oCenter = (floor(vUv * oGrid) + 0.5) / oGrid;
   vec3 oRgb = texture(uPhoto, oCenter * uCover.xy + uCover.zw).rgb;
   float oLum = dot(oRgb, vec3(0.2126, 0.7152, 0.0722));
-  float dotR = mix(0.12, 0.48, sqrt(clamp(oLum, 0.0, 1.0)));
+  float dotR = mix(0.10, 0.46, sqrt(clamp(oLum, 0.0, 1.0)));
   float dotM = 1.0 - smoothstep(dotR - 0.08, dotR + 0.06, length(oSub));
-  vec3 matOrganic = mix(bg, mix(vec3(oLum), oRgb * 1.12, uColor), dotM);
+  vec3 matOrganic = mix(bg, mix(vec3(oLum), oRgb * 1.14, uColor), dotM);
 
-  // 5. ATMOSPHERE / SKY -> Velvety blue-noise halftone film grain
+  // 5. ATMOSPHERE / SKY -> Calm velvety blue-noise halftone film grain
   float bn = ign(gl_FragCoord.xy * 0.75);
-  float grain = smoothstep(bn - 0.14, bn + 0.14, lum * 1.05);
-  vec3 matAtm = mix(bg * 1.2, baseCol * 1.05, mix(lum, grain, 0.42));
+  float grain = smoothstep(bn - 0.16, bn + 0.16, lum * 1.06);
+  vec3 matAtm = mix(vec3(0.042, 0.044, 0.056), baseCol * 1.06, mix(lum, grain, 0.36));
 
   // Seamless 5-material neural blend!
   vec3 art = matPortrait * wPort + matWater * wWater + matArch * wArch + matOrganic * wOrg + matAtm * wAtm;
@@ -309,7 +311,7 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
   element.appendChild(canvas);
 
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   let prog: WebGLProgram | null = null;
   let photoTex: WebGLTexture | null = null;
   let matTex: WebGLTexture | null = null;
@@ -466,6 +468,10 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
     supported: true,
     field: null,
     get materials() { return matMap; },
+    exportPng() {
+      render(performance.now());
+      try { return canvas.toDataURL('image/png'); } catch { return ''; }
+    },
     refresh() { analyzeAndUpload(); render(performance.now()); },
     update(next) {
       if (next.mode !== undefined) cfg.mode = next.mode;

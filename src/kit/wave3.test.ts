@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildPhotoLightField,
   createFlowLockedTracker,
   inferMaterialMap,
   inferMotionField,
@@ -103,6 +104,13 @@ describe('Wave 3 breakthroughs (zero-dep neural + optical + 3D + temporal)', () 
         expect(Math.abs(cloud.positions[o]!)).toBeLessThanOrEqual(1.01);
       }
     }
+
+    // Photo-to-3D relief extrusion via on-device SpatialMicroNet
+    const photo = makeSyntheticScene(32, 24, 'portrait');
+    const photoCloud = buildPhotoLightField(photo, 32, 24, { aspect: 4 / 3 });
+    expect(photoCloud.count).toBe(32 * 24);
+    expect(photoCloud.relief).toBe(true);
+    expect(photoCloud.positions.length).toBe(32 * 24 * 3);
   });
 
   it('4. FlowLock temporal stabilizer cuts Lagrangian glyph churn on panning noisy video', () => {

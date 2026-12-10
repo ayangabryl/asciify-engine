@@ -187,8 +187,10 @@ export interface DualRealityFieldHandle extends KitHandle<DualRealityFieldOption
   setPolarity(v: number): void;
   /** Sets the split-curtain position (`0..1`) showing Light Mode on the left and Dark Mode on the right. */
   setSplit(v: number): void;
-  /** Exports the exact current single-layer Dual-Reality illusion as a copy-pasteable transparent SVG. */
+  /** Exports the exact single-layer transparent Dual-Reality illusion as a copy-pasteable SVG. */
   exportSvg(): string;
+  /** Exports the exact single-layer transparent Dual-Reality illusion as a ready-to-share PNG data URL (works on GitHub, Discord, Slack & Light/Dark sites!). */
+  exportPng(): string;
 }
 
 function loadImg(src: string | HTMLImageElement | HTMLCanvasElement): Promise<HTMLImageElement | HTMLCanvasElement | null> {
@@ -488,6 +490,10 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     exportSvg() {
       return latestGrid ? latestGrid.toSvg({ mode: cfg.style === 'ascii' ? 'ascii' : 'blocks' }) : '';
     },
+    exportPng() {
+      if (illusionCanvas.width < 1 || illusionCanvas.height < 1) return '';
+      try { return illusionCanvas.toDataURL('image/png'); } catch { return ''; }
+    },
     update(next) {
       let rebake = false;
       if (next.style !== undefined && next.style !== cfg.style) { cfg.style = next.style; rebake = true; }
@@ -547,6 +553,10 @@ export interface VariableCopyFieldOptions extends KitOptions {
 export interface VariableCopyFieldHandle extends KitHandle<VariableCopyFieldOptions> {
   /** Updates the readable copy sculpting the photograph without reloading the image. */
   setText(text: string): void;
+  /** Exports the current Variable-Font artwork as a crisp PNG data URL. */
+  exportPng(): string;
+  /** Exports real, selectable, copy-pasteable standalone HTML + CSS variable-font markup! */
+  exportHtml(): string;
   /** Returns the current plain readable text string. */
   readonly text: string;
 }
@@ -597,6 +607,8 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
   // Quantize variable weights into 8 crisp buckets (200..900) for fast crisp canvas rendering
   const WEIGHT_BUCKETS = [200, 300, 400, 500, 600, 700, 800, 900];
 
+  let latestCells: Array<{ ch: string; wght: number; color: string; row: number }> = [];
+
   function bake(): void {
     if (destroyed || !img) return;
     const rect = element.getBoundingClientRect();
@@ -608,9 +620,9 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     baked.width = canvas.width;
     baked.height = canvas.height;
 
-    const cols = cw < 480 ? Math.min(cfg.cols, 46) : cfg.cols;
+    const cols = cw < 480 ? Math.min(cfg.cols, 54) : cfg.cols;
     const cellW = cw / cols;
-    const cellH = Math.max(8, cellW * 1.32);
+    const cellH = Math.max(7.5, cellW * 1.3);
     const rows = Math.max(8, Math.ceil(ch / cellH));
 
     const smp = document.createElement('canvas');
@@ -623,12 +635,25 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     drawImageCover(sctx, img, cols, rows);
     const px = sctx.getImageData(0, 0, cols, rows).data;
 
+    // Auto-level luminance range so dark studio portraits & bright landscapes alike read with full editorial clarity!
+    const n = cols * rows;
+    const lums = new Float32Array(n);
+    let minL = 1, maxL = 0;
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      const l = (0.2126 * px[p]! + 0.7152 * px[p + 1]! + 0.0722 * px[p + 2]!) / 255;
+      lums[i] = l;
+      if (l < minL) minL = l;
+      if (l > maxL) maxL = l;
+    }
+    const invL = 1 / Math.max(0.12, maxL - minL);
+
     bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const isLight = cfg.theme === 'light';
     bctx.fillStyle = isLight ? '#ffffff' : '#09090c';
     bctx.fillRect(0, 0, cw, ch);
 
-    const fontPx = Math.max(7.5, cellH * 0.86);
+    const fontPx = Math.max(7.2, cellH * 0.88);
     bctx.textAlign = 'center';
     bctx.textBaseline = 'middle';
 
@@ -637,8 +662,8 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     const minOp = VARFONT_CALIBRATION.minOpacity;
     const maxOp = VARFONT_CALIBRATION.maxOpacity;
 
-    // Group draw calls by weight bucket so font string switches only 8 times per bake!
     const buckets: Array<Array<{ ch: string; x: number; y: number; fill: string }>> = WEIGHT_BUCKETS.map(() => []);
+    latestCells = [];
     let charPos = 0;
 
     for (let r = 0; r < rows; r++) {
@@ -646,20 +671,22 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
       for (let c = 0; c < cols; c++) {
         const chChar = copy[charPos % copy.length]!;
         charPos++;
-        if (chChar === ' ') continue;
-        const p = (r * cols + c) * 4;
+        if (chChar === ' ') {
+          latestCells.push({ ch: ' ', wght: 300, color: 'transparent', row: r });
+          continue;
+        }
+        const i = r * cols + c;
+        const p = i * 4;
         const cr = px[p]!, cg = px[p + 1]!, cb = px[p + 2]!;
-        const lum = (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / 255;
-        // On dark ground: bright parts get heavier bolder strokes; on light paper: dark shadows get bold ink strokes!
-        const inkStrength = Math.pow(clamp01(isLight ? 1 - lum : lum), gamma);
+        const normLum = clamp01((lums[i]! - minL) * invL);
+        const inkStrength = Math.pow(clamp01(isLight ? 1 - normLum : normLum), gamma * 0.88);
         const wIdx = Math.min(WEIGHT_BUCKETS.length - 1, Math.floor(inkStrength * WEIGHT_BUCKETS.length));
         const alpha = minOp + inkStrength * (maxOp - minOp);
         let fill: string;
         if (cfg.color) {
-          // Lift color slightly on dark ground or deepen slightly on light paper for vivid readability
-          const sr = isLight ? Math.round(cr * 0.78) : Math.min(255, Math.round(cr * 1.12 + 16));
-          const sg = isLight ? Math.round(cg * 0.78) : Math.min(255, Math.round(cg * 1.12 + 16));
-          const sb = isLight ? Math.round(cb * 0.78) : Math.min(255, Math.round(cb * 1.12 + 16));
+          const sr = isLight ? Math.round(cr * 0.72) : Math.min(255, Math.round(cr * 1.16 + 22));
+          const sg = isLight ? Math.round(cg * 0.72) : Math.min(255, Math.round(cg * 1.16 + 22));
+          const sb = isLight ? Math.round(cb * 0.72) : Math.min(255, Math.round(cb * 1.16 + 22));
           fill = `rgba(${sr},${sg},${sb},${alpha.toFixed(3)})`;
         } else {
           fill = isLight
@@ -667,6 +694,7 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
             : `rgba(244,242,238,${alpha.toFixed(3)})`;
         }
         buckets[wIdx]!.push({ ch: chChar, x: (c + 0.5) * cellW, y: cy, fill });
+        latestCells.push({ ch: chChar, wght: WEIGHT_BUCKETS[wIdx]!, color: fill, row: r });
       }
     }
 
@@ -768,6 +796,28 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
       cfg.text = nextText.trim() ? nextText.trim() + ' ' : DEFAULT_MANIFESTO;
       bake();
       paint();
+    },
+    exportPng() {
+      if (baked.width < 1 || baked.height < 1) return '';
+      try { return baked.toDataURL('image/png'); } catch { return ''; }
+    },
+    exportHtml() {
+      const bg = cfg.theme === 'light' ? '#ffffff' : '#09090c';
+      const lines: string[] = [];
+      let curRow = 0;
+      let buf = '';
+      const esc = (s: string) => s === '&' ? '&amp;' : s === '<' ? '&lt;' : s === '>' ? '&gt;' : s;
+      for (const cell of latestCells) {
+        if (cell.row !== curRow) {
+          lines.push(buf);
+          buf = '';
+          curRow = cell.row;
+        }
+        if (cell.ch === ' ') buf += ' ';
+        else buf += `<span style="font-weight:${cell.wght};color:${cell.color}">${esc(cell.ch)}</span>`;
+      }
+      if (buf) lines.push(buf);
+      return `<pre style="margin:0;padding:16px;background:${bg};font-family:${cfg.fontFamily};font-size:10px;line-height:1.15;letter-spacing:0.06em;overflow:auto">${lines.join('\n')}</pre>`;
     },
     update(next) {
       let rebake = false;

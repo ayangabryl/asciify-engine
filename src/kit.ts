@@ -54,7 +54,7 @@ export { livingStill, inferMotionField } from './kit/living-still';
 export type { LivingStillOptions, LivingStillHandle, LivingStillFinish, MotionField } from './kit/living-still';
 export { materialArtDirector, inferMaterialMap, SEMANTIC_MATERIAL_CLASSES } from './kit/material-art';
 export type { MaterialArtDirectorOptions, MaterialArtDirectorHandle, MaterialMap, SemanticMaterialClass } from './kit/material-art';
-export { glyphLightField, unpackLightFieldPreset } from './kit/lightfield-3d';
+export { glyphLightField, unpackLightFieldPreset, buildPhotoLightField } from './kit/lightfield-3d';
 export type { GlyphLightFieldOptions, GlyphLightFieldHandle, LightFieldCloud, LightFieldMark, LightFieldPresetId } from './kit/lightfield-3d';
 export { flowLockedAscii, createFlowLockedTracker } from './kit/flow-locked-ascii';
 export type { FlowLockedAsciiOptions, FlowLockedAsciiHandle, FlowLockedTracker, FlowLockedTrackerOptions, FlowLockedStepResult } from './kit/flow-locked-ascii';

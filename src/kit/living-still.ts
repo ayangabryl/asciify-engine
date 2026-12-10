@@ -52,6 +52,8 @@ export interface LivingStillOptions extends KitOptions {
 
 export interface LivingStillHandle extends KitHandle<LivingStillOptions> {
   readonly motion: MotionField | null;
+  /** Captures the current living frame as a PNG data URL. */
+  exportPng(): string;
   refresh(): void;
 }
 
@@ -165,22 +167,24 @@ void main() {
   }
 
   if (uFinish == 1) {
-    // Living Optical ASCII (advected water glyphs + rock-solid architectural/portrait glyphs!)
-    vec2 cellPx = vec2(9.0, 14.0);
-    vec2 grid = max(vec2(16.0), floor(uRes / cellPx));
+    // Studio-grade Living Optical ASCII: crisp high-density glyphs over a subtle 24% blurred glow!
+    vec2 cellPx = vec2(7.5, 11.5);
+    vec2 grid = max(vec2(24.0), floor(uRes / cellPx));
     vec2 cellIdx = floor(vUv * grid);
     vec2 cellUv = fract(vUv * grid);
     vec2 centerUv = (cellIdx + 0.5) / grid;
 
     vec3 col = sampleLiving(centerUv, mask, flow, turb);
+    // Subtle soft atmospheric glow behind characters (matches Asciify Studio's signature depth!)
+    vec3 glow = sampleLiving(vUv, mask, flow, turb);
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    // Subtle wave phase jitter ONLY in fluid areas so water shimmers like living ink
-    float shimmer = mask * 0.06 * sin(cellIdx.x * 0.45 - uTime * 3.2 + cellIdx.y * 0.3);
-    float idx = floor(clamp(lum + shimmer, 0.0, 0.999) * uAtlasCount);
+    float contrastLum = clamp((lum - 0.5) * 1.24 + 0.52, 0.0, 1.0);
+    float shimmer = mask * 0.045 * sin(cellIdx.x * 0.42 - uTime * 3.0 + cellIdx.y * 0.25);
+    float idx = floor(clamp(contrastLum + shimmer, 0.0, 0.999) * uAtlasCount);
     vec2 aUv = vec2((idx + cellUv.x) / uAtlasCount, cellUv.y);
     float g = texture(uAtlas, aUv).a;
-    vec3 bg = vec3(0.035, 0.036, 0.047);
-    vec3 ink = clamp(col * 1.18 + vec3(0.05), 0.0, 1.0);
+    vec3 bg = mix(vec3(0.036, 0.038, 0.046), glow * 0.42, 0.48);
+    vec3 ink = clamp(mix(vec3(lum), col, 1.18) * 1.16 + vec3(0.03), 0.0, 1.0);
     fragColor = vec4(mix(bg, ink, g), 1.0);
     return;
   }
@@ -281,7 +285,7 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
   element.appendChild(canvas);
 
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   let prog: WebGLProgram | null = null;
   let photoTex: WebGLTexture | null = null;
   let motionTex: WebGLTexture | null = null;
@@ -451,6 +455,10 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
     supported: true,
     field: null,
     get motion() { return field; },
+    exportPng() {
+      render(performance.now());
+      try { return canvas.toDataURL('image/png'); } catch { return ''; }
+    },
     refresh() { analyzeAndUpload(); render(performance.now()); },
     update(next) {
       if (next.finish !== undefined) cfg.finish = next.finish;

@@ -1,5 +1,6 @@
 import type { GlyphFieldOptions } from '../field';
 import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { flowLockedAscii, type FlowLockedAsciiHandle } from './flow-locked-ascii';
 import { mountPageField, pageHandle, type PageField } from './page-field';
 
 export interface AsciiVideoOptions extends KitOptions {
@@ -11,6 +12,10 @@ export interface AsciiVideoOptions extends KitOptions {
   poster?: string;
   /** The canvas's accessible name. Default `Video, drawn in characters`. */
   label?: string;
+  /** Enable optical-flow glyph advection to cut temporal flicker on moving video & camera feeds. Default `false`. */
+  flowLock?: boolean;
+  /** Render in true source RGB color when `flowLock` is enabled. Default `true`. */
+  color?: boolean;
 }
 
 export interface AsciiVideoHandle extends KitHandle<AsciiVideoOptions> {
@@ -32,6 +37,62 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
   const inner = element.querySelector('video');
   const src = state.current.src ?? inner ?? null;
   const reduced = () => state.current.reducedMotion ?? prefersReduced();
+
+  // Production Flow-Locked Video path: mounts optical-flow stabilized Optical ASCII directly on `<video>`!
+  if (state.current.flowLock && src) {
+    let vid: HTMLVideoElement;
+    let ownsVideo = false;
+    if (src instanceof HTMLVideoElement) {
+      vid = src;
+      if (element.contains(vid)) styles.set(vid, 'opacity', '0');
+    } else {
+      vid = document.createElement('video');
+      vid.src = src;
+      vid.crossOrigin = 'anonymous';
+      vid.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;';
+      element.appendChild(vid);
+      added.push(vid);
+      ownsVideo = true;
+    }
+    vid.muted = true;
+    vid.loop = true;
+    vid.playsInline = true;
+
+    let playing = state.current.autoplay ?? !reduced();
+    if (playing) void vid.play?.()?.catch?.(() => {});
+
+    const flowHandle: FlowLockedAsciiHandle = flowLockedAscii(element, {
+      source: vid,
+      color: state.current.color ?? true,
+      charset: state.current.charset,
+      reducedMotion: state.current.reducedMotion,
+      flowLock: true,
+    });
+    if (!playing) flowHandle.pause();
+
+    return {
+      supported: true,
+      field: null,
+      get playing() { return playing; },
+      toggle() {
+        if (playing) { playing = false; vid.pause?.(); flowHandle.pause(); }
+        else { playing = true; void vid.play?.()?.catch?.(() => {}); flowHandle.play(); }
+        return playing;
+      },
+      play() { playing = true; void vid.play?.()?.catch?.(() => {}); flowHandle.play(); },
+      pause() { playing = false; vid.pause?.(); flowHandle.pause(); },
+      update(next) {
+        Object.assign(state.current, next);
+        flowHandle.update({ color: next.color, charset: next.charset, flowLock: next.flowLock ?? true });
+      },
+      destroy() {
+        flowHandle.destroy();
+        if (ownsVideo) vid.pause?.();
+        added.forEach(el => el.remove());
+        styles.restore();
+      },
+    };
+  }
   const look = (): GlyphFieldOptions => ({
     mark: 'glyph', scene: 'none', charset: ' .:-=+*#%@', font: '"Geist", Arial, sans-serif', fontWeight: 500, cellSize: 6, cellAspect: 0.8, glyphScale: 0.8,
     color: 'ink', shade: 0, contrast: 1.25, levels: 'auto', fit: 'cover', focus: { x: 0.5, y: 0.5 }, hover: 'trail', trail: { strength: 0.9, radius: 0.35 },

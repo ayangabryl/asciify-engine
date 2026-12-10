@@ -37,6 +37,7 @@ export {
   SEMANTIC_MATERIAL_CLASSES,
   glyphLightField,
   unpackLightFieldPreset,
+  buildPhotoLightField,
   flowLockedAscii,
   createFlowLockedTracker,
   dualRealityField,

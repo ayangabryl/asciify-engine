@@ -2,6 +2,21 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.24 (2026-12-11)
+
+### Improved & Added
+
+- **Photo-to-3D Character Light-Field (`buildPhotoLightField`, `glyphLightField({ source })`)**:
+  - `glyphLightField()` now accepts any user photograph (`source`) and lifts it cleanly into an interactive, rotatable 3D sculptural character relief via `SpatialMicroNet` depth + normals, with crisp non-overlapping Optical ASCII / Braille / Sextant / Micro-Dot shading and `exportPng()`.
+- **Production Flow-Locked Video & Webcam (`asciiVideo({ flowLock: true })`, `flowLockedAscii`)**:
+  - Wired optical-flow glyph stabilization directly into `asciiVideo()` via `flowLock: true` (full-color Optical ASCII with subtle backdrop glow).
+  - Upgraded `flowLockedAscii()` with true source-color Studio rendering, `enableWebcam()` / `stopWebcam()`, cinematic panning photo `image` support, and `exportPng()`.
+- **Studio-Grade Living Still & 5-Material Art-Director (`livingStill`, `materialArtDirector`)**:
+  - Upgraded `livingStill({ finish: 'ascii' })` and `materialArtDirector()` to match Studio's fine Optical ASCII + blurred ambient glow craft (eliminating screen-door grid artifacts in architecture) and added `exportPng()`.
+- **Real Production Exports for Dual-Reality & Variable-Font Copy (`dualRealityField`, `variableCopyField`)**:
+  - Added `exportPng()` to `dualRealityField()` (ready-to-drop transparent dual-polarity PNG for GitHub READMEs, Discord, Slack, and light/dark sites).
+  - Added auto-contrast percentile leveling, `exportHtml()` (real selectable variable-font HTML/CSS), and `exportPng()` to `variableCopyField()`.
+
 ## 5.1.23 (2026-12-11)
 
 ### Added
