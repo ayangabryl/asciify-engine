@@ -4,7 +4,7 @@ import type { FieldScene } from './field-model';
 
 /** The cell shader's `uScene` for each generated scene; 0 is a media source and 3 draws nothing. */
 const SCENE_IDS: Record<FieldScene, number> = {
-  none: 3, flow: 1, orb: 2, drift: 4, swell: 5, caustics: 6, contour: 7, aurora: 8, ripple: 9, halo: 10, interference: 11, mesh: 12, cascade: 13, constellation: 14,
+  none: 3, flow: 1, orb: 2, drift: 4, swell: 5, caustics: 6, contour: 7, aurora: 8, ripple: 9, halo: 10, interference: 11, mesh: 12, cascade: 13, constellation: 14, topographic: 15, ribbon: 16, zine: 17,
 };
 export const sceneId = (scene: FieldScene) => SCENE_IDS[scene] ?? 3;
 
@@ -210,13 +210,15 @@ vec3 generated(vec2 uv,float aspect){
     return vec3(clamp(tone*1.25,0.,1.));
   }
   if(uScene==10){
-    // Halo: a slow breathing corona that frames the content, its rays turning. The ring fits the stage: wide on a desktop
-    // hero, tall on a phone, so the whole halo stays on screen; the middle stays empty for a headline.
+    // Halo: a slow breathing corona that frames the content, its rays turning seamlessly 360 degrees (no atan seam).
     vec2 r=vec2(min(.46,aspect*.4),min(.34,.36/max(aspect,.01)*.5+.2));
     vec2 e=p/r;
-    float d=length(e),a=atan(e.y,e.x),tt=t*.07,k=min(r.x,r.y);
+    float d=length(e),tt=t*.07,k=min(r.x,r.y);
     float breathe=1.+.04*sin(tt*3.1);
-    float rays=.5+.5*noise(vec2(a*3.2+tt,tt*.5))*(.6+.4*noise(vec2(a*7.-tt*1.2,3.+tt*.4)));
+    vec2 dir=normalize(e+vec2(1e-5,0.));
+    float c1=cos(tt),s1=sin(tt),c2=cos(-tt*1.35),s2=sin(-tt*1.35);
+    vec2 d1=mat2(c1,-s1,s1,c1)*dir,d2=mat2(c2,-s2,s2,c2)*dir;
+    float rays=.5+.5*noise(d1*2.4+vec2(3.1,1.7))*(.6+.4*noise(d2*5.2+vec2(7.3,4.9)));
     float s=(d-breathe)*k;
     float rim=exp(-pow(s/.03,2.));
     float corona=exp(-max(0.,s)/(.1+.08*rays))*smoothstep(-.04,.015,s)*rays*smoothstep(.36,.12,s);
@@ -287,6 +289,45 @@ vec3 generated(vec2 uv,float aspect){
       }
     }
     return vec3(clamp(max(line,star),0.,1.));
+  }
+  if(uScene==15){
+    // Topographic: domain-warped seismic elevation contours + heavier every-4th index isoline.
+    float tt=t*.16;
+    vec2 q=p*1.22;
+    vec2 w=vec2(noise(q*.78+vec2(tt*.45,-tt*.32)+11.7),noise(q*.78+vec2(-tt*.35+7.1,tt*.42+11.7)))*.88;
+    float elev=clamp(fbm(q+w)*1.24-.08,0.,1.);
+    float band=elev*8.5,wb=max(fwidth(band),1e-4),dLine=abs(fract(band+.5)-.5)/wb;
+    float contour=1.-smoothstep(.3,1.35,dLine);
+    float idxBand=elev*2.125,wi=max(fwidth(idxBand),1e-4),dIdx=abs(fract(idxBand+.5)-.5)/wi;
+    float indexLine=1.-smoothstep(.35,1.45,dIdx);
+    float terrace=smoothstep(.26,.92,elev)*.22;
+    return vec3(clamp(terrace+contour*.54+indexLine*.42,0.,1.));
+  }
+  if(uScene==16){
+    // Ribbon: sweeping domain-warped silk ribbon folds with luminous crests and clean troughs.
+    float tt=t*.22;
+    vec2 q=p*1.12;
+    vec2 w=vec2(fbm(q*.92+vec2(tt*.35,-tt*.22)+17.3),fbm(q*.92+vec2(-tt*.25+4.8,tt*.31+17.3)));
+    float flow=q.x*1.48+q.y*.86+w.x*2.35+w.y*1.65-tt*.62;
+    float fold=sin(flow*2.6)*.65+cos((q.x*.92-q.y*1.28+w.y*2.25)*2.2+tt*.48)*.35;
+    float body=smoothstep(-.22,.76,fold)*.56;
+    float crest=exp(-pow((fold-.62)/.18,2.))*.58;
+    return vec3(clamp(body+crest,0.,1.));
+  }
+  if(uScene==17){
+    // Zine: kinetic orbiting concentric ring grids with editorial 45-degree halftone moire.
+    float tt=t*.30;
+    vec2 ca=vec2(-.24+.16*cos(tt*.42+1.9),-.06+.16*sin(tt*.34+1.9));
+    vec2 cb=vec2(.24+.18*sin(tt*.31+3.2),.06+.16*cos(tt*.39+2.5));
+    float dA=length(p-ca),dB=length(p-cb);
+    float rA=.5+.5*cos(dA*19.-tt*1.5),rB=.5+.5*cos(dB*16.+tt*1.2);
+    float moire=abs(rA-rB);
+    float carrier=(rA*.55+rB*.45)*.45+moire*.64;
+    float c45=.70710678;
+    vec2 rp=mat2(c45,-c45,c45,c45)*p;
+    float screen=.88+.12*cos(rp.x*36.)*cos(rp.y*36.);
+    float env=smoothstep(1.35,.22,min(dA,dB));
+    return vec3(clamp(smoothstep(.16,.92,carrier*screen)*(.38+.62*env),0.,1.));
   }
   return vec3(0.);
 }
@@ -406,6 +447,7 @@ void main(){
   float calm=tone;
   tone=clamp(tone+lift,0.,1.);
   tone+=(1.-2.*tone)*trailFold;
+  float hoverWake=clamp(max(wake,max(0.,tone-calm)),0.,1.);
   // Pulses: rings sent by the interface (field.pulse()), e.g. on a save or a notification.
   for(int i=0;i<4;i++){
     if(uPulse[i].w<=0.)continue;
@@ -485,7 +527,7 @@ void main(){
   vec3 under=min(uBackground.rgb*uBackground.a+glow,vec3(underAlpha));
   // Glyphs keep their atlas index, exact in 8 bits; the other marks keep the tone, and empty where the charset is blank.
   outInk=vec4(ink,uMark==0||uMark==17?index/255.:uMark==1?(tone>.003?tone:0.):index>0.?max(tone,1./255.):0.);
-  outUnder=uStoreTone>.5?vec4(tone,rawTone,wake,1.):vec4(under,underAlpha);
+  outUnder=uStoreTone>.5?vec4(tone,rawTone,hoverWake,1.):vec4(under,underAlpha);
   // Highlights carry most of the light, as a lens blooms: the tone squared, so mid tones glow a little and shadows not at all.
   float lit=outInk.a>0.?tone*tone:0.;
   outGlow=vec4(ink*lit,lit);
@@ -554,19 +596,14 @@ uint pcg(uint v){
   return (w>>22u)^w;
 }
 float randU(uvec2 p,uint seed){return float(pcg(p.x^pcg(p.y^pcg(seed))))*(1./4294967295.);}
-// Tactile 35mm / risograph isotropic Gaussian film grain at native Retina pixels (zero stripes or weave).
-vec3 surfGrain(vec3 col,vec2 fc,float timeSec,float strength){
-  uvec2 px=uvec2(fc),cl=px>>1u;
-  uint fr=uint(floor(timeSec*12.))+13u;
-  float g1=(randU(px,fr)+randU(px,fr+1013u))-1.;
-  float g2=(randU(cl,fr+2027u)+randU(cl,fr+3041u))-1.;
-  float cR=(randU(px,fr+4057u)-.5)*.42;
-  float cB=(randU(px,fr+5077u)-.5)*.42;
-  float lum=dot(col,vec3(.2126,.7152,.0722));
-  float resp=.24+.96*pow(clamp(4.*lum*(1.-lum),0.,1.),.65);
-  float m=g1*.78+g2*.26;
-  vec3 g=vec3(m+cR*.34,m,m+cB*.34)*(strength*resp);
-  return clamp(mix(col+g,col*(1.+g*1.45),.38),0.,1.);
+// 24fps monochrome silver-halide film grain at native Retina + CSS pixels (matches thermal camera darkroom craft).
+vec3 surfThermalGrain(vec3 col,vec2 fc,float dpr,float timeSec,float strength){
+  uvec2 px=uvec2(fc),cssPx=uvec2(fc/max(1.,dpr));
+  uint fr=uint(floor(timeSec*24.))+29u;
+  float fine=(randU(px,fr)+randU(px,fr+1013u))-1.;
+  float tooth=(randU(cssPx,fr+2027u)+randU(cssPx,fr+3041u))-1.;
+  float mono=fine*.58+tooth*.42;
+  return clamp(col+vec3(mono*strength),0.,1.);
 }
 uniform vec3 uRamp[6];
 uniform float uRampCount;
@@ -586,40 +623,11 @@ vec3 rampQuant(float t,float th){
   for(int k=1;k<6;k++)if(k==pick)col=uRamp[k];
   return col;
 }
-// 3x3 bicubic-smoothed continuous scalar field from the cell pass: eliminates cell-grid stairstepping so every classic preset
-// renders as a buttery, cinema-grade liquid shader surface in Grain, Gradient, Hybrid, Bayer, and Halftone finishes.
-vec3 sampleSurfField(vec2 frag){
-  ivec2 sz=textureSize(uUnder,0);
-  vec2 p=frag/uPitch-.5;
-  vec2 i=floor(p),f=fract(p);
-  // B-spline cubic weights across 4x4 taps (evaluated via 3x3 smoothed bilinear tap pairs for zero blockiness)
-  vec2 w0=(1.-f)*(1.-f)*.5,w1=.5+f-f*f,w2=f*f*.5;
-  vec3 sum=vec3(0.);
-  vec3 gx=vec3(0.),gy=vec3(0.);
-  for(int dy=-1;dy<=1;dy++){
-    float wy=dy==-1?w0.y:dy==0?w1.y:w2.y;
-    float dwy=dy==-1?-(1.-f.y):dy==0?(1.-2.*f.y):f.y;
-    for(int dx=-1;dx<=1;dx++){
-      float wx=dx==-1?w0.x:dx==0?w1.x:w2.x;
-      float dwx=dx==-1?-(1.-f.x):dx==0?(1.-2.*f.x):f.x;
-      ivec2 cc=clamp(ivec2(i)+ivec2(dx,dy),ivec2(0),sz-1);
-      vec3 v=texelFetch(uUnder,cc,0).rgb;
-      sum+=v*(wx*wy);
-      gx+=v*(dwx*wy);
-      gy+=v*(wx*dwy);
-    }
-  }
-  float ridge=clamp(length(vec2(gx.g,gy.g))*3.0,0.,1.);
-  // Normalize full scene range (using un-cleared sum.g + gentle center calm) so all 5 stops of every palette shine vibrantly.
-  float raw=smoothstep(.02,.76,sum.g);
-  float calmMix=mix(raw,smoothstep(.02,.76,sum.r),.26);
-  float val=clamp(calmMix+sum.b*.32,0.,1.);
-  return vec3(val,ridge,sum.b);
-}
 // The Studio's print defaults: roughness .35, seed 7, registration .2 and its coral second ink. The screen angle is uDir (-35deg).
 const float ROUGH=.35,SEED=7.;
 const vec3 SECOND=vec3(.925,.404,.322);
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+/*__SURFACE_DECLS__*/
 // Coverage of a signed distance given in device pixels.
 float cover(float d){return clamp(.5-d,0.,1.);}
 float box(vec2 p,vec2 lo,vec2 hi){vec2 a=clamp(p-lo,0.,1.)*clamp(hi-p,0.,1.);return a.x*a.y;}
@@ -829,60 +837,7 @@ void main(){
     frag.x=clamp(frag.x+slip,0.,uResolution.x-1.);
   }
   vec4 c=uSurface<=2?drawAt(frag):vec4(0.);
-  if(uSurface>0){
-    vec2 uv=frag/max(vec2(1.),uResolution);
-    vec3 sf=sampleSurfField(frag);
-    float tt=uSurfaceInfo.x*.28;
-    // Flowing multi-stop editorial color field coupled with the preset's live geometry so ALL 5 palette stops read cleanly on every background
-    float w1=sin(uv.x*2.6+uv.y*1.4+tt+sf.x*2.1);
-    float w2=cos(uv.y*2.2-uv.x*1.5-tt*.78+sf.x*1.6);
-    float atmo=.22+.24*(.5+.5*w1*w2)+.16*(.5+.5*sin((uv.x*1.8-uv.y*1.3)+tt*.55));
-    float val=clamp(mix(atmo,clamp(sf.x*1.12+sf.y*.22,0.,1.),clamp(.36+sf.x*.78,0.,1.))+sf.z*.25,0.,1.);
-    float ridge=sf.y,wake=sf.z;
-    vec3 ground=uRampCount>1.5?uRamp[0]:vec3(.04,.045,.06);
-    vec3 peak=uRampCount>1.5?rampAt(1.):vec3(.96);
-    vec3 palVal=uRampCount>1.5?rampAt(clamp(val*.96+ridge*.14+wake*.12,0.,1.)):mix(ground,peak,val);
-    if(uSurface==1){
-      vec3 bg=mix(ground,palVal,.24);
-      vec3 gCol=mix(palVal,peak,clamp(ridge*.32+wake*.42,0.,.72));
-      c=vec4(mix(bg,gCol,clamp(c.a*1.18,0.,1.)),1.);
-    } else if(uSurface==2){
-      vec3 base=mix(palVal,peak,clamp(ridge*.26+wake*.28,0.,.66));
-      base=surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.048);
-      vec3 rInk=mix(uRampCount>1.5?rampAt(.84):peak,peak,clamp(ridge+wake+.25,0.,1.));
-      float mask=clamp(c.a*smoothstep(.10,.60,sf.x+ridge*.55+wake*.5),0.,1.);
-      c=vec4(mix(base,rInk,mask*.9),1.);
-    } else if(uSurface==3){
-      vec3 base=mix(palVal,peak,clamp(ridge*.32+wake*.34,0.,.72));
-      float vig=1.-smoothstep(.48,1.16,length(uv-.5)*1.28)*.16;
-      base*=vig;
-      base=clamp((base*(2.51*base+.03))/(base*(2.43*base+.59)+.14),0.,1.);
-      c=vec4(surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.135),1.);
-    } else if(uSurface==4){
-      vec3 base=mix(palVal,peak,clamp(ridge*.34+wake*.36,0.,.74));
-      base=surfGrain(base,gl_FragCoord.xy,uSurfaceInfo.x,.022);
-      base=clamp((base*(2.51*base+.03))/(base*(2.43*base+.59)+.14),0.,1.);
-      c=vec4(base,1.);
-    } else if(uSurface==5){
-      float pitch=max(1.5,uPitch.y/max(1.,uSurfaceInfo.y)*.24);
-      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
-      float b=bayer8(ivec2(floor(px/pitch)));
-      vec3 col=uRampCount>1.5?rampQuant(clamp(val*.96+ridge*.14,0.,1.),b):mix(ground,peak,step(b,val));
-      c=vec4(col,1.);
-    } else {
-      float pitch=max(4.,uPitch.y/max(1.,uSurfaceInfo.y)*.62);
-      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
-      float c45=.70710678;
-      vec2 rot=mat2(c45,-c45,c45,c45)*px;
-      float r=length(fract(rot/pitch)-.5);
-      float tHt=clamp(val*.96+ridge*.16,.02,.98);
-      float rad=sqrt(tHt)*.56;
-      float dotMask=smoothstep(rad+.06,rad-.06,r);
-      vec3 inkCol=uRampCount>1.5?rampAt(clamp(tHt*.92+.14,.16,1.)):peak;
-      vec3 bgCol=mix(ground,uRampCount>1.5?rampAt(tHt*.42):ground,.16);
-      c=vec4(mix(bgCol,inkCol,dotMask),1.);
-    }
-  }
+  /*__SURFACE_BODY__*/
   if(slip!=0.){
     vec2 o=vec2(max(2.,abs(slip)*.15),0.);
     vec4 r=drawAt(clamp(frag+o,vec2(0.),uResolution-1.)),b=drawAt(clamp(frag-o,vec2(0.),uResolution-1.));
@@ -939,6 +894,328 @@ void main(){
   }
   outColor=c;
 }`;
+/**
+ * True Retina per-pixel surface evaluator spliced ONLY when uSurface > 0 (ascii | hybrid | grain | gradient | bayer | halftone):
+ * - All 17 analytic GPU scenes evaluate continuous GLSL math directly at native Retina pixels (ZERO texture upscaling or pixelation).
+ * - Stateful simulations (Shockwave, Estuary, Capillary, Fluid) sample uSurfSource via 4-tap C2 cubic B-spline interpolation.
+ * - Quiet regions rest cleanly on deep calibrated darkroom ground (uRamp[0]) with 24fps monochrome silver-halide grain.
+ */
+const FIELD_SURFACE_DECLS = `
+uniform sampler2D uSurfSource;
+uniform vec4 uSurfSourceMap;
+uniform int uSurfScene;
+uniform float uSurfScale;
+uniform vec4 uSurfClear, uSurfClearInfo;
+uniform vec4 uSurfPulse[4];
+float sNoise(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+float sFbm(vec2 p){float v=0.,a=.5;mat2 rot=mat2(.8,.6,-.6,.8);for(int i=0;i<5;i++){v+=a*sNoise(p);p=rot*p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
+// Exact 4-tap hardware-bilinear cubic B-spline filter (C2 smooth, strictly non-negative weights -> zero ringing or stair-stepping).
+vec4 sampleSurfCubic(sampler2D tex,vec2 uv){
+  vec2 sz=vec2(textureSize(tex,0));
+  vec2 p=uv*sz-.5,f=fract(p),i=p-f,f2=f*f,f3=f2*f;
+  vec2 w0=(1./6.)*(-f3+3.*f2-3.*f+1.);
+  vec2 w1=(1./6.)*(3.*f3-6.*f2+4.);
+  vec2 w2=(1./6.)*(-3.*f3+3.*f2+3.*f+1.);
+  vec2 w3=(1./6.)*f3;
+  vec2 s0=w0+w1,s1=w2+w3;
+  vec2 t0=clamp((i-.5+w1/s0)/sz,vec2(.5)/sz,vec2(1.)-.5/sz);
+  vec2 t1=clamp((i+1.5+w3/s1)/sz,vec2(.5)/sz,vec2(1.)-.5/sz);
+  return (textureLod(tex,vec2(t0.x,t0.y),0.)*s0.x+textureLod(tex,vec2(t1.x,t0.y),0.)*s1.x)*s0.y
+       +(textureLod(tex,vec2(t0.x,t1.y),0.)*s0.x+textureLod(tex,vec2(t1.x,t1.y),0.)*s1.x)*s1.y;
+}
+// Smooth 3x3 B-spline hover wake read from uUnder.b (captures Lantern, Fluid, Trail, and custom hover effects cleanly).
+float sampleSurfWake(vec2 frag){
+  ivec2 sz=textureSize(uUnder,0);
+  vec2 p=frag/uPitch-.5,i=floor(p),f=fract(p);
+  vec2 w0=(1.-f)*(1.-f)*.5,w1=.5+f-f*f,w2=f*f*.5;
+  float sum=0.;
+  for(int dy=-1;dy<=1;dy++){
+    float wy=dy==-1?w0.y:dy==0?w1.y:w2.y;
+    for(int dx=-1;dx<=1;dx++){
+      float wx=dx==-1?w0.x:dx==0?w1.x:w2.x;
+      ivec2 cc=clamp(ivec2(i)+ivec2(dx,dy),ivec2(0),sz-1);
+      sum+=texelFetch(uUnder,cc,0).b*(wx*wy);
+    }
+  }
+  return clamp(sum,0.,1.);
+}
+float generatedSurf(vec2 uv,float aspect){
+  vec2 p=(uv-.5)*vec2(aspect,1.)*uSurfScale;
+  float uTime=uSurfaceInfo.x;
+  float t=uTime+40.,px=uPitch.y/max(1.,uResolution.y)*uSurfScale;
+  float fwScale=max(1.,uPitch.y*.32);
+  if(uSurfScene==1){
+    float tt=uTime*.08;
+    vec2 q=vec2(sFbm(p*1.6+tt),sFbm(p*1.6-tt+3.1));
+    return smoothstep(.24,.84,sFbm(p*1.8+q*1.6+vec2(tt*.6,-tt*.4)));
+  }
+  if(uSurfScene==2){
+    float r=.36,d=length(p),a=uTime*.25;
+    vec3 l=normalize(vec3(cos(a)*.8,.55,sin(a)*.6+.6));
+    if(d<r){
+      vec3 n=normalize(vec3(p.x,-p.y,sqrt(r*r-d*d)));
+      float diffuse=max(dot(n,l),0.),rim=pow(1.-n.z,2.5);
+      float lon=atan(n.x,n.z)+uTime*.35,lat=asin(clamp(n.y,-1.,1.));
+      float bands=.5+.25*sin(lat*14.)+.25*sin(lon*6.);
+      return clamp(diffuse*.85+rim*.5+bands*.12,0.,1.);
+    }
+    return exp(-pow((d-r)*9.,2.))*.42;
+  }
+  if(uSurfScene==4){
+    float tt=uTime*.045;
+    vec2 q=p*1.15;
+    vec2 w=vec2(sFbm(q*.7+vec2(tt,-tt*.7)),sFbm(q*.7+vec2(4.3-tt*.8,tt+1.7)));
+    float n=sFbm(q+w*1.3+vec2(tt*.4,tt*.25));
+    return smoothstep(.34,.74,n);
+  }
+  if(uSurfScene==5){
+    float s=sin((dot(p,vec2(.94,.33))/.95-uTime/9.)*6.2831853);
+    float c=sin((dot(p,vec2(.6,-.8))/.58-uTime/13.)*6.2831853+s*.9);
+    float k=sin((dot(p,vec2(-.29,.96))/.36+uTime/17.)*6.2831853);
+    return smoothstep(.26,.90,.5+.5*(s*.5+c*.35+k*.15));
+  }
+  if(uSurfScene==6){
+    float tt=t*.12,a=0.,b=0.;
+    for(int l=0;l<2;l++){
+      float f=float(l),sc=5.4+f*2.4;
+      vec2 q=(l==0?p:mat2(.8,-.6,.6,.8)*p)*sc;
+      q+=vec2(sin(q.y*.45+tt*(1.+f*.3)),cos(q.x*.4-tt*(.8+f*.4)))*1.3;
+      float v=sin(q.x+1.4*sin(q.y*.7+tt))+sin(q.y*1.1+1.2*sin(q.x*.8-tt*1.3))*.9;
+      float wv=max(fwidth(v),1e-4)*fwScale;
+      float line=(1.-smoothstep(.25,1.6,abs(v)/wv))*(l==0?.84:.68)+exp(-abs(v)/(wv*3.8))*.34;
+      if(l==0)a=line;else b=line;
+    }
+    float pulse=.88+.12*sin(tt*3.+p.x*1.7-p.y*1.1);
+    float light=max(a,b)+.34*min(a,b);
+    return clamp(pow(max(0.,light),1.25)*pulse*.94,0.,1.);
+  }
+  if(uSurfScene==7){
+    float tt=t*.02;
+    vec2 q=p*1.15+vec2(tt,-tt*.6);
+    float h=sNoise(q)*.62+sNoise(q*2.07+3.1)*.27+sNoise(q*4.3-tt+7.)*.11;
+    h+=.08*sin(tt*2.+p.x*.8);
+    float k=h*13.,w=max(fwidth(k),1e-4)*fwScale,d=abs(fract(k+.5)-.5)/w;
+    float major=mod(floor(k+.5),5.)<.5?1.:0.;
+    float line=(1.-smoothstep(.35,1.45-major*.2,d))*mix(.60,1.,major);
+    float glow=exp(-d*.52)*mix(.18,.36,major);
+    float relief=smoothstep(.28,.88,h)*.18;
+    return clamp(relief+line*.78+glow,0.,1.);
+  }
+  if(uSurfScene==8){
+    float tt=t*.05,a=0.;
+    for(int n=0;n<3;n++){
+      float f=float(n),near=f/2.;
+      float x=p.x*(1.3-near*.4)+f*3.7;
+      float hem=-.28+near*.3+.16*sin(x*1.3+tt*(.9+f*.25)+f*2.)+.045*sin(x*3.4-tt*1.5+f);
+      float d=hem-p.y;
+      float body=d>0.?exp(-d/(.14+near*.26))*(.45+.55*exp(-d/.03)):exp(-d*d/.0004);
+      float fold=.5+.5*sin(x*2.1+tt*.9+f*1.7+.7*sin(x*.8-tt*.6));
+      float ray=.35+.65*sNoise(vec2(p.x*22.+f*9.,tt*.7+f))*(.65+.35*sNoise(vec2(p.x*64.-f*4.,tt*1.1)));
+      float layer=clamp(body*(.12+.88*fold*fold)*(.25+.75*ray)*(.4+near*.6)*4.0,0.,1.);
+      a=1.-(1.-a)*(1.-layer);
+    }
+    return smoothstep(.10,.90,a);
+  }
+  if(uSurfScene==9){
+    float tone=0.,g=.72;
+    vec2 q=p/g,id=floor(q);
+    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+      vec2 c=id+vec2(i,j),h=vec2(hash(c),hash(c+7.3));
+      float period=5.+h.x*5.,age=fract(t*.3/period*4.+h.y);
+      vec2 at=(c+.2+.6*h)*g;
+      float d=length(p-at),r=age*.62;
+      float rings=max(0.,cos((d-r)*34.))*exp(-pow((d-r)/.11,2.));
+      tone+=rings*pow(1.-age,1.8)*smoothstep(0.,.06,age)*(.7+.3*h.x);
+    }
+    return clamp(tone*1.32,0.,1.);
+  }
+  if(uSurfScene==10){
+    vec2 r=vec2(min(.46,aspect*.4),min(.34,.36/max(aspect,.01)*.5+.2));
+    vec2 e=p/r;
+    float d=length(e),tt=t*.07,k=min(r.x,r.y);
+    float breathe=1.+.04*sin(tt*3.1);
+    vec2 dir=normalize(e+vec2(1e-5,0.));
+    float c1=cos(tt),s1=sin(tt),c2=cos(-tt*1.35),s2=sin(-tt*1.35);
+    vec2 d1=mat2(c1,-s1,s1,c1)*dir,d2=mat2(c2,-s2,s2,c2)*dir;
+    float rays=.5+.5*sNoise(d1*2.4+vec2(3.1,1.7))*(.6+.4*sNoise(d2*5.2+vec2(7.3,4.9)));
+    float s=(d-breathe)*k;
+    float rim=exp(-pow(s/.024,2.));
+    float corona=exp(-max(0.,s)/(.11+.08*rays))*smoothstep(-.045,.015,s)*rays*smoothstep(.38,.12,s);
+    return clamp(rim*(.52+.40*rays)+corona*.74,0.,1.);
+  }
+  if(uSurfScene==11){
+    float tt=t*.05;
+    vec2 a=vec2(-.3+.12*sin(tt),.07*cos(tt*1.3)),b=vec2(.3+.1*cos(tt*.8),-.06*sin(tt*1.1));
+    float f=6.2831853/max(px*4.6,.004);
+    float m=cos(length(p-a)*f)+cos(length(p-b)*f);
+    return smoothstep(.55,1.98,m);
+  }
+  if(uSurfScene==12){
+    float tt=t*.07,m=0.;
+    for(int n=0;n<4;n++){
+      float f=float(n)*1.7;
+      vec2 c=vec2(.66*sin(tt*(.7+f*.13)+f),.34*cos(tt*(.9-f*.07)+f*1.3));
+      float s=.3+.07*sin(tt+f);
+      m+=exp(-dot(p-c,p-c)/(s*s))*(.8-float(n)*.1);
+    }
+    return smoothstep(.05,1.08,m);
+  }
+  if(uSurfScene==13){
+    float tone=0.,cw=uPitch.x/max(1.,uResolution.x),ch=uPitch.y/max(1.,uResolution.y);
+    float col=floor(uv.x/cw);
+    float xProf=exp(-pow((fract(uv.x/cw)-.5)*2.9,2.));
+    for(int n=0;n<3;n++){
+      float f=float(n);
+      for(int k=0;k<2;k++){
+        float seed=f*13.1+float(k)*41.7,h=hash(vec2(col,seed));
+        if(h<1.-(.5-f*.15))continue;
+        float speed=(.045+f*.07)*(.75+.5*hash(vec2(col,seed+2.)));
+        float tail=.12+f*.16,y=fract(t*speed+hash(vec2(col,seed+5.)))*(1.+tail*2.)-tail;
+        float d=y-uv.y;
+        if(d<0.||d>tail)continue;
+        float head=exp(-pow(d/(ch*1.1),2.));
+        tone=max(tone,max(head*(.65+f*.18),pow(1.-d/tail,1.6)*(.32+f*.32))*xProf);
+      }
+    }
+    return clamp(tone,0.,1.);
+  }
+  if(uSurfScene==14){
+    float g=.23,tt=t*.18;
+    vec2 q=p/g,id=floor(q);
+    vec2 pts[9];
+    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+      vec2 c=id+vec2(i,j);
+      float h=hash(c),k=hash(c+3.7);
+      pts[(j+1)*3+i+1]=c+.5+.36*vec2(sin(tt*(.6+h)+h*6.28),cos(tt*(.5+k)+k*6.28));
+    }
+    float line=0.,star=0.,lw=max(px/g*.65,.016);
+    for(int n=0;n<9;n++){
+      vec2 e=q-pts[n];
+      float d2=dot(e,e),tw=.82+.18*sin(tt*3.+float(n)*1.7);
+      star=max(star,max(exp(-d2/(lw*lw*2.0)),.44*exp(-d2/(lw*lw*11.)))*tw);
+      for(int m=n+1;m<9;m++){
+        vec2 a=pts[n],ba=pts[m]-a;
+        float len=length(ba);
+        if(len>1.35)continue;
+        float hh=clamp(dot(q-a,ba)/dot(ba,ba),0.,1.);
+        float d=length(q-a-ba*hh);
+        float seg=(1.-smoothstep(lw*.22,lw*.82,d))*.78+exp(-d/(lw*2.2))*.30;
+        line=max(line,seg*smoothstep(1.35,.55,len));
+      }
+    }
+    return clamp(max(line,star),0.,1.);
+  }
+  if(uSurfScene==15){
+    float tt=t*.16;
+    vec2 q=p*1.22;
+    vec2 w=vec2(sNoise(q*.78+vec2(tt*.45,-tt*.32)+11.7),sNoise(q*.78+vec2(-tt*.35+7.1,tt*.42+11.7)))*.88;
+    float elev=clamp(sFbm(q+w)*1.24-.08,0.,1.);
+    float band=elev*8.5,wb=max(fwidth(band),.0028*uSurfScale)*fwScale,dLine=abs(fract(band+.5)-.5)/wb;
+    float contour=1.-smoothstep(.32,1.4,dLine);
+    float idxBand=elev*2.125,wi=max(fwidth(idxBand),.0008*uSurfScale)*fwScale,dIdx=abs(fract(idxBand+.5)-.5)/wi;
+    float indexLine=1.-smoothstep(.36,1.5,dIdx);
+    float terrace=smoothstep(.25,.92,elev)*.26;
+    float halo=exp(-dLine*.55)*.18+exp(-dIdx*.48)*.26;
+    return clamp(terrace+contour*.54+indexLine*.42+halo,0.,1.);
+  }
+  if(uSurfScene==16){
+    float tt=t*.22;
+    vec2 q=p*1.12;
+    vec2 w=vec2(sFbm(q*.92+vec2(tt*.35,-tt*.22)+17.3),sFbm(q*.92+vec2(-tt*.25+4.8,tt*.31+17.3)));
+    float flow=q.x*1.48+q.y*.86+w.x*2.35+w.y*1.65-tt*.62;
+    float fold=sin(flow*2.6)*.65+cos((q.x*.92-q.y*1.28+w.y*2.25)*2.2+tt*.48)*.35;
+    float body=smoothstep(-.22,.76,fold)*.58;
+    float crest=exp(-pow((fold-.62)/.18,2.))*.58;
+    return clamp(body+crest,0.,1.);
+  }
+  if(uSurfScene==17){
+    float tt=t*.30;
+    vec2 ca=vec2(-.24+.16*cos(tt*.42+1.9),-.06+.16*sin(tt*.34+1.9));
+    vec2 cb=vec2(.24+.18*sin(tt*.31+3.2),.06+.16*cos(tt*.39+2.5));
+    float dA=length(p-ca),dB=length(p-cb);
+    float rA=.5+.5*cos(dA*19.-tt*1.5),rB=.5+.5*cos(dB*16.+tt*1.2);
+    float moire=abs(rA-rB);
+    float carrier=(rA*.55+rB*.45)*.45+moire*.64;
+    float c45=.70710678;
+    vec2 rp=mat2(c45,-c45,c45,c45)*p;
+    float screen=.92+.08*cos(rp.x*42.)*cos(rp.y*42.);
+    float env=smoothstep(1.35,.22,min(dA,dB));
+    return clamp(smoothstep(.16,.92,carrier*screen)*(.38+.62*env),0.,1.);
+  }
+  return 0.;
+}`;
+
+const FIELD_SURFACE_BODY = `
+  {
+    vec2 uv=frag/max(vec2(1.),uResolution);
+    float aspect=uResolution.x/max(1.,uResolution.y);
+    float rawVal=0.;
+    if(uSurfScene==0){
+      vec2 s=uv*uSurfSourceMap.xy+uSurfSourceMap.zw;
+      bool inside=!(s.x<0.||s.y<0.||s.x>1.||s.y>1.);
+      rawVal=inside?dot(sampleSurfCubic(uSurfSource,s).rgb,vec3(.2126,.7152,.0722)):0.;
+    } else if(uSurfScene!=3){
+      rawVal=generatedSurf(uv,aspect);
+    }
+    float wake=sampleSurfWake(frag);
+    float pulseAdd=0.;
+    for(int i=0;i<4;i++){
+      if(uSurfPulse[i].w<=0.)continue;
+      float dist=length((uv-uSurfPulse[i].xy)*vec2(aspect,1.)),front=uSurfPulse[i].z*.95;
+      float ring=exp(-pow((dist-front)/.085,2.))*uSurfPulse[i].w*exp(-uSurfPulse[i].z*.9);
+      pulseAdd+=ring*.82;
+    }
+    float calm=1.;
+    if(uSurfClear.z>0.){
+      vec2 half_=uSurfClear.zw*.5*vec2(aspect,1.),q=(uv-uSurfClear.xy-uSurfClear.zw*.5)*vec2(aspect,1.);
+      float dz;
+      if(uSurfClearInfo.y>.5){vec2 e=abs(q)-half_;dz=length(max(e,0.))+min(max(e.x,e.y),0.);}
+      else dz=(length(q/max(half_,vec2(1e-4)))-1.)*min(half_.x,half_.y);
+      calm=mix(.12,1.,smoothstep(-.04,max(.06,uSurfClearInfo.x),dz));
+    }
+    float val=clamp(rawVal*calm+(wake*.60+pulseAdd)*mix(calm,1.,uSurfClearInfo.z),0.,1.);
+    float ridge=clamp(length(vec2(dFdx(val),dFdy(val)))*max(2.5,uPitch.y*.48),0.,1.);
+    vec3 ground=uRampCount>1.5?uRamp[0]:vec3(.102,.102,.110);
+    vec3 peak=uRampCount>1.5?rampAt(1.):vec3(.96);
+    float tCol=clamp(val,0.,1.);
+    vec3 palCol=uRampCount>1.5?rampAt(tCol):mix(ground,peak,tCol);
+    if(uSurface==1){
+      vec3 bg=surfThermalGrain(ground,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.042);
+      vec3 gCol=uRampCount>1.5?mix(rampAt(clamp(tCol*1.06+.10,.14,1.)),peak,clamp(ridge*.24+wake*.35,0.,.55)):mix(c.rgb,peak,clamp(wake*.35,0.,.55));
+      float vis=smoothstep(.02,.12,val+wake*.45+c.a*.25);
+      c=vec4(mix(bg,gCol,clamp(c.a*1.15,0.,1.)*vis),1.);
+    } else if(uSurface==2){
+      vec3 base=mix(palCol,peak,clamp(ridge*.20+wake*.26,0.,.45)*smoothstep(.08,.55,val));
+      base=surfThermalGrain(base,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.045);
+      vec3 rInk=uRampCount>1.5?mix(rampAt(clamp(tCol+.22,.25,1.)),peak,smoothstep(.42,.92,tCol)*.62):peak;
+      float mask=clamp(c.a*smoothstep(.09,.44,val+ridge*.28+wake*.42),0.,1.);
+      c=vec4(mix(base,rInk,mask*.88),1.);
+    } else if(uSurface==3){
+      vec3 base=mix(palCol,peak,clamp(ridge*.18+wake*.24,0.,.42)*smoothstep(.10,.60,val));
+      c=vec4(surfThermalGrain(base,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.082),1.);
+    } else if(uSurface==4){
+      vec3 base=mix(palCol,peak,clamp(ridge*.24+wake*.28,0.,.50)*smoothstep(.10,.62,val));
+      c=vec4(surfThermalGrain(base,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.012),1.);
+    } else if(uSurface==5){
+      float pitch=max(1.5,uPitch.y/max(1.,uSurfaceInfo.y)*.22);
+      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
+      float b=bayer8(ivec2(floor(px/pitch)));
+      vec3 col=uRampCount>1.5?rampQuant(tCol,b):mix(ground,peak,step(b,tCol));
+      c=vec4(col,1.);
+    } else {
+      float pitch=max(4.,uPitch.y/max(1.,uSurfaceInfo.y)*.62);
+      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
+      float c45=.70710678;
+      vec2 rot=mat2(c45,-c45,c45,c45)*px;
+      float r=length(fract(rot/pitch)-.5);
+      float rad=sqrt(clamp(tCol,0.,.96))*.50;
+      float dotMask=smoothstep(rad+.06,rad-.06,r)*smoothstep(.03,.12,tCol);
+      vec3 inkCol=uRampCount>1.5?rampAt(clamp(tCol*.92+.16,.18,1.)):peak;
+      c=vec4(mix(ground,inkCol,dotMask),1.);
+    }
+  }`;
+
 const composites = new Map<string, string>();
 /**
  * The pixel pass for one mark, with or without the finishing passes: `uMark` a constant, and the post settings zero constants
@@ -950,7 +1227,11 @@ export function fieldCompositeShader(mark: number, post = false, surface = 0): s
   const key = `${mark}${post ? 'p' : ''}s${surface}`;
   let source = composites.get(key);
   if (!source) {
-    source = FIELD_COMPOSITE.replace('uniform int uMark;', `const int uMark=${mark};`).replace('uniform int uSurface;', `const int uSurface=${surface};`);
+    source = FIELD_COMPOSITE
+      .replace('uniform int uMark;', `const int uMark=${mark};`)
+      .replace('uniform int uSurface;', `const int uSurface=${surface};`)
+      .replace('/*__SURFACE_DECLS__*/', surface > 0 ? FIELD_SURFACE_DECLS : '')
+      .replace('/*__SURFACE_BODY__*/', surface > 0 ? FIELD_SURFACE_BODY : '');
     if (!post) source = source.replace('uniform vec4 uPost, uPost2;', 'const vec4 uPost=vec4(0.), uPost2=vec4(0.,0.,0.,2.);').replace('uniform vec4 uPost3, uTint;', 'const vec4 uPost3=vec4(0.), uTint=vec4(0.);');
     composites.set(key, source);
   }

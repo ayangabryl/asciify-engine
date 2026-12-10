@@ -185,9 +185,13 @@ export function sceneTones(scene: FieldScene, out: Float32Array, grid: SceneGrid
     case 'halo': {
       const rx = Math.min(0.46, aspect * 0.4), ry = Math.min(0.34, (0.36 / Math.max(aspect, 0.01)) * 0.5 + 0.2), k = Math.min(rx, ry), tt = t * 0.07;
       const breathe = 1 + 0.04 * Math.sin(tt * 3.1);
+      const c1 = Math.cos(tt), s1 = Math.sin(tt), c2 = Math.cos(-tt * 1.35), s2 = Math.sin(-tt * 1.35);
       each((x, y) => {
-        const ex = x / rx, ey = y / ry, d = Math.hypot(ex, ey), a = Math.atan2(ey, ex);
-        const rays = 0.5 + 0.5 * noise(a * 3.2 + tt, tt * 0.5) * (0.6 + 0.4 * noise(a * 7 - tt * 1.2, 3 + tt * 0.4));
+        const ex = x / rx, ey = y / ry, d = Math.hypot(ex, ey), inv = 1 / Math.max(d, 1e-5);
+        const dx = ex * inv, dy = ey * inv;
+        const d1x = c1 * dx - s1 * dy, d1y = s1 * dx + c1 * dy;
+        const d2x = c2 * dx - s2 * dy, d2y = s2 * dx + c2 * dy;
+        const rays = 0.5 + 0.5 * noise(d1x * 2.4 + 3.1, d1y * 2.4 + 1.7) * (0.6 + 0.4 * noise(d2x * 5.2 + 7.3, d2y * 5.2 + 4.9));
         const s = (d - breathe) * k;
         const rim = Math.exp(-((s / 0.03) ** 2));
         const corona = Math.exp(-Math.max(0, s) / (0.1 + 0.08 * rays)) * smoothstep(-0.04, 0.015, s) * rays * smoothstep(0.36, 0.12, s);
@@ -258,6 +262,58 @@ export function sceneTones(scene: FieldScene, out: Float32Array, grid: SceneGrid
           }
         }
         return clamp(Math.max(line, star), 0, 1);
+      });
+      return;
+    }
+    case 'topographic': {
+      const tt = t * 0.16, n = cols * rows, band = room(n);
+      for (let y = 0, k = 0; y < rows; y++) {
+        const py = ((y + 0.5) / rows - 0.5) * scale;
+        for (let x = 0; x < cols; x++, k++) {
+          const pxx = ((x + 0.5) / cols - 0.5) * aspect * scale;
+          const qx = pxx * 1.22, qy = py * 1.22;
+          const wx = noise(qx * 0.78 + tt * 0.45 + 11.7, qy * 0.78 - tt * 0.32 + 11.7) * 0.88;
+          const wy = noise(qx * 0.78 - tt * 0.35 + 7.1, qy * 0.78 + tt * 0.42 + 11.7) * 0.88;
+          band[k] = clamp(fbm(qx + wx, qy + wy) * 1.24 - 0.08, 0, 1);
+        }
+      }
+      for (let y = 0, k = 0; y < rows; y++) for (let x = 0; x < cols; x++, k++) {
+        const elev = band[k], b = elev * 8.5, wb = fwidth(band, k, x, y, cols, rows) * 8.5;
+        const dLine = Math.abs(fract(b + 0.5) - 0.5) / wb;
+        const contour = 1 - smoothstep(0.3, 1.35, dLine);
+        const ib = elev * 2.125, wi = fwidth(band, k, x, y, cols, rows) * 2.125;
+        const dIdx = Math.abs(fract(ib + 0.5) - 0.5) / wi;
+        const indexLine = 1 - smoothstep(0.35, 1.45, dIdx);
+        out[k] = clamp(smoothstep(0.26, 0.92, elev) * 0.22 + contour * 0.54 + indexLine * 0.42, 0, 1);
+      }
+      return;
+    }
+    case 'ribbon': {
+      const tt = t * 0.22;
+      each((x, y) => {
+        const qx = x * 1.12, qy = y * 1.12;
+        const wx = fbm(qx * 0.92 + tt * 0.35 + 17.3, qy * 0.92 - tt * 0.22 + 17.3);
+        const wy = fbm(qx * 0.92 - tt * 0.25 + 4.8, qy * 0.92 + tt * 0.31 + 17.3);
+        const flow = qx * 1.48 + qy * 0.86 + wx * 2.35 + wy * 1.65 - tt * 0.62;
+        const fold = Math.sin(flow * 2.6) * 0.65 + Math.cos((qx * 0.92 - qy * 1.28 + wy * 2.25) * 2.2 + tt * 0.48) * 0.35;
+        const body = smoothstep(-0.22, 0.76, fold) * 0.56;
+        const crest = Math.exp(-(((fold - 0.62) / 0.18) ** 2)) * 0.58;
+        return clamp(body + crest, 0, 1);
+      });
+      return;
+    }
+    case 'zine': {
+      const tt = t * 0.3, c45 = 0.70710678;
+      const cax = -0.24 + 0.16 * Math.cos(tt * 0.42 + 1.9), cay = -0.06 + 0.16 * Math.sin(tt * 0.34 + 1.9);
+      const cbx = 0.24 + 0.18 * Math.sin(tt * 0.31 + 3.2), cby = 0.06 + 0.16 * Math.cos(tt * 0.39 + 2.5);
+      each((x, y) => {
+        const dA = Math.hypot(x - cax, y - cay), dB = Math.hypot(x - cbx, y - cby);
+        const rA = 0.5 + 0.5 * Math.cos(dA * 19 - tt * 1.5), rB = 0.5 + 0.5 * Math.cos(dB * 16 + tt * 1.2);
+        const carrier = (rA * 0.55 + rB * 0.45) * 0.45 + Math.abs(rA - rB) * 0.64;
+        const rpx = c45 * x - c45 * y, rpy = c45 * x + c45 * y;
+        const screen = 0.88 + 0.12 * Math.cos(rpx * 36) * Math.cos(rpy * 36);
+        const env = smoothstep(1.35, 0.22, Math.min(dA, dB));
+        return clamp(smoothstep(0.16, 0.92, carrier * screen) * (0.38 + 0.62 * env), 0, 1);
       });
       return;
     }

@@ -2,6 +2,20 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.15 (2026-12-10)
+
+### Improved
+
+- **True Retina Per-Pixel Surfaces Across ALL 25 Backgrounds (Zero Pixelation, Zero Muddy Ground)**:
+  - **Native Retina pixel evaluation for all 17 analytic GPU scenes**: `fieldCompositeShader()` now evaluates `flow`, `orb`, `drift`, `swell`, `caustics`, `contour`, `aurora`, `ripple`, `halo`, `interference`, `mesh`, `cascade`, `constellation`, and newly GPU-promoted `topographic`, `ribbon`, and `zine` directly at native Retina pixels (`gl_FragCoord.xy`) whenever `surface !== 'plain'` — eliminating coarse cell-grid upscaling and stair-stepping while keeping `plain` mode (`surface === 0`) lean with zero extra shader cost.
+  - **4-tap C² cubic B-spline source sampling + full `finish` support on stateful simulations (`shockwave`, `estuary`, `capillary`, `fluid`)**: raised simulation source resolution for opaque finishes, wired `fluid` into all 7 `FIELD_SURFACES`, and calibrated clean darkroom floors so resting wind wisps, veins, currents, and folds emerge crisply from matte darkroom ground (`uRamp[0]`) with 24fps monochrome silver-halide film grain (`surfThermalGrain`).
+  - **Seamless 360° `halo` corona & scroll-aware `clear` element tracking**: removed the `atan` horizontal seam in `halo` via periodic unit-circle ray sampling, added scroll syncing for `clear: HTMLElement`, and softened opaque shader intensity behind hero typography for crisp legibility.
+
+### Added
+
+- **Optical ASCII Write-Head Decoding (`transition: 'decode'`) in `streamText()`**: streams tokens directly through razor-crisp Retina optical glyphs (`standard` ASCII, `braille`, `blocks`, `kanji`, or any custom `charset`) with a luminous write-head frontier (`headColor`) and live animated Braille/block/ASCII caret — zero canvas blur, zero layout shift, works with or without WebGL2.
+- **HiDPI Optical Reasoning Matrix (`indicator`, `style: 'braille' | 'lattice' | 'wave' | 'orbit'`) in `thinking()`**: renders a live Retina neural glyph matrix beside reasoning status labels that ripples smoothly while thinking and crystallizes into a calm settled Asciify mark (`∗`) when complete.
+
 ## 5.1.14 (2026-12-10)
 
 ### Fixed

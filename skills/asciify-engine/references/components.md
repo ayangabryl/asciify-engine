@@ -358,13 +358,17 @@ micButton.onclick = async () => { await orb.mic(); };
 Category: AI Surfaces
 
 Prompt:
-“Render [our modern AI agent reply] with Asciify streamText: borderless darkroom thread typography showing compact live reasoning steps above the answer while incoming tokens roll smoothly through optical glyphs with a Stop/Stream control.”
+“Render [our AI streaming output] with Asciify streamText using `transition: 'decode'` so incoming tokens sweep through a razor-crisp optical ASCII, Braille, Blocks, or Kanji write-head cipher with a live animated glyph caret and zero layout shift.”
 
 ```ts
 import { streamText } from 'asciify-engine/components';
 
-const stream = streamText(outputEl, { transition: 'roll', caret: true });
-stream.reasoning('Reading dist/worker.js (142 kB gzip)');
+const stream = streamText(outputEl, {
+  transition: 'decode',
+  charset: 'braille', // or 'standard', 'blocks', 'kanji'
+  headColor: '#d2f5ea',
+  caret: true,
+});
 for await (const token of tokenStream()) stream.write(token);
 await stream.done();
 ```
@@ -373,14 +377,17 @@ await stream.done();
 Category: AI Surfaces
 
 Prompt:
-“Add a T3 Code-inspired collapsible work log and AI reasoning block using Asciify thinking: right-aligned user prompt bubble, calm monochrome WorkLog disclosure ('Thinking' -> 'Worked for 2s') with compact Read/Edit/Run rows, and crisp bare prose streaming.”
+“Add an Asciify AI reasoning trace using `thinking()` with a live HiDPI optical reasoning matrix (`indicator`, style: `'braille' | 'lattice' | 'wave' | 'orbit'`) beside a collapsible monochrome agent tool log (`Read / Edit / Test`) that settles into a crisp asterisk emblem when complete.”
 
 ```ts
 import { thinking } from 'asciify-engine/components';
 
 const reply = thinking(answerEl, {
   label: statusLabelEl,
-  labels: { thinking: 'Thinking', done: s => `Worked for ${s}s` },
+  indicator: matrixHostEl,
+  style: 'braille', // 'braille' | 'lattice' | 'wave' | 'orbit'
+  accent: '#d2f5ea',
+  labels: { thinking: 'Reasoning', done: s => `Reasoned for ${s}s` },
 });
 
 await reply.stream('Switched JWT verification to Web Crypto subtle.verify with zero Node polyfills.');

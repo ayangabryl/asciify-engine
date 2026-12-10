@@ -82,7 +82,7 @@ export type { CodeInputOptions, CodeInputHandle, CodeState } from './kit/code-in
 export { toastStack } from './kit/toast-stack';
 export type { ToastStackOptions, ToastStackHandle, Toast } from './kit/toast-stack';
 export { thinking } from './kit/thinking';
-export type { ThinkingOptions, ThinkingHandle, ThinkingState } from './kit/thinking';
+export type { ThinkingOptions, ThinkingHandle, ThinkingState, ThinkingIndicatorStyle } from './kit/thinking';
 export { streamText } from './kit/stream-text';
 export type { StreamTextOptions, StreamTextHandle, StreamState } from './kit/stream-text';
 export { compare } from './kit/compare';

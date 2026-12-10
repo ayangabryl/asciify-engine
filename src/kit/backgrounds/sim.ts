@@ -37,6 +37,8 @@ export interface SimSpec {
   tune?: (s: BackgroundSettings) => GlyphFieldOptions;
   /** Its default ink per ground. Default the field graphite. */
   graphite?: { light: string; dark: string };
+  /** Optional tone remapping for opaque per-pixel shader finishes (leaves Plain mode untouched). */
+  shaderTone?: (v: number) => number;
   /** How far round a `clear` element the field fades, as a share of the shorter side. Default 0.3. */
   feather?: number;
 }
@@ -55,6 +57,7 @@ export const SCATTER_LOOK = {
 export { SIM_GRAPHITE };
 
 const MAX_GRID = 240;
+const SHADER_MAX_GRID = 360;
 const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
 
 /** A small seeded generator, so a preset's ambient structure is the same on every visit. */
@@ -93,9 +96,9 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       if (!ramp && surface !== 'plain') {
         const customInk = context.ink(true);
         if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
-          ramp = singleColorToFiveStops(customInk) ?? [...SHADER_PALETTES['wrapped-hyper']];
+          ramp = singleColorToFiveStops(customInk) ?? [...SHADER_PALETTES['thermal-violet']];
         } else {
-          ramp = [...SHADER_PALETTES['wrapped-hyper']];
+          ramp = [...SHADER_PALETTES['thermal-violet']];
         }
       }
       return {
@@ -113,7 +116,10 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   const own = spec.graphite ?? FIELD_GRAPHITE;
   const graphite = () => (context.settings().texture === 'ramp' && own === SIM_GRAPHITE ? FIELD_GRAPHITE : own);
   const resolution = (w: number, h: number): [number, number] => {
-      const k = Math.min(spec.detail ?? 1 / 3, MAX_GRID / Math.max(w, h));
+      const opaque = (context.settings().finish ?? 'plain') !== 'plain';
+      const detail = opaque ? Math.max(spec.detail ?? 1 / 3, 1 / 3) : (spec.detail ?? 1 / 3);
+      const cap = opaque ? SHADER_MAX_GRID : MAX_GRID;
+      const k = Math.min(detail, cap / Math.max(w, h));
       return [Math.max(8, Math.round(w * k)), Math.max(8, Math.round(h * k))];
     };
   const paint = ({ pen, width, height, now, still }: PaintFrame) => {
@@ -126,12 +132,15 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       }
       const dt = last ? Math.min(0.05, Math.max(0, now - last) / 1000) : 1 / 60;
       last = now;
-      const speed = context.settings().speed;
+      const s = context.settings();
+      const speed = s.speed;
       const moving = still ? false : sim.step(dt, speed);
       sim.render(tones);
+      const mapTone = (s.finish ?? 'plain') !== 'plain' ? spec.shaderTone : undefined;
       const data = pixels!.data;
       for (let i = 0, k = 0; i < tones.length; i++, k += 4) {
-        const v = tones[i] <= 0 ? 0 : tones[i] >= 1 ? 255 : (tones[i] * 255) | 0;
+        const raw = mapTone ? mapTone(tones[i]) : tones[i];
+        const v = raw <= 0 ? 0 : raw >= 1 ? 255 : (raw * 255) | 0;
         data[k] = data[k + 1] = data[k + 2] = v;
         data[k + 3] = 255;
       }

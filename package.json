@@ -1,6 +1,6 @@
 {
   "name": "asciify-engine",
-  "version": "5.1.14",
+  "version": "5.1.15",
   "description": "The ASCII engine for the web and the terminal: interface components and animated backgrounds drawn in characters on the GPU, image, GIF, video and 3D to ASCII in the browser, Node and the edge, text banners, a CLI and an agent skill.",
   "type": "module",
   "main": "./dist/index.cjs",

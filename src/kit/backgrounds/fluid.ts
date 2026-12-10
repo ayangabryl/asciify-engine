@@ -2,6 +2,7 @@ import type { GlyphFieldOptions } from '../../field';
 import { FluidField, paintLiquidSource } from '../../surface/fluid-field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun } from '../background';
 import { mountSurface, type PaintFrame } from '../core';
+import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
 import { cursorEffects } from './gpu';
 
@@ -24,16 +25,31 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
   const effectOf = cursorEffects();
   const look = (): GlyphFieldOptions => {
       const s = context.settings(), effect = effectOf(s);
+      const surface = s.finish ?? 'plain';
+      let ramp = s.ramp;
+      if (!ramp && surface !== 'plain') {
+        const customInk = context.ink(true);
+        if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
+          ramp = singleColorToFiveStops(customInk) ?? [...SHADER_PALETTES['thermal-violet']];
+        } else {
+          ramp = [...SHADER_PALETTES['thermal-violet']];
+        }
+      }
       return {
         ...(effect ? { effects: [effect] } : {}),
         mark: 'glyph', charset: s.charset ?? RAMP, font: '"JetBrains Mono", monospace', fontWeight: 400,
         cellSize: size(host.clientWidth || 1, host.clientHeight || 1) / CHAR_ASPECT, cellAspect: CHAR_ASPECT, glyphScale: 0.9,
-        // The hero's grid: a whole number of 7 x 12.07 px cells stretched to fill the stage, drawn at up to 1.5 device pixels per px.
-        cellFit: 'fill', maxPixelRatio: 1.5,
+        // The hero's grid: a whole number of 7 x 12.07 px cells stretched to fill the stage, drawn at up to 1.5 device pixels per px (2x in shader finishes).
+        cellFit: 'fill', maxPixelRatio: surface !== 'plain' ? 2 : 1.5,
         // asciify-engine's contrast 0.1, then its floor onto the ramp, which the field's rounding meets half a step lower.
         // The folds part round a `clear` element, so the hero's copy reads over them.
         clear: clearOf(s, { padding: 8, feather: 0.22, shape: 'ellipse' }),
-        color: 'ink', shade: 0, levels: 'none', fit: 'cover', gamma: 1, contrast: CONTRAST, brightness: (0.5 - 128 / 255) * (CONTRAST - 1) - 0.5 / Math.max(1, Array.from(s.charset ?? RAMP).length - 1), ramp: s.ramp ?? [], ...s.look,
+        color: 'ink', shade: 0, levels: 'none', fit: 'cover', gamma: 1,
+        contrast: surface !== 'plain' ? 1.05 : CONTRAST,
+        brightness: surface !== 'plain' ? 0 : (0.5 - 128 / 255) * (CONTRAST - 1) - 0.5 / Math.max(1, Array.from(s.charset ?? RAMP).length - 1),
+        ramp: ramp ?? [],
+        surface,
+        ...s.look,
       };
     };
   const resolution = (w: number, h: number): [number, number] => {
@@ -58,10 +74,16 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
       if (!pixels || pixels.width !== width || pixels.height !== height) pixels = pen.createImageData(width, height);
       const data = pixels.data;
       paintLiquidSource(data, width, height, aspect, time, flow);
-      // The hero tints the source amber and reads its luminance; the field then applies the hero's contrast curve (see look).
+      // Plain mode tints the source amber for the classic luminance curve; shader finishes pass full-range [0..255] smoothness.
+      const opaqueSurface = (s.finish ?? 'plain') !== 'plain';
       for (let i = 0; i < data.length; i += 4) {
-        const v = data[i] < 10 ? 0 : Math.min(255, data[i] * 1.45);
-        data[i] = data[i + 1] = data[i + 2] = 0.299 * v + 0.587 * (v * (185 / 232));
+        if (opaqueSurface) {
+          const v = data[i] < 10 ? 0 : Math.min(255, Math.pow(data[i] / 255, 0.88) * 285);
+          data[i] = data[i + 1] = data[i + 2] = v;
+        } else {
+          const v = data[i] < 10 ? 0 : Math.min(255, data[i] * 1.45);
+          data[i] = data[i + 1] = data[i + 2] = 0.299 * v + 0.587 * (v * (185 / 232));
+        }
         data[i + 3] = 255;
       }
       pen.putImageData(pixels, 0, 0);

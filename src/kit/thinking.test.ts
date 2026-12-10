@@ -77,4 +77,17 @@ describe('thinking', () => {
     expect(seen[2][1]).toBeGreaterThanOrEqual(1);
     t.destroy();
   });
+
+  it('mounts and cleans up the optical reasoning indicator matrix across all 4 styles', async () => {
+    const reply = dom.element(), ind = dom.element('SPAN');
+    const t = thinking(asElement(reply), { indicator: asElement(ind), style: 'braille', accent: '#d2f5ea', reducedMotion: true });
+    expect(dom.canvases(ind)).toHaveLength(1);
+    t.update({ style: 'lattice' });
+    t.update({ style: 'wave' });
+    t.update({ style: 'orbit' });
+    await t.stream('Verified.');
+    expect(t.state).toBe('done');
+    t.destroy();
+    expect(dom.canvases(ind)).toHaveLength(0);
+  });
 });

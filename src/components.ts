@@ -88,6 +88,7 @@ export type {
   ThinkingOptions,
   ThinkingHandle,
   ThinkingState,
+  ThinkingIndicatorStyle,
   StreamTextOptions,
   StreamTextHandle,
   StreamState,

@@ -1,7 +1,7 @@
 import { smoothstep } from '../core';
 import { fbm, vnoise } from './shared';
-import { FIELD_GRAPHITE, RAMP, lettersLook, markOf } from './gpu';
-import { simPreset, type Simulation } from './sim';
+import { FIELD_GRAPHITE, RAMP, lettersLook, markOf, scenePreset } from './gpu';
+import type { Simulation } from './sim';
 
 interface FoldWave {
   x: number;
@@ -118,19 +118,19 @@ export class RibbonSim implements Simulation {
   }
 }
 
-/** Sweeping domain-warped liquid ribbon folds: adapts to any theme, palette, charset, mark, clear zone, and optional audio/BPM. */
-export const ribbon = simPreset({
+/** Sweeping domain-warped liquid ribbon folds: native GPU Retina scene that adapts to any theme, palette, charset, mark, finish, and clear zone. */
+export const ribbon = scenePreset({
   id: 'ribbon',
   name: 'Ribbon',
   description: 'Sweeping liquid ribbon folds with etched crests that curl around your cursor.',
   cellSize: 10,
   speed: 1,
+  scene: 'ribbon',
   charset: RAMP,
+  hover: 'fluid',
   opacity: 0.72,
-  detail: 1 / 4,
   graphite: FIELD_GRAPHITE,
   feather: 0.24,
-  create: (seed) => new RibbonSim(seed),
   tune: (s) =>
     markOf(s, 'glyph') === 'dot'
       ? { contrast: 1.05 }

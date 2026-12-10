@@ -28,7 +28,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       const synth = singleColorToFiveStops(customInk);
       if (synth) return synth;
     }
-    return [...SHADER_PALETTES['wrapped-hyper']];
+    return [...SHADER_PALETTES['thermal-violet']];
   };
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
     const mine = look(s, dark), effect = effectOf(s);

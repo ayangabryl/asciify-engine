@@ -442,11 +442,11 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     clearCols = cols; clearRows = rows; clearOn = true;
     dirty = true;
   };
-  const onScrollClear = () => { dirty = true; wake(); };
-  // Only a clear map read from a function follows the page's scrolling; nothing else listens.
+  const onScrollClear = () => { if (clearElement) measureClear(); dirty = true; wake(); };
+  // A clear map read from a function or a clear element over a fixed canvas follows the page's scrolling.
   let scrolling = false;
   const syncScroll = () => {
-    const want = !!clearRects && typeof clearRects.rects === 'function' && typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+    const want = (!!clearElement || (!!clearRects && typeof clearRects.rects === 'function')) && typeof window !== 'undefined' && typeof window.addEventListener === 'function';
     if (want === scrolling) return;
     scrolling = want;
     if (want) window.addEventListener('scroll', onScrollClear, { passive: true, capture: true });
@@ -1172,6 +1172,16 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     const tint = post.tint ? parseFieldColor(post.tint) : null;
     u4f(gl, p.uPost3, post.vignette, post.glitch, post.dust, tint ? post.tintAmount : 0);
     u4f(gl, p.uTint, tint?.[0] ?? 0, tint?.[1] ?? 0, tint?.[2] ?? 0, ['color', 'multiply', 'screen', 'overlay'].indexOf(post.tintBlend));
+    if (settings.surface !== 'plain') {
+      const sp = p;
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sourceTexture); u1i(gl, sp.uSurfSource, 0);
+      u4f(gl, sp.uSurfSourceMap, map.scale[0], map.scale[1], map.offset[0], map.offset[1]);
+      u1i(gl, sp.uSurfScene, source ? 0 : sceneId(settings.scene));
+      u1f(gl, sp.uSurfScale, settings.scale);
+      u4f(gl, sp.uSurfClear, zone ? zone.x : 0, zone ? zone.y : 0, zone ? zone.width : 0, zone ? zone.height : 0);
+      u4f(gl, sp.uSurfClearInfo, zone ? zone.feather : 0.1, zone && zone.shape === 'rect' ? 1 : 0, zone ? zone.pointer ?? 0 : 0, 0);
+      u4fv(gl, sp.uSurfPulse, pulseUniform);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (shared) host!.present(view!, width, height);
   };
@@ -1340,7 +1350,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   unwatch.push(watchFonts(onFontsLoaded));
   unwatch.push(watchDialogClose(() => { if (visible) { dirty = true; wake(); } }));
   syncScroll();
-  unwatch.push(() => { clearRects = null; syncScroll(); });
+  unwatch.push(() => { clearElement = null; clearRects = null; syncScroll(); });
 
   const onLost = (event?: Event) => { event?.preventDefault(); lost = true; if (!shared) forgetState(); if (raf) cancelFieldFrame(frame); raf = false; };
   const onRestored = () => {
@@ -1540,7 +1550,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         unobserveClear();
         clearElement = element;
         unobserveClear = element ? observeSize(element.element, onResize) : () => {};
-      } else if ('clear' in next) clearElement = element;
+        syncScroll();
+      } else if ('clear' in next) { clearElement = element; syncScroll(); }
       if ('clear' in next) {
         const rects = isRects(next.clear) ? next.clear : null;
         if (rects !== clearRects) { clearRects = rects; clearStale = true; dirty = true; syncScroll(); wake(); }

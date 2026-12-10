@@ -166,4 +166,10 @@ export const capillary = simPreset({
   cellSize: 10, charset: SCATTER_LOOK.charset, detail: 1 / 4, graphite: SIM_GRAPHITE, feather: 0.16,
   create: seed => new Capillary(seed),
   tune: SCATTER_LOOK.tune,
+  // Keep empty tissue strictly 0 (clean darkroom ground), lift resting vascular veins to 0.64, and let pointer/click current blaze to 1.0.
+  shaderTone: v => {
+    if (v <= 0.005) return 0;
+    if (v <= 0.17) return Math.pow((v - 0.005) / 0.165, 0.78) * 0.64;
+    return Math.min(1, 0.64 + ((v - 0.17) / 0.83) * 0.36);
+  },
 });

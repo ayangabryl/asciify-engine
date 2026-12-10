@@ -148,4 +148,10 @@ export const estuary = simPreset({
   cellSize: 10, charset: SCATTER_LOOK.charset, detail: 1 / 4, graphite: SIM_GRAPHITE,
   create: seed => new Estuary(seed),
   tune: SCATTER_LOOK.tune, feather: 0.16,
+  // Keep calm water strictly 0 (clean darkroom ground), lift drifting currents to 0.68, and let cursor glow peak to 1.0.
+  shaderTone: v => {
+    if (v <= 0.018) return 0;
+    if (v <= 0.225) return Math.pow((v - 0.018) / 0.207, 0.84) * 0.68;
+    return Math.min(1, 0.68 + ((v - 0.225) / 0.725) * 0.32);
+  },
 });

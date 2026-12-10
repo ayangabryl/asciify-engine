@@ -1,6 +1,6 @@
 import { smoothstep } from '../core';
-import { FIELD_GRAPHITE, RAMP, lettersLook, markOf } from './gpu';
-import { simPreset, type Simulation } from './sim';
+import { FIELD_GRAPHITE, RAMP, lettersLook, markOf, scenePreset } from './gpu';
+import type { Simulation } from './sim';
 
 interface OrbitalStamp {
   x: number;
@@ -112,20 +112,20 @@ export class ZineSim implements Simulation {
   }
 }
 
-/** Kinetic 45° halftone moiré orbitals: adapts to any theme, palette, charset, mark, clear zone, and optional audio/BPM. */
-export const zine = simPreset({
+/** Kinetic 45° halftone moiré orbitals: native GPU Retina scene that adapts to any theme, palette, charset, mark, finish, and clear zone. */
+export const zine = scenePreset({
   id: 'zine',
   name: 'Zine',
   description: 'Kinetic 45° halftone moiré orbitals in dots or any character set.',
   cellSize: 10,
   speed: 1,
+  scene: 'zine',
   mark: 'dot',
   charset: RAMP,
+  hover: 'lantern',
   opacity: 0.64,
-  detail: 1 / 4,
   graphite: FIELD_GRAPHITE,
   feather: 0.26,
-  create: (seed) => new ZineSim(seed),
   tune: (s) =>
     markOf(s, 'dot') === 'dot'
       ? { contrast: 0.92, brightness: -0.06 }

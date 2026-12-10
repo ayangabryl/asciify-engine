@@ -1,7 +1,7 @@
 // @ts-ignore The engine has no Node types; Vitest runs this in Node.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FIELD_COMPOSITE, fieldCellShader, fieldFluidShader, sceneId } from './field-shaders';
+import { FIELD_COMPOSITE, fieldCellShader, fieldCompositeShader, fieldFluidShader, sceneId } from './field-shaders';
 import { FIELD_MARKS, FIELD_SCENES, normalizeFieldSettings } from './field-model';
 
 // Uniform locations are read from the linked program, so a misspelt name would be silently ignored by WebGL.
@@ -26,6 +26,9 @@ describe('glyph field programs', () => {
     const names = declared(FIELD_COMPOSITE);
     expect([...used(draw, 'p')].filter(name => !names.has(name))).toEqual([]);
     expect([...names].filter(name => !used(draw, 'p').has(name))).toEqual([]);
+    const surfOnly = new Set([...declared(fieldCompositeShader(0, true, 3))].filter(name => !names.has(name)));
+    expect([...used(draw, 'sp')].filter(name => !surfOnly.has(name))).toEqual([]);
+    expect([...surfOnly].filter(name => !used(draw, 'sp').has(name))).toEqual([]);
   });
   it('sets every uniform the single-pass wake declares', () => {
     const names = declared(fieldFluidShader(true));

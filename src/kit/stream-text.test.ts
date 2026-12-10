@@ -139,4 +139,26 @@ describe('streamText', () => {
     expect(s.state).toBe('stopped');
     expect(box.children[0].attributes.has('data-collapsed')).toBe(true);
   });
+
+  it('decodes tokens through optical glyphs with zero WebGL blur under transition: decode', async () => {
+    support.on = false;
+    const reply = dom.element('P');
+    const s = streamText(asElement(reply), { transition: 'decode', charset: 'braille', headColor: '#d2f5ea', roll: 80, stagger: 10 });
+    s.write('Edge ');
+    s.write('ready');
+    expect(s.state).toBe('streaming');
+    expect(s.text).toBe('Edge ready');
+    expect(dom.canvases(reply)).toHaveLength(0);
+    const spans = chars(reply).filter(c => c.className !== 'ascii-stream-caret');
+    expect(spans.some(c => c.attributes.has('data-ascii-head'))).toBe(true);
+    const done = s.done();
+    dom.advance(400);
+    dom.settle();
+    await done;
+    expect(s.state).toBe('done');
+    expect(spans.map(c => c.textContent).join('')).toBe('Edgeready');
+    expect(spans.every(c => !c.attributes.has('data-ascii-head'))).toBe(true);
+    s.destroy();
+    expect(reply.textContent).toBe('Edge ready');
+  });
 });

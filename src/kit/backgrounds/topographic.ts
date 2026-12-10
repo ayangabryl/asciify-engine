@@ -1,7 +1,7 @@
 import { smoothstep } from '../core';
 import { fbm, vnoise } from './shared';
-import { FIELD_GRAPHITE, RAMP, lettersLook, markOf } from './gpu';
-import { simPreset, type Simulation } from './sim';
+import { FIELD_GRAPHITE, RAMP, lettersLook, markOf, scenePreset } from './gpu';
+import type { Simulation } from './sim';
 
 interface PulseRing {
   x: number;
@@ -116,19 +116,19 @@ export class TopographicSim implements Simulation {
   }
 }
 
-/** Domain-warped topographic elevation contours: adapts to any theme, palette, charset, mark, clear zone, and optional audio/BPM. */
-export const topographic = simPreset({
+/** Domain-warped topographic elevation contours: native GPU Retina scene that adapts to any theme, palette, charset, mark, finish, and clear zone. */
+export const topographic = scenePreset({
   id: 'topographic',
   name: 'Topographic',
   description: 'Domain-warped elevation contours that bend around your cursor and ripple on click.',
   cellSize: 10,
   speed: 1,
+  scene: 'topographic',
   charset: RAMP,
+  hover: 'lantern',
   opacity: 0.72,
-  detail: 1 / 4,
   graphite: FIELD_GRAPHITE,
   feather: 0.24,
-  create: (seed) => new TopographicSim(seed),
   tune: (s) =>
     markOf(s, 'glyph') === 'dot'
       ? { contrast: 1.05 }
