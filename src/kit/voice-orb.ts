@@ -226,7 +226,7 @@ void main() {
   vec3 haloCol = mix(uC1, uC2, 0.5 + 0.5 * sin(ang * 2.0 - uTime * 0.65));
   haloCol = mix(haloCol, uC3, 0.35 + 0.25 * cos(ang * 3.0 + uTime * 0.42));
   float outerDist = max(0.0, r - R * 0.82);
-  float halo = exp(-outerDist * 4.6) * (0.28 + 0.26 * uLevel) * (1.0 - smoothstep(0.76, 0.99, r));
+  float halo = exp(-outerDist * 4.8) * (0.26 + 0.24 * uLevel) * (1.0 - smoothstep(0.66, 0.90, r));
   if (uMono > 0.5) {
     float hl = dot(haloCol, vec3(0.2126, 0.7152, 0.0722));
     haloCol = vec3(hl * 0.85);
@@ -235,7 +235,8 @@ void main() {
 
   float sphereMask = 1.0 - smoothstep(R - px * 1.6, R + px * 1.1, r);
   if (sphereMask <= 0.001) {
-    fragColor = vec4(haloCol, clamp(halo, 0.0, 1.0));
+    float ha = clamp(halo, 0.0, 1.0);
+    fragColor = vec4(haloCol * ha, ha);
     return;
   }
 
@@ -252,9 +253,9 @@ void main() {
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = vec3(l * 0.98, l * 0.97, l * 0.94);
     }
-    vec3 outCol = mix(haloCol, col, sphereMask);
-    float outA = clamp(max(sphereMask, halo), 0.0, 1.0);
-    fragColor = vec4(outCol, outA);
+    float outA = clamp(sphereMask + halo * (1.0 - sphereMask), 0.0, 1.0);
+    vec3 premul = col * sphereMask + haloCol * halo * (1.0 - sphereMask);
+    fragColor = vec4(clamp(premul, 0.0, 1.0), outA);
     return;
   }
 
@@ -353,10 +354,8 @@ void main() {
   float innerGlow = exp(-pow(r / max(R, 0.01), 2.2) * 1.35) * (0.20 + 0.18 * uLevel);
   float glowA = clamp(max(halo, innerGlow), 0.0, 1.0);
   float finalAlpha = clamp(markMask + glowA * (1.0 - markMask), 0.0, 1.0);
-  vec3 finalRgb = finalAlpha > 0.001
-    ? (markCol * markMask + haloCol * glowA * (1.0 - markMask)) / finalAlpha
-    : vec3(0.0);
-  fragColor = vec4(clamp(finalRgb, 0.0, 1.0), finalAlpha);
+  vec3 premulRgb = markCol * markMask + haloCol * glowA * (1.0 - markMask);
+  fragColor = vec4(clamp(premulRgb, 0.0, 1.0), finalAlpha);
 }`;
 
 /**
@@ -638,8 +637,8 @@ void main() {
     col = mix(shadowInk, brightInk, smoothstep(0.06, 0.66, vLit));
   }
 
-  float alpha = shape * vFade * mix(0.76, 1.0, vLit) * mix(0.78, 1.0, vDepth);
-  fragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+  float alpha = clamp(shape * vFade * mix(0.76, 1.0, vLit) * mix(0.78, 1.0, vDepth), 0.0, 1.0);
+  fragColor = vec4(col * alpha, alpha);
 }`;
 
 interface SilkGl {
@@ -688,7 +687,7 @@ function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
   canvas.style.cssText = 'position:absolute;inset:-44%;width:188%;height:188%;pointer-events:none;display:block;';
   let gl: WebGL2RenderingContext | null = null;
   try {
-    gl = canvas.getContext('webgl2', { alpha: true, antialias: true, depth: true, premultipliedAlpha: false, preserveDrawingBuffer: false });
+    gl = canvas.getContext('webgl2', { alpha: true, antialias: true, depth: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
   } catch {
     return null;
   }
@@ -794,7 +793,7 @@ function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
       gl!.enable(gl!.DEPTH_TEST);
       gl!.depthFunc(gl!.LEQUAL);
       gl!.enable(gl!.BLEND);
-      gl!.blendFunc(gl!.SRC_ALPHA, gl!.ONE_MINUS_SRC_ALPHA);
+      gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
       gl!.useProgram(fibProg);
       gl!.bindVertexArray(fibVao);
       gl!.uniform2f(fLoc.uRes, w, h);
