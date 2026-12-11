@@ -25,7 +25,7 @@ export class Capillary implements Simulation {
   resize(cols: number, rows: number) {
     this.cols = cols; this.rows = rows;
     const n = cols * rows;
-    this.vein = new Float32Array(n); this.core = new Float32Array(n); this.light = new Float32Array(n); this.spare = new Float32Array(n); this.wave = null;
+    this.vein = new Float32Array(n); this.core = new Float32Array(n); this.light = new Float32Array(n); this.spare = new Float32Array(n); this.waves = [];
     this.lit = false;
     const S = Math.max(6, rows * 0.46), warp = S * 0.42, fw = 1.4 / S, s = this.seed * 13.7;
     const gx = Math.ceil(cols / S) + 2, gy = Math.ceil(rows / S) + 2;
@@ -91,8 +91,8 @@ export class Capillary implements Simulation {
       this.light = a; this.spare = b;
       this.lit = most > 0;
     }
-    const wave = this.wave;
-    if (wave?.live) {
+    // Each press's wave runs on its own clock and scale, so a new press joins the waves still out instead of restarting them.
+    for (const wave of this.waves) {
       wave.step(dt * pace, 0.3 + 0.7 * Math.exp(-wave.age / 0.6));
       const { light, vein, core } = this, scale = 1 / Math.max(0.03, wave.front), fade = Math.exp(-wave.age / 1.2);
       for (let i = 0; i < light.length; i++) {
@@ -104,7 +104,8 @@ export class Capillary implements Simulation {
       this.lit = true;
       if (fade < 0.05) wave.clear();
     }
-    return this.lit || this.intro < 1 || !!wave?.live;
+    if (this.waves.length) this.waves = this.waves.filter(wave => wave.live);
+    return this.lit || this.intro < 1 || this.waves.length > 0;
   }
 
   render(out: Float32Array) {
@@ -130,18 +131,24 @@ export class Capillary implements Simulation {
   press(x: number, y: number, tap: TapStyle = 'surface') {
     if (tap === 'ring') { this.ignite(x, y, this.rows * 0.18, 1.5); return; }
     this.ignite(x, y, this.rows * 0.07, 1.4);
-    if (!this.wave) {
-      const wave = this.wave = new SurfaceTap(this.cols, this.rows);
+    // Presses closer than a tenth of a second, or past six waves at once, share the newest wave.
+    let wave = this.wave;
+    if (!wave || (wave.age >= 0.1 && this.waves.length < 6)) {
+      wave = new SurfaceTap(this.cols, this.rows);
       for (let i = 0; i < this.vein.length; i++) {
         const open = Math.min(1, this.core[i] * 1.6 + this.vein[i] * 0.6), s = 0.45 + 0.55 * open;
         wave.speed[i] = s * s; wave.damp[i] = 0.4 + 1.4 * (1 - open);
       }
+      wave.base = this.rows * 0.75; wave.calm = 8;
+      this.waves = [...this.waves, wave];
     }
-    this.wave.base = this.rows * 0.75; this.wave.calm = 8;
-    this.wave.drop(x, y, 1, Math.max(1.5, this.rows * 0.03));
+    wave.drop(x, y, 1, Math.max(1.5, this.rows * 0.03));
     this.lit = true;
   }
-  wave: SurfaceTap | null = null;
+  /** The press waves still running, oldest first. */
+  waves: SurfaceTap[] = [];
+  /** The newest press wave, or null. */
+  get wave(): SurfaceTap | null { return this.waves[this.waves.length - 1] ?? null; }
   leave() { this.walked = 0; }
 
   private ignite(x: number, y: number, R: number, amount: number) {

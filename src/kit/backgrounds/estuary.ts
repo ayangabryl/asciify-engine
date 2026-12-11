@@ -17,7 +17,10 @@ export class Estuary implements Simulation {
   heat = new Float32Array(0);
   /** The currents' density at each cell as last drawn: the medium a tap travels over. */
   dens = new Float32Array(0);
-  tap: SurfaceTap | null = null;
+  /** The press waves still running, oldest first. */
+  waves: SurfaceTap[] = [];
+  /** The newest press wave, or null. */
+  get tap(): SurfaceTap | null { return this.waves[this.waves.length - 1] ?? null; }
   private lattice = new Float32Array(0);
   private freq = 0.05; private live = false; private warm = false;
   constructor(public seed = 1) {}
@@ -25,30 +28,34 @@ export class Estuary implements Simulation {
     this.cols = cols; this.rows = rows;
     const n = cols * rows;
     this.u = new Float32Array(n); this.v = new Float32Array(n); this.ox = new Float32Array(n); this.oy = new Float32Array(n);
-    this.heat = new Float32Array(n); this.dens = new Float32Array(n); this.tap = null;
+    this.heat = new Float32Array(n); this.dens = new Float32Array(n); this.waves = [];
     // About three currents down the stage, whatever the grid: blotches a third of the height tall.
     this.freq = 5.2 / Math.max(8, rows);
     this.live = this.warm = false;
   }
   step(dt: number, speed: number) {
     this.t += dt * speed * 0.16;
-    const tap = this.tap;
-    if (tap?.live) {
-      const { dens, heat } = this;
+    // Each press's wave runs on its own clock and scale, so a new press joins the waves still out instead of restarting them.
+    if (this.waves.length) {
+      const { dens, heat } = this, first = this.waves[0];
       for (let i = 0; i < dens.length; i++) {
         const d = smoothstep(0.42, 0.74, dens[i]), s = 1 - 0.72 * d;
-        tap.speed[i] = s * s; tap.damp[i] = 0.8 + 2.4 * d; tap.wall[i] = 0;
+        first.speed[i] = s * s; first.damp[i] = 0.8 + 2.4 * d; first.wall[i] = 0;
       }
-      tap.base = this.rows * 0.7;
-      tap.step(dt, 0.3 + 0.7 * Math.exp(-tap.age / 0.6));
-      // The crest lights the water it is passing; the existing glow keeps the currents' ragged contours as it fades.
-      const scale = 1 / Math.max(0.03, tap.front), fade = Math.exp(-tap.age / 1.1);
-      for (let i = 0; i < heat.length; i++) {
-        const v = tap.h[i] * scale;
-        if (v > 0.1) { const lit = smoothstep(0.1, 0.8, v) * fade; if (lit > heat[i]) heat[i] = lit; }
+      for (const tap of this.waves) {
+        if (tap !== first) { tap.speed.set(first.speed); tap.damp.set(first.damp); tap.wall.set(first.wall); }
+        tap.base = this.rows * 0.7;
+        tap.step(dt, 0.3 + 0.7 * Math.exp(-tap.age / 0.6));
+        // The crest lights the water it is passing; the existing glow keeps the currents' ragged contours as it fades.
+        const scale = 1 / Math.max(0.03, tap.front), fade = Math.exp(-tap.age / 1.1);
+        for (let i = 0; i < heat.length; i++) {
+          const v = tap.h[i] * scale;
+          if (v > 0.1) { const lit = smoothstep(0.1, 0.8, v) * fade; if (lit > heat[i]) heat[i] = lit; }
+        }
+        if (fade < 0.06) tap.clear();
       }
       this.warm = true;
-      if (fade < 0.06) tap.clear();
+      this.waves = this.waves.filter(tap => tap.live);
     }
     if (!this.live && !this.warm) return speed > 0;
     const { u, v, ox, oy, heat } = this, push = Math.exp(-dt * 1.6), relax = Math.exp(-dt * 0.5), cool = Math.exp(-dt * 0.62);
@@ -65,7 +72,7 @@ export class Estuary implements Simulation {
     }
     if (most < 0.02) { u.fill(0); v.fill(0); ox.fill(0); oy.fill(0); this.live = false; }
     this.warm = hot > 0;
-    return speed > 0 || this.live || this.warm || !!this.tap?.live;
+    return speed > 0 || this.live || this.warm || this.waves.length > 0;
   }
   /** The currents at a grid point: smoke-like, warped twice, a little wider than tall, 0–1. */
   water(x: number, y: number) {
@@ -110,10 +117,15 @@ export class Estuary implements Simulation {
     this.impulse(x, y, 0, 0, 10, this.rows * 0.14, 14);
     if (tap === 'ring') { this.glow(x, y, this.rows * 0.24, 1); return; }
     this.glow(x, y, this.rows * 0.06, 0.8);
-    this.tap ??= new SurfaceTap(this.cols, this.rows);
-    // Calm behind the front: one wave crosses the currents, with no rings left ringing at the drop.
-    this.tap.calm = 8;
-    this.tap.drop(x, y, 1, Math.max(1.5, this.rows * 0.03));
+    // Presses closer than a tenth of a second, or past six waves at once, share the newest wave.
+    let wave = this.tap;
+    if (!wave || (wave.age >= 0.1 && this.waves.length < 6)) {
+      wave = new SurfaceTap(this.cols, this.rows);
+      // Calm behind the front: one wave crosses the currents, with no rings left ringing at the drop.
+      wave.calm = 8;
+      this.waves = [...this.waves, wave];
+    }
+    wave.drop(x, y, 1, Math.max(1.5, this.rows * 0.03));
   }
   private glow(x: number, y: number, R: number, amount: number) {
     const { cols, rows, heat } = this, r = Math.ceil(R * 1.8);

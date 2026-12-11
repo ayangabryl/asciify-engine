@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.34 (2026-12-12)
+
+### Fixed
+
+- **Background surface taps can be spammed too.** Shockwave, Estuary and Capillary ran every `tap: 'surface'` press through one wave, so each click restarted it: Shockwave's front blinked out and back and its crossed streaks relit, and the others' running waves snapped dimmer. Each press now sends its own wave on its own clock, as the field's photo tap does since 5.1.33. Presses under 0.1 s apart share a wave, six at most. `Shockwave.tap`, `Estuary.tap` and `Capillary.wave` now read the newest wave (null once none runs); `waves` lists them all.
+
 ## 5.1.33 (2026-12-12)
 
 ### Fixed

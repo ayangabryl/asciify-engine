@@ -127,7 +127,21 @@ describe('surface tap', () => {
     const reach = (dx: number, dy: number) => { let r = 0; for (let k = 1; k < 70; k++) { const x = Math.round(80 + dx * k), y = Math.round(45 + dy * k); if (x < 0 || y < 0 || x >= 160 || y >= 90) break; if (Math.abs(s.tap!.h[y * 160 + x]) > s.tap!.front * 0.3) r = k; } return r; };
     expect(reach(0.93, -0.36)).toBeGreaterThan(reach(-0.93, 0.36));
     for (let i = 0; i < 60 * 4; i++) { s.step(1 / 30, 1); s.render(out); }
-    expect(s.tap?.live).toBe(false);
+    expect(s.tap).toBeNull();
+  });
+  it('a second press joins the front still out rather than restarting it', () => {
+    const s = new Shockwave(1), out = new Float32Array(160 * 90);
+    s.resize(160, 90);
+    s.step(1 / 60, 1); s.render(out);
+    s.press(40, 45, 'surface');
+    for (let i = 0; i < 20; i++) { s.step(1 / 60, 1); s.render(out); }
+    const first = s.tap!, age = first.age, front = first.front;
+    s.press(120, 45, 'surface');
+    expect(s.waves.length).toBe(2);
+    expect(first.age).toBe(age);
+    expect(first.front).toBe(front);
+    s.press(121, 45, 'surface');
+    expect(s.waves.length).toBe(2);
   });
   it('travels slower over a slow medium and is held back by a wall', () => {
     const open = new SurfaceTap(80, 40), slow = new SurfaceTap(80, 40), walled = new SurfaceTap(80, 40);
