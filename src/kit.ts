@@ -174,8 +174,6 @@ export type { BackgroundConfig, ParsedBackgroundConfig, ConfiguredBackground, Mo
 export { defineAsciifyBackground } from './kit/background-element';
 export type { AsciifyBackgroundElement } from './kit/background-element';
 export { defineHover } from './kit/core';
-export { premiumHover, clickEffect, PREMIUM_HOVERS, PREMIUM_CLICKS } from './kit/core';
-export type { PremiumHoverName, PremiumClickName } from './kit/core';
 export { defineBackground } from './kit/backgrounds/define';
 export type { BackgroundSpec, SceneBackgroundSpec, SimulationBackgroundSpec, BackgroundSimulation } from './kit/backgrounds/define';
 // The curated set: GPU scenes that follow setGlobalLook and take `cursor: false`.

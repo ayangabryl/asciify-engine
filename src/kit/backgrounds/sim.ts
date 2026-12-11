@@ -4,7 +4,7 @@ import { clearOf, type BackgroundContext, type BackgroundPreset, type Background
 import { mountSurface, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
-import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, cursorEffects, tapEffectOf, glyphCells, dotCells, lettersLook, markOf } from './gpu';
+import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, ownsTap, pointerLook, glyphCells, dotCells, lettersLook, markOf } from './gpu';
 import { soften, type TapStyle } from '../../surface/surface-tap';
 
 /**
@@ -93,7 +93,6 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   const { host } = context;
   const sim = spec.create(1);
   let cols = 0, rows = 0, tones = new Float32Array(1), pixels: ImageData | null = null, last = 0, lastX = NaN, lastY = NaN, settled = false;
-  const effectOf = cursorEffects();
   let mask = new Float32Array(0), surfaceFrame = 0;
   // The content the page keeps clear, as the medium a press travels over: what the field already fades behind is what the wave meets.
   const readSurface = () => {
@@ -119,7 +118,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       const s = context.settings();
       const surface = s.finish ?? 'plain';
       const shaderChars = surface === 'ascii' || surface === 'hybrid';
-      const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph'), effect = effectOf(s), tapFx = tapEffectOf(s);
+      const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph');
       let ramp = s.ramp;
       if (!ramp && surface !== 'plain') {
         const customInk = context.ink(true);
@@ -136,8 +135,8 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ...spec.tune?.(s),
         ramp: ramp ?? [],
         surface,
-        // A hover written as an effect draws over the simulation, beside the simulation's own answer to the pointer.
-        ...(effect || tapFx ? { effects: [...(effect ? [effect] : []), ...(tapFx ? [tapFx] : [])] } : {}), ...s.look,
+        // A shader hover or tap, or an effect of the page's own, draws over the simulation, beside its own answer to the pointer.
+        ...pointerLook(s, false), ...s.look,
       } satisfies GlyphFieldOptions;
     };
   // A ramp draws every character at full ink, so it takes the quieter graphite the scenes use.
@@ -205,7 +204,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   };
   const down = (event: PointerEvent) => {
     const tap = context.settings().tap;
-    if (event.button !== 0 || tap === false || tapEffectOf(context.settings()) || off(event)) return;
+    if (event.button !== 0 || tap === false || ownsTap(context.settings()) || off(event)) return;
     const p = at(event);
     if (!p) return;
     readSurface();

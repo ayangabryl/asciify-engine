@@ -5,10 +5,11 @@
  * layout and visibility, the pointer, media preferences, the frames of a moving source (a video's as VideoFrames, a live
  * canvas's as bitmaps) and glyph atlases painted with the page's fonts.
  *
- * What a worker cannot do falls back to the page, decided at mount: custom effects, a clear zone that follows an element or
+ * What a worker cannot do falls back to the page, decided at mount: custom effects and shader hovers and taps, a clear zone that follows an element or
  * reads rects from a function, and an interaction target other than the window. Without OffscreenCanvas WebGL2, or if the
  * worker cannot start, the field mounts on the page as usual.
  */
+import { isShaderHover, isShaderTap } from './pointer-looks';
 import { normalizeFieldSettings, type GlyphFieldInput, type GlyphFieldSettings } from './field-model';
 import { observeSize, observeView, watchMotionPreference, watchTheme, watchVisibility } from './field-gl';
 import { fieldGlyphPainter, measureGlyphShapes, mountGlyphField as mountHere, paintGlyphAtlas, type FieldSource, type GlyphField, type GlyphFieldOptions } from './glyph-field';
@@ -36,7 +37,7 @@ export function fieldWorkerFits(options: GlyphFieldOptions) {
   const element = typeof HTMLElement === 'function' && (clear instanceof HTMLElement || (!!clear && typeof clear === 'object' && (clear as { element?: unknown }).element instanceof HTMLElement));
   const rectsCall = !!clear && typeof clear === 'object' && typeof (clear as { rects?: unknown }).rects === 'function';
   const target = options.interactionTarget;
-  return !options.effects?.length && !element && !rectsCall && (target == null || target === window);
+  return !options.effects?.length && !isShaderHover(options.hover) && !isShaderTap(options.tap) && !element && !rectsCall && (target == null || target === window);
 }
 
 /** The options the worker is sent: the plain settings, without the source, callbacks or page objects. */

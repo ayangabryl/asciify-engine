@@ -1,4 +1,5 @@
 /** Pure option handling for the GPU glyph field, kept free of DOM and WebGL so it can be tested in Node. */
+import type { ShaderHover, ShaderTap } from './pointer-looks';
 import { normalizeHoverScope, type HoverScope } from '../surface/hover-guide';
 import { isWideGlyph } from '../studio/characters';
 
@@ -58,16 +59,42 @@ export interface FieldClearZone { x: number; y: number; width: number; height: n
  * - `trail`: the Asciify Trail. The same ink field as the studio's Trail; the wake folds each character's tone, then settles.
  * - `loupe`: a glass loupe glides after the pointer and magnifies what it covers, easing through a soft rim. Uses `lantern` for radius, gain and follow.
  * - `reveal`: under a soft spotlight the characters take the source's own colours. Uses `lantern` settings.
+ * - `gravity`, `ripple`, `scatter`, `liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`: drawn by shaders that read
+ *   the picture's relief and depth and the pointer's motion, so they look the same over a photo, a video or a scene.
  * - `none`: still under the pointer.
  */
-export type FieldHover = 'fluid' | 'lantern' | 'trail' | 'loupe' | 'reveal' | 'none';
+export type FieldHover = 'fluid' | 'lantern' | 'trail' | 'loupe' | 'reveal' | ShaderHover | 'none';
 export const FIELD_HOVERS: readonly { value: FieldHover; label: string; description: string }[] = [
   { value: 'fluid', label: 'Fluid', description: 'An ink-in-water wake that bends the image and swirls the characters.' },
   { value: 'lantern', label: 'Lantern', description: 'A soft light follows the pointer and lifts the characters it passes, without distortion.' },
   { value: 'trail', label: 'Trail', description: 'The Asciify Trail: in the wake, sparse characters fill in and dense ones open up, then settle. No distortion.' },
   { value: 'loupe', label: 'Loupe', description: 'A glass loupe glides after the pointer and magnifies the characters it covers.' },
   { value: 'reveal', label: 'Reveal', description: 'Under a soft spotlight the characters take the source image\'s own colours. Best over a photo or video in one ink.' },
+  { value: 'liquid-glass', label: 'Liquid glass', description: 'A glass lens rides the pointer and stretches with its speed: it magnifies what it covers, splits light at the rim and catches a highlight.' },
+  { value: 'gold-burnish', label: 'Gold burnish', description: 'A warm light under the pointer rakes across the picture\'s relief: high points catch a brushed-gold highlight, low points fall into shadow.' },
+  { value: 'studio-light', label: 'Studio light', description: 'The pointer is a softbox over the surface: forms turn toward it and fall away into shadow, with a clean highlight on near edges.' },
+  { value: 'silk-fold', label: 'Silk fold', description: 'The picture folds like silk along the pointer\'s path, its creases catching a pearl sheen, and smooths out when the hand stops.' },
+  { value: 'gravity', label: 'Gravity', description: 'A gravity well under the pointer: the picture bends round a dark core with a bright rim.' },
+  { value: 'ripple', label: 'Ripple', description: 'Rings travel out from the pointer and fade, lifting the characters as they pass.' },
+  { value: 'scatter', label: 'Scatter', description: 'Characters near the pointer shuffle to other glyphs and settle back as it moves on.' },
   { value: 'none', label: 'Off', description: 'The field stays still under the pointer.' },
+];
+
+/**
+ * How a press answers. `surface`, `ring` and `depth` are the field's waves (see `GlyphFieldSettings.tap`); the rest are drawn
+ * by shaders that read each press and the surface under it, on any source or scene.
+ */
+export type FieldTap = 'surface' | 'ring' | 'depth' | ShaderTap | 'none';
+export const FIELD_TAPS: readonly { value: FieldTap; label: string; description: string }[] = [
+  { value: 'surface', label: 'Surface', description: 'A wave travels over the picture, fast over smooth areas and slow on detail, wrapping round the subject. Photos and video.' },
+  { value: 'depth', label: 'Depth', description: 'A shockwave rolls across the picture\'s 3D depth, wrapping over the subject before it crosses depth edges. Photos and video.' },
+  { value: 'ring', label: 'Ring', description: 'A plain ring spreads from the press.' },
+  { value: 'liquid-glass', label: 'Liquid glass', description: 'A glass ripple runs out from the press, bending the picture under it and catching light on its crest.' },
+  { value: 'gold-bloom', label: 'Gold bloom', description: 'Warm gold light blooms from the press and flows outward over the surface\'s depth.' },
+  { value: 'ink-drop', label: 'Ink drop', description: 'A drop of ultramarine ink lands where you press, feathers out along the grain and slowly lifts away.' },
+  { value: 'silk-sweep', label: 'Silk sweep', description: 'A band of pearl light sweeps out over the surface\'s depth, combed into fine silk threads.' },
+  { value: 'glyph-decode', label: 'Glyph decode', description: 'A ring of characters scrambles outward and decodes back into the picture behind its front.' },
+  { value: 'none', label: 'Off', description: 'Presses leave the field alone.' },
 ];
 
 export interface FieldLanternOptions {
@@ -247,9 +274,10 @@ export interface GlyphFieldSettings {
    * the picture: fast over water, sky and smooth areas, slow on detail, held back by strong edges and the subject's outline so
    * it wraps round the subject. `depth` sends a 3D geodesic depth-plane shockwave computed from our on-device neural depth,
    * surface normals, and subject mask (wrapping over the clicked 3D subject before crossing depth cliffs). `ring` sends the
-   * plain ring; `none` leaves presses alone (`pulse()` then sends the ring). Fields without a source keep the ring.
+   * plain ring; `none` leaves presses alone (`pulse()` then sends the ring). Fields without a source keep the ring. The shader
+   * taps (`liquid-glass`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`) answer on any source or scene; see `FIELD_TAPS`.
    */
-  tap: 'surface' | 'ring' | 'depth' | 'none';
+  tap: FieldTap;
   /**
    * Enable on-device 3D depth, surface-normal, and subject-mask guidance (`SpatialUNetV2`) for hovers, clicks, and custom
    * `defineFieldEffect` shaders (`depth`, `subject`, `normal`, `depthAt(uv)` in GLSL). Automatically enabled when `tap: 'depth'`
@@ -496,7 +524,7 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
       tintBlend: input.post?.tintBlend === 'multiply' || input.post?.tintBlend === 'screen' || input.post?.tintBlend === 'overlay' || input.post?.tintBlend === 'color' ? input.post.tintBlend : base.post.tintBlend,
     },
     scope: input.scope === undefined ? base.scope : normalizeHoverScope(input.scope),
-    tap: input.tap === 'ring' || input.tap === 'none' || input.tap === 'surface' || input.tap === 'depth' ? input.tap : base.tap,
+    tap: FIELD_TAPS.some(t => t.value === input.tap) ? input.tap! : base.tap,
     depth: typeof input.depth === 'boolean' ? input.depth : base.depth,
     maxPixelRatio: clamp(input.maxPixelRatio, 0.5, 4, base.maxPixelRatio),
     respectReducedMotion: typeof input.respectReducedMotion === 'boolean' ? input.respectReducedMotion : base.respectReducedMotion,

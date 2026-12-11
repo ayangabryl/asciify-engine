@@ -1,5 +1,5 @@
 import type { GlyphField, GlyphFieldOptions, FieldClearElement, FieldClearRects, FieldEffect } from '../field';
-import { isPremiumClick, type PremiumClickName, type PremiumHoverName } from '../field/premium-names';
+import { isShaderTap, type ShaderHover, type ShaderTap } from '../field/pointer-looks';
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
@@ -8,10 +8,11 @@ import type { WrappedFinish } from './wrapped-field';
 import type { TapStyle } from '../surface/surface-tap';
 
 /**
- * `true` follows the pointer with the preset's own response. Every preset also takes a named hover (`'gravity'` bends the
- * field round a dark core, `'ripple'` sends rings out, `'scatter'` shuffles the characters) or one of your own from `defineHover`.
+ * `true` follows the pointer with the preset's own response. Every preset also takes any of the field's shader hovers by name
+ * (`'gravity'`, `'ripple'`, `'scatter'`, `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`; see
+ * `FIELD_HOVERS`) or one of your own from `defineHover`.
  */
-export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter' | PremiumHoverName | FieldEffect;
+export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern' | ShaderHover | FieldEffect;
 /** What the GPU presets draw in each cell: characters, or halftone dots sized by the tone. */
 export type BackgroundMark = 'glyph' | 'dot';
 /** How the characters carry the picture: a ramp from empty to dense, or scattered letters lit by the tone. */
@@ -48,11 +49,11 @@ export interface BackgroundOptions extends KitOptions {
    * same timing every time: `shockwave`'s default, a patchy ring of lit letters that opens fast, eases to a stop and breaks
    * into arcs as it fades (`estuary` a round glow, `capillary` a round flood). `'surface'` sends a damped wave over the preset's own field: it
    * slows and bends on dense areas and slips through open ones (`estuary`'s and `capillary`'s default).
-   * A premium click by name (`'liquid-glass'`, `'gold-bloom'`, `'ink-drop'`, `'silk-sweep'`, `'glyph-decode'`) or any `FieldEffect`
+   * Any of the field's shader taps by name (`'liquid-glass'`, `'gold-bloom'`, `'ink-drop'`, `'silk-sweep'`, `'glyph-decode'`; see `FIELD_TAPS`) or any `FieldEffect`
    * (from `defineFieldEffect` / `defineHover`) replaces the preset's own answer: the effect reads each press through `tapAt(i)` /
    * `tapWave(...)` and draws it, the same on every preset.
    */
-  tap?: TapStyle | false | PremiumClickName | FieldEffect;
+  tap?: TapStyle | false | ShaderTap | FieldEffect;
   /** GPU presets: characters (`'glyph'`) or halftone dots (`'dot'`). Default: the preset's own; a `charset` asks for characters. */
   mark?: BackgroundMark;
   /**
@@ -104,7 +105,7 @@ export interface BackgroundSettings {
   charset: string | undefined;
   cursor: BackgroundCursor;
   /** The asked-for tap, `false` for no answer to clicks, or undefined for the preset's own default. */
-  tap: TapStyle | false | PremiumClickName | FieldEffect | undefined;
+  tap: TapStyle | false | ShaderTap | FieldEffect | undefined;
   mark: BackgroundMark | undefined;
   /** The asked-for texture, or undefined for the preset's own. */
   texture: BackgroundTexture | undefined;
@@ -208,7 +209,7 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       charset: backgroundCharset(o.charset),
       // A `look.hover` of 'none' (the components dialog's Cursor: Off) turns the response off for every preset, canvas ones too.
       cursor: o.look?.hover === 'none' ? false : o.cursor ?? p.cursor,
-      tap: o.tap === false || o.tap === 'ring' || o.tap === 'surface' || isPremiumClick(o.tap) || (o.tap && typeof o.tap === 'object') ? o.tap : undefined,
+      tap: o.tap === false || o.tap === 'ring' || o.tap === 'surface' || isShaderTap(o.tap) || (o.tap && typeof o.tap === 'object') ? o.tap : undefined,
       mark: o.mark === 'glyph' || o.mark === 'dot' ? o.mark : undefined,
       texture: o.texture === 'ramp' || o.texture === 'letters' ? o.texture : undefined,
       clear: o.clear ?? false,

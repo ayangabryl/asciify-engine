@@ -1,13 +1,12 @@
 import { defineFieldEffect, type FieldEffect } from './field-effects';
-import { isPremiumClick, isPremiumHover, type PremiumClickName, type PremiumHoverName } from './premium-names';
-
-export { isPremiumClick, isPremiumHover, type PremiumClickName, type PremiumHoverName };
+import { FIELD_HOVER_EFFECTS } from './hover-effects';
+import type { ShaderHover, ShaderTap } from './pointer-looks';
 
 /**
- * Premium pointer and press effects, written on the public `defineFieldEffect` API so every one of them is also a worked
- * example. They read the picture itself (`source`, `sourceBlur`), its relief (the luminance gradient, plus the depth map's
- * normal on photos and video), the pointer's motion (`velocity`) and each press (`tapAt`), so the same preset looks the same
- * over a photo, a video or a generated background. Each call makes an effect of its own with live `params`.
+ * The shaders behind the field's own shader hovers and taps (`hover: 'gold-burnish'`, `tap: 'ink-drop'` and the rest), written
+ * on the public `defineFieldEffect` API. They read the picture itself (`source`, `sourceBlur`), its relief (the luminance
+ * gradient, plus the depth map's normal on photos and video), the pointer's motion (`velocity`) and each press (`tapAt`), so
+ * one look reads the same over a photo, a video or a generated scene.
  */
 
 /** Shared GLSL: the surface's relief as a normal, from the picture's luminance and the depth map where there is one. */
@@ -19,12 +18,10 @@ const RELIEF = `
       vec3 n = normalize(vec3((hl - hr) * 2.6 * params.relief + normal.x * .9, (hu - hd) * 2.6 * params.relief + normal.y * .9, 1.));`;
 
 
-type Params = Record<string, number>;
+type Spec = { params: Record<string, number>; displace?: string; shade: string };
 
-const HOVERS: Record<PremiumHoverName, { label: string; description: string; params: Params; displace?: string; shade: string }> = {
+const HOVERS: Record<Exclude<ShaderHover, 'gravity' | 'ripple' | 'scatter'>, Spec> = {
   'liquid-glass': {
-    label: 'Liquid glass',
-    description: 'A glass lens rides the cursor, stretching with its speed: it magnifies what it covers, splits light at the rim and catches a specular highlight.',
     params: { radius: 0.22, strength: 1.42, dispersion: 0.41, tint: 0.27 },
     displace: `
       vec2 d = (uv - pointer) * vec2(aspect, 1.), v = velocity * vec2(aspect, 1.);
@@ -54,8 +51,6 @@ const HOVERS: Record<PremiumHoverName, { label: string; description: string; par
       inkAmount = clamp((rim + spec * 1.2) * params.tint * 1.6, 0., 1.);`,
   },
   'gold-burnish': {
-    label: 'Gold burnish',
-    description: 'A warm light under the cursor rakes across the picture\'s relief: high points catch a brushed-gold highlight, low points fall into shadow.',
     params: { radius: 0.24, strength: 1, tint: 0.6, relief: 0.73 },
     shade: `${RELIEF}
       vec3 L = normalize(vec3((pointer - uv) * vec2(aspect, 1.), .28));
@@ -67,8 +62,6 @@ const HOVERS: Record<PremiumHoverName, { label: string; description: string; par
       inkAmount = clamp(k * params.tint * (.75 + .5 * spec) * 1.3, 0., 1.);`,
   },
   'studio-light': {
-    label: 'Studio light',
-    description: 'The cursor is a softbox over the surface: forms turn toward it and fall away into shadow, with a clean highlight on the near edges.',
     params: { radius: 0.42, strength: 0.62, relief: 0.75, height: 0.57 },
     shade: `${RELIEF}
       vec3 L = normalize(vec3((pointer - uv) * vec2(aspect, 1.), params.height));
@@ -77,8 +70,6 @@ const HOVERS: Record<PremiumHoverName, { label: string; description: string; par
       tone = clamp(mix(tone, tone * (.3 + 1.25 * max(0., diff)) + spec * .9, k), 0., 1.);`,
   },
   'silk-fold': {
-    label: 'Silk fold',
-    description: 'The picture folds like silk along the cursor\'s path, its creases catching a pearl sheen, and smooths out when the hand stops.',
     params: { radius: 0.27, strength: 0.89, folds: 0.58, tint: 0.29 },
     displace: `
       vec2 d = (uv - pointer) * vec2(aspect, 1.);
@@ -110,10 +101,8 @@ const EACH_TAP = (body: string) => `
         ${body}
       }`;
 
-const CLICKS: Record<PremiumClickName, { label: string; description: string; params: Params; displace?: string; shade: string }> = {
+const TAPS: Record<ShaderTap, Spec> = {
   'liquid-glass': {
-    label: 'Liquid glass',
-    description: 'A press drops a glass ripple: one refracting front that bends the picture, splits light along its crest and glints where it faces the light.',
     params: { speed: 1.16, width: 0.04, strength: 1.16, tint: 0.64 },
     displace: EACH_TAP(`
         float x = (r - t.z * params.speed) / params.width;
@@ -132,8 +121,6 @@ const CLICKS: Record<PremiumClickName, { label: string; description: string; par
       inkAmount = clamp(crestAll * params.tint * 1.5 + glint * .6, 0., 1.);`,
   },
   'gold-bloom': {
-    label: 'Gold bloom',
-    description: 'A warm bloom of gold light opens from the press and flows over the surface: across the subject first, then down its depth into the ground.',
     params: { speed: 0.46, width: 0.04, strength: 0.84, tint: 1.06, depthBend: 1.78 },
     shade: `
       float bloom = 0., crestAll = 0.;${EACH_TAP(`
@@ -150,8 +137,6 @@ const CLICKS: Record<PremiumClickName, { label: string; description: string; par
       inkAmount = clamp(bloom * params.tint * 1.5, 0., 1.);`,
   },
   'ink-drop': {
-    label: 'Ink drop',
-    description: 'A drop of ultramarine ink lands where you press, feathers out along the grain of the paper and slowly lifts away.',
     params: { size: 0.37, life: 3.03, strength: 0.71, tint: 0.43 },
     shade: `
       float blot = 0., edge = 0.;${EACH_TAP(`
@@ -167,8 +152,6 @@ const CLICKS: Record<PremiumClickName, { label: string; description: string; par
       inkAmount = clamp(max(blot, edge) * params.tint, 0., 1.);`,
   },
   'silk-sweep': {
-    label: 'Silk sweep',
-    description: 'A band of pearl light sweeps out from the press over the surface\'s depth, combed into fine silk threads, and fades as it passes.',
     params: { speed: 0.37, width: 0.18, strength: 0.63, tint: 0.45, depthBend: 1.07 },
     shade: `
       float band = 0.;${EACH_TAP(`
@@ -182,8 +165,6 @@ const CLICKS: Record<PremiumClickName, { label: string; description: string; par
       inkAmount = clamp(band * params.tint * 1.8, 0., 1.);`,
   },
   'glyph-decode': {
-    label: 'Glyph decode',
-    description: 'A ring of characters scrambles outward from the press, decoding back into the picture behind its front like type settling into place.',
     params: { speed: 0.38, width: 0.05, strength: 0.6, steps: 9 },
     shade: `
       float ringAll = 0.;${EACH_TAP(`
@@ -195,37 +176,23 @@ const CLICKS: Record<PremiumClickName, { label: string; description: string; par
   },
 };
 
-const DEPTH_HOVERS = new Set<PremiumHoverName>(['gold-burnish', 'studio-light']);
-const DEPTH_CLICKS = new Set<PremiumClickName>(['gold-bloom', 'silk-sweep']);
+const DEPTH = new Set(['hover-gold-burnish', 'hover-studio-light', 'tap-gold-bloom', 'tap-silk-sweep']);
+// One effect per look for the page: its params never change, so every field shares it and its compiled program.
+const made = new Map<string, FieldEffect>();
+const make = (name: string, spec: Spec) => {
+  if (!made.has(name)) made.set(name, defineFieldEffect({ name, params: { ...spec.params }, displace: spec.displace, shade: spec.shade, depth: DEPTH.has(name) }));
+  return made.get(name)!;
+};
 
-/** The premium hovers, for pickers and docs. */
-export const PREMIUM_HOVERS = (Object.keys(HOVERS) as PremiumHoverName[]).map(value => ({ value, label: HOVERS[value].label, description: HOVERS[value].description, params: { ...HOVERS[value].params } }));
-/** The premium clicks, for pickers and docs. */
-export const PREMIUM_CLICKS = (Object.keys(CLICKS) as PremiumClickName[]).map(value => ({ value, label: CLICKS[value].label, description: CLICKS[value].description, params: { ...CLICKS[value].params } }));
-
-
-/**
- * A premium hover as a field effect: pass it to `effects` on a glyph field, or as `cursor` on a background.
- * `params` overrides the preset's tuned values; every param stays live on `effect.params`.
- */
-export function premiumHover(name: PremiumHoverName, params: Params = {}): FieldEffect {
-  const spec = HOVERS[name];
-  if (!spec) throw new Error(`Unknown premium hover "${name}". Use one of: ${Object.keys(HOVERS).join(', ')}.`);
-  return defineFieldEffect({
-    name: `hover-${name}`, params: { ...spec.params, ...params },
-    displace: spec.displace, shade: spec.shade, depth: DEPTH_HOVERS.has(name),
-  });
+/** The effect a shader hover draws with. */
+export function hoverLook(name: ShaderHover): FieldEffect {
+  const key = `hover-${name}`;
+  if (name === 'gravity' || name === 'ripple' || name === 'scatter') {
+    if (!made.has(key)) made.set(key, FIELD_HOVER_EFFECTS[name]());
+    return made.get(key)!;
+  }
+  return make(key, HOVERS[name]);
 }
 
-/**
- * A premium click as a field effect: pass it as `tap` on a background, or in `effects` (with `tap: 'none'`) on a glyph field
- * over a photo or video. It reads each press itself, from the pointer and from `field.pulse()`.
- */
-export function clickEffect(name: PremiumClickName, params: Params = {}): FieldEffect {
-  const spec = CLICKS[name];
-  if (!spec) throw new Error(`Unknown premium click "${name}". Use one of: ${Object.keys(CLICKS).join(', ')}.`);
-  return defineFieldEffect({
-    name: `click-${name}`, params: { ...spec.params, ...params },
-    displace: spec.displace, shade: spec.shade, depth: DEPTH_CLICKS.has(name),
-  });
-}
+/** The effect a shader tap draws with. */
+export const tapLook = (name: ShaderTap): FieldEffect => make(`tap-${name}`, TAPS[name]);

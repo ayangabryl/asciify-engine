@@ -1,15 +1,14 @@
 import type { FieldClearZone, FieldEffect, FieldScene, GlyphFieldOptions } from '../../field';
-import { isPremiumClick, isPremiumHover, type PremiumClickName } from '../../field/premium-names';
-import { clickEffect, hoverEffect, isHoverEffectName, premiumHover } from '../core';
+import { isShaderHover, isShaderTap, type ShaderHover } from '../../field/pointer-looks';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountPageField, type PageField } from '../page-field';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
 
-export type FieldHover = 'trail' | 'fluid' | 'lantern' | 'none';
+export type FieldHover = 'trail' | 'fluid' | 'lantern' | ShaderHover | 'none';
 
 /** The pointer response for a GPU preset: off, the preset's own, or the one you name. */
-export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : s.cursor === 'trail' || s.cursor === 'fluid' || s.cursor === 'lantern' ? s.cursor : own);
+export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : typeof s.cursor === 'string' ? s.cursor : own);
 
 /**
  * Runs a GPU field preset under the host's content; `look` is the site's look for the ground, and `graphite` its default ink.
@@ -18,9 +17,6 @@ export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (
 export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions, letters: string | null = LETTERS, own: BackgroundSettings['cursor'] = true): BackgroundRun | null {
   // `texture: 'letters'` on a preset that draws a ramp: the same picture in scattered letters, in the firmer ink they need.
   const asLetters = (s: BackgroundSettings, mine: GlyphFieldOptions) => s.texture === 'letters' && mine.mark !== 'dot' && mine.glyphOrder !== 'scatter';
-  // A hover written as an effect (a named one, or your own from `defineHover`) replaces the field's own pointer response.
-  // `own` is the preset's default when it is one of these. One effect is kept per name, so its program is compiled once.
-  const effectOf = cursorEffects(own);
   const shaderRampOf = (s: BackgroundSettings, dark: boolean): string[] | undefined => {
     if (s.ramp) return s.ramp;
     if (!s.finish || s.finish === 'plain') return undefined;
@@ -32,7 +28,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     return [...SHADER_PALETTES['thermal-violet']];
   };
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
-    const mine = look(s, dark), effect = effectOf(s), tapFx = tapEffectOf(s);
+    const mine = look(s, dark);
     const surface = s.finish ?? 'plain';
     const ramp = shaderRampOf(s, dark);
     const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
@@ -45,8 +41,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       ...(asLetters(s, mine) ? lettersLook(s, letters) : {}),
       ramp: ramp ?? [],
       surface,
-      ...(effect ? { hover: 'none' as const } : {}),
-      ...(effect || tapFx ? { effects: [...(mine.effects ?? []), ...(effect ? [effect] : []), ...(tapFx ? [tapFx] : [])] } : {}),
+      ...pointerLook(s, own, mine.effects),
       ...s.look,
     };
   };
@@ -88,33 +83,20 @@ export const lettersLook = (s: BackgroundSettings, charset: string | null = LETT
 export const SIM_GRAPHITE = { light: '#3f3d39', dark: '#d2cfc8' };
 const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
 
-/**
- * The hover a background's `cursor` asks for when it is written as an effect: a named one (`'gravity'`, `'ripple'`,
- * `'scatter'`) or your own from `defineHover`; null for the field's built-in hovers. `own` is the preset's default. One
- * effect is kept per name, so its program is compiled once for the mount.
- */
-const premiumClicks = new Map<PremiumClickName, FieldEffect>();
-/** A click answered by an effect (a premium one by name, or the page's own) rather than the preset's ring. */
-export const tapEffectOf = (s: BackgroundSettings): FieldEffect | null => {
-  const tap = s.tap;
-  if (tap && typeof tap === 'object') return tap;
-  if (!isPremiumClick(tap)) return null;
-  if (!premiumClicks.has(tap)) premiumClicks.set(tap, clickEffect(tap));
-  return premiumClicks.get(tap)!;
-};
+/** A click the field answers itself (a shader tap by name, or an effect of the page's own) rather than the preset's ring. */
+export const ownsTap = (s: BackgroundSettings): boolean => isShaderTap(s.tap) || (!!s.tap && typeof s.tap === 'object');
 
-export function cursorEffects(own: BackgroundSettings['cursor'] = true) {
-  const made = new Map<string, FieldEffect>();
-  return (s: BackgroundSettings): FieldEffect | null => {
-    const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
-    if (c && typeof c === 'object') return c;
-    if (isPremiumHover(c)) {
-      if (!made.has(c)) made.set(c, premiumHover(c));
-      return made.get(c)!;
-    }
-    if (!isHoverEffectName(c)) return null;
-    if (!made.has(c)) made.set(c, hoverEffect(c));
-    return made.get(c)!;
+/**
+ * What a background's `cursor` and `tap` add to its field: the field's shader hover or tap by name (`'gold-burnish'`,
+ * `'ink-drop'` ...), and a hover or click effect of the page's own after `base`. `own` is the preset's default cursor.
+ */
+export function pointerLook(s: BackgroundSettings, own: BackgroundSettings['cursor'] = true, base: readonly FieldEffect[] = []): Pick<GlyphFieldOptions, 'hover' | 'tap' | 'effects'> {
+  const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
+  const hover = c && typeof c === 'object' ? c : null, tap = s.tap && typeof s.tap === 'object' ? s.tap : null;
+  return {
+    ...(isShaderHover(c) ? { hover: c } : hover ? { hover: 'none' as const } : {}),
+    ...(isShaderTap(s.tap) ? { tap: s.tap } : {}),
+    ...(hover || tap ? { effects: [...base, ...(hover ? [hover] : []), ...(tap ? [tap] : [])] } : {}),
   };
 }
 
@@ -152,8 +134,8 @@ export interface ScenePreset {
   charset: string;
   /** What it draws by default. Default `glyph`. */
   mark?: BackgroundMark;
-  /** The pointer response: one of the field's own, a named hover effect (`'gravity'`, `'ripple'`, `'scatter'`) or your own from `defineHover`. */
-  hover: FieldHover | 'gravity' | 'ripple' | 'scatter' | FieldEffect;
+  /** The pointer response: one of the field's hovers (`FIELD_HOVERS`) or your own from `defineHover`. */
+  hover: FieldHover | FieldEffect;
   /** The quiet zone without a `clear` element; `false` for scenes that keep their own. */
   middle?: FieldClearZone | false;
   /** How far round a `clear` element the field fades. Default 0.3 of the shorter side. */
@@ -168,7 +150,7 @@ export interface ScenePreset {
 /** A GPU scene background: characters or dots, the global look, the pointer response off with `cursor: false`, and a quiet zone. */
 export function scenePreset(spec: ScenePreset): BackgroundPreset {
   const { scene, charset, hover, middle = MIDDLE, feather = 0.3, graphite = SCENE_GRAPHITE } = spec, own = spec.mark ?? 'glyph';
-  const builtin = typeof hover === 'string' && !isHoverEffectName(hover);
+  const builtin = typeof hover === 'string';
   return {
     id: spec.id, name: spec.name, description: spec.description, cellSize: spec.cellSize, speed: spec.speed ?? 1, cursor: spec.cursor ?? true, opacity: spec.opacity,
     mount(context) {
@@ -177,7 +159,7 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
         return {
           scene, color: 'ink', shade: 0, background: 'transparent', vignette: 0, speed: s.speed, maxPixelRatio: 2, levels: 'none', blend: 'on',
           ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? charset, ...glyphCells(s) }),
-          hover: hoverOf(s, builtin ? hover as FieldHover : 'lantern'), lantern: { radius: 0.16, strength: 0.75, trail: 0.9, follow: 9 }, trail: { strength: 1, radius: 0.42 },
+          hover: hoverOf(s, builtin ? hover : 'lantern'), lantern: { radius: 0.16, strength: 0.75, trail: 0.9, follow: 9 }, trail: { strength: 1, radius: 0.42 },
           fluid: { radius: 0.09, refraction: 0.03, glow: 0.6 },
           clear: clearOf(s, { padding: 0, feather, shape: 'ellipse', pointer: 0.8 }, middle),
           ...spec.tune?.(s, dark),
@@ -188,7 +170,7 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
       const { host } = context;
       const tap = (event: PointerEvent) => {
         const s = context.settings();
-        if (event.button !== 0 || s.tap === false || tapEffectOf(s) || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
+        if (event.button !== 0 || s.tap === false || ownsTap(s) || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
         const box = run.canvas.getBoundingClientRect();
         run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength: 1 });
       };

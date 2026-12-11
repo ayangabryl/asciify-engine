@@ -180,23 +180,6 @@ const surface = luxuryField(stageEl, {
 });
 ```
 
-## premium-effects: Premium Hovers & Clicks
-Category: Shaders
-
-Prompt:
-“Put a premium, surface-aware hover and click on [any photo, video or generated background] with Asciify: a liquid-glass lens that stretches with the cursor’s speed, gold burnish or studio light raking across the picture’s own relief, silk folds, and click answers that flow over the surface’s depth (liquid-glass ripple, gold bloom, ink drop, silk sweep, glyph decode). Same preset, same look on every surface.”
-
-```ts
-import { mountGlyphField, premiumHover, clickEffect } from 'asciify-engine/field';
-
-const field = mountGlyphField(canvas, {
-  source: photoOrVideo,          // or scene: 'caustics' for a generated ground
-  hover: 'none', tap: 'none',
-  effects: [premiumHover('liquid-glass'), clickEffect('gold-bloom')],
-});
-// On any background preset: background(el, { preset, cursor: premiumHover('gold-burnish'), tap: clickEffect('ink-drop') })
-```
-
 ## dual-reality: Dual-Reality Light/Dark PNG
 Category: Media
 

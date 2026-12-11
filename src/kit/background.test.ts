@@ -379,14 +379,15 @@ describe('GPU presets', () => {
     expect(mount.mock.calls[3][1].glyphOrder).toBeUndefined();
   });
 
-  it('take a named hover effect or one of your own as the cursor, and keep it off with cursor: false', async () => {
+  it('pass a field hover by name, take one of your own as the cursor, and keep it off with cursor: false', async () => {
     const mine = { name: 'mine', params: {}, displace: '', shade: 'tone=1.;', animate: false, depth: false, subscribe: () => () => {} };
     background(as(host()), { preset: drift, lazy: false, cursor: 'gravity' });
     background(as(host()), { preset: drift, lazy: false, cursor: mine });
     background(as(host()), { preset: drift, lazy: false, cursor: 'lantern' });
     background(as(host()), { preset: drift, lazy: false, cursor: false });
     await flush();
-    expect(mount.mock.calls[0][1]).toMatchObject({ hover: 'none', effects: ['gravity'] });
+    expect(mount.mock.calls[0][1].hover).toBe('gravity');
+    expect(mount.mock.calls[0][1].effects).toBeUndefined();
     expect(mount.mock.calls[1][1]).toMatchObject({ hover: 'none', effects: [mine] });
     expect(mount.mock.calls[2][1].hover).toBe('lantern');
     expect(mount.mock.calls[2][1].effects).toBeUndefined();
@@ -403,6 +404,13 @@ describe('GPU presets', () => {
     expect(mount.mock.calls[0][1].effects).toEqual([click]);
     expect(mount.mock.calls[0][1].hover).not.toBe('none');
     expect(mount.mock.calls[1][1]).toMatchObject({ hover: 'none', effects: [hover, click] });
+  });
+
+  it('pass a field tap by name to the field, in place of the preset ring', async () => {
+    background(as(host()), { preset: drift, lazy: false, tap: 'ink-drop', cursor: 'gold-burnish' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ hover: 'gold-burnish', tap: 'ink-drop' });
+    expect(mount.mock.calls[0][1].effects).toBeUndefined();
   });
 
   it('draw on a 2D canvas without WebGL2, and give the element back', () => {

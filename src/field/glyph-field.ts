@@ -1,5 +1,7 @@
 import { FIELD_VERTEX, fieldCellShader, fieldCompositeShader, fieldFluidShader, sceneId } from './field-shaders';
 import { MAX_FIELD_EFFECTS, MAX_FX_TAPS, effectUniforms, type FieldEffect } from './field-effects';
+import { hoverLook, tapLook } from './look-effects';
+import { isShaderHover, isShaderTap } from './pointer-looks';
 import { createStableFluid, type FieldProgram, type StableFluid } from './field-fluid';
 import { createMipReader } from './field-readback';
 import { createFieldMeasure, forgetFieldMeasure, type FieldMeasure } from './field-measure';
@@ -38,7 +40,8 @@ export interface GlyphFieldOptions extends Omit<GlyphFieldInput, 'clear'> {
   label?: string;
   onError?: (error: Error) => void;
   /**
-   * Custom effects from `defineFieldEffect`, run in order on every cell after the field's own hovers (up to four). An effect
+   * Custom effects from `defineFieldEffect`, run in order on every cell after the field's own hovers (up to four, counting a
+   * shader `hover` or `tap` such as `'gold-burnish'` or `'ink-drop'`, which run as effects ahead of these). An effect
    * that fails to compile is reported through `onError` and the field draws without effects.
    */
   effects?: readonly FieldEffect[];
@@ -393,7 +396,14 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const wordData = new Float32Array(16);
   let raf = false, last = 0, time = 0, dirty = true, destroyed = false, lost = false, failed = false, paused = false, visible = true;
   // Custom effects, the pointer they read (eased in and out), and whether the source is a live canvas uploaded every frame.
-  let effects: readonly FieldEffect[] = (options.effects ?? []).slice(0, MAX_FIELD_EFFECTS);
+  // The shader hover and tap run first, as effects of the field's own; then the caller's.
+  let ownEffects: readonly FieldEffect[] = options.effects ?? [];
+  const composeEffects = () => [
+    ...(isShaderHover(settings.hover) ? [hoverLook(settings.hover)] : []),
+    ...(isShaderTap(settings.tap) ? [tapLook(settings.tap)] : []),
+    ...ownEffects,
+  ].slice(0, MAX_FIELD_EFFECTS);
+  let effects: readonly FieldEffect[] = composeEffects();
   let live = !!options.live;
   let unsubscribeEffects: (() => void)[] = [];
   const fx = {
@@ -1392,7 +1402,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const moveTo = (point: [number, number] | null) => {
     if (effects.length && !paused) { fx.target = point ? [point[0], 1 - point[1]] : null; wake(); }
     const hover = activeFieldHover(settings);
-    if (hover === 'none' || paused) { previous = null; lantern.target = null; return; }
+    if (hover === 'none' || isShaderHover(hover) || paused) { previous = null; lantern.target = null; return; }
     if (lanternLike(hover)) {
       lantern.target = point ? [point[0], 1 - point[1]] : null;
       previous = null;
@@ -1431,7 +1441,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       const at = toField(press.clientX, press.clientY);
       if (at && at[0] >= 0 && at[0] <= 1 && at[1] >= 0 && at[1] <= 1) { fx.down = true; recordTap(at[0], 1 - at[1], 1); }
     }
-    if (settings.tap === 'none' || !source || !photographic || paused || destroyed || reduced() || press.button !== 0) return;
+    if (settings.tap === 'none' || isShaderTap(settings.tap) || !source || !photographic || paused || destroyed || reduced() || press.button !== 0) return;
     if (typeof Element !== 'undefined' && press.target instanceof Element && press.target.closest('button, a, input, select, summary, textarea, label')) return;
     const point = toField(press.clientX, press.clientY);
     if (!point || point[0] < 0 || point[0] > 1 || point[1] < 0 || point[1] > 1) return;
@@ -1677,7 +1687,9 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if (fluidChanged) resizeFluid();
       if ('source' in next) void setSource(next.source ?? null);
       if ('live' in next) live = !!next.live;
-      if ('effects' in next && !sameEffects(next.effects ?? [], effects)) { setEffects(next.effects ?? []); if (!lost) { buildPrograms(); measureDepth(); } }
+      if ('effects' in next) ownEffects = next.effects ?? [];
+      const composed = composeEffects();
+      if (!sameEffects(composed, effects)) { setEffects(composed); if (!lost) { buildPrograms(); measureDepth(); } }
       // The pixel pass is built for its mark and surface finish: another mark or surface builds (or finds) that one's.
       else if ((settings.mark !== before.mark || settings.surface !== before.surface || postOn(settings) !== pixelPost) && !lost) {
         if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
@@ -1721,6 +1733,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       }
       const strength = Math.max(0, Math.min(2, options.strength ?? 1));
       recordTap(x / rect.width, y / rect.height, strength);
+      if (isShaderTap(settings.tap)) return;
       if (settings.tap === 'surface' && source && photographic) { startTap(x / rect.width, y / rect.height, strength); return; }
       pulses = [...pulses, { x: x / rect.width, y: y / rect.height, born: performance.now(), strength }].slice(-4);
       wake();

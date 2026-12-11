@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { PREMIUM_CLICK_NAMES, PREMIUM_HOVER_NAMES, type PremiumClickName, type PremiumHoverName } from '../field/premium-names';
+import { SHADER_HOVERS, SHADER_TAPS, type ShaderHover, type ShaderTap } from '../field/pointer-looks';
 import { background, type BackgroundClearRects, type BackgroundHandle, type BackgroundOptions, type BackgroundPreset } from './background';
 
 /**
@@ -25,9 +25,9 @@ export interface BackgroundConfig {
   /** The font's weight, 100–900. */
   fontWeight?: number;
   /** Pointer response: `false` is off, `true` the preset's own, or a named hover. */
-  cursor?: boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter' | PremiumHoverName;
+  cursor?: boolean | 'trail' | 'fluid' | 'lantern' | ShaderHover;
   /** How a click answers; `false` turns clicks off. Every preset answers one by default. */
-  tap?: 'ring' | 'surface' | PremiumClickName | false;
+  tap?: 'ring' | 'surface' | ShaderTap | false;
   /** Characters or halftone dots. */
   mark?: 'glyph' | 'dot';
   /** A ramp from empty to dense, or scattered letters lit by the tone. Default: the preset's own. */
@@ -158,8 +158,8 @@ export function loadBackground(id: string): Promise<BackgroundPreset> {
   return load ? load() : Promise.reject(new Error(`No background preset is called "${id}". The built-ins are: ${BACKGROUND_IDS.join(', ')}.`));
 }
 
-const CURSORS: string[] = ['trail', 'fluid', 'lantern', 'gravity', 'ripple', 'scatter', ...PREMIUM_HOVER_NAMES];
-const TAPS: readonly unknown[] = [false, 'ring', 'surface', ...PREMIUM_CLICK_NAMES];
+const CURSORS: string[] = ['trail', 'fluid', 'lantern', ...SHADER_HOVERS];
+const TAPS: readonly unknown[] = [false, 'ring', 'surface', ...SHADER_TAPS];
 const MAX_TEXT = 400;
 const NUMBERS: Record<string, [number, number]> = {
   speed: [0, 5], cellSize: [3, 96], fontWeight: [100, 900], opacity: [0, 1], dither: [0, 1], clearPadding: [0, 400], clearSoftness: [0, 600], clearStrength: [0, 1],

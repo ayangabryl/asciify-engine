@@ -83,7 +83,7 @@ element is 320 px tall until CSS sizes it. Moving it within the page keeps its f
 | `fit`, `focus` | `'cover'`, centre | `focus` moves the cover crop (0–1 on each axis). |
 | `vignette` | `0` | Darkens toward the corners. |
 | `drift`, `speed` | `0`, `1` | Slow ambient sampling drift keeps a still image alive; `speed` scales drift and generated scenes. |
-| `hover` | `'fluid'` | `'fluid'`: an ink-in-water wake that bends the image and swirls the characters. `'lantern'`: a soft light that follows the pointer and lifts characters with no distortion. `'trail'`: the Asciify Trail, the same ink field as the studio's Trail hover: in the wake, sparse characters fill in and dense ones open up, then settle, with no distortion. `'loupe'`: a glass loupe glides after the pointer and magnifies the characters it covers through a soft rim. `'reveal'`: under a soft spotlight the characters take the source's own colours (best over a photo in one ink). Loupe and Reveal use the `lantern` radius, strength and follow. `'none'`: still under the pointer. `FIELD_HOVERS` lists them with labels. See `scope`. |
+| `hover` | `'fluid'` | `'fluid'`: an ink-in-water wake that bends the image and swirls the characters. `'lantern'`: a soft light that follows the pointer and lifts characters with no distortion. `'trail'`: the Asciify Trail, the same ink field as the studio's Trail hover: in the wake, sparse characters fill in and dense ones open up, then settle, with no distortion. `'loupe'`: a glass loupe glides after the pointer and magnifies the characters it covers through a soft rim. `'reveal'`: under a soft spotlight the characters take the source's own colours (best over a photo in one ink). Loupe and Reveal use the `lantern` radius, strength and follow. Shader hovers `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`, `'gravity'`, `'ripple'`, `'scatter'` (see [Shader hovers and taps](#shader-hovers-and-taps-5132)). `'none'`: still under the pointer. `FIELD_HOVERS` lists them with labels. See `scope`. |
 | `tap` | `'surface'` | How a press on a photo or video source answers, and what `pulse()` sends there. `'surface'`: a damped wave that travels over the picture itself, read from the source's light, depth, detail, water and sky (every frame for video): fast over water, sky and smooth areas, slow on detail, held back by strong edges and the subject's outline so it wraps round the subject; water carries it furthest with glints on the crest, sky swells softly, busy ground gives a short shudder, one front that settles behind itself with no bounce or echoes (4.32.1), and the front is shaded by the photo's own light so it reads as lying on the surface. `'ring'`: the plain expanding ring (presses send it too). `'none'`: presses do nothing (`pulse()` still sends the ring). Fields without a source, and drawn sources such as a canvas, keep the ring. Skipped under reduced motion; links, buttons and inputs never tap. |
 | `scope` | `'all'` | Where the pointer response acts: `'all'`, `'subject'` (only on the source's subject) or `'outside'` (only on the ground around it). The subject is the source's alpha, or for an opaque source on a plain, even border its distance from that ground (the same detection as `/studio`), feathered at the edge; a busy photo and generated scenes act as `'all'`. Video re-reads the subject about six times a second on a 96-cell grid. Applies to every hover. |
 | `trail` | `{ strength: 0.55, radius: 0.45 }` | Same meaning and defaults as the studio's Trail hover, so a look moves between renderers unchanged. |
@@ -156,25 +156,27 @@ gsap.to(swell.params, { strength: 0, duration: 0.6 }); // params are live: setti
 - Worked recipes for common asks (comet trail, chromatic lens, focus pull, press-and-hold charge, subject-only flash, depth
   parallax, glyph confetti, swirl, neon edges, rain ripples, smear, spotlight): [effect-recipes.md](effect-recipes.md).
 
-### Premium hovers and clicks (5.1.31)
+### Shader hovers and taps (5.1.32)
 
-Tuned effects built on the same API, so they look the same over a photo, a video or a generated background:
+Part of the field's own `hover` and `tap` lineup, no imports or effects needed. They read the picture's relief and depth, the
+pointer's speed and each press, so one name looks the same over a photo, a video or a generated scene:
 
 ```ts
-import { mountGlyphField, premiumHover, clickEffect } from 'asciify-engine/field';
+import { mountGlyphField } from 'asciify-engine/field';
 
-mountGlyphField(canvas, { source: video, hover: 'none', tap: 'none',
-  effects: [premiumHover('liquid-glass'), clickEffect('gold-bloom')] });
+mountGlyphField(canvas, { source: video, hover: 'liquid-glass', tap: 'gold-bloom' });
 ```
 
-- Hovers (`premiumHover`): `liquid-glass` (a lens that stretches with the cursor's speed, rim dispersion, specular),
-  `gold-burnish` (warm raking light over the picture's relief), `studio-light` (a softbox over the surface),
-  `silk-fold` (folds along the cursor's path with a pearl sheen).
-- Clicks (`clickEffect`): `liquid-glass` (a refracting ripple), `gold-bloom` (gold light flowing over the surface's depth),
-  `ink-drop` (an ultramarine blot that feathers and lifts), `silk-sweep` (a band of pearl light), `glyph-decode` (a scrambling
-  ring of characters).
-- The second argument overrides any tuned param (`premiumHover('gold-burnish', { radius: .4 })`); params stay live.
-- `PREMIUM_HOVERS` / `PREMIUM_CLICKS` list them with labels, descriptions and defaults, for pickers.
+- `hover`: `liquid-glass` (a lens that stretches with the cursor's speed, rim dispersion, specular), `gold-burnish` (warm
+  raking light over the picture's relief), `studio-light` (a softbox over the surface), `silk-fold` (folds along the cursor's
+  path with a pearl sheen), `gravity`, `ripple`, `scatter`; beside `fluid`, `lantern`, `trail`, `loupe`, `reveal`.
+- `tap`: `liquid-glass` (a refracting ripple), `gold-bloom` (gold light flowing over the surface's depth), `ink-drop` (an
+  ultramarine blot that feathers and lifts), `silk-sweep` (a band of pearl light), `glyph-decode` (a scrambling ring of
+  characters); beside `surface`, `depth`, `ring`. These work on any source or scene; `surface` and `depth` need a photo or video.
+- `FIELD_HOVERS` / `FIELD_TAPS` list every one with labels and descriptions, for pickers.
+- They run as effects ahead of your own `effects`, so each takes one of the four slots; a field using one stays on the page
+  rather than in a worker.
+- The same names work on every background preset: `background(el, { preset, cursor: 'gold-burnish', tap: 'ink-drop' })`.
 
 ## Live sources: 3D scenes and app canvases (4.33)
 

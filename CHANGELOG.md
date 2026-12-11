@@ -2,12 +2,19 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.32 (2026-12-11)
+
+### Changed
+
+- **One hover and tap lineup.** The 5.1.31 looks are now plain values of the field's own options, so they work in `mountGlyphField` with no kit and no effects: `hover: 'liquid-glass' | 'gold-burnish' | 'studio-light' | 'silk-fold'` and `tap: 'liquid-glass' | 'gold-bloom' | 'ink-drop' | 'silk-sweep' | 'glyph-decode'`, beside `fluid`, `lantern`, `trail`, `loupe`, `reveal` and `surface`, `depth`, `ring`. The kit-only hovers `gravity`, `ripple` and `scatter` join the field's `hover` too. `FIELD_HOVERS` lists every hover and the new `FIELD_TAPS` every tap, for pickers; the shader taps answer on any source or scene. Backgrounds take the same names as `cursor` and `tap` and pass them straight to the field.
+- Removed `premiumHover`, `clickEffect`, `PREMIUM_HOVERS`, `PREMIUM_CLICKS`, `isPremiumHover`, `isPremiumClick` and their types, published hours earlier in 5.1.31: use the names above. `gravityHover`, `rippleHover`, `scatterHover` and `FIELD_HOVER_EFFECTS` stay for tuning params.
+
 ## 5.1.31 (2026-12-11)
 
 ### Added
 
 - **Custom effects can now answer clicks and motion, and read the picture anywhere** (`defineFieldEffect` / `defineHover`): `tapAt(i)` (the last four presses as `x, y, age, strength`), `tapCount`, `tapWave(i, uv, speed, width)`, `velocity` / `pointerSpeed` (smoothed), `pressed` (eases while held), `cellUv`, and `source(p)` / `sourceBlur(p, blur)` (the source colour at any point; the scene on generated backgrounds). Presses come from the pointer and `field.pulse()`, on photos, video and generated scenes alike.
-- **Premium hovers and clicks**: `premiumHover('liquid-glass' | 'gold-burnish' | 'studio-light' | 'silk-fold')` and `clickEffect('liquid-glass' | 'gold-bloom' | 'ink-drop' | 'silk-sweep' | 'glyph-decode')`, built on that API and reading the surface's relief and depth, so one preset looks the same over a photo, a video or a background. `PREMIUM_HOVERS` / `PREMIUM_CLICKS` list them for pickers. Defaults were tuned by sweeping 13 parameter sets per effect over 6 surfaces (two photos, a video, two generated scenes, light and dark) and scoring the 1,422 frames with CLIP ViT-L/14 and the LAION aesthetic predictor, plus visibility and picture-preservation checks.
+- **New hovers and clicks** (named options from 5.1.32): `premiumHover('liquid-glass' | 'gold-burnish' | 'studio-light' | 'silk-fold')` and `clickEffect('liquid-glass' | 'gold-bloom' | 'ink-drop' | 'silk-sweep' | 'glyph-decode')`, built on that API and reading the surface's relief and depth, so one preset looks the same over a photo, a video or a background. `PREMIUM_HOVERS` / `PREMIUM_CLICKS` list them for pickers. Defaults were tuned by sweeping 13 parameter sets per effect over 6 surfaces (two photos, a video, two generated scenes, light and dark) and scoring the 1,422 frames with CLIP ViT-L/14 and the LAION aesthetic predictor, plus visibility and picture-preservation checks.
 - **Backgrounds take a click of your own**: `tap` accepts a premium click by name or any field effect, replacing the preset's ring on scenes, simulations and fluid; `cursor` accepts the premium hovers by name. Both also work in a JSON `BackgroundConfig` and on `<asciify-background>`.
 - `references/effect-recipes.md` in the skill: twelve worked effects for common asks (comet trail, chromatic lens, focus pull, press-and-hold charge, subject-only flash, depth parallax, glyph confetti, swirl, neon edges, rain ripples, smear, spotlight), each checked to compile.
 

@@ -67,7 +67,7 @@ const bloom = defineHover({
     ink = vec3(1., .8, .4); inkAmount = min(1., k);
   `,
 });
-background(hero, { preset: drift, tap: bloom });           // or a ready one: tap: clickEffect('gold-bloom')
+background(hero, { preset: drift, tap: bloom });           // or a ready one by name: tap: 'gold-bloom'
 ```
 
 More worked examples, one per common ask: [effect-recipes.md](effect-recipes.md).
