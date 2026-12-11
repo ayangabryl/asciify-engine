@@ -113,7 +113,7 @@ function settings(p: Plan, columns: number, rows: number, extra: Partial<GridSet
   const { o } = p;
   return {
     columns, rows, mode: o.mode, cellAspect: p.cellAspect, charset: charsetOf(o.charset), color: p.color, light: p.light, dither: o.dither,
-    contrast: o.contrast, brightness: o.brightness, gamma: o.gamma, invert: o.invert, threshold: o.threshold, ramp: p.ramp, ink: p.ink, ...extra,
+    contrast: o.contrast, brightness: o.brightness, gamma: o.gamma, invert: o.invert, net: o.net, auto: o.auto, threshold: o.threshold, ramp: p.ramp, ink: p.ink, ...extra,
   };
 }
 

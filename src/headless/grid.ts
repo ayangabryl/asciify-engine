@@ -1,4 +1,6 @@
 import { GLYPH_CELL_ASPECT, GLYPH_CHARS, GLYPH_COLS, GLYPH_COVERAGE, GLYPH_INK, GLYPH_ROWS } from './glyph-table';
+import type { AsciiMatcher } from './glyph-net';
+export type { AsciiMatcher, AsciiMatcherInput } from './glyph-net';
 
 /* Pixels in, characters out, with no DOM: runs in Node, Deno, Bun, workers and edge runtimes as well as the browser. */
 
@@ -59,6 +61,12 @@ export interface AsciiGridOptions {
    * aalib does, keeps tones true where it differs, such as another face, a small size or another platform's anti-aliasing.
    */
   glyphs?: AsciiGlyphs | null;
+  /**
+   * Who picks each cell's character in shape mode. Default: the built-in matcher (shape against tone, with error diffusion).
+   * `glyphNet` from `asciify-engine/glyph-net` is a learned one, trained against the benchmark's own measure: sharper detail
+   * and truer tone at a reading distance, at a few times the cost. `dither` and `previous` apply to the built-in matcher only.
+   */
+  matcher?: AsciiMatcher | null;
 }
 
 /**
@@ -701,6 +709,7 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
   // Tone mode only ever reads a cell's average, so it works a cell at a time, with edges sharpened.
   const toneCells = !shapeMode;
   fillTargets(tones, target, lo, hi, toneCells ? contrast * TONE_CONTRAST : contrast, brightness, toneCells ? gamma : gamma * SHAPE_GAMMA, light);
+  if (options.matcher && shapeMode) return matchedGrid(options.matcher, tones, stride, lo, hi, contrast, brightness, gamma, light, glyphTableNow, indices, columns, rows, cellRgb, cellAspect);
   const cells = toneCells ? edgeSharpened(stride === 1 ? target : cellMeans(target, stride), columns, rows, TONE_EDGE) : target;
   const { out, colors } = matchCells({
     columns, rows, target: cells, glyphs, indices, shape, weight, table: glyphTableNow, toneOf, strokeTone, fill, shapeMode, sharpness, sharpen, diffuse, ordered,
@@ -708,4 +717,26 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
     cellRgb: wantColor ? cellRgb : null, stride: toneCells ? 1 : stride,
   });
   return { columns, rows, lines: out, colors, background: light ? 'light' : 'dark', cellAspect };
+}
+
+/** Shape mode through a given matcher: targets without the built-in matcher's tone curve (a learned matcher brings its own). */
+function matchedGrid(matcher: AsciiMatcher, tones: Float32Array, stride: number, lo: number, hi: number, contrast: number, brightness: number, gamma: number, light: boolean,
+  table: GlyphTable, indices: Int32Array, columns: number, rows: number, cellRgb: Float32Array | null, cellAspect: number): AsciiGrid {
+  const cells = columns * rows, target = new Float32Array(cells * SUB);
+  if (stride === SUB) fillTargets(tones, target, lo, hi, contrast, brightness, gamma, light);
+  else {
+    const one = new Float32Array(cells);
+    fillTargets(tones, one, lo, hi, contrast, brightness, gamma, light);
+    for (let i = 0; i < cells; i++) target.fill(one[i], i * SUB, i * SUB + SUB);
+  }
+  const allowed = Int32Array.from(new Set(indices));
+  const picks = matcher.pick({ columns, rows, target, coverage: table.coverage, ink: table.mean, allowed });
+  const lines: string[] = [];
+  for (let r = 0; r < rows; r++) { let line = ''; for (let c = 0; c < columns; c++) line += GLYPH_CHARS[picks[r * columns + c]]; lines.push(line); }
+  let colors: Uint8Array | null = null;
+  if (cellRgb) {
+    colors = new Uint8Array(cells * 3);
+    for (let i = 0; i < cellRgb.length; i++) { const v = cellRgb[i]; colors[i] = Math.round(toPerceptual(v < 0 ? 0 : v > 1 ? 1 : v) * 255); }
+  }
+  return { columns, rows, lines, colors, background: light ? 'light' : 'dark', cellAspect };
 }

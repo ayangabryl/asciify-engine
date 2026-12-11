@@ -1,6 +1,6 @@
 {
   "name": "asciify-engine",
-  "version": "5.1.34",
+  "version": "5.1.35",
   "description": "The ASCII engine for the web and the terminal: interface components and animated backgrounds drawn in characters on the GPU, image, GIF, video and 3D to ASCII in the browser, Node and the edge, text banners, a CLI and an agent skill.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -38,6 +38,16 @@
       "require": {
         "types": "./dist/headless.d.cts",
         "default": "./dist/headless.cjs"
+      }
+    },
+    "./glyph-net": {
+      "import": {
+        "types": "./dist/glyph-net.d.ts",
+        "default": "./dist/glyph-net.js"
+      },
+      "require": {
+        "types": "./dist/glyph-net.d.cts",
+        "default": "./dist/glyph-net.cjs"
       }
     },
     "./model": {

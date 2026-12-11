@@ -112,6 +112,26 @@ pre.textContent = grid.lines.join('\n');
   the reader sees.
 - The GPU converter (`createAsciiGpu`) takes `glyphs` the same way.
 
+## Tone for the picture, and a learned matcher: `asciify-engine/glyph-net` (5.1.35)
+
+Two small models trained on Colab, in their own entry so their weights load only where used (about 135 kB).
+
+```ts
+import { toAsciiGrid } from 'asciify-engine/headless';
+import { autoTone, glyphNet } from 'asciify-engine/glyph-net';
+
+const grid = toAsciiGrid(pixels, { columns: 120, glyphs, ...autoTone(pixels) });   // photos: the best default
+const logo = toAsciiGrid(pixels, { columns: 120, glyphs, matcher: glyphNet });     // line art, diagrams, type
+```
+
+- `autoTone(pixels)` returns `{ contrast, gamma, brightness }` chosen for the picture (under 1 ms). On 112 held-out photos it
+  lifts shape mode at a distance (0.915 to 0.934 SSIM, 0.889 to 0.923 on the 20 hardest) with detail a little up too. Explicit
+  options after the spread win.
+- `matcher: glyphNet` replaces shape mode's character choice with a learned one. It is better at a distance on line art and type
+  (0.969 against 0.938) but behind on photographs at a distance, and about 300 ms for 100 columns: use it for stills of
+  flat art, not video.
+- On the command line: `--auto` and `--net`.
+
 ## Video and animation
 
 Pass `dither: 'ordered'` and the previous grid each frame. On a slow pan this changes about 4 % of cells per frame, against

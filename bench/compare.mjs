@@ -49,7 +49,7 @@ for (const set of sets) {
     const picture = set.kind === 'url' ? await bench.loadPicture(set.url) : set.kind === 'lines' ? bench.syntheticLines() : bench.syntheticText();
     const rows = bench.gridRows(picture, columns), out = { name: set.name, rows, text: {}, pixels: {} };
     for (const [name, render] of Object.entries(bench.TEXT_RENDERERS)) {
-      if (only && !name.includes(only)) continue;
+      if (only && !only.split('|').some(o => name.includes(o))) continue;
       try {
         window.lastCrop = null;
         const lines = await render(picture, columns, rows), drawn = await bench.drawText(lines);

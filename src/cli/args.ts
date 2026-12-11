@@ -24,6 +24,10 @@ export interface CliOptions {
   brightness: number | null;
   gamma: number | null;
   invert: boolean;
+  /** --net: GlyphNet, the learned glyph matcher, in shape mode. */
+  net: boolean;
+  /** --auto: contrast, gamma and brightness chosen for the picture (autoTone), where not given. */
+  auto: boolean;
   threshold: number | null;
   /** Light flat art from its own shape. */
   relief: boolean;
@@ -79,7 +83,7 @@ export class CliError extends Error {}
 const FLAGS = [
   '--help', '--version', '--skill', '--fix', '--output', '--format', '--width', '--columns', '--height', '--rows', '--cell-aspect', '--mode', '--shape', '--tone',
   '--braille', '--half', '--quad', '--sextant', '--charset', '--color', '--colour', '--no-color', '--no-colour', '--mono', '--256', '--truecolor',
-  '--light', '--dark', '--dither', '--contrast', '--brightness', '--gamma', '--invert', '--relief', '--threshold', '--flip', '--crop', '--start', '--frame', '--fps',
+  '--light', '--dark', '--dither', '--contrast', '--brightness', '--gamma', '--invert', '--net', '--auto', '--relief', '--threshold', '--flip', '--crop', '--start', '--frame', '--fps',
   '--frames', '--loop', '--no-loop', '--once', '--still', '--spin', '--yaw', '--pitch', '--zoom', '--fov', '--up', '--shade', '--paint', '--outline',
   '--font-size', '--title', '--background', '--bg', '--ink', '--dark-ink', '--text', '--font', '--webcam', '--camera',
 ];
@@ -101,7 +105,7 @@ function closest(arg: string): string | null {
 export function parseArgs(argv: readonly string[]): CliOptions {
   const o: CliOptions = {
     input: null, inputs: [], output: null, format: null, width: null, height: null, cellAspect: null, mode: 'shape', charset: null,
-    color: null, colorDepth: null, light: null, dither: null, contrast: null, brightness: null, gamma: null, invert: false, threshold: null, relief: false, flip: null, crop: null,
+    color: null, colorDepth: null, light: null, dither: null, contrast: null, brightness: null, gamma: null, invert: false, net: false, auto: false, threshold: null, relief: false, flip: null, crop: null,
     fps: null, frames: null, loop: null, still: false, start: null, frame: null,
     spin: null, yaw: null, pitch: null, zoom: null, fov: null, up: null, shade: null, paint: null, outline: null,
     fontSize: null, title: null, background: null, ink: null, ramp: null, darkInk: null,
@@ -169,6 +173,8 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--brightness': o.brightness = number(arg, -1, 1); break;
       case '--gamma': o.gamma = number(arg, 0.1, 5); break;
       case '--invert': o.invert = true; break;
+      case '--net': o.net = true; break;
+      case '--auto': o.auto = true; break;
       case '--relief': o.relief = true; break;
       case '--threshold': o.threshold = number(arg, 0, 1); break;
       case '--flip': {

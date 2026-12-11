@@ -12,6 +12,7 @@ const AAImage = aaImageModule.default?.default ?? aaImageModule.default;
 const aaFactory = aaModule.default?.default ?? aaModule.default ?? aaModule;
 const HTMLRenderer = htmlRendererModule.HTMLRenderer ?? htmlRendererModule.default?.HTMLRenderer;
 import { toAsciiGrid, imageToAsciiGrid, createAsciiGpu, measureGlyphs } from '../src/headless.ts';
+import { glyphNet, autoTone } from '../src/glyph-net.ts';
 import { drawing as asciiRestDrawing } from 'ascii.rest/kit';
 import { tuneHeadless } from '../src/headless/grid.ts';
 import { asciiText } from '../src/core.ts';
@@ -235,6 +236,11 @@ export const TEXT_RENDERERS = {
   'asciify-engine headless, shape': (picture, columns, rows) => { tuneHeadless(window.tune?.internal ?? {}); return toAsciiGrid(pixelsOf(picture), { columns, rows, ...(window.tune?.options ?? {}) }).lines; },
   // The font the text is drawn back in, measured in this browser as aalib measures it: the engine's `measureGlyphs`.
   'asciify-engine headless, shape (measured font)': async (picture, columns, rows) => { tuneHeadless(window.tune?.internal ?? {}); return toAsciiGrid(pixelsOf(picture), { columns, rows, glyphs: await measuredGlyphs(), ...(window.tune?.options ?? {}) }).lines; },
+  // The learned matcher (asciify-engine/glyph-net), with the font measured and with the built-in table.
+  'asciify-engine shape, measured font + autoTone': async (picture, columns, rows) => { const px = pixelsOf(picture); return toAsciiGrid(px, { columns, rows, glyphs: await measuredGlyphs(), ...autoTone(px) }).lines; },
+  'asciify-engine glyph-net + autoTone (measured font)': async (picture, columns, rows) => { const px = pixelsOf(picture); return toAsciiGrid(px, { columns, rows, glyphs: await measuredGlyphs(), matcher: glyphNet, ...autoTone(px), ...(window.tune?.net ?? {}) }).lines; },
+  'asciify-engine glyph-net (measured font)': async (picture, columns, rows) => toAsciiGrid(pixelsOf(picture), { columns, rows, glyphs: await measuredGlyphs(), matcher: glyphNet, ...(window.tune?.net ?? {}) }).lines,
+  'asciify-engine glyph-net (built-in table)': (picture, columns, rows) => toAsciiGrid(pixelsOf(picture), { columns, rows, matcher: glyphNet, ...(window.tune?.net ?? {}) }).lines,
 };
 
 let glyphsMeasured;

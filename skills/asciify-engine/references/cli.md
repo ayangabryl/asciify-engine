@@ -118,6 +118,8 @@ the colour around the picture's border.
 | `--dither <kind>` | `diffuse` (stills), `ordered` (animations: calm from frame to frame) or `none`. |
 | `--contrast <n>`, `--brightness <n>`, `--gamma <n>` | Tone shaping, in every mode: contrast 0 to 3 (1), brightness -1 to 1 (0), gamma 0.1 to 5 (1, above opens the shadows). |
 | `--invert` | Inverts the picture before converting it. |
+| `--auto` | Contrast, gamma and brightness chosen for the picture by a small trained model (`autoTone`); flags given still win. Best for photos. |
+| `--net` | Shape mode with `glyphNet`, the learned character matcher: sharper line art and type, slower (stills only). |
 | `--threshold <0–1>` | Where a pixel lights in braille, half, quad and sextant without colour (0.5): lower lights more. |
 | `--flip <h\|v\|hv>` | Mirrors the picture or video left to right, upside down, or both. |
 | `--crop <x,y,w,h>` | Part of the picture or video: pixels, or fractions when all four are 1 or less (`0.25,0,0.5,1` is the middle half). |

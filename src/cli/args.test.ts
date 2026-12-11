@@ -63,4 +63,10 @@ describe('command-line flags', () => {
     expect(() => parseArgs(['a.png', '--x'])).not.toThrow(/Did you mean/);
     expect(() => parseArgs(['a.png', '--x'])).toThrow(/Unknown option --x\./);
   });
+  it('reads --net and --auto', () => {
+    const o = parseArgs(['a.png', '--net', '--auto']);
+    expect(o.net).toBe(true);
+    expect(o.auto).toBe(true);
+    expect(parseArgs(['a.png']).net).toBe(false);
+  });
 });

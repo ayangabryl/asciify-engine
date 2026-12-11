@@ -2,6 +2,18 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.35 (2026-12-12)
+
+### Added
+
+- **`asciify-engine/glyph-net`: two models trained on Colab.** `autoTone(pixels)` returns the `{ contrast, gamma, brightness }` a picture renders best with. A small network predicts how 60 settings would score from the picture's statistics, fitted on 600 COCO photos scored by the comparison benchmark. On 112 held-out photos it lifts shape mode from 0.554 / 0.915 to 0.568 / 0.934 SSIM (close / far). `glyphNet` is a learned character matcher, passed as `toAsciiGrid`'s new `matcher` option. It is clearly better at a distance on line art and type (0.969 against 0.938 on the benchmark's line art), but behind on photographs at a distance and about 300 ms for 100 columns, so it is opt-in. Both live in their own entry, so their weights (about 135 kB) load only where used.
+- **`--auto` and `--net` on the command line.** `--auto` applies `autoTone`, and flags you give still win. `--net` uses `glyphNet` for stills in shape mode.
+- `toAsciiGrid` takes `matcher`: any `AsciiMatcher` (`pick({ columns, rows, target, coverage, ink, allowed })`) in place of shape mode's built-in character choice.
+
+### Changed
+
+- **New benchmark: 112 photos, more rivals.** [docs/benchmarks/2026-12-12-ascii-renderers.md](docs/benchmarks/2026-12-12-ascii-renderers.md) adds the Kodak suite and the other 68 look photos to the 20 held-out ones, plus ascii-image-converter and libcaca. With the font measured and `autoTone`, the engine is ahead of every other text renderer close up on 112 of 112 photos and at a distance on 106, and 25% ahead of aalib in detail. `bench/compare.mjs --only` takes several names separated by `|`.
+
 ## 5.1.34 (2026-12-12)
 
 ### Fixed

@@ -1,5 +1,7 @@
 import { gridToAnsi, gridToHtml, gridToSvg, gridToText, gridsToAnimatedSvg, toAsciiGrid, toBlockGrid, type AsciiGrid, type AsciiPixels, type MarkupOptions } from '../headless';
 import type { CliFormat, CliMode } from './args';
+import { glyphNet } from '../glyph-net';
+import { autoTone } from '../glyph-net';
 
 /* Pictures to grids, and grids to what the command writes. */
 
@@ -16,6 +18,8 @@ export interface GridSettings {
   brightness: number | null;
   gamma: number | null;
   invert: boolean;
+  net?: boolean;
+  auto?: boolean;
   threshold: number | null;
   /** Colours from the faintest characters to the densest, in place of the picture's own. */
   ramp?: Rgb[] | null;
@@ -126,7 +130,10 @@ function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | nu
       ...(s.dither !== null ? { dither: s.dither } : {}), ...(s.threshold !== null ? { threshold: s.threshold } : {}),
     });
   }
+  const tone = s.auto ? autoTone(picture) : null;
   return toAsciiGrid(picture, {
+    ...(tone ? { contrast: tone.contrast, gamma: tone.gamma, brightness: tone.brightness } : {}),
+    ...(s.net && s.mode === 'shape' && !previous ? { matcher: glyphNet } : {}),
     columns: s.columns, rows: s.rows, mode: s.mode, color: s.color, background, cellAspect: s.cellAspect,
     ...(s.charset ? { charset: s.charset } : {}), ...(s.dither !== null ? { dither: s.dither } : {}),
     ...(s.contrast !== null ? { contrast: s.contrast } : {}), ...(s.brightness !== null ? { brightness: s.brightness } : {}),

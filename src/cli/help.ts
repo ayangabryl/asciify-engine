@@ -43,6 +43,8 @@ const SECTIONS: Section[] = [
       ['--brightness <n>', '-1 to 1. Default 0.'],
       ['--gamma <n>', '0.1 to 5. Default 1; above 1 opens the shadows.'],
       ['--invert', 'Invert the picture first.'],
+      ['--net', 'Shape mode with GlyphNet, the learned glyph matcher: sharper, slower (stills).'],
+      ['--auto', 'Pick contrast, gamma and brightness for the picture (those not given).'],
       ['--threshold <0-1>', 'Where a pixel lights in braille, half, quad and sextant without colour.'],
       ['--flip <h|v|hv>', 'Mirror left to right, upside down, or both.'],
       ['--crop <x,y,w,h>', 'Part of the picture: pixels, or fractions such as 0.25,0,0.5,1.'],

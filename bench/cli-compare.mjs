@@ -2,7 +2,7 @@
 // DejaVu Sans Mono, white on black, against the picture, by SSIM up close and at a distance). The tools: asciify-engine's
 // command (shape and tone), jp2a and chafa (its ASCII symbols, no colour), each asked for exactly the same columns and rows,
 // light characters on a dark ground. node bench/cli-compare.mjs --images <dir of PNG/JPEG> [--columns 100] [--out file.json]
-// Needs jp2a and chafa on the PATH (apt install jp2a chafa) and `npm run build` for asciify-engine's own.
+// Needs jp2a, chafa, img2txt (libcaca) and ascii-image-converter on the PATH where they are to be compared and `npm run build` for asciify-engine's own.
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import http from 'node:http';
@@ -25,8 +25,16 @@ const lines = text => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g,
 // Every tool asked for columns × rows of plain characters, light on dark.
 const TOOLS = {
   'asciify-engine (shape)': (file, c, r) => spawnSync(process.execPath, [cli, file, '-w', String(c), '-H', String(r), '--no-color'], { encoding: 'utf8' }).stdout,
+  'asciify-engine (shape, --auto)': (file, c, r) => spawnSync(process.execPath, [cli, file, '-w', String(c), '-H', String(r), '--no-color', '--auto'], { encoding: 'utf8' }).stdout,
   'asciify-engine (tone)': (file, c, r) => spawnSync(process.execPath, [cli, file, '-w', String(c), '-H', String(r), '--no-color', '--tone'], { encoding: 'utf8' }).stdout,
   ...(has('jp2a') ? { 'jp2a (--background=dark)': (file, c, r) => spawnSync('jp2a', [`--size=${c}x${r}`, '--background=dark', file], { encoding: 'utf8' }).stdout } : {}),
+  ...(has('ascii-image-converter') ? {
+    'ascii-image-converter': (file, c, r) => spawnSync('ascii-image-converter', [file, '-d', `${c},${r}`], { encoding: 'utf8' }).stdout,
+    'ascii-image-converter (--complex)': (file, c, r) => spawnSync('ascii-image-converter', [file, '-d', `${c},${r}`, '-c'], { encoding: 'utf8' }).stdout,
+  } : {}),
+  ...(spawnSync('img2txt', ['--version'], { stdio: 'ignore' }).error ? {} : {
+    'libcaca img2txt (colour dropped)': (file, c, r) => spawnSync('img2txt', ['-W', String(c), '-H', String(r), '-f', 'utf8', file], { encoding: 'utf8' }).stdout,
+  }),
   ...(has('chafa') ? {
     'chafa (ASCII symbols)': (file, c, r) => spawnSync('chafa', ['-f', 'symbols', '--symbols', 'ascii', '-c', 'none', '-s', `${c}x${r}`, '--stretch', '--animate', 'off', file], { encoding: 'utf8', env: { ...process.env, TERM: 'xterm' } }).stdout,
   } : {}),
