@@ -34,7 +34,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     const mine = look(s, dark), effect = effectOf(s);
     const surface = s.finish ?? 'plain';
     const ramp = shaderRampOf(s, dark);
-    const shaderChars = surface === 'ascii' || surface === 'hybrid';
+    const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
     // Opaque shader finishes need full [0..1] tonal headroom even on subtle plain-mode presets like Swell (contrast 0.62 / brightness -0.19).
     const shaderTone = surface !== 'plain' ? { contrast: Math.max(1.08, mine.contrast ?? 1), brightness: Math.max(0.02, mine.brightness ?? 0) } : {};
     return {

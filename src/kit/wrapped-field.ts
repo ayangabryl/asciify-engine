@@ -3,7 +3,18 @@ import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions }
 import { attachMediaAnalyser, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
 export type WrappedStyle = 'topographic' | 'ribbon' | 'zine' | 'arcs' | 'thermal' | 'prism';
-export type WrappedFinish = 'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain';
+export type WrappedFinish =
+  | 'plain'
+  | 'ascii'
+  | 'bayer'
+  | 'halftone'
+  | 'hybrid'
+  | 'gradient'
+  | 'grain'
+  | 'mercury'
+  | 'prism'
+  | 'foil'
+  | 'silk';
 export type WrappedPalette = ShaderPaletteName | string[];
 
 export interface WrappedFieldOptions extends KitOptions {
@@ -46,7 +57,9 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
 export const WRAPPED_PALETTES = SHADER_PALETTES;
 
 export const WRAPPED_STYLES: readonly WrappedStyle[] = ['topographic', 'ribbon', 'zine', 'arcs', 'thermal', 'prism'];
-export const WRAPPED_FINISHES: readonly WrappedFinish[] = ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain'];
+export const WRAPPED_FINISHES: readonly WrappedFinish[] = [
+  'plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain', 'mercury', 'prism', 'foil', 'silk',
+];
 
 const DEFAULT_CHARSET = ' .·:-=+*#%@';
 
@@ -469,6 +482,109 @@ void main() {
     return;
   }
 
+  if (uFinish >= 7) {
+    // 7=Liquid Mercury Chrome, 8=Prismatic Crystal Glass, 9=24K Gold Foil, 10=Kinetic Silk
+    vec2 cellDim = uWide > 0.5
+      ? vec2(max(9.0, uCellPx * 1.08), max(9.0, uCellPx * 1.08))
+      : vec2(max(6.0, uCellPx * 0.68), max(9.0, uCellPx * 1.12));
+    vec2 fragTop = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    vec2 cellId = floor(fragTop / cellDim);
+    vec2 cellUv = fract(fragTop / cellDim);
+    vec2 pCell = cellUv * 2.0 - 1.0;
+    vec2 cellUvNorm = clamp(((cellId + 0.5) * cellDim) / uRes, 0.001, 0.999);
+    vec3 cf = evalWrappedField(cellUvNorm);
+    float cVal = clamp(cf.x * 0.9 + cf.y * 0.25, 0.0, 1.0);
+    float gIdx = clamp(cVal, 0.04, 0.99) * (uGlyphCount - 1.0);
+    float gMask = sampleGlyph(gIdx, cellUv);
+
+    vec2 gVal = vec2(dFdx(val), dFdy(val)) * max(4.5, uCellPx * 1.1);
+    vec3 Nmacro = normalize(vec3(-gVal.x, -gVal.y, 1.0));
+    vec2 capBox = abs(pCell) - vec2(0.76, 0.80);
+    float pillMask = 1.0 - smoothstep(-0.08, 0.06, length(max(capBox, 0.0)) + min(max(capBox.x, capBox.y), 0.0) - 0.14);
+    float domeZ = sqrt(max(0.08, 1.0 - dot(pCell * 0.72, pCell * 0.72)));
+    vec3 Ndome = normalize(vec3(pCell.x * 0.85, pCell.y * 0.85, domeZ));
+
+    vec2 lightPos = uPointer.x >= 0.0 ? uPointer : vec2(0.5 + cos(uTime * 0.55) * 0.28, 0.36 + sin(uTime * 0.42) * 0.18);
+    vec3 V = normalize(vec3((0.5 - uv.x) * 0.35, (0.5 - uv.y) * 0.35, 1.0));
+    vec3 L1 = normalize(vec3((lightPos.x - uv.x) * 2.2, (lightPos.y - uv.y) * 2.2, 0.68));
+    vec3 L2 = normalize(vec3(-0.72, -0.48, 0.50));
+    float shaped = pow(clamp(tCol, 0.0, 1.0), 0.85);
+    vec3 basePal = samplePalette(clamp(tCol, 0.0, 1.0));
+
+    if (uFinish == 7) {
+      float beadRad = mix(0.36, 0.96, smoothstep(0.04, 0.56, shaped));
+      vec2 bp = pCell / max(0.25, beadRad);
+      float beadM = 1.0 - smoothstep(0.86, 1.02, length(bp * vec2(1.0, 0.88)));
+      float molten = clamp(max(beadM, smoothstep(0.20, 0.62, shaped) * 0.98), 0.0, 1.0);
+      vec3 N = normalize(Nmacro * 0.85 + normalize(vec3(bp * 0.78 * beadM, 1.0)) * mix(0.65, 0.26, smoothstep(0.35, 0.85, shaped)));
+      vec3 R = reflect(-V, N);
+      float fres = pow(1.0 - max(0.02, dot(N, V)), 3.4);
+      float strip1 = smoothstep(0.58, 0.94, R.y) * smoothstep(0.58, 0.08, abs(R.x - 0.16));
+      float strip2 = smoothstep(0.50, 0.92, dot(normalize(R), normalize(vec3(-0.68, 0.44, 0.58))));
+      float horz = exp(-abs(R.y + 0.06) * 12.0) * (0.45 + 0.55 * abs(R.x));
+      vec3 chromeTint = mix(vec3(0.90, 0.93, 0.99), basePal, 0.22);
+      vec3 env = (mix(vec3(0.04, 0.045, 0.058), vec3(0.20, 0.22, 0.26), clamp(R.y * 0.5 + 0.5, 0.0, 1.0)) + vec3(1.25) * strip1 * 0.95 + vec3(1.08, 1.05, 1.0) * strip2 * 0.85 + vec3(0.94, 0.97, 1.0) * horz * 0.42) * chromeTint;
+      float spec1 = pow(max(0.0, dot(N, normalize(V + L1))), 42.0) * 1.55;
+      float spec2 = pow(max(0.0, dot(N, normalize(V + L2))), 22.0) * 0.58;
+      vec3 metal = env * (0.35 + 1.25 * shaped) + vec3(1.0) * spec1 * (0.38 + 0.85 * shaped) + vec3(0.74, 0.86, 1.0) * spec2 + vec3(0.96, 0.98, 1.0) * fres * 0.62 * shaped;
+      vec3 etched = mix(metal * 0.26, vec3(1.0, 0.99, 0.98) * (0.75 + 0.50 * shaped), smoothstep(0.52, 0.92, shaped));
+      vec3 body = mix(metal, etched, gMask * 0.65) + vec3(1.0) * gMask * fres * 0.35;
+      vec3 bg = vec3(0.018, 0.020, 0.026) + env * 0.55 * gMask * smoothstep(0.02, 0.18, shaped);
+      outColor = vec4(clamp(mix(bg, body, molten), 0.0, 1.0), 1.0);
+      return;
+    }
+    if (uFinish == 8) {
+      vec2 facet = sign(pCell) * smoothstep(0.54, 0.96, abs(pCell));
+      vec3 N = normalize(Nmacro * 0.65 + vec3(facet * 0.92 + pCell * 0.28, 1.0));
+      float fres = pow(1.0 - max(0.02, dot(N, V)), 3.1);
+      float bevel = smoothstep(0.62, 0.94, max(abs(pCell.x), abs(pCell.y)));
+      float phase = dot(facet, normalize(lightPos - uv + vec2(0.001))) * 3.14159 + (uv.x - uv.y) * 4.0 + uTime * 0.5;
+      vec3 spectral = 0.5 + 0.5 * cos(phase + vec3(0.0, 2.094, 4.188));
+      vec3 core = mix(basePal, basePal * vec3(1.18, 1.02, 1.24), 0.32) * (0.28 + 1.12 * shaped);
+      float dSpec = pow(max(0.0, dot(N, normalize(V + L1))), 58.0) * 1.65;
+      float rSpec = pow(max(0.0, dot(N, normalize(V + L2))), 28.0) * 0.65;
+      vec3 frosted = mix(core * 1.45 + vec3(0.18, 0.22, 0.28), vec3(1.0, 0.99, 1.0), 0.35 + 0.35 * fres);
+      vec3 tile = mix(core, frosted, gMask * (0.45 + 0.45 * shaped)) + spectral * (bevel * 0.45 + gMask * 0.28) * (0.28 + 0.78 * shaped) + vec3(1.0) * (dSpec * (0.30 + 0.70 * bevel + 0.45 * gMask) + rSpec * 0.45);
+      float pres = pillMask * smoothstep(0.02, 0.20, shaped + contour * 0.35);
+      outColor = vec4(clamp(mix(vec3(0.015, 0.018, 0.028) + core * 0.14, tile, pres), 0.0, 1.0), 1.0);
+      return;
+    }
+    if (uFinish == 9) {
+      float gr = fract(sin(dot(floor(fragTop * 0.8), vec2(127.1, 311.7))) * 43758.5453) * 0.024 - 0.012;
+      vec3 paper = (vec3(0.052, 0.046, 0.042) + gr) * (0.78 + 0.42 * clamp(dot(Nmacro, L1) * 0.5 + 0.5, 0.0, 1.0));
+      float brush = (fract(sin(dot(vec2(floor(fragTop.y * 0.8), floor(fragTop.x * 0.16)), vec2(127.1, 311.7))) * 43758.5453) - 0.5) * 0.22;
+      vec3 N = normalize(Nmacro * 0.75 + Ndome * 0.35 + vec3(brush * 0.3, brush, 0.0));
+      float fres = pow(1.0 - max(0.02, dot(N, V)), 3.2);
+      float specG = pow(max(0.0, dot(N, normalize(V + L1))), 36.0) * 1.25 + pow(max(0.0, dot(N, normalize(V + L2))), 18.0) * 0.45;
+      vec3 gDeep = vec3(0.36, 0.24, 0.08), gRich = vec3(0.90, 0.72, 0.34), gHot = vec3(1.0, 0.95, 0.76);
+      vec3 gold = mix(gDeep, gRich, clamp(0.30 + shaped * 0.68 + max(0.0, dot(N, L1)) * 0.35, 0.0, 1.0));
+      gold = mix(gold, gHot, clamp(specG * 0.58 + fres * 0.35, 0.0, 1.0));
+      float plateCov = pillMask * smoothstep(0.34, 0.74, shaped);
+      float glyphCov = gMask * smoothstep(0.04, 0.22, shaped + contour * 0.28);
+      vec3 plateInt = mix(gold, gold * 0.42 + gHot * 0.20, gMask * 0.56);
+      vec3 stamped = mix(paper, plateInt, plateCov * 0.92);
+      stamped = mix(stamped, gold, glyphCov * (1.0 - plateCov * 0.65));
+      outColor = vec4(clamp(stamped, 0.0, 1.0), 1.0);
+      return;
+    }
+    // 10: Kinetic Silk
+    float ang = atan(gVal.y, gVal.x) + 1.5707963;
+    float ca = cos(ang), sa = sin(ang);
+    float wave = sin((uv.x * ca + uv.y * sa) * 92.0 + sin((uv.x * -sa + uv.y * ca) * 18.0 - uTime * 1.2) * 1.4) * 0.5 + 0.5;
+    float threads = pow(wave, 1.55);
+    vec3 tangV = normalize(vec3(ca, sa, 0.08));
+    float tdh = dot(tangV, normalize(V + L1));
+    float sinTH = sqrt(max(0.0, 1.0 - tdh * tdh));
+    float sheen = pow(sinTH, 14.0) * 1.25;
+    float broad = pow(sinTH, 3.2) * 0.55;
+    vec3 pearl = 0.86 + 0.14 * cos(dot(Nmacro, V) * 4.0 + ang * 0.7 + uTime * 0.3 + vec3(0.2, 1.1, 2.3));
+    vec3 tBase = mix(vec3(shaped), basePal, 0.72) * pearl;
+    vec3 bed = tBase * (0.22 + 0.62 * threads * (0.4 + 0.6 * broad)) * smoothstep(0.03, 0.52, shaped) + pearl * sheen * threads * 0.42 * shaped;
+    vec3 glCol = tBase * (0.58 + 0.78 * broad + 0.42 * max(0.0, dot(Nmacro, L1))) + mix(vec3(1.0, 0.98, 0.95), pearl, 0.4) * sheen * (0.42 + 0.62 * shaped);
+    outColor = vec4(clamp(mix(vec3(0.018, 0.020, 0.028) + bed, glCol, gMask * smoothstep(0.02, 0.14, shaped + contour * 0.25)), 0.0, 1.0), 1.0);
+    return;
+  }
+
   if (uFinish == 6) {
     // 6: PLAIN ASCIIFY — transparent ground with airy Asciify characters in ink or multi-stop tint (works over light & dark pages)
     vec2 cellDim = uWide > 0.5
@@ -633,6 +749,10 @@ const FINISH_ID: Record<WrappedFinish, number> = {
   gradient: 4,
   grain: 5,
   plain: 6,
+  mercury: 7,
+  prism: 8,
+  foil: 9,
+  silk: 10,
 };
 
 function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, number, number][] {

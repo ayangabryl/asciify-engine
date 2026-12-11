@@ -167,13 +167,23 @@ export function toDualRealityGrid(
   };
 }
 
+export type DualRealityBackdropMode = 'split' | 'light' | 'dark' | 'checker';
+
 export interface DualRealityFieldOptions extends KitOptions {
-  /** Image revealed when viewed on a Light (`#f5f5f5` / `#ffffff`) surface. */
+  /** Image revealed when viewed on a Light (`#ffffff`) surface. */
   lightSource: string | HTMLImageElement | HTMLCanvasElement;
-  /** Image revealed when viewed on a Dark (`#09090c` / `#000000`) surface. */
+  /** Image revealed when viewed on a Dark (`#000000`) surface. */
   darkSource: string | HTMLImageElement | HTMLCanvasElement;
-  /** Rendering style: `'optical'` (high-res pixel-accurate dual-polarity halftone/glyph blend) or `'ascii'`. Default `'optical'`. */
+  /** Rendering style: `'optical'` (high-res pixel-accurate dual-polarity layer) or `'ascii'` (pure ASCII glyphs masked by exact dual-polarity optics). Default `'optical'`. */
   style?: 'optical' | 'ascii';
+  /** Backdrop proof mode: `'split'` (draggable Light/Dark backdrop), `'light'` (full white), `'dark'` (full black), or `'checker'` (Photoshop transparency grid proving it is ONE PNG). Default `'split'`. */
+  backdropMode?: DualRealityBackdropMode;
+  /** Optional surface labels on split/full backdrops (`true` by default so the illusion is immediately self-explanatory). */
+  labels?: boolean;
+  /** Label for the Light-surface image. Default `'Light mode'`. */
+  lightLabel?: string;
+  /** Label for the Dark-surface image. Default `'Dark mode'`. */
+  darkLabel?: string;
   /** Initial backdrop polarity (`0` = pure Dark Mode revealing Image B, `1` = pure Light Mode revealing Image A). Default `0.5` (interactive split). */
   polarity?: number;
   /** Split wipe mode (`true` = split curtain showing Light left & Dark right over the SAME foreground canvas!). Default `true`. */
@@ -183,6 +193,8 @@ export interface DualRealityFieldOptions extends KitOptions {
 }
 
 export interface DualRealityFieldHandle extends KitHandle<DualRealityFieldOptions> {
+  /** Switches backdrop proof mode (`'split' | 'light' | 'dark' | 'checker'`) without touching the foreground PNG layer! */
+  setBackdropMode(mode: DualRealityBackdropMode): void;
   /** Sets the backdrop polarity (`0` = Dark Mode, `1` = Light Mode) without touching the foreground layer! */
   setPolarity(v: number): void;
   /** Sets the split-curtain position (`0..1`) showing Light Mode on the left and Dark Mode on the right. */
@@ -222,6 +234,10 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     lightSource: options.lightSource,
     darkSource: options.darkSource,
     style: options.style ?? ('optical' as 'optical' | 'ascii'),
+    backdropMode: (options.backdropMode ?? (options.splitView === false ? (options.polarity !== undefined && options.polarity > 0.5 ? 'light' : 'dark') : 'split')) as DualRealityBackdropMode,
+    labels: options.labels ?? true,
+    lightLabel: options.lightLabel ?? 'Light backdrop',
+    darkLabel: options.darkLabel ?? 'Dark backdrop',
     polarity: clamp01(options.polarity ?? 0.5),
     splitView: options.splitView ?? true,
     interactive: options.interactive ?? true,
@@ -266,8 +282,8 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
 
-    // High-res dual-polarity buffer (smooth halftone/optical pixels OR crisp ASCII glyphs)
-    const bw = cfg.style === 'ascii' ? Math.min(480, cw) : Math.min(420, cw);
+    // High-res dual-polarity buffer (crisp 640px optical plate, also used to mask pure ASCII glyphs!)
+    const bw = Math.min(640, Math.max(240, cw));
     const bh = Math.max(60, Math.round((bw * ch) / cw));
 
     const offA = document.createElement('canvas');
@@ -284,83 +300,140 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     const dataB = ctxB.getImageData(0, 0, bw, bh).data;
 
     // Also build exportable grid
-    latestGrid = toDualRealityGrid(dataA, dataB, bw, bh, { cols: 64 });
+    latestGrid = toDualRealityGrid(dataA, dataB, bw, bh, { cols: 72 });
 
-    const split = DUAL_REALITY_CALIBRATION.split;
-    const Lw = DUAL_REALITY_CALIBRATION.lightGround;
-    const Ld = DUAL_REALITY_CALIBRATION.darkGround;
-    const span = Lw - Ld;
+    // Maximum physical contrast split: pure white (1.0) vs pure black (0.0), split at 0.48
+    const split = 0.48;
+    const Lw = 1.0;
+    const Ld = 0.0;
+    const span = 1.0;
+
+    // 2nd–98th percentile normalization so specular outliers never crush portrait/subject contrast!
+    const n = bw * bh;
+    const lA = new Float32Array(n);
+    const lB = new Float32Array(n);
+    const histA = new Uint32Array(256);
+    const histB = new Uint32Array(256);
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      const a = (0.2126 * dataA[p]! + 0.7152 * dataA[p + 1]! + 0.0722 * dataA[p + 2]!) / 255;
+      const b = (0.2126 * dataB[p]! + 0.7152 * dataB[p + 1]! + 0.0722 * dataB[p + 2]!) / 255;
+      lA[i] = a; lB[i] = b;
+      histA[Math.min(255, Math.round(a * 255))]++;
+      histB[Math.min(255, Math.round(b * 255))]++;
+    }
+    const pct = (hist: Uint32Array, q: number) => {
+      let s = 0;
+      const tgt = q * n;
+      for (let v = 0; v < 256; v++) {
+        s += hist[v]!;
+        if (s >= tgt) return v / 255;
+      }
+      return 1;
+    };
+    const minA = pct(histA, 0.02), maxA = Math.max(minA + 0.12, pct(histA, 0.98));
+    const minB = pct(histB, 0.02), maxB = Math.max(minB + 0.12, pct(histB, 0.98));
+    const invA = 1 / (maxA - minA);
+    const invB = 1 / (maxB - minB);
+
+    // Build high-resolution exact dual-polarity optical RGBA plate
+    const plate = document.createElement('canvas');
+    plate.width = bw;
+    plate.height = bh;
+    const pctx = plate.getContext('2d');
+    if (!pctx) return;
+    const out = pctx.createImageData(bw, bh);
+    const dst = out.data;
+
+    // Gentle S-curve contrast shaping so BOTH Light-mode & Dark-mode subjects snap with zero muddiness
+    const scurve = (x: number) => {
+      const c = clamp01(x);
+      return c * c * (3 - 2 * c) * 0.45 + c * 0.55;
+    };
+
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) {
+        const i = y * bw + x;
+        const aNorm = scurve(Math.pow(clamp01((lA[i]! - minA) * invA), 0.95));
+        const bNorm = scurve(Math.pow(clamp01((lB[i]! - minB) * invB), 0.85));
+        // Light mode lives cleanly in [0.48..1.0]; Dark mode lives cleanly in [0.0..0.48]
+        const yLight = split + aNorm * (Lw - split);
+        const yDark = Ld + bNorm * (split - Ld);
+        const alpha = Math.max(0.015, Math.min(0.995, 1 - (yLight - yDark) / span));
+        const ink = Math.round(clamp01((yDark - (1 - alpha) * Ld) / alpha) * 255);
+        const p = i * 4;
+        dst[p] = ink;
+        dst[p + 1] = ink;
+        dst[p + 2] = ink;
+        dst[p + 3] = Math.round(alpha * 255);
+      }
+    }
+    pctx.putImageData(out, 0, 0);
 
     if (cfg.style === 'ascii') {
+      // Mask the exact high-res dual-polarity optical plate THROUGH crisp dense Asciify Optical glyphs!
+      // Zero ugly gray rectangles — pure crisp typographic characters that flip completely between Image A & Image B!
       illusionCanvas.width = Math.round(cw * dpr);
       illusionCanvas.height = Math.round(ch * dpr);
       const ictx = illusionCanvas.getContext('2d');
       if (!ictx) return;
       ictx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ictx.clearRect(0, 0, cw, ch);
-      const cols = Math.max(36, Math.min(92, Math.round(cw / 9)));
-      const grid = toDualRealityGrid(dataA, dataB, bw, bh, { cols, cellAspect: 1.55, charset: ' .:-=+*#%@' });
-      const cellW = cw / grid.cols;
-      const cellH = ch / grid.rows;
-      ictx.font = `700 ${Math.max(8, Math.round(cellH * 1.05))}px "Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace`;
+
+      const cols = Math.max(54, Math.min(118, Math.round(cw / 9.2)));
+      const cellW = cw / cols;
+      const cellH = Math.max(8, cellW * 1.18);
+      const rows = Math.max(10, Math.ceil(ch / cellH));
+      const ramp = '@#MW8%B0OQ$&XHKDRN';
+
+      ictx.fillStyle = '#ffffff';
+      ictx.font = `800 ${Math.max(8, Math.round(cellH * 1.06))}px "Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace`;
       ictx.textAlign = 'center';
       ictx.textBaseline = 'middle';
-      for (let r = 0; r < grid.rows; r++) {
-        const y = (r + 0.5) * cellH;
-        for (let c = 0; c < grid.cols; c++) {
-          const cell = grid.cells[r * grid.cols + c]!;
-          // Draw solid subtle cell backing + bold optical glyph so BOTH images read crisply!
-          ictx.fillStyle = `rgba(${cell.ink},${cell.ink},${cell.ink},${(cell.alpha * 0.65).toFixed(3)})`;
-          ictx.fillRect(c * cellW, r * cellH, cellW + 0.4, cellH + 0.4);
-          ictx.fillStyle = `rgba(${cell.ink},${cell.ink},${cell.ink},${Math.min(1, cell.alpha * 1.15).toFixed(3)})`;
-          ictx.fillText(cell.ch, (c + 0.5) * cellW, y);
+
+      for (let r = 0; r < rows; r++) {
+        const cy = (r + 0.5) * cellH;
+        const sy = Math.min(bh - 1, Math.floor(((r + 0.5) * bh) / rows));
+        for (let c = 0; c < cols; c++) {
+          const sx = Math.min(bw - 1, Math.floor(((c + 0.5) * bw) / cols));
+          const idx = sy * bw + sx;
+          const hash = (r * 31 + c * 17 + Math.round((lA[idx]! + lB[idx]!) * 20)) % ramp.length;
+          ictx.fillText(ramp[hash]!, (c + 0.5) * cellW, cy);
         }
       }
+      // Project exact dual-polarity (ink, alpha) straight into the solid ASCII letter strokes!
+      ictx.globalCompositeOperation = 'source-in';
+      ictx.imageSmoothingEnabled = true;
+      ictx.drawImage(plate, 0, 0, cw, ch);
+      ictx.globalCompositeOperation = 'source-over';
     } else {
-      // High-detail pixel-exact dual-polarity transparent PNG/Canvas layer with fine dithered grain!
       illusionCanvas.width = bw;
       illusionCanvas.height = bh;
       const ictx = illusionCanvas.getContext('2d');
       if (!ictx) return;
-      const out = ictx.createImageData(bw, bh);
-      const dst = out.data;
-
-      // Per-image percentile contrast normalization
-      let minA = 1, maxA = 0, minB = 1, maxB = 0;
-      const n = bw * bh;
-      const lA = new Float32Array(n);
-      const lB = new Float32Array(n);
-      for (let i = 0; i < n; i++) {
-        const p = i * 4;
-        const a = (0.2126 * dataA[p] + 0.7152 * dataA[p + 1] + 0.0722 * dataA[p + 2]) / 255;
-        const b = (0.2126 * dataB[p] + 0.7152 * dataB[p + 1] + 0.0722 * dataB[p + 2]) / 255;
-        lA[i] = a; lB[i] = b;
-        if (a < minA) minA = a;
-        if (a > maxA) maxA = a;
-        if (b < minB) minB = b;
-        if (b > maxB) maxB = b;
-      }
-      const invA = 1 / Math.max(0.08, maxA - minA);
-      const invB = 1 / Math.max(0.08, maxB - minB);
-
-      for (let y = 0; y < bh; y++) {
-        for (let x = 0; x < bw; x++) {
-          const i = y * bw + x;
-          const aNorm = Math.pow(clamp01((lA[i] - minA) * invA), 0.92);
-          const bNorm = Math.pow(clamp01((lB[i] - minB) * invB), 0.92);
-          const yLight = split + aNorm * (Lw - split);
-          const yDark = Ld + bNorm * (split - Ld);
-          const alpha = Math.max(0.02, Math.min(0.99, 1 - (yLight - yDark) / span));
-          const ink = Math.round(clamp01((yDark - (1 - alpha) * Ld) / alpha) * 255);
-          const p = i * 4;
-          dst[p] = ink;
-          dst[p + 1] = ink;
-          dst[p + 2] = ink;
-          dst[p + 3] = Math.round(alpha * 255);
-        }
-      }
-      ictx.putImageData(out, 0, 0);
+      ictx.clearRect(0, 0, bw, bh);
+      ictx.drawImage(plate, 0, 0);
     }
+  }
+
+  function drawBadge(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, alignRight: boolean, onLight: boolean): void {
+    ctx.save();
+    ctx.font = '600 11px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
+    const tw = ctx.measureText(text).width;
+    const padX = 10;
+    const h = 24;
+    const w = tw + padX * 2;
+    const rx = alignRight ? x - w : x;
+    ctx.fillStyle = onLight ? 'rgba(12,12,16,0.82)' : 'rgba(255,255,255,0.88)';
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(rx, y, w, h, 99);
+    else ctx.rect(rx, y, w, h);
+    ctx.fill();
+    ctx.fillStyle = onLight ? '#ffffff' : '#09090c';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, rx + padX, y + h * 0.5 + 0.5);
+    ctx.restore();
   }
 
   function paint(now: number): void {
@@ -369,49 +442,85 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     if (!ctx) return;
 
     const reduced = cfg.reducedMotion ?? prefersReduced();
-    if (!userMoved && cfg.splitView && !reduced) {
-      targetSplit = 0.5 + Math.sin(now * 0.00085) * 0.28;
+    if (!userMoved && cfg.backdropMode === 'split' && !reduced) {
+      targetSplit = 0.5 + Math.sin(now * 0.00075) * 0.24;
     }
     splitPos += (targetSplit - splitPos) * 0.14;
     polarity += (targetPolarity - polarity) * 0.14;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (cfg.splitView) {
-      const cutX = Math.round(cw * splitPos);
-      // Left: pure Light backdrop (#f5f5f5); Right: pure Dark backdrop (#09090c)
-      ctx.fillStyle = '#f5f5f5';
-      ctx.fillRect(0, 0, cutX, ch);
-      ctx.fillStyle = '#09090c';
-      ctx.fillRect(cutX, 0, cw - cutX, ch);
-    } else {
-      const g = Math.round(9 + polarity * (245 - 9));
-      ctx.fillStyle = `rgb(${g},${g},${g})`;
+
+    if (cfg.backdropMode === 'checker') {
+      // Real Photoshop transparency checkerboard: proves 100% visually that there is ONLY ONE transparent PNG layer!
+      const sq = 14;
+      ctx.fillStyle = '#cfcfd4';
       ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = '#9e9ea6';
+      for (let y = 0; y < ch; y += sq) {
+        const shift = ((y / sq) | 0) % 2 === 0 ? 0 : sq;
+        for (let x = shift; x < cw; x += sq * 2) {
+          ctx.fillRect(x, y, sq, sq);
+        }
+      }
+    } else if (cfg.backdropMode === 'light') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, cw, ch);
+    } else if (cfg.backdropMode === 'dark') {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, cw, ch);
+    } else {
+      const cutX = Math.round(cw * splitPos);
+      // Left: pure White (#ffffff); Right: pure Black (#000000)
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, cutX, ch);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(cutX, 0, cw - cutX, ch);
     }
 
-    // Composite the EXACT SAME single transparent foreground illusion over both backdrops!
+    // Composite the EXACT SAME single transparent foreground illusion over whatever backdrop sits behind it!
     if (illusionCanvas.width > 0 && illusionCanvas.height > 0) {
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(illusionCanvas, 0, 0, cw, ch);
     }
 
-    // Minimal 1px hairline divider in split mode
-    if (cfg.splitView) {
+    // Unmistakable self-explanatory architectural proof labels & handle
+    if (cfg.backdropMode === 'split') {
       const cutX = Math.round(cw * splitPos) + 0.5;
-      ctx.strokeStyle = 'rgba(128,128,128,0.55)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(130,130,140,0.65)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(cutX, 0);
       ctx.lineTo(cutX, ch);
       ctx.stroke();
 
-      // Subtle tactile center grip dot
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      // Clean pill handle on divider
+      const pillW = 28;
+      const pillH = 28;
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(cutX, ch * 0.5, 5, 0, Math.PI * 2);
+      ctx.arc(cutX, ch * 0.5, pillW * 0.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(9,9,12,0.5)';
+      ctx.strokeStyle = 'rgba(9,9,12,0.35)';
+      ctx.lineWidth = 1.25;
       ctx.stroke();
+      ctx.fillStyle = '#09090c';
+      ctx.font = '700 12px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⇄', cutX, ch * 0.5 + 0.5);
+
+      if (cfg.labels) {
+        if (cutX > 155) drawBadge(ctx, `☀ ${cfg.lightLabel}`, 14, 14, false, true);
+        if (cw - cutX > 155) drawBadge(ctx, `☾ ${cfg.darkLabel}`, cw - 14, 14, true, false);
+      }
+    } else if (cfg.labels) {
+      if (cfg.backdropMode === 'light') {
+        drawBadge(ctx, `☀ Same PNG on #FFF → ${cfg.lightLabel}`, 14, 14, false, true);
+      } else if (cfg.backdropMode === 'dark') {
+        drawBadge(ctx, `☾ Same PNG on #000 → ${cfg.darkLabel}`, 14, 14, false, false);
+      } else {
+        drawBadge(ctx, 'Raw transparent PNG (1 file, alpha-encoded)', 14, 14, false, true);
+      }
     }
   }
 
@@ -430,7 +539,7 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     const r = canvas.getBoundingClientRect();
     const x = clamp01((clientX - r.left) / Math.max(1, r.width));
     userMoved = true;
-    if (cfg.splitView) targetSplit = x;
+    if (cfg.backdropMode === 'split') targetSplit = x;
     else targetPolarity = x;
     kick();
   };
@@ -475,14 +584,24 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
   return {
     supported: true,
     field: null,
+    setBackdropMode(mode: DualRealityBackdropMode) {
+      cfg.backdropMode = mode;
+      cfg.splitView = mode === 'split';
+      if (mode === 'light') targetPolarity = 1;
+      else if (mode === 'dark') targetPolarity = 0;
+      paint(performance.now());
+      kick();
+    },
     setPolarity(v: number) {
       cfg.splitView = false;
+      cfg.backdropMode = v > 0.5 ? 'light' : 'dark';
       userMoved = true;
       targetPolarity = clamp01(v);
       kick();
     },
     setSplit(v: number) {
       cfg.splitView = true;
+      cfg.backdropMode = 'split';
       userMoved = true;
       targetSplit = clamp01(v);
       kick();
@@ -497,7 +616,11 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     update(next) {
       let rebake = false;
       if (next.style !== undefined && next.style !== cfg.style) { cfg.style = next.style; rebake = true; }
-      if (next.splitView !== undefined) { cfg.splitView = next.splitView; }
+      if (next.backdropMode !== undefined) { cfg.backdropMode = next.backdropMode; cfg.splitView = next.backdropMode === 'split'; }
+      if (next.labels !== undefined) cfg.labels = next.labels;
+      if (next.lightLabel !== undefined) cfg.lightLabel = next.lightLabel;
+      if (next.darkLabel !== undefined) cfg.darkLabel = next.darkLabel;
+      if (next.splitView !== undefined) { cfg.splitView = next.splitView; if (next.splitView) cfg.backdropMode = 'split'; }
       if (next.polarity !== undefined) { targetPolarity = clamp01(next.polarity); userMoved = true; }
       if (next.interactive !== undefined) cfg.interactive = next.interactive;
       if (next.lightSource !== undefined || next.darkSource !== undefined) {
@@ -620,10 +743,10 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     baked.width = canvas.width;
     baked.height = canvas.height;
 
-    const cols = cw < 480 ? Math.min(cfg.cols, 54) : cfg.cols;
+    const cols = cw < 480 ? Math.min(cfg.cols, 60) : Math.max(cfg.cols, 104);
     const cellW = cw / cols;
-    const cellH = Math.max(7.5, cellW * 1.3);
-    const rows = Math.max(8, Math.ceil(ch / cellH));
+    const cellH = Math.max(7.2, cellW * 1.18);
+    const rows = Math.max(10, Math.ceil(ch / cellH));
 
     const smp = document.createElement('canvas');
     smp.width = cols;
@@ -635,32 +758,45 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     drawImageCover(sctx, img, cols, rows);
     const px = sctx.getImageData(0, 0, cols, rows).data;
 
-    // Auto-level luminance range so dark studio portraits & bright landscapes alike read with full editorial clarity!
+    // 2nd–98th percentile luminance auto-levels so faces, hair & contours read effortlessly!
     const n = cols * rows;
     const lums = new Float32Array(n);
-    let minL = 1, maxL = 0;
+    const hist = new Uint32Array(256);
     for (let i = 0; i < n; i++) {
       const p = i * 4;
       const l = (0.2126 * px[p]! + 0.7152 * px[p + 1]! + 0.0722 * px[p + 2]!) / 255;
       lums[i] = l;
-      if (l < minL) minL = l;
-      if (l > maxL) maxL = l;
+      hist[Math.min(255, Math.round(l * 255))]++;
     }
-    const invL = 1 / Math.max(0.12, maxL - minL);
+    const pct = (q: number) => {
+      let s = 0;
+      const tgt = q * n;
+      for (let v = 0; v < 256; v++) { s += hist[v]!; if (s >= tgt) return v / 255; }
+      return 1;
+    };
+    const minL = pct(0.02);
+    const maxL = Math.max(minL + 0.14, pct(0.98));
+    const invL = 1 / (maxL - minL);
 
     bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const isLight = cfg.theme === 'light';
-    bctx.fillStyle = isLight ? '#ffffff' : '#09090c';
+    bctx.fillStyle = isLight ? '#f7f5f0' : '#08080b';
     bctx.fillRect(0, 0, cw, ch);
 
-    const fontPx = Math.max(7.2, cellH * 0.88);
+    // Subtle photographic ambient bed (16% dark / 10% light) so portraits read instantly from afar while every letter stays crisp!
+    bctx.save();
+    bctx.globalAlpha = isLight ? 0.09 : 0.17;
+    drawImageCover(bctx, img, cw, ch);
+    bctx.restore();
+
+    const fontPx = Math.max(7.2, cellH * 0.94);
     bctx.textAlign = 'center';
     bctx.textBaseline = 'middle';
 
     const copy = cfg.text.length > 0 ? cfg.text : DEFAULT_MANIFESTO;
     const gamma = isLight ? VARFONT_CALIBRATION.gammaLight : VARFONT_CALIBRATION.gammaDark;
-    const minOp = VARFONT_CALIBRATION.minOpacity;
-    const maxOp = VARFONT_CALIBRATION.maxOpacity;
+    const minOp = 0.14;
+    const maxOp = 1.0;
 
     const buckets: Array<Array<{ ch: string; x: number; y: number; fill: string }>> = WEIGHT_BUCKETS.map(() => []);
     latestCells = [];
@@ -679,14 +815,14 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
         const p = i * 4;
         const cr = px[p]!, cg = px[p + 1]!, cb = px[p + 2]!;
         const normLum = clamp01((lums[i]! - minL) * invL);
-        const inkStrength = Math.pow(clamp01(isLight ? 1 - normLum : normLum), gamma * 0.88);
+        const inkStrength = Math.pow(clamp01(isLight ? 1 - normLum : normLum), gamma * 0.82);
         const wIdx = Math.min(WEIGHT_BUCKETS.length - 1, Math.floor(inkStrength * WEIGHT_BUCKETS.length));
         const alpha = minOp + inkStrength * (maxOp - minOp);
         let fill: string;
         if (cfg.color) {
-          const sr = isLight ? Math.round(cr * 0.72) : Math.min(255, Math.round(cr * 1.16 + 22));
-          const sg = isLight ? Math.round(cg * 0.72) : Math.min(255, Math.round(cg * 1.16 + 22));
-          const sb = isLight ? Math.round(cb * 0.72) : Math.min(255, Math.round(cb * 1.16 + 22));
+          const sr = isLight ? Math.round(cr * 0.68) : Math.min(255, Math.round(cr * 1.18 + 26));
+          const sg = isLight ? Math.round(cg * 0.68) : Math.min(255, Math.round(cg * 1.18 + 26));
+          const sb = isLight ? Math.round(cb * 0.68) : Math.min(255, Math.round(cb * 1.18 + 26));
           fill = `rgba(${sr},${sg},${sb},${alpha.toFixed(3)})`;
         } else {
           fill = isLight

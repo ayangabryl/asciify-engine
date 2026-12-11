@@ -35,8 +35,12 @@ export type FieldMark = typeof FIELD_MARKS[number];
  * - `'gradient'`: smooth liquid multi-stop shader gradient with highlight bloom & filmic tone mapping.
  * - `'bayer'`: full-color 64-level ordered 8×8 Bayer print dither across the multi-stop palette.
  * - `'halftone'`: full-color 45° lithographic halftone dot screen across the multi-stop palette.
+ * - `'mercury'`: molten sculpted sterling chrome capsules with dual architectural studio softboxes & laser-etched glyphs.
+ * - `'prism'`: cut architectural crystal lens tiles with Cauchy spectral refraction, diamond rim glints & frosted interior glyphs.
+ * - `'foil'`: blind-embossed matte cotton cardstock hot-stamped with anisotropic 24K champagne gold plates & intaglio glyphs.
+ * - `'silk'`: grid-free contour-flowing woven iridescent satin ribbons interwoven with micro-typography.
  */
-export const FIELD_SURFACES = ['plain', 'ascii', 'hybrid', 'grain', 'gradient', 'bayer', 'halftone'] as const;
+export const FIELD_SURFACES = ['plain', 'ascii', 'hybrid', 'grain', 'gradient', 'bayer', 'halftone', 'mercury', 'prism', 'foil', 'silk'] as const;
 export type FieldSurface = typeof FIELD_SURFACES[number];
 /**
  * An area the field keeps quiet, so content above it stays readable. Coordinates are fractions of the field,

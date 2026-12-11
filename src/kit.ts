@@ -60,6 +60,7 @@ export { flowLockedAscii, createFlowLockedTracker } from './kit/flow-locked-asci
 export type { FlowLockedAsciiOptions, FlowLockedAsciiHandle, FlowLockedTracker, FlowLockedTrackerOptions, FlowLockedStepResult } from './kit/flow-locked-ascii';
 export { dualRealityField, toDualRealityGrid, variableCopyField } from './kit/dual-reality';
 export type {
+  DualRealityBackdropMode,
   DualRealityCell,
   DualRealityGrid,
   DualRealityGridOptions,

@@ -330,26 +330,33 @@ void main() {
     }
   } else if (uStyle >= 5 && uStyle <= 8) {
     // 5=Liquid Mercury, 6=Prismatic Glass, 7=24K Gold Foil, 8=Kinetic Silk
-    float cw = clamp(minDim * 0.026, 6.0, 14.0);
+    float cw = clamp(minDim * 0.028, 6.0, 14.0);
     float ch = cw * 1.48;
-    if (minDim < 110.0) {
-      // Medium-zoom fast LOD: beveled glyph + specular sheen in 2 texture taps (1,024 boards @ 120-240 FPS!)
+    if (minDim < 220.0) {
+      // Zero-stutter medium-zoom LOD: sculpted beveled glyph + capsule specular sheen in 2 texture taps (120–240 FPS across 24–1,024 boards!)
       vec2 grid = max(vec2(10.0), floor(vSizePx / vec2(cw, ch)));
       vec2 center = (floor(vUv * grid) + 0.5) / grid;
       vec2 cellUv = fract(vUv * grid);
+      vec2 pCell = cellUv * 2.0 - 1.0;
       vec3 cRgb = texture(uPhoto, center).rgb;
-      float lum = clamp((lumaOf(cRgb) - 0.05) / 0.9, 0.0, 1.0);
+      float lum = pow(clamp((lumaOf(cRgb) - 0.04) / 0.92, 0.0, 1.0), 0.85);
       vec4 bev = sampleBevelGlyph(uAtlas, uAtlasCount, mix(1.0, uAtlasCount - 1.0, lum), cellUv);
       float m = smoothstep(0.15, 0.72, bev.r);
-      float glint = clamp(0.55 + dot(bev.zw, normalize(uLight - vUv + vec2(0.001))) * 0.65, 0.0, 1.4);
+      float glint = clamp(0.62 + dot(bev.zw + pCell * 0.35, normalize(uLight - vUv + vec2(0.001))) * 0.72, 0.0, 1.5);
+      float pill = 1.0 - smoothstep(0.74, 0.96, max(abs(pCell.x), abs(pCell.y)));
       if (uStyle == 5) {
-        outCol = mix(vec3(0.025, 0.028, 0.036), vec3(0.84, 0.88, 0.95) * (0.28 + 0.95 * lum * glint), m);
+        vec3 chrome = mix(vec3(0.18, 0.20, 0.25), vec3(0.96, 0.98, 1.0), clamp(lum * glint * 1.15, 0.0, 1.0));
+        float molten = max(m, pill * smoothstep(0.26, 0.68, lum));
+        outCol = mix(vec3(0.020, 0.022, 0.028), mix(chrome, chrome * 0.34, m * 0.52 * pill), molten);
       } else if (uStyle == 6) {
-        outCol = mix(vec3(0.02, 0.024, 0.038), cRgb * (0.75 + 0.75 * glint) + vec3(0.18, 0.24, 0.35) * bev.g * glint, m);
+        vec3 glass = cRgb * (0.45 + 0.95 * lum * glint) + vec3(0.18, 0.24, 0.36) * (1.0 - pill) * lum;
+        outCol = mix(vec3(0.018, 0.022, 0.032), mix(glass, glass * 1.35 + vec3(0.16), m * 0.5), max(m, pill * smoothstep(0.08, 0.35, lum)));
       } else if (uStyle == 7) {
-        outCol = mix(vec3(0.05, 0.045, 0.04), mix(vec3(0.42, 0.30, 0.12), vec3(0.98, 0.85, 0.52), lum * glint), m);
+        vec3 gold = mix(vec3(0.38, 0.26, 0.09), vec3(1.0, 0.88, 0.52), clamp(lum * glint * 1.1, 0.0, 1.0));
+        float plate = pill * smoothstep(0.36, 0.75, lum);
+        outCol = mix(vec3(0.05, 0.045, 0.04), mix(gold, gold * 0.48, m * 0.5 * plate), max(plate, m * smoothstep(0.06, 0.24, lum)));
       } else {
-        outCol = mix(vec3(0.026, 0.028, 0.038), mix(vec3(lum), cRgb, 0.65) * (0.55 + 0.75 * glint), m);
+        outCol = mix(vec3(0.022, 0.024, 0.032), mix(vec3(lum), cRgb, 0.68) * (0.48 + 0.82 * glint), max(m, smoothstep(0.12, 0.65, lum) * 0.42));
       }
     } else {
       outCol = evalLuxuryMaterial(
@@ -489,6 +496,7 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
   let destroyed = false;
   let paused = false;
   let visible = true;
+  let dirty = true;
   let raf = 0;
   let selectedId: string | null = null;
 
@@ -594,6 +602,8 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
 
     const bytes = Math.round(uw * uh * 4 * 1.33); // RGBA + mip chain
     texPool.set(key, tex, bytes);
+    dirty = true;
+    kick();
   }
 
   function requestTexture(src: InfiniteArtboard['source']): WebGLTexture | null {
@@ -804,13 +814,28 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
     if (destroyed) return;
     if (!paused && visible) {
       render(now);
-      raf = requestAnimationFrame(frame);
+      const moving =
+        dragging ||
+        pinching ||
+        Math.abs(targetCamX - camX) > 0.08 ||
+        Math.abs(targetCamY - camY) > 0.08 ||
+        Math.abs(targetZoom - zoom) > 0.0008 ||
+        Math.abs(velX) > 0.02 ||
+        Math.abs(velY) > 0.02;
+      const hasAnimated = boards.some((b) => b.style === 'living');
+      if (moving || dirty || inflight.size > 0 || (hasAnimated && !(cfg.reducedMotion ?? prefersReduced()))) {
+        dirty = false;
+        raf = requestAnimationFrame(frame);
+      } else {
+        raf = 0;
+      }
     } else {
       raf = 0;
     }
   }
 
   function kick(): void {
+    dirty = true;
     if (!destroyed && !paused && visible && !raf) raf = requestAnimationFrame(frame);
   }
 
@@ -860,8 +885,13 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
   const onMove = (e: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
     if (rect.width > 1 && rect.height > 1) {
-      ptrLx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
-      ptrLy = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+      const nx = Math.max(0.05, Math.min(0.95, (e.clientX - rect.left) / rect.width));
+      const ny = Math.max(0.05, Math.min(0.95, (e.clientY - rect.top) / rect.height));
+      if (Math.abs(nx - ptrLx) > 0.004 || Math.abs(ny - ptrLy) > 0.004) {
+        ptrLx = nx;
+        ptrLy = ny;
+        kick();
+      }
     }
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });

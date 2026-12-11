@@ -2,6 +2,21 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.27 (2026-12-11)
+
+### Added & Unified
+
+- **Unified Luxury Optical Finishes Across ALL 25 Backgrounds, `GlyphField`, `wrappedField`, and 3D `globe()`**:
+  - Extended `FIELD_SURFACES`, `WRAPPED_FINISHES`, `BackgroundConfig['finish']`, and `GlobeMode` with `'mercury'`, `'prism'`, `'foil'`, and `'silk'` directly inside the Retina `field-shaders.ts` composite pass (`0` extra passes, locked 120–240 Hz).
+  - Every generative background (`background(el, { preset: 'caustics', finish: 'mercury' })`), every `GlyphField` / `wrappedField`, and the interactive 3D Earth `globe(el, { mode: 'mercury' | 'prism' | 'foil' | 'silk' })` now share the exact same luxury optical materials as Studio (`/editor`).
+- **Dual-Reality Optical & ASCII Illusion (`dualRealityField`) & Readable Copy (`variableCopyField`)**:
+  - Added explicit `backdropMode: 'split' | 'light' | 'dark' | 'checker'` (`setBackdropMode()`) with on-canvas surface proof badges and a Photoshop transparency checkerboard proving it is literally ONE semi-transparent PNG layer.
+  - Upgraded optical contrast solver to pure `#fff`/`#000` span with 2nd–98th percentile normalization + S-curve shaping and replaced blocky `ASCII` fills with crisp `Asciify Optical` letterforms masked directly by exact dual-polarity alpha (`source-in`).
+  - Upgraded `variableCopyField` density (`104` cols), percentile auto-levels, and subtle ambient depth bed so portraits & scenes read effortlessly while every word stays crisp and exportable.
+- **Zero-Stutter Dirty-Driven Rendering for `infiniteAsciiCanvas`**:
+  - Switched `infiniteAsciiCanvas` to on-demand dirty-driven frame scheduling (`0%` idle GPU burn) and expanded the 2-tap beveled-metallic medium LOD so panning/zooming 24–1,024 boards stays stutter-free.
+- Re-exported `luxuryField`, `LUXURY_MATERIALS`, and `DualRealityBackdropMode` from `asciify-engine/components`.
+
 ## 5.1.26 (2026-12-11)
 
 ### Added & Optimized

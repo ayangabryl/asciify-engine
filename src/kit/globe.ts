@@ -23,7 +23,7 @@ export interface GlobeArc {
   color?: string;
 }
 
-export type GlobeMode = 'dots' | 'ascii' | 'braille' | 'halftone';
+export type GlobeMode = 'dots' | 'ascii' | 'braille' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk';
 
 export interface GlobeOptions extends KitOptions {
   /** Degrees a second the globe turns, eastward as the Earth does (land drifts right); negative turns it the other way, 0 holds it. Default 6. */
@@ -370,6 +370,21 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       // Sphere mode stays in crisp smooth-alpha 'ink' mode (avoiding pixel-tile 0.38 source floor); colored arcs/beacons composite cleanly over it.
       return { mark: 'pixel', charset: SMOOTH_PIXEL_RAMP, cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', color: 'ink', ...o().look };
     }
+    if (mode === 'mercury' || mode === 'prism' || mode === 'foil' || mode === 'silk') {
+      return {
+        mark: 'glyph',
+        surface: mode,
+        charset: ' .:-=+*#%@',
+        font: '"Asciify Optical", "Geist Mono", ui-monospace, monospace',
+        fontWeight: 600,
+        cellSize: mode === 'prism' ? 8 : 7,
+        cellAspect: 0.72,
+        glyphScale: 0.96,
+        contrast: 1.25,
+        color: colorMode,
+        ...o().look,
+      };
+    }
     if (mode === 'ascii') {
       return { mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500, cellSize: 6.5, cellAspect: 0.72, glyphScale: 0.94, contrast: 1.24, color: colorMode, ...o().look };
     }
@@ -420,7 +435,9 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       centre = wrap(centre);
       const markers: readonly GlobeMarker[] = o().markers ?? o().points ?? [];
       const arcs = o().arcs;
-      const useColorOverlay = sphere() && hasAccentColor();
+      const modeNow = activeMode();
+      const luxuryMode = modeNow === 'mercury' || modeNow === 'prism' || modeNow === 'foil' || modeNow === 'silk';
+      const useColorOverlay = (sphere() || luxuryMode) && hasAccentColor();
       if (sphere()) {
         const px = width / (w || width), R = (Math.min(width, height) / 2) * o().size / px;
         const spacing = o().spacing ?? Math.max(3.2, R * 0.02);
