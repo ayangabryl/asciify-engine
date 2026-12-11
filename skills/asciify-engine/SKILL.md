@@ -2,13 +2,13 @@
 name: asciify-engine
 description: "Asciify attached or linked images, GIFs, video and 3D models: convert them to ASCII art with the asciify-engine command (text for a reply, ANSI for a terminal, SVG or animated SVG for a README), and build ASCII components and backgrounds for websites. Use when someone says asciify or asks for ASCII, text, braille or block art of a photo, logo, file or URL, a text banner, or ASCII in a terminal; and for interface components in characters (loading, status, toasts, tabs, AI states, charts, transitions, pages), animated backgrounds and heroes inked from the site's theme, live image, video and 3D fields on the GPU, artwork looks and art styles for wallpapers, posters and prints, hover and motion, type layered over media, export, rendering performance, and ASCII on servers and at the edge."
 metadata:
-  tested-engine: "5.1.30"
+  tested-engine: "5.1.31"
   updated: "2026-12-11"
 ---
 
 # Asciify Engine
 
-Use the published `asciify-engine` npm package. Tested against **5.1.30**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
+Use the published `asciify-engine` npm package. Tested against **5.1.31**. Check the application's installed version and its public types before using newer options; a local checkout can contain unpublished changes.
 
 - Hosted MCP (Streamable HTTP, zero install): `https://asciify.org/mcp` · Local stdio MCP (adds image/GIF/video/3D/FIGlet tools): `npx -y asciify-engine mcp`
 - Agent entry: https://asciify.org/skill (redirects to this Markdown document).
@@ -67,7 +67,8 @@ Most web requests are a feeling ("make the loading state feel alive", "a calm ba
 | Their photo, video or GIF converted, optionally answering the cursor | Advanced: `asciify` / `asciifyVideo` / `asciifyGif`, plus `mountHover` from `/hover` |
 | Something the built-ins do not have: a new background, a new hover, a new click or pointer interaction, their own characters or symbols | Write it: `defineBackground` (a GLSL scene or a JavaScript simulation), `defineHover`, a `charset` and `font`. Follow [make-your-own.md](references/make-your-own.md), 4.34 |
 | A full-bleed field with a look the kit has no option for | Advanced: `mountGlyphField` from `/field` ([glyph-field.md](references/glyph-field.md)) |
-| A hover, reveal or motion in the brand's own design, beyond the built-in ones | `defineFieldEffect` with `mountGlyphField` ([glyph-field.md](references/glyph-field.md#custom-effects-433-experimental)) |
+| A hover, reveal or motion in the brand's own design, beyond the built-in ones | `defineFieldEffect` with `mountGlyphField` ([glyph-field.md](references/glyph-field.md#custom-effects-433-experimental)); recipes in [effect-recipes.md](references/effect-recipes.md) |
+| A premium, ready-made hover or click on any photo, video or background | `premiumHover(...)` / `clickEffect(...)` ([glyph-field.md](references/glyph-field.md#premium-hovers-and-clicks-5131)); on a background, `cursor:` / `tap:` |
 | A three.js / React Three Fiber scene, game or app canvas drawn live as characters | `mountGlyphField(canvas, { source: renderer.domElement, live: true })` ([glyph-field.md](references/glyph-field.md#live-sources-3d-scenes-and-app-canvases-433)) |
 | Their own UI (a card, a form, a view) drawn in characters, live, for a transition or a hover | `elementSource` from `/kit` as a `live` field source ([kit.md](references/kit.md#elementsource-433-experimental)) |
 | ASCII on a server, at the edge or in a terminal: OG images, emails, CLI banners, READMEs, bots | `toAsciiGrid` from `asciify-engine/headless` ([headless.md](references/headless.md)) |

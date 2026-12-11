@@ -4,7 +4,7 @@ import { clearOf, type BackgroundContext, type BackgroundPreset, type Background
 import { mountSurface, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
-import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, cursorEffects, glyphCells, dotCells, lettersLook, markOf } from './gpu';
+import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, cursorEffects, tapEffectOf, glyphCells, dotCells, lettersLook, markOf } from './gpu';
 import { soften, type TapStyle } from '../../surface/surface-tap';
 
 /**
@@ -119,7 +119,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       const s = context.settings();
       const surface = s.finish ?? 'plain';
       const shaderChars = surface === 'ascii' || surface === 'hybrid';
-      const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph'), effect = effectOf(s);
+      const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph'), effect = effectOf(s), tapFx = tapEffectOf(s);
       let ramp = s.ramp;
       if (!ramp && surface !== 'plain') {
         const customInk = context.ink(true);
@@ -137,7 +137,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ramp: ramp ?? [],
         surface,
         // A hover written as an effect draws over the simulation, beside the simulation's own answer to the pointer.
-        ...(effect ? { effects: [effect] } : {}), ...s.look,
+        ...(effect || tapFx ? { effects: [...(effect ? [effect] : []), ...(tapFx ? [tapFx] : [])] } : {}), ...s.look,
       } satisfies GlyphFieldOptions;
     };
   // A ramp draws every character at full ink, so it takes the quieter graphite the scenes use.
@@ -204,11 +204,12 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
     surface.kick();
   };
   const down = (event: PointerEvent) => {
-    if (event.button !== 0 || context.settings().tap === false || off(event)) return;
+    const tap = context.settings().tap;
+    if (event.button !== 0 || tap === false || tapEffectOf(context.settings()) || off(event)) return;
     const p = at(event);
     if (!p) return;
     readSurface();
-    sim.press?.(p[0], p[1], context.settings().tap || undefined);
+    sim.press?.(p[0], p[1], tap === 'ring' || tap === 'surface' ? tap : undefined);
     surface.kick();
   };
   const leave = () => { lastX = lastY = NaN; sim.leave?.(); surface.kick(); };

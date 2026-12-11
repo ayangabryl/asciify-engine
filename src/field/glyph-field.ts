@@ -1,5 +1,5 @@
 import { FIELD_VERTEX, fieldCellShader, fieldCompositeShader, fieldFluidShader, sceneId } from './field-shaders';
-import { MAX_FIELD_EFFECTS, effectUniforms, type FieldEffect } from './field-effects';
+import { MAX_FIELD_EFFECTS, MAX_FX_TAPS, effectUniforms, type FieldEffect } from './field-effects';
 import { createStableFluid, type FieldProgram, type StableFluid } from './field-fluid';
 import { createMipReader } from './field-readback';
 import { createFieldMeasure, forgetFieldMeasure, type FieldMeasure } from './field-measure';
@@ -396,7 +396,21 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   let effects: readonly FieldEffect[] = (options.effects ?? []).slice(0, MAX_FIELD_EFFECTS);
   let live = !!options.live;
   let unsubscribeEffects: (() => void)[] = [];
-  const fx = { target: null as [number, number] | null, at: [-1, -1] as [number, number], presence: 0, data: new Float32Array(MAX_FIELD_EFFECTS * 8) };
+  const fx = {
+    target: null as [number, number] | null, at: [-1, -1] as [number, number], presence: 0, data: new Float32Array(MAX_FIELD_EFFECTS * 8),
+    vel: [0, 0] as [number, number], down: false, pressed: 0,
+    taps: [] as { x: number; y: number; born: number; strength: number }[], tapData: new Float32Array(MAX_FX_TAPS * 4),
+  };
+  /** How long a press stays readable to effects, in ms. */
+  const FX_TAP_LIFE = 4000;
+  // Presses as effects read them (`tapAt`): from the pointer and from pulse(), whatever the field's own `tap` draws.
+  function recordTap(x: number, y: number, strength: number) {
+    if (!effects.length || destroyed || paused) return;
+    const now = performance.now(), prev = fx.taps[fx.taps.length - 1];
+    if (prev && now - prev.born < 60 && Math.abs(prev.x - x) + Math.abs(prev.y - y) < 0.02) return;
+    fx.taps = [...fx.taps, { x, y, born: now, strength }].slice(-MAX_FX_TAPS);
+    wake();
+  }
   let previous: [number, number] | null = null, pending: { from: [number, number]; to: [number, number] } | null = null;
   // Slow frames for about a second drop the field to 1x pixels, then to no ambient motion; the wake keeps working.
   let frameCost = 1 / 60, slowFrames = 0, degraded = 0;
@@ -805,7 +819,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   let scopePixels = new Uint8Array(0), scopeContext: CanvasRenderingContext2D | null = null;
   // On-device 3D depth/normal/subject map (SpatialUNetV2) for depth-aware hovers, clicks & custom defineFieldEffect shaders.
   let depthTexture: WebGLTexture | null = null, depthOn = false, depthSource: unknown = null;
-  let depthPixels = new Uint8Array(0), depthContext: CanvasRenderingContext2D | null = null;
+  let depthPixels = new Uint8Array(0), depthContext: CanvasRenderingContext2D | null = null; let depthAt = -Infinity;
   const wantsDepth = () => settings.depth || settings.tap === 'depth' || effects.some(e => e.depth);
   const measureDepth = () => {
     if (!source || !wantsDepth()) { depthOn = false; depthSource = null; return; }
@@ -909,7 +923,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     // On the GPU even the first measure waits for this frame's upload; on the CPU it reads the source now.
     if (!onGpu && levelsDue === 'now') { measureLevels(); levelsAt = now; }
     if (!onGpu && scopeDue === 'now') { measureScope(); scopeAt = now; }
-    if (!moving && wantsDepth()) measureDepth();
+    // A still is read once; a playing video or live canvas a few times a second (~4 ms a read at 64 px), so depth follows the shot.
+    if (wantsDepth() && (!moving || now - depthAt > 350)) { measureDepth(); depthAt = now; }
     gl.bindTexture(gl.TEXTURE_2D, sourceTexture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -1256,7 +1271,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     effects = next.slice(0, MAX_FIELD_EFFECTS);
     const redrawForParams = () => { dirty = true; wake(); };
     unsubscribeEffects = effects.map(effect => effect.subscribe(redrawForParams));
-    if (!effects.length) { fx.target = null; fx.presence = 0; }
+    if (!effects.length) { fx.target = null; fx.presence = 0; fx.taps = []; fx.vel = [0, 0]; fx.down = false; fx.pressed = 0; }
   }
   // The pointer effects read: it follows the real one closely and fades in and out over about 150 ms. True while it moves.
   function stepEffectPointer(dt: number) {
@@ -1267,6 +1282,21 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       const k = 1 - Math.exp(-dt / 0.035);
       const dx = fx.target[0] - fx.at[0], dy = fx.target[1] - fx.at[1];
       if (Math.abs(dx) + Math.abs(dy) > 1e-4) { fx.at = [fx.at[0] + dx * k, fx.at[1] + dy * k]; moving = true; }
+      // The pointer's velocity in uv per second, smoothed over ~80 ms so it reads as a hand's motion, not the event rate.
+      const kv = 1 - Math.exp(-dt / 0.08);
+      fx.vel = [fx.vel[0] + (dx * k / dt - fx.vel[0]) * kv, fx.vel[1] + (dy * k / dt - fx.vel[1]) * kv];
+    } else { const kv = Math.exp(-dt / 0.12); fx.vel = [fx.vel[0] * kv, fx.vel[1] * kv]; }
+    if (Math.abs(fx.vel[0]) + Math.abs(fx.vel[1]) > 2e-3) moving = true; else fx.vel = [0, 0];
+    const press = fx.down ? 1 : 0;
+    if (fx.pressed !== press) {
+      const step = dt / 0.12;
+      fx.pressed = press > fx.pressed ? Math.min(1, fx.pressed + step) : Math.max(0, fx.pressed - step);
+      moving = true;
+    }
+    if (fx.taps.length) {
+      const now = performance.now();
+      fx.taps = fx.taps.filter(t => now - t.born < FX_TAP_LIFE);
+      if (fx.taps.length) moving = true;
     }
     if (fx.presence !== goal) {
       const step = dt / 0.15;
@@ -1279,6 +1309,11 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u4fv(gl, at.uFx, effectUniforms(effects, fx.data));
     u4f(gl, at.uFxPointer, fx.at[0], fx.at[1], fx.presence, reduced() ? 0 : 1);
     u1f(gl, at.uFxTime, time);
+    const now = performance.now(), data = fx.tapData;
+    data.fill(0);
+    fx.taps.forEach((t, i) => { data[i * 4] = t.x; data[i * 4 + 1] = t.y; data[i * 4 + 2] = (now - t.born) / 1000; data[i * 4 + 3] = t.strength; });
+    u4fv(gl, at.uFxTaps, data);
+    u4f(gl, at.uFxMotion, fx.vel[0], fx.vel[1], fx.pressed, fx.taps.length);
   }
   setEffects(effects);
   const resumeUncovered = () => { dirty = true; wake(); };
@@ -1392,6 +1427,10 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const unwatch: (() => void)[] = [watchPointer(pointerClient)];
   // A press on a photo or video sends a tap through it; presses arrive through the page's one pointer listener.
   function onPointerDown(press: PointerEvent) {
+    if (effects.length && press.button === 0 && !(typeof Element !== 'undefined' && press.target instanceof Element && press.target.closest('button, a, input, select, summary, textarea, label'))) {
+      const at = toField(press.clientX, press.clientY);
+      if (at && at[0] >= 0 && at[0] <= 1 && at[1] >= 0 && at[1] <= 1) { fx.down = true; recordTap(at[0], 1 - at[1], 1); }
+    }
     if (settings.tap === 'none' || !source || !photographic || paused || destroyed || reduced() || press.button !== 0) return;
     if (typeof Element !== 'undefined' && press.target instanceof Element && press.target.closest('button, a, input, select, summary, textarea, label')) return;
     const point = toField(press.clientX, press.clientY);
@@ -1403,6 +1442,11 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const onResize = () => { const resized = measure(); measureClear(); if (clearRects) { clearStale = true; dirty = true; } if (resized || dirty) wake(); };
   let unobserveClear = clearElement ? observeSize(clearElement.element, onResize) : () => {};
   unwatch.push(observeSize(canvas, onResize), () => unobserveClear());
+  const release = () => { if (fx.down) { fx.down = false; wake(); } };
+  if (typeof addEventListener === 'function') {
+    addEventListener('pointerup', release, { passive: true }); addEventListener('pointercancel', release, { passive: true });
+    unwatch.push(() => { removeEventListener('pointerup', release); removeEventListener('pointercancel', release); });
+  }
   // Paused only well off screen: a field scrolling in is already drawing, and a paused one keeps its last frame on its canvas.
   unwatch.push(observeView(canvas, '25% 0px', entry => { visible = entry.isIntersecting; if (visible) { dirty = true; wake(); } }));
   unwatch.push(watchVisibility(() => { pageHidden = document.hidden; if (!pageHidden) { dirty = true; wake(); } }));
@@ -1676,6 +1720,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         x = box.left + box.width / 2 - rect.left; y = box.top + box.height / 2 - rect.top;
       }
       const strength = Math.max(0, Math.min(2, options.strength ?? 1));
+      recordTap(x / rect.width, y / rect.height, strength);
       if (settings.tap === 'surface' && source && photographic) { startTap(x / rect.width, y / rect.height, strength); return; }
       pulses = [...pulses, { x: x / rect.width, y: y / rect.height, born: performance.now(), strength }].slice(-4);
       wake();

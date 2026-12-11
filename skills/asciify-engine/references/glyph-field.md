@@ -136,14 +136,45 @@ const field = mountGlyphField(canvas, { source: '/hero.jpg', hover: 'none', effe
 gsap.to(swell.params, { strength: 0, duration: 0.6 }); // params are live: setting one redraws
 ```
 
-- **Inputs**: `uv` (0–1 from the top left), `cell`, `aspect`, `time` (field motion seconds; still under reduced motion),
-  `pointer` and `pointerOn` (eases in and out), `motion` (0 under reduced motion), `color` (the source colour, in `shade`),
-  and `hash`, `noise`, `fbm`.
+- **Inputs**: `uv` (0–1 from the top left), `cell`, `cellUv` (one cell's size in `uv`), `aspect`, `time` (field motion
+  seconds; still under reduced motion), `pointer` and `pointerOn` (eases in and out), `velocity` (the pointer's motion in
+  `uv` per second, smoothed) and `pointerSpeed`, `pressed` (0–1, eases while the button is held), `motion` (0 under reduced
+  motion), `color` (the source colour, in `shade`), and `hash`, `noise`, `fbm`.
+- **Presses** (5.1.31): `tapAt(i)` is the i-th of the last four presses, newest last, as `(x, y, ageSeconds, strength)`
+  (`strength` 0 for an empty slot); `tapCount` says how many; `tapWave(i, uv, speed, width)` is a ready-made travelling ring.
+  Presses come from the pointer and from `field.pulse()`, on photos, video and generated scenes alike, whatever `tap` draws
+  (pass `tap: 'none'` to let your effect be the only answer).
+- **The picture anywhere** (5.1.31): `source(p)` and `sourceBlur(p, blur)` return the source colour at any `uv` (blur in mip
+  levels): chromatic splits, focus pulls, edge glows, refraction. On a generated scene they return the scene.
+- **Surface** (with `depth: true`): `depth`, `subject`, `normal` and `depthAt(p)` from the on-device depth map, on stills and
+  (refreshed a few times a second) on video.
 - **`displace`** runs before the cell samples its source and may write `at`, the position sampled: lenses, ripples, pulls.
 - **`shade`** may write `tone` (0–1), `glyph` (steps along the charset), `ink` and `inkAmount`.
 - Set `animate: true` for an effect that moves over `time` on its own. Up to four effects stack in order, eight params each.
 - An effect that fails to compile is reported through `onError` and the field draws without effects. Never build effect code
   from user input.
+- Worked recipes for common asks (comet trail, chromatic lens, focus pull, press-and-hold charge, subject-only flash, depth
+  parallax, glyph confetti, swirl, neon edges, rain ripples, smear, spotlight): [effect-recipes.md](effect-recipes.md).
+
+### Premium hovers and clicks (5.1.31)
+
+Tuned effects built on the same API, so they look the same over a photo, a video or a generated background:
+
+```ts
+import { mountGlyphField, premiumHover, clickEffect } from 'asciify-engine/field';
+
+mountGlyphField(canvas, { source: video, hover: 'none', tap: 'none',
+  effects: [premiumHover('liquid-glass'), clickEffect('gold-bloom')] });
+```
+
+- Hovers (`premiumHover`): `liquid-glass` (a lens that stretches with the cursor's speed, rim dispersion, specular),
+  `gold-burnish` (warm raking light over the picture's relief), `studio-light` (a softbox over the surface),
+  `silk-fold` (folds along the cursor's path with a pearl sheen).
+- Clicks (`clickEffect`): `liquid-glass` (a refracting ripple), `gold-bloom` (gold light flowing over the surface's depth),
+  `ink-drop` (an ultramarine blot that feathers and lifts), `silk-sweep` (a band of pearl light), `glyph-decode` (a scrambling
+  ring of characters).
+- The second argument overrides any tuned param (`premiumHover('gold-burnish', { radius: .4 })`); params stay live.
+- `PREMIUM_HOVERS` / `PREMIUM_CLICKS` list them with labels, descriptions and defaults, for pickers.
 
 ## Live sources: 3D scenes and app canvases (4.33)
 

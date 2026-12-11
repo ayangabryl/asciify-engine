@@ -202,7 +202,9 @@ describe('defineBackground with a simulation', () => {
     expect(parseBackgroundConfig({ preset: 'halo', tap: false }).config).toEqual({ preset: 'halo', tap: false });
     expect(parseBackgroundConfig({ preset: 'halo', cursor: 'gravity' }).config).toEqual({ preset: 'halo', cursor: 'gravity' });
     expect(parseBackgroundConfig({ preset: 'halo', cursor: 'wobble' }).issues[0]).toMatch(/`cursor` must be true, false or one of trail, fluid, lantern, gravity, ripple, scatter/);
-    expect(parseBackgroundConfig({ preset: 'halo', tap: 'wave' }).issues).toEqual(['`tap` must be ring, surface or false; it was ignored.']);
+    expect(parseBackgroundConfig({ preset: 'halo', tap: 'wave' }).issues).toEqual(['`tap` must be false or one of ring, surface, liquid-glass, gold-bloom, ink-drop, silk-sweep, glyph-decode; it was ignored.']);
+    // Premium hovers and clicks by name, so a JSON config or the element can ask for them.
+    expect(parseBackgroundConfig({ preset: 'halo', cursor: 'gold-burnish', tap: 'gold-bloom' })).toEqual({ config: { preset: 'halo', cursor: 'gold-burnish', tap: 'gold-bloom' }, issues: [] });
   });
 });
 

@@ -591,7 +591,7 @@ export const fieldCellShader = (packed: boolean, effects: readonly FieldEffect[]
     return before ? code.slice(0, at) + insert + code.slice(at) : code.slice(0, at + anchor.length) + insert + code.slice(at + anchor.length);
   };
   let code = splice(base, 'void main(){', `${fx.declarations}\n`, true);
-  code = splice(code, 'float aspect=uResolution.x/uResolution.y;', '\n  vec2 pointer=uFxPointer.xy;float pointerOn=uFxPointer.z,motion=uFxPointer.w,time=uFxTime;\n  vec3 fxInk=vec3(0.);float fxInkAmount=0.,fxGlyph=0.;');
+  code = splice(code, 'float aspect=uResolution.x/uResolution.y;', '\n  vec2 pointer=uFxPointer.xy;float pointerOn=uFxPointer.z,motion=uFxPointer.w,time=uFxTime;\n  vec2 cellUv=uCell/uResolution,velocity=uFxMotion.xy;float pointerSpeed=length(velocity),pressed=uFxMotion.z;int tapCount=int(uFxMotion.w+.5);\n  vec3 fxInk=vec3(0.);float fxInkAmount=0.,fxGlyph=0.;');
   code = splice(code, '+drift;\n', `${fx.displace}\n`);
   code = splice(code, '  tone*=1.-uVignette*', `${fx.shade}\n  tone=clamp(tone,0.,1.);\n`, true);
   code = splice(code, "+(flick>.5&&tone>.02?1.:0.));", '\n  if(tone>.008)index=clamp(index+floor(fxGlyph+.5),tone>.008?1.:0.,uCount-1.);');

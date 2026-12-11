@@ -1,4 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
+import { PREMIUM_CLICK_NAMES, PREMIUM_HOVER_NAMES, type PremiumClickName, type PremiumHoverName } from '../field/premium-names';
 import { background, type BackgroundClearRects, type BackgroundHandle, type BackgroundOptions, type BackgroundPreset } from './background';
 
 /**
@@ -24,9 +25,9 @@ export interface BackgroundConfig {
   /** The font's weight, 100–900. */
   fontWeight?: number;
   /** Pointer response: `false` is off, `true` the preset's own, or a named hover. */
-  cursor?: boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter';
+  cursor?: boolean | 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter' | PremiumHoverName;
   /** How a click answers; `false` turns clicks off. Every preset answers one by default. */
-  tap?: 'ring' | 'surface' | false;
+  tap?: 'ring' | 'surface' | PremiumClickName | false;
   /** Characters or halftone dots. */
   mark?: 'glyph' | 'dot';
   /** A ramp from empty to dense, or scattered letters lit by the tone. Default: the preset's own. */
@@ -157,7 +158,8 @@ export function loadBackground(id: string): Promise<BackgroundPreset> {
   return load ? load() : Promise.reject(new Error(`No background preset is called "${id}". The built-ins are: ${BACKGROUND_IDS.join(', ')}.`));
 }
 
-const CURSORS = ['trail', 'fluid', 'lantern', 'gravity', 'ripple', 'scatter'];
+const CURSORS: string[] = ['trail', 'fluid', 'lantern', 'gravity', 'ripple', 'scatter', ...PREMIUM_HOVER_NAMES];
+const TAPS: readonly unknown[] = [false, 'ring', 'surface', ...PREMIUM_CLICK_NAMES];
 const MAX_TEXT = 400;
 const NUMBERS: Record<string, [number, number]> = {
   speed: [0, 5], cellSize: [3, 96], fontWeight: [100, 900], opacity: [0, 1], dither: [0, 1], clearPadding: [0, 400], clearSoftness: [0, 600], clearStrength: [0, 1],
@@ -241,8 +243,8 @@ export function parseBackgroundConfig(input: unknown): ParsedBackgroundConfig {
       if (typeof value === 'boolean' || (typeof value === 'string' && CURSORS.includes(value))) config.cursor = value as BackgroundConfig['cursor'];
       else drop(key, `must be true, false or one of ${CURSORS.join(', ')}`);
     } else if (key === 'tap') {
-      if (value === false || value === 'ring' || value === 'surface') config.tap = value;
-      else drop(key, 'must be ring, surface or false');
+      if (TAPS.includes(value)) config.tap = value as BackgroundConfig['tap'];
+      else drop(key, `must be false or one of ${TAPS.filter(Boolean).join(', ')}`);
     } else if (key === 'clear') {
       if (value === false || text(value)) config.clear = value; else drop(key, 'must be a CSS selector or false');
     } else if (key === 'look') {

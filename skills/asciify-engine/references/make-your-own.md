@@ -52,7 +52,25 @@ const spotlight = defineHover({
 background(hero, { preset: drift, cursor: spotlight });      // any preset: scenes, simulations and fluid
 ```
 
-Inputs: `uv` (the cell, 0 to 1 from the top left), `cell` (column and row), `aspect` (width over height), `time` (seconds; stands still under reduced motion), `pointer` and `pointerOn` (0 to 1, eases in and out), `motion` (0 under reduced motion), `color` (in `shade`), and `hash(vec2)`, `noise(vec2)`, `fbm(vec2)`, all 0 to 1.
+Inputs: `uv` (the cell, 0 to 1 from the top left), `cell` (column and row), `cellUv` (one cell in `uv`), `aspect` (width over height), `time` (seconds; stands still under reduced motion), `pointer` and `pointerOn` (0 to 1, eases in and out), `velocity` / `pointerSpeed` (the pointer's motion, `uv` per second), `pressed` (0 to 1 while held), `motion` (0 under reduced motion), `color` (in `shade`), and `hash(vec2)`, `noise(vec2)`, `fbm(vec2)`, all 0 to 1. Presses: `tapAt(i)` (`x, y, age, strength` of the last four), `tapCount`, `tapWave(i, uv, speed, width)`. The picture at any point: `source(p)`, `sourceBlur(p, blur)`. With `depth: true`: `depth`, `subject`, `normal`, `depthAt(p)`.
+
+A click of your own on any background: pass the effect as `tap` and it replaces the preset's ring.
+
+```ts
+const bloom = defineHover({
+  name: 'brand-bloom',
+  params: { speed: .6 },
+  shade: `
+    float k = 0.;
+    for (int i = 0; i < 4; i++) k += tapWave(i, uv, params.speed, .05);
+    tone = clamp(tone + k * .8, 0., 1.);
+    ink = vec3(1., .8, .4); inkAmount = min(1., k);
+  `,
+});
+background(hero, { preset: drift, tap: bloom });           // or a ready one: tap: clickEffect('gold-bloom')
+```
+
+More worked examples, one per common ask: [effect-recipes.md](effect-recipes.md).
 
 Outputs: in `displace`, write `at` (the position sampled, same space as `uv`). In `shade`, write `tone` (0 to 1), `glyph` (whole steps along the charset), `ink` (vec3) with `inkAmount` (0 to 1).
 

@@ -1,5 +1,6 @@
 import type { FieldClearZone, FieldEffect, FieldScene, GlyphFieldOptions } from '../../field';
-import { hoverEffect, isHoverEffectName } from '../core';
+import { isPremiumClick, isPremiumHover, type PremiumClickName } from '../../field/premium-names';
+import { clickEffect, hoverEffect, isHoverEffectName, premiumHover } from '../core';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountPageField, type PageField } from '../page-field';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
@@ -31,7 +32,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     return [...SHADER_PALETTES['thermal-violet']];
   };
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
-    const mine = look(s, dark), effect = effectOf(s);
+    const mine = look(s, dark), effect = effectOf(s), tapFx = tapEffectOf(s);
     const surface = s.finish ?? 'plain';
     const ramp = shaderRampOf(s, dark);
     const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
@@ -44,7 +45,8 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       ...(asLetters(s, mine) ? lettersLook(s, letters) : {}),
       ramp: ramp ?? [],
       surface,
-      ...(effect ? { hover: 'none' as const, effects: [...(mine.effects ?? []), effect] } : {}),
+      ...(effect ? { hover: 'none' as const } : {}),
+      ...(effect || tapFx ? { effects: [...(mine.effects ?? []), ...(effect ? [effect] : []), ...(tapFx ? [tapFx] : [])] } : {}),
       ...s.look,
     };
   };
@@ -91,11 +93,25 @@ const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
  * `'scatter'`) or your own from `defineHover`; null for the field's built-in hovers. `own` is the preset's default. One
  * effect is kept per name, so its program is compiled once for the mount.
  */
+const premiumClicks = new Map<PremiumClickName, FieldEffect>();
+/** A click answered by an effect (a premium one by name, or the page's own) rather than the preset's ring. */
+export const tapEffectOf = (s: BackgroundSettings): FieldEffect | null => {
+  const tap = s.tap;
+  if (tap && typeof tap === 'object') return tap;
+  if (!isPremiumClick(tap)) return null;
+  if (!premiumClicks.has(tap)) premiumClicks.set(tap, clickEffect(tap));
+  return premiumClicks.get(tap)!;
+};
+
 export function cursorEffects(own: BackgroundSettings['cursor'] = true) {
   const made = new Map<string, FieldEffect>();
   return (s: BackgroundSettings): FieldEffect | null => {
     const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
     if (c && typeof c === 'object') return c;
+    if (isPremiumHover(c)) {
+      if (!made.has(c)) made.set(c, premiumHover(c));
+      return made.get(c)!;
+    }
     if (!isHoverEffectName(c)) return null;
     if (!made.has(c)) made.set(c, hoverEffect(c));
     return made.get(c)!;
@@ -172,7 +188,7 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
       const { host } = context;
       const tap = (event: PointerEvent) => {
         const s = context.settings();
-        if (event.button !== 0 || s.tap === false || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
+        if (event.button !== 0 || s.tap === false || tapEffectOf(s) || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
         const box = run.canvas.getBoundingClientRect();
         run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength: 1 });
       };

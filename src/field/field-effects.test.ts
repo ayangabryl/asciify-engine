@@ -42,6 +42,14 @@ describe('field effects', () => {
     expect(data.length).toBe(MAX_FIELD_EFFECTS * 8);
   });
 
+  it('gives every effect presses, pointer motion and the picture at any point', () => {
+    const code = fieldCellShader(false, [defineFieldEffect({ name: 'tapper', shade: 'tone+=tapWave(0,uv,.5,.05)+pressed*pointerSpeed+source(uv).r;' })]);
+    for (const piece of ['uniform vec4 uFxTaps[4];', 'vec4 tapAt(int i)', 'float tapWave(int i,vec2 p,float speed,float width)', 'vec3 sourceBlur(vec2 p,float blur)', 'vec3 source(vec2 p)', 'vec2 cellUv=uCell/uResolution,velocity=uFxMotion.xy']) expect(code).toContain(piece);
+    // The helpers sit before main, after the generated scenes they fall back to.
+    expect(code.indexOf('vec3 generated(')).toBeLessThan(code.indexOf('vec3 sourceBlur('));
+    expect(code.indexOf('vec3 sourceBlur(')).toBeLessThan(code.lastIndexOf('void main(){'));
+  });
+
   it('leaves the field program unchanged without effects', () => {
     expect(fieldCellShader(false, [])).toBe(fieldCellShader(false));
     expect(effectSource([])).toBeNull();

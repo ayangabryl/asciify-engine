@@ -109,6 +109,29 @@ export function defineFieldEffect<P extends FieldEffectParams = FieldEffectParam
 
 const paramKeys = (effect: FieldEffect) => Object.keys(effect.params);
 
+/** How many recent presses an effect can read through `tapAt(i)`, newest last. */
+export const MAX_FX_TAPS = 4;
+
+/**
+ * Inputs and helpers every effect can call, declared once before the cell pass's main:
+ * presses (`tapAt`, `tapWave`), pointer motion (`velocity`, `pressed` and `tapCount` are set inside the blocks) and the
+ * picture at any point (`source`, `sourceBlur`), the same for a photo, a video or a generated background.
+ */
+const FX_HELPERS = `uniform vec4 uFxTaps[${MAX_FX_TAPS}];
+uniform vec4 uFxMotion;
+vec4 tapAt(int i){return uFxTaps[clamp(i,0,${MAX_FX_TAPS - 1})];}
+float tapWave(int i,vec2 p,float speed,float width){
+  vec4 t=tapAt(i);if(t.w<=0.)return 0.;
+  float d=length((p-t.xy)*vec2(uResolution.x/uResolution.y,1.));
+  return exp(-pow((d-t.z*speed)/max(width,1e-3),2.))*t.w*exp(-t.z*1.1);
+}
+vec3 sourceBlur(vec2 p,float blur){
+  if(uScene!=0)return generated(p,uResolution.x/uResolution.y);
+  vec2 s=p*uSourceMap.xy+uSourceMap.zw;
+  return (s.x<0.||s.y<0.||s.x>1.||s.y>1.)?vec3(0.):textureLod(uSource,s,uLod+max(0.,blur)).rgb;
+}
+vec3 source(vec2 p){return sourceBlur(p,0.);}`;
+
 /** The GLSL the cell pass gains for these effects: a struct of params each, uniforms, and the two hook blocks. */
 export function effectSource(effects: readonly FieldEffect[]) {
   if (!effects.length) return null;
@@ -126,7 +149,7 @@ export function effectSource(effects: readonly FieldEffect[]) {
   const block = (hook: 'displace' | 'shade') => effects.map((effect, i) => effect[hook]
     ? `{// effect "${effect.name}"\n${read(effect, i)}${wrap[hook][0]}\n${effect[hook]}\n${wrap[hook][1]}}` : '').filter(Boolean).join('\n');
   return {
-    declarations: `uniform vec4 uFx[${MAX_FIELD_EFFECTS * 2}];\nuniform vec4 uFxPointer;\nuniform float uFxTime;\n${structs}`,
+    declarations: `uniform vec4 uFx[${MAX_FIELD_EFFECTS * 2}];\nuniform vec4 uFxPointer;\nuniform float uFxTime;\n${FX_HELPERS}\n${structs}`,
     displace: block('displace'),
     shade: block('shade'),
   };

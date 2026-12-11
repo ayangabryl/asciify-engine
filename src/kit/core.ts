@@ -16,6 +16,9 @@ export const isHoverEffectName = (value: unknown): value is FieldHoverEffectName
  * result as a background's `cursor`. `displace` moves what each cell shows (a lens, a ripple, a pull); `shade` changes its
  * tone, its character and its ink. The same thing as `defineFieldEffect` on `asciify-engine/field`, named for what it is here.
  */
+/** Premium hovers and clicks: field effects that read the surface, the pointer's motion and each press. */
+export { premiumHover, clickEffect, PREMIUM_HOVERS, PREMIUM_CLICKS } from '../field';
+export type { PremiumHoverName, PremiumClickName } from '../field';
 export function defineHover<P extends FieldEffectParams = FieldEffectParams>(spec: FieldEffectSpec<P>): FieldEffect<P> { return defineFieldEffect(spec); }
 
 /** Options every kit component takes. */
