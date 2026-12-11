@@ -717,6 +717,22 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     const seq = ++loadSeq;
     activeVideo = null;
     if (typeof src === 'string') {
+      if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(src) && typeof document !== 'undefined') {
+        const vid = document.createElement('video');
+        vid.crossOrigin = 'anonymous';
+        vid.muted = true;
+        vid.loop = true;
+        vid.playsInline = true;
+        vid.autoplay = true;
+        vid.src = src;
+        activeVideo = vid;
+        vid.addEventListener('loadeddata', () => {
+          if (seq !== loadSeq || destroyed) return;
+          uploadSource(vid, vid.videoWidth, vid.videoHeight);
+        }, { once: true });
+        void vid.play().catch(() => {});
+        return;
+      }
       const im = new Image();
       im.crossOrigin = 'anonymous';
       im.onload = () => {
@@ -728,7 +744,13 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     }
     if (typeof HTMLVideoElement !== 'undefined' && src instanceof HTMLVideoElement) {
       activeVideo = src;
-      if (src.readyState >= 2) uploadSource(src, src.videoWidth, src.videoHeight);
+      if (src.readyState >= 2) {
+        uploadSource(src, src.videoWidth, src.videoHeight);
+      } else {
+        src.addEventListener('loadeddata', () => {
+          if (seq === loadSeq && !destroyed) uploadSource(src, src.videoWidth, src.videoHeight);
+        }, { once: true });
+      }
       return;
     }
     if ('naturalWidth' in src) {

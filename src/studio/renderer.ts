@@ -19,6 +19,7 @@ import {
 import { ditherPixels, noise, rgb } from "./dither";
 import { createStudioGpuDither, isGpuDitherAlgorithm, type StudioGpuDither } from "./dither-gpu";
 import { createStudioGpuLuxury, isStudioLuxuryStyle, type StudioGpuLuxury } from "./luxury-gpu";
+import { inferSpatialField, type SpatialField } from "../kit/spatial-field";
 import { createStudioFinish } from "./finish";
 import { WaterSurface, hoverTone, marksGround } from "../surface/water-surface";
 import { buildHoverGuide, scopeWeight, type HoverGuide } from "../surface/hover-guide";
@@ -285,6 +286,147 @@ export function createStudioRendererCore(
   const extraPainter = createExtraPainter();
   let gpuLuxury: StudioGpuLuxury | null | undefined;
   let lastPtrX = 0.36, lastPtrY = 0.28;
+  let spatialCache: { key: string; field: SpatialField; video: boolean } | null = null;
+  let spatialSampleCanvas: HTMLCanvasElement | null = null;
+  let spatialSampleCtx: CanvasRenderingContext2D | null = null;
+  let spatialDiffuseCanvas: HTMLCanvasElement | null = null;
+  let spatialDiffuseCtx: CanvasRenderingContext2D | null = null;
+  let spatialSpecCanvas: HTMLCanvasElement | null = null;
+  let spatialSpecCtx: CanvasRenderingContext2D | null = null;
+  let spatialRelitCanvas: HTMLCanvasElement | null = null;
+  let spatialRelitCtx: CanvasRenderingContext2D | null = null;
+  const buildFastVideoSpatial = (rgba: Uint8ClampedArray, w: number, h: number): SpatialField => {
+    const n = w * h;
+    const depth = new Float32Array(n);
+    const normalX = new Float32Array(n);
+    const normalY = new Float32Array(n);
+    const subjectMask = new Float32Array(n);
+    const tangentX = new Float32Array(n);
+    const tangentY = new Float32Array(n);
+    const coherence = new Float32Array(n);
+    const lum = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      lum[i] = (rgba[i * 4] * 0.2126 + rgba[i * 4 + 1] * 0.7152 + rgba[i * 4 + 2] * 0.0722) / 255;
+    }
+    for (let y = 0; y < h; y++) {
+      const ym = y > 0 ? y - 1 : 0, yp = y < h - 1 ? y + 1 : h - 1;
+      const cy = (y / Math.max(1, h - 1) - 0.5) * 2;
+      for (let x = 0; x < w; x++) {
+        const xm = x > 0 ? x - 1 : 0, xp = x < w - 1 ? x + 1 : w - 1;
+        const cx = (x / Math.max(1, w - 1) - 0.5) * 2;
+        const idx = y * w + x;
+        const gx = (lum[ym * w + xp] + 2 * lum[y * w + xp] + lum[yp * w + xp]) - (lum[ym * w + xm] + 2 * lum[y * w + xm] + lum[yp * w + xm]);
+        const gy = (lum[yp * w + xm] + 2 * lum[yp * w + x] + lum[yp * w + xp]) - (lum[ym * w + xm] + 2 * lum[ym * w + x] + lum[ym * w + xp]);
+        const gxN = -gx * 1.45, gyN = -gy * 1.45;
+        const inv = 1 / Math.hypot(gxN, gyN, 1);
+        normalX[idx] = gxN * inv; normalY[idx] = gyN * inv;
+        const centerBias = Math.max(0, 1 - Math.hypot(cx * 0.9, cy * 0.9) * 0.72);
+        const edgeBoost = Math.min(1, Math.hypot(gx, gy) * 1.4);
+        depth[idx] = Math.min(1, Math.max(0, lum[idx] * 0.55 + centerBias * 0.45));
+        subjectMask[idx] = Math.min(1, Math.max(0, centerBias * 0.65 + edgeBoost * 0.35));
+      }
+    }
+    return { width: w, height: h, depth, normalX, normalY, subjectMask, tangentX, tangentY, coherence };
+  };
+  const applySpatialRelight = (
+    srcCanvas: HTMLCanvasElement,
+    w: number,
+    h: number,
+    strength: number,
+    isVideo: boolean,
+    cacheKey: string,
+    lx: number,
+    ly: number,
+  ): HTMLCanvasElement => {
+    if (typeof document === "undefined") return srcCanvas;
+    const sw = isVideo ? 44 : 64;
+    const sh = Math.max(24, Math.min(isVideo ? 44 : 64, Math.round(sw * (h / Math.max(1, w)))));
+    if (!spatialCache || spatialCache.key !== cacheKey || spatialCache.video !== isVideo || isVideo) {
+      if (!spatialSampleCanvas) {
+        spatialSampleCanvas = document.createElement("canvas");
+        spatialSampleCtx = spatialSampleCanvas.getContext("2d", { willReadFrequently: true });
+      }
+      if (spatialSampleCanvas && spatialSampleCtx) {
+        if (spatialSampleCanvas.width !== sw || spatialSampleCanvas.height !== sh) {
+          spatialSampleCanvas.width = sw;
+          spatialSampleCanvas.height = sh;
+        }
+        spatialSampleCtx.drawImage(scene.canvas, 0, 0, sw, sh);
+        const rgba = spatialSampleCtx.getImageData(0, 0, sw, sh).data;
+        const map = isVideo ? buildFastVideoSpatial(rgba, sw, sh) : inferSpatialField(rgba, sw, sh);
+        spatialCache = { key: cacheKey, field: map, video: isVideo };
+      }
+    }
+    const map = spatialCache?.field;
+    if (!map) return srcCanvas;
+    if (!spatialDiffuseCanvas) {
+      spatialDiffuseCanvas = document.createElement("canvas");
+      spatialDiffuseCtx = spatialDiffuseCanvas.getContext("2d");
+      spatialSpecCanvas = document.createElement("canvas");
+      spatialSpecCtx = spatialSpecCanvas.getContext("2d");
+      spatialRelitCanvas = document.createElement("canvas");
+      spatialRelitCtx = spatialRelitCanvas.getContext("2d");
+    }
+    if (!spatialDiffuseCtx || !spatialSpecCtx || !spatialRelitCtx || !spatialDiffuseCanvas || !spatialSpecCanvas || !spatialRelitCanvas) return srcCanvas;
+    if (spatialDiffuseCanvas.width !== map.width || spatialDiffuseCanvas.height !== map.height) {
+      spatialDiffuseCanvas.width = map.width; spatialDiffuseCanvas.height = map.height;
+      spatialSpecCanvas.width = map.width; spatialSpecCanvas.height = map.height;
+    }
+    const diffImg = spatialDiffuseCtx.createImageData(map.width, map.height);
+    const specImg = spatialSpecCtx.createImageData(map.width, map.height);
+    const dd = diffImg.data, sd = specImg.data;
+    const mw = map.width, mh = map.height;
+    for (let y = 0; y < mh; y++) {
+      const v = (y + 0.5) / mh;
+      for (let x = 0; x < mw; x++) {
+        const u = (x + 0.5) / mw;
+        const idx = y * mw + x;
+        const ldx = (lx - u) * 2.15, ldy = (ly - v) * 2.15, ldz = 0.62 + map.depth[idx] * 0.35;
+        const lInv = 1 / Math.hypot(ldx, ldy, ldz);
+        const Lx = ldx * lInv, Ly = ldy * lInv, Lz = ldz * lInv;
+        const nxv = map.normalX[idx], nyv = map.normalY[idx];
+        const nzv = Math.sqrt(Math.max(0.06, 1 - nxv * nxv - nyv * nyv));
+        const ndl = Math.max(0, nxv * Lx + nyv * Ly + nzv * Lz);
+        const dist = Math.hypot(u - lx, v - ly);
+        const falloff = Math.exp(-dist * dist * 1.65);
+        const subj = 0.52 + 0.48 * map.subjectMask[idx];
+        const dep = 0.64 + 0.36 * map.depth[idx];
+        // Sculpted 3D diffuse envelope (deep dramatic falloff on far side, bright key light on subject)
+        const shade = (0.34 + (0.68 + 0.72 * ndl) * (0.45 + 0.55 * falloff) * subj * dep);
+        const mul = 1 + (Math.min(1.55, shade) - 1) * strength;
+        const k = idx * 4;
+        const dm = Math.max(24, Math.min(255, Math.round(mul * 238)));
+        dd[k] = dm;
+        dd[k + 1] = Math.max(24, Math.min(255, Math.round(mul * 236)));
+        dd[k + 2] = Math.max(28, Math.min(255, Math.round(mul * 244)));
+        dd[k + 3] = 255;
+        // Specular + Fresnel subject rim highlight
+        const hx = Lx, hy = Ly, hz = Lz + 1;
+        const hInv = 1 / Math.hypot(hx, hy, hz);
+        const ndh = Math.max(0, nxv * hx * hInv + nyv * hy * hInv + nzv * hz * hInv);
+        const spec = Math.pow(ndh, 18) * (0.55 + 0.85 * falloff) * subj;
+        const rim = Math.pow(Math.max(0, 1 - nzv), 2.4) * map.subjectMask[idx] * 0.42;
+        const add = Math.min(1, (spec * 0.78 + rim * 0.55) * strength);
+        sd[k] = Math.round(add * 255);
+        sd[k + 1] = Math.round(add * 244);
+        sd[k + 2] = Math.round(add * 224);
+        sd[k + 3] = 255;
+      }
+    }
+    spatialDiffuseCtx.putImageData(diffImg, 0, 0);
+    spatialSpecCtx.putImageData(specImg, 0, 0);
+    resize(spatialRelitCanvas, w, h);
+    spatialRelitCtx.globalCompositeOperation = "source-over";
+    spatialRelitCtx.clearRect(0, 0, w, h);
+    spatialRelitCtx.drawImage(srcCanvas, 0, 0, w, h);
+    spatialRelitCtx.imageSmoothingEnabled = true;
+    spatialRelitCtx.globalCompositeOperation = "multiply";
+    spatialRelitCtx.drawImage(spatialDiffuseCanvas, 0, 0, w, h);
+    spatialRelitCtx.globalCompositeOperation = "screen";
+    spatialRelitCtx.drawImage(spatialSpecCanvas, 0, 0, w, h);
+    spatialRelitCtx.globalCompositeOperation = "source-over";
+    return spatialRelitCanvas;
+  };
   const denoiser = new SourceDenoiser(state.color.denoise);
   const warper = new SourceWarpProcessor(state.warps,state.warpEdge);
   const maxDimension = studioMaxDimension(limits.maxDimension),
@@ -479,7 +621,7 @@ export function createStudioRendererCore(
             tint,
             lightX: lx,
             lightY: ly,
-            intensity: 1.15,
+            intensity: 1.15 + (state.effects.spatialLight ?? 0) * 0.45,
           });
           if (gpuOut) {
             art.ctx.drawImage(gpuOut, 0, 0, w, h);
@@ -951,9 +1093,22 @@ export function createStudioRendererCore(
       out.drawImage(art.canvas, 0, 0);
       compositionCacheKey = stableComposition ? compositionKey : "";
     }
+    const spatialStrength = state.effects.spatialLight ?? 0;
+    const preFinish = spatialStrength > 0.005
+      ? applySpatialRelight(
+          composite.canvas,
+          w,
+          h,
+          spatialStrength,
+          media.video,
+          prepared,
+          live ? lastPtrX : 0.38 + Math.cos(time * 0.55) * 0.22,
+          live ? lastPtrY : 0.30 + Math.sin(time * 0.42) * 0.14,
+        )
+      : composite.canvas;
     const hasFinish = Object.entries(state.effects).some(
       ([k, v]) =>
-        !["angle", "focus", "blurType", "characterBloom"].includes(k) &&
+        !["angle", "focus", "blurType", "characterBloom", "spatialLight"].includes(k) &&
         typeof v === "number" &&
         v > 0,
     );
@@ -962,14 +1117,14 @@ export function createStudioRendererCore(
       if (finish === undefined) finish = createStudioFinish(host.finishCanvas);
       if (finish)
         ctx!.drawImage(
-          finish.render(composite.canvas, state.effects, time, pixelRatio),
+          finish.render(preFinish, state.effects, time, pixelRatio),
           0,
           0,
         );
-      else ctx!.drawImage(composite.canvas, 0, 0);
+      else ctx!.drawImage(preFinish, 0, 0);
       host.finished(finish ? "gpu" : "unavailable");
     } else {
-      ctx!.drawImage(composite.canvas, 0, 0);
+      ctx!.drawImage(preFinish, 0, 0);
       host.finished("none");
     }
   }

@@ -68,7 +68,7 @@ import { wrappedField } from 'asciify-engine/backgrounds';
 
 const fx = wrappedField(stageEl, {
   style: 'ribbon',
-  finish: 'grain',       // 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'
+  finish: 'mercury',     // 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk'
   charset: 'kanji',      // any of 23 CHARACTER_SETS or custom string
   palette: 'wrapped-hyper',
   audio: audioEl,
@@ -117,13 +117,13 @@ modePicker.onchange = () => { print.update({ mark: modePicker.value as 'bayer' |
 Category: Media
 
 Prompt:
-“Add an interactive Asciify 3D character globe showing [our global regions]: draggable with Fresnel atmosphere, luminous cobalt markers and traveling great-circle arcs, focus buttons for Americas, Europe, and Asia, and live mode switching across Dots, ASCII, and Braille.”
+“Add an interactive Asciify 3D character globe showing [our global regions]: draggable with Fresnel atmosphere, luminous cobalt or gold markers and traveling great-circle arcs, focus buttons for Americas, Europe, and Asia, and live mode switching across Liquid Mercury, Prismatic Glass, 24K Gold Foil, Kinetic Silk, Dots, ASCII, and Braille.”
 
 ```ts
 import { globe } from 'asciify-engine/components';
 
 const world = globe(stageEl, {
-  mode: 'dots',
+  mode: 'mercury', // 'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille' | 'halftone'
   lon: -40,
   ink: '#f2efe8',
   accent: '#78b7ff',
@@ -141,7 +141,81 @@ const world = globe(stageEl, {
 });
 
 regionButtons.forEach(btn => { btn.onclick = () => world.focus(Number(btn.dataset.lat), Number(btn.dataset.lon)); });
-modeButtons.forEach(btn => { btn.onclick = () => world.setMode(btn.dataset.mode as 'dots' | 'ascii' | 'braille'); });
+modeButtons.forEach(btn => { btn.onclick = () => world.setMode(btn.dataset.mode as 'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille'); });
+```
+
+## spatial-relight: Photo 3D Relight
+Category: Media
+
+Prompt:
+“Turn [any flat 2D photograph] into a live 3D relightable spatial scene using Asciify spatialRelight: our 3.1 KB on-device depth, surface normal, and subject-segmentation network (distilled from Depth Anything V2 + SAM 2.1) runs in ~2 ms with zero server calls, adding cursor/gyroscope 3D parallax, directional key lighting, and optional ASCII or Braille depth finishes.”
+
+```ts
+import { spatialRelight } from 'asciify-engine/components';
+
+const scene = spatialRelight(frameEl, {
+  image: photoEl,
+  mark: 'dots',        // 'none' | 'dots' | 'ascii' | 'engraving'
+  parallax: 0.58,
+  light: 1.0,
+  rim: 0.72,
+});
+```
+
+## luxury-field: Luxury Optical Field
+Category: Shaders
+
+Prompt:
+“Render [any custom photo or live video] through Asciify’s single-pass 0.2 ms physically-based optical typography shaders: switch live between Liquid Mercury chrome, Prismatic Crystal Glass with Cauchy dispersion, 24K Gold Foil letterpress, and Kinetic Silk contour streamlines.”
+
+```ts
+import { luxuryField } from 'asciify-engine/components';
+
+const surface = luxuryField(stageEl, {
+  source: photoOrVideo,
+  material: 'mercury', // 'mercury' | 'prism' | 'foil' | 'silk'
+  cellSize: 9,
+  intensity: 1.2,
+  interactive: true,
+});
+```
+
+## dual-reality: Dual-Reality Light/Dark PNG
+Category: Media
+
+Prompt:
+“Compile two completely different images into ONE single transparent PNG using Asciify dualRealityField: light surfaces reveal Image A while dark surfaces reveal Image B (with zero CSS or JS required on the exported PNG — works on GitHub READMEs, Slack, Discord, and light/dark themes), with live Split, Light, Dark, and Transparent PNG checkerboard proof modes.”
+
+```ts
+import { dualRealityField } from 'asciify-engine/components';
+
+const illusion = dualRealityField(stageEl, {
+  lightSource: portraitUrl,
+  darkSource: dancerUrl,
+  style: 'optical',       // 'optical' | 'ascii'
+  backdropMode: 'split',  // 'split' | 'light' | 'dark' | 'checker'
+});
+
+const dataUrl = illusion.exportPng();
+```
+
+## variable-copy: Readable Copy Portrait
+Category: Typography
+
+Prompt:
+“Sculpt [any portrait or product photograph] out of our own readable brand copy using Asciify variableCopyField: every character modulates variable-font stroke weight (200–900) to form the image while staying real selectable text, with one-click standalone HTML and PNG export.”
+
+```ts
+import { variableCopyField } from 'asciify-engine/components';
+
+const portrait = variableCopyField(stageEl, {
+  source: photoUrl,
+  text: 'EVERY LETTER CARRIES WEIGHT. REAL SELECTABLE TYPOGRAPHY SCULPTED INTO FORM. ',
+  color: true,
+  cols: 108,
+});
+
+const standaloneHtml = portrait.exportHtml();
 ```
 
 ## hero-background: Interactive Hero Canvas

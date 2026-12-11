@@ -212,6 +212,7 @@ export interface StudioSettings {
     prism: number;
     rgbSplit?: number;
     sharpen?: number;
+    spatialLight?: number;
     vignette: number;
     glitch: number;
     pixelate: number;
@@ -300,6 +301,7 @@ export const DEFAULT_STUDIO_SETTINGS: StudioSettings = {
     prism: 0,
     rgbSplit: 0,
     sharpen: 0,
+    spatialLight: 0,
     vignette: 0,
     glitch: 0,
     pixelate: 0,
@@ -354,6 +356,7 @@ export function normalizeStudioSettings(input: unknown = {}): StudioSettings {
     "prism",
     "rgbSplit",
     "sharpen",
+    "spatialLight",
     "vignette",
     "glitch",
     "pixelate",

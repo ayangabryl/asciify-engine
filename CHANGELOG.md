@@ -2,6 +2,17 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.28 (2026-12-11)
+
+### Added & Unified
+
+- **3D Depth Relight (`effects.spatialLight`) Built Directly Into Studio (`/editor`) for Any Photo or Live Video**:
+  - Added `effects.spatialLight` (`0..1`) to `StudioSettings` and `createStudioRenderer`, powered by our 3.1 KB GPU-distilled `SpatialMicroNet` (Depth Anything V2 + SAM 2.1 normals, depth, & subject separation, cached per still) and real-time 60+ fps Sobel relief normals for live video — stackable across all 51 Studio styles (`ascii`, `mercury`, `prism`, `foil`, `silk`, `stipple`, `engraving`, `braille`, `foveated`, `intaglio`, `dither`).
+- **Full `<video>` & Video URL Support in `luxuryField()`**:
+  - `luxuryField(el, { source })` now natively accepts both `HTMLVideoElement` (including pre-`loadeddata` auto-attach) and `.mp4`/`.webm`/`.mov` URLs alongside images and canvases.
+- **First-Class Component Catalog & Agent Skill Promotion**:
+  - Added `spatial-relight` (Photo 3D Relight), `luxury-field` (Luxury Optical Field), `dual-reality` (Dual-Reality Light/Dark PNG), and `variable-copy` (Readable Copy Portrait) as first-class entries in `skills/asciify-engine/references/components.md` and updated `ascii-globe` and `wrapped-field` references with `'mercury' | 'prism' | 'foil' | 'silk'`.
+
 ## 5.1.27 (2026-12-11)
 
 ### Added & Unified

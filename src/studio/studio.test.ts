@@ -45,7 +45,7 @@ describe("Studio project interchange", () => {
         ],
       },
       dither: { palette: "custom", colors: ["#112233", "#abcdef"] },
-      effects: { prism: 0.6, blur: 4 },
+      effects: { prism: 0.6, spatialLight: 0.75, blur: 4 },
     });
     expect(parseStudioSettings(serializeStudioSettings(settings))).toEqual(
       settings,
