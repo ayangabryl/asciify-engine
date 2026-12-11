@@ -2,6 +2,13 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.33 (2026-12-12)
+
+### Fixed
+
+- **Surface taps can be spammed.** Each press on a photo or video now runs its own wave, and the waves add up in the shading. Before, a new press restarted the one shared wave: ripples already running jumped back to full speed and dimmed to about a quarter of their brightness, so quick clicks felt like a reset. Presses less than 0.12 s apart share a wave, and at most six run at once.
+- `voiceOrb`: the silk orb and its glow use premultiplied alpha, so the glow fades without a dark fringe over light pages, and the halo is tighter so the canvas edge never clips it.
+
 ## 5.1.32 (2026-12-11)
 
 ### Changed

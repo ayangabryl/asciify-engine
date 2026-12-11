@@ -15,7 +15,7 @@ import { InkTrail } from '../surface/ink-trail';
 import { buildHoverGuide, type HoverGuide } from '../surface/hover-guide';
 import { inferSpatialField } from '../kit/spatial-infer';
 import { buildPhotoCues, type PhotoCues } from '../surface/photo-cues';
-import { SurfaceTap, photoMedium, shadePhotoTap } from '../surface/surface-tap';
+import { SurfaceTap, photoMedium, shadePhotoTaps } from '../surface/surface-tap';
 import {
   FIELD_MARKS, FIELD_SURFACES, activeFieldHover, fieldWords, fieldCellLayout, fieldCellPitch, fieldClearFromRects, fieldGlyphs, fieldLevels, glyphsOf,  fieldSourceRect, fieldSourceScale, normalizeFieldSettings, parseFieldColor, fieldClearGrid, rasterClearMap,
   type FieldRect, type GlyphFieldInput, type GlyphFieldSettings,
@@ -507,55 +507,69 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     trailUploaded = true;
     return true;
   };
-  // Surface tap: a wave stepped on the CPU over the photo's own medium (read from the source, every frame for video) and
-  // uploaded as a small texture of tone lift and glint.
-  let tap: SurfaceTap | null = null, tapTexture: WebGLTexture | null = null, tapPixels = new Uint8Array(0), tapOn = false;
+  // Surface tap: waves stepped on the CPU over the photo's own medium (read from the source, every frame for video) and
+  // uploaded as a small texture of tone lift and glint. Each press runs its own wave with its own pace and fade, added in the
+  // shading, so a fresh press joins the ripples still running instead of restarting them.
+  let waves: SurfaceTap[] = [], tapTexture: WebGLTexture | null = null, tapPixels = new Uint8Array(0), tapOn = false;
   let tapCues: PhotoCues | null = null, tapContext: CanvasRenderingContext2D | null = null, tapRead = -1;
   const tapLight: [number, number] = [-0.5, -0.8], tapGrid: [number, number] = [0, 0];
+  /** At most this many waves at once; presses closer together than `TAP_MERGE` seconds share the newest one. */
+  const TAP_WAVES = 6, TAP_MERGE = 0.12;
   const readTapMedium = () => {
-    if (!tap || !source) return;
+    const first = waves[0];
+    if (!first || !source) return;
     try {
       tapContext ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
       if (!tapContext) return;
       // A video re-reads its medium every frame, so it reads it on half the grid (about 1 ms rather than 6).
-      const half = source instanceof HTMLVideoElement, cols = half ? tap.cols >> 1 : tap.cols, rows = half ? tap.rows >> 1 : tap.rows;
+      const half = source instanceof HTMLVideoElement, cols = half ? first.cols >> 1 : first.cols, rows = half ? first.rows >> 1 : first.rows;
       const probe = tapContext.canvas;
       if (probe.width !== cols || probe.height !== rows) { probe.width = cols; probe.height = rows; } else tapContext.clearRect(0, 0, cols, rows);
       const sw = sourceWidth || 1, sh = sourceHeight || 1;
       tapContext.drawImage(source as CanvasImageSource, map.offset[0] * sw, map.offset[1] * sh, map.scale[0] * sw, map.scale[1] * sh, 0, 0, cols, rows);
       tapCues = buildPhotoCues(tapContext.getImageData(0, 0, cols, rows).data, cols, rows, tapCues);
       tapGrid[0] = cols; tapGrid[1] = rows;
-      photoMedium(tap, tapCues, tapLight, cols, rows);
+      photoMedium(first, tapCues, tapLight, cols, rows);
+      for (let k = 1; k < waves.length; k++) shareMedium(first, waves[k]);
     } catch { /* A tainted source keeps the last medium (an even one at first). */ }
   };
+  const shareMedium = (from: SurfaceTap, to: SurfaceTap) => { to.speed.set(from.speed); to.damp.set(from.damp); to.wall.set(from.wall); };
   const startTap = (x: number, y: number, strength: number) => {
     if (!width || !height) return;
     const aspect = width / height;
     const cols = Math.round(aspect >= 1 ? 128 : 128 * aspect), rows = Math.round(aspect >= 1 ? 128 / aspect : 128);
-    if (!tap || tap.cols !== cols || tap.rows !== rows) {
-      tap = new SurfaceTap(cols, rows); tapCues = null; tapPixels = new Uint8Array(cols * rows * 4);
+    if (waves.length && (waves[0].cols !== cols || waves[0].rows !== rows)) { waves = []; tapCues = null; }
+    if (tapPixels.length !== cols * rows * 4) {
+      tapPixels = new Uint8Array(cols * rows * 4);
       tapTexture ??= texture(gl.LINEAR);
       gl.bindTexture(gl.TEXTURE_2D, tapTexture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     }
-    // No pull back to rest and a strong calm behind the front: one front that settles, never a bounce.
-    tap.base = Math.min(cols, rows) * 1.1; tap.mass = 0; tap.calm = 7; tap.fade = 1.6;
-    readTapMedium(); tapRead = videoFrames;
-    tap.drop(x * (cols - 1), y * (rows - 1), strength, 2.2);
+    const newest = waves[waves.length - 1];
+    let wave = newest;
+    if (!newest || (newest.age >= TAP_MERGE && waves.length < TAP_WAVES)) {
+      wave = new SurfaceTap(cols, rows);
+      // No pull back to rest and a strong calm behind the front: one front that settles, never a bounce.
+      wave.base = Math.min(cols, rows) * 1.1; wave.mass = 0; wave.calm = 7; wave.fade = 1.6;
+      waves.push(wave);
+      if (waves.length === 1) { readTapMedium(); tapRead = videoFrames; } else shareMedium(waves[0], wave);
+    }
+    wave.drop(x * (cols - 1), y * (rows - 1), strength, 2.2);
     wake();
   };
+  const tapFade = (wave: SurfaceTap) => Math.min(1, Math.exp(-(wave.age - 0.9) / 0.5));
   const stepTap = (dt: number) => {
-    if (!tap?.live || !tapTexture) { if (tapOn) { tapOn = false; return true; } return false; }
+    if (!waves.length || !tapTexture) { if (tapOn) { tapOn = false; return true; } return false; }
     // A moving picture moves its water and its subject: the medium follows each new frame.
     if (source instanceof HTMLVideoElement && tapRead !== videoFrames) { readTapMedium(); tapRead = videoFrames; }
-    tap.step(dt, 0.45 + 0.55 * Math.exp(-tap.age / 0.7));
-    const fade = Math.min(1, Math.exp(-(tap.age - 0.9) / 0.5));
-    if (fade < 0.02) { tap.clear(); tapOn = false; return true; }
-    shadePhotoTap(tap, tapCues ?? new Float32Array(0), tapLight, tapPixels, fade, tapGrid[0], tapGrid[1]);
+    for (const wave of waves) wave.step(dt, 0.45 + 0.55 * Math.exp(-wave.age / 0.7));
+    waves = waves.filter(wave => wave.live && tapFade(wave) >= 0.02);
+    if (!waves.length) { tapOn = false; return true; }
+    shadePhotoTaps(waves, waves.map(tapFade), tapCues ?? new Float32Array(0), tapLight, tapPixels, tapGrid[0], tapGrid[1]);
     gl.bindTexture(gl.TEXTURE_2D, tapTexture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, tap.cols, tap.rows, gl.RGBA, gl.UNSIGNED_BYTE, tapPixels);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, waves[0].cols, waves[0].rows, gl.RGBA, gl.UNSIGNED_BYTE, tapPixels);
     tapOn = true;
     return true;
   };
@@ -1364,7 +1378,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if (lanternLike(hover)) simulating = stepLantern(dt, now) || simulating;
       // Draw once more after the wake settles, so the last frame is clean.
       if (hover === 'trail') { const wasActive = !!inkTrail?.active; simulating = stepTrail(dt) || simulating; if (wasActive && !inkTrail?.active) dirty = true; }
-      if (tap?.live || tapOn) { simulating = stepTap(dt) || simulating; if (!tapOn) dirty = true; }
+      if (waves.length || tapOn) { simulating = stepTap(dt) || simulating; if (!tapOn) dirty = true; }
       if (effects.length && stepEffectPointer(dt)) simulating = true;
       if (pulses.length) {
         for (let i = pulses.length - 1; i >= 0; i--) if (now - pulses[i].born >= 2400) pulses.splice(i, 1);
@@ -1473,7 +1487,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     ownFrames?.reset();
     shaders.length = 0; vertexShader = null; atlasEntry = null;
     cellProgram = pixelProgram = fluidProgram = null; cells = null;
-    fluidTextures = []; fluidBuffers = []; stable = null; stableOn = false; trailTexture = null; inkTrail = null; trailUploaded = false; scopeTexture = null; scopeOn = false; depthTexture = null; depthOn = false; depthSource = null; tapTexture = null; tap = null; tapOn = false;
+    fluidTextures = []; fluidBuffers = []; stable = null; stableOn = false; trailTexture = null; inkTrail = null; trailUploaded = false; scopeTexture = null; scopeOn = false; depthTexture = null; depthOn = false; depthSource = null; tapTexture = null; waves = []; tapPixels = new Uint8Array(0); tapOn = false;
     forgetFieldMeasure(gl); gpuMeasure = undefined; levelsOnGpu = scopeOnGpu = false;
     clearTexture = null; clearOn = false; clearCols = clearRows = 0; clearStale = true;
     try { init(); dirty = true; wake(); } catch (error) { report(error); }

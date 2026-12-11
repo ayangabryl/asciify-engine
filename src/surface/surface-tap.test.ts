@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeFieldSettings } from '../field/field-model';
 import { PHOTO_CUE_STRIDE } from './photo-cues';
-import { SurfaceTap, photoMedium, shadePhotoTap } from './surface-tap';
+import { SurfaceTap, photoMedium, shadePhotoTap, shadePhotoTaps } from './surface-tap';
 
 // Left half water, right half busy ground, with a near subject's outline down the middle third.
 function cues(cols: number, rows: number) {
@@ -33,5 +33,22 @@ describe('photo medium', () => {
     expect(normalizeFieldSettings({}).tap).toBe('surface');
     expect(normalizeFieldSettings({ tap: 'ring' }).tap).toBe('ring');
     expect(normalizeFieldSettings({ tap: 'bogus' as 'ring' }).tap).toBe('surface');
+  });
+});
+
+describe('shadePhotoTaps', () => {
+  it('keeps a running wave as it was when a new tap lands elsewhere', () => {
+    const make = () => { const t = new SurfaceTap(48, 32); t.base = 30; t.calm = 7; t.fade = 1.6; return t; };
+    const old = make();
+    old.drop(10, 16, 1, 2.2);
+    for (let i = 0; i < 30; i++) old.step(1 / 60);
+    const alone = shadePhotoTaps([old], [1], new Float32Array(0), [-0.5, -0.8], new Uint8Array(48 * 32 * 4));
+    const fresh = make();
+    fresh.drop(40, 16, 1, 2.2);
+    fresh.step(1 / 60);
+    const both = shadePhotoTaps([old, fresh], [1, 1], new Float32Array(0), [-0.5, -0.8], new Uint8Array(48 * 32 * 4));
+    const lift = (out: Uint8Array, x: number) => { let s = 0; for (let y = 0; y < 32; y++) { const i = (y * 48 + x) * 4; s += Math.abs(((out[i] << 8) | out[i + 1]) - 32768); } return s; };
+    expect(lift(alone, 10)).toBeGreaterThan(0);
+    expect(lift(both, 10)).toBe(lift(alone, 10));
   });
 });

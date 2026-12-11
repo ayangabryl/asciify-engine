@@ -194,18 +194,31 @@ export function soften(values: Float32Array, cols: number, rows: number, radius:
  * own relief and light, so the front reads as lying on the surface rather than over it.
  */
 export function shadePhotoTap(tap: SurfaceTap, cues: PhotoCues, light: readonly [number, number], out: Uint8Array, gain = 1, cw = tap.cols, ch = tap.rows) {
-  const { cols, rows, h, trace } = tap, S = PHOTO_CUE_STRIDE;
-  const scale = gain / Math.max(0.01, tap.front);
+  return shadePhotoTaps([tap], [gain], cues, light, out, cw, ch);
+}
+
+/**
+ * Several taps on one grid, shaded together: each keeps its own front and fade, and their waves add (the wave is linear), so
+ * a new tap joins the ones still running rather than dimming them.
+ */
+export function shadePhotoTaps(taps: readonly SurfaceTap[], gains: readonly number[], cues: PhotoCues, light: readonly [number, number], out: Uint8Array, cw = taps[0]?.cols ?? 0, ch = taps[0]?.rows ?? 0) {
+  if (!taps.length) return out;
+  const { cols, rows } = taps[0], S = PHOTO_CUE_STRIDE, n = taps.length;
+  const scales = taps.map((tap, k) => (gains[k] ?? 1) / Math.max(0.01, tap.front));
   const lx = light[0], ly = light[1], valid = cues.length === cw * ch * S;
+  // The added height at a cell, each tap at its own scale.
+  const at = (i: number) => { let v = 0; for (let k = 0; k < n; k++) v += taps[k].h[i] * scales[k]; return v; };
   for (let y = 0, i = 0; y < rows; y++) {
     const cy = Math.min(ch - 1, (y * ch / rows) | 0);
     for (let x = 0; x < cols; x++, i++) {
-      const v = h[i] * scale, o = (cy * cw + Math.min(cw - 1, (x * cw / cols) | 0)) * S;
+      const v = at(i), o = (cy * cw + Math.min(cw - 1, (x * cw / cols) | 0)) * S;
+      let memory = 0;
+      for (let k = 0; k < n; k++) memory = Math.max(memory, taps[k].trace[i] * scales[k]);
       // Very smooth, unbroken areas ring like water even where the photo is not read as water (a still pond in shade).
       const sky = valid ? cues[o + 9] : 0, water = valid ? Math.max(cues[o + 8], 0.75 * (1 - smooth(0.1, 0.45, cues[o + 3])) * (1 - sky)) : 0;
       const ground = Math.max(0, 1 - Math.max(water, sky));
-      const sx = (h[x < cols - 1 ? i + 1 : i] - h[x > 0 ? i - 1 : i]) * 0.5 * scale;
-      const sy = (h[y < rows - 1 ? i + cols : i] - h[y > 0 ? i - cols : i]) * 0.5 * scale;
+      const sx = (at(x < cols - 1 ? i + 1 : i) - at(x > 0 ? i - 1 : i)) * 0.5;
+      const sy = (at(y < rows - 1 ? i + cols : i) - at(y > 0 ? i - cols : i)) * 0.5;
       // A wave normal tilted by its slope, added to the photo's own normal, lit from the photo's light.
       const nx = -sx * 6 + (valid ? cues[o + 4] * 0.35 : 0), ny = -sy * 6 + (valid ? cues[o + 5] * 0.35 : 0);
       const facing = nx * lx + ny * ly;
@@ -213,7 +226,7 @@ export function shadePhotoTap(tap: SurfaceTap, cues: PhotoCues, light: readonly 
       // Crests lift more than troughs sink, so a ring reads on a dark photo as well as a light one.
       const wave = v > 0 ? v : v * 0.45;
       let lift = water * (wave * 0.8 + shade * 0.4 * Math.min(1, Math.abs(v) * 4))
-        + sky * (Math.min(1, trace[i] * scale) * 0.3 + wave * 0.15)
+        + sky * (Math.min(1, memory) * 0.3 + wave * 0.15)
         + ground * (wave * 0.55 + shade * 0.25 * Math.min(1, Math.abs(v) * 4));
       const glint = water * Math.max(0, shade) ** 3 * Math.min(1, Math.max(0, v) * 3) * 0.9 + ground * Math.max(0, shade) ** 4 * Math.min(1, Math.max(0, v) * 3) * 0.25;
       lift = Math.max(-1, Math.min(1, lift));
