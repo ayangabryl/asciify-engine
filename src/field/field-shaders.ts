@@ -99,6 +99,8 @@ uniform vec4 uClear;
 uniform vec4 uPulse[4];
 uniform sampler2D uTapMap;
 uniform float uTapOn;
+uniform sampler2D uDepthMap;
+uniform float uDepthOn;
 uniform sampler2D uClearMap;
 uniform float uClearMapOn, uClearBend;
 uniform vec2 uClearTexel;
@@ -349,10 +351,20 @@ float hoverScope(vec2 uv){
   float c=(s.x<0.||s.y<0.||s.x>1.||s.y>1.)?0.:scope.a;
   return uScopeMode<1.5?c:1.-c;
 }
+vec4 depthAt(vec2 p){
+  if(uDepthOn<.5)return vec4(.5,.5,.5,1.);
+  vec2 s=p*uSourceMap.xy+uSourceMap.zw;
+  if(s.x<0.||s.y<0.||s.x>1.||s.y>1.)return vec4(0.,.5,.5,0.);
+  return texture(uDepthMap,clamp(s,0.,1.));
+}
 void main(){
   vec2 cell=floor(gl_FragCoord.xy);
   vec2 uv=(cell+.5)*uCell/uResolution;
   float aspect=uResolution.x/uResolution.y;
+  vec4 dCell=depthAt(uv);
+  float depth=dCell.r,subject=dCell.a;
+  vec2 dNormXY=dCell.gb*2.-1.;
+  vec3 normal=normalize(vec3(dNormXY,sqrt(max(.06,1.-dot(dNormXY,dNormXY)))));
   float hs=hoverScope(uv);
   vec4 fluid=vec4(0.);
   // lift: signed tone change. The solver's flow brightens one side of each eddy and opens the other into gaps.
@@ -383,12 +395,19 @@ void main(){
     sampleAt+=g*vec2(1./aspect,1.)*uClearBend;
   }
   float spot=0.;
+  float ptrPlane=1.;
+  if(uDepthOn>.5&&uLight.z>.005){
+    vec4 ptrD=depthAt(uLight.xy);
+    float dGap=abs(depth-ptrD.r);
+    float sGap=abs(subject-ptrD.a);
+    ptrPlane=mix(.28,1.,exp(-dGap*3.4)*(.45+.55*(1.-sGap)));
+  }
   if(uHoverMode==4||uHoverMode==5){
     vec2 d=(uv-uLight.xy)*vec2(aspect,1.);
     float q2=dot(d,d)/(uLightRadius*uLightRadius*2.2);
     // Loupe: flat-topped zoom with a soft rim. Reveal: a soft spot in the source's colours.
-    if(uHoverMode==4) sampleAt-=(uv-uLight.xy)*exp(-q2*q2)*.45*uLight.z*min(1.,uLightGain*1.6)*hs;
-    else spot=exp(-q2*1.6)*uLight.z*min(1.,uLightGain*1.6)*hs;
+    if(uHoverMode==4) sampleAt-=(uv-uLight.xy)*exp(-q2*q2)*.45*uLight.z*min(1.,uLightGain*1.6)*hs*ptrPlane;
+    else spot=exp(-q2*1.6)*uLight.z*min(1.,uLightGain*1.6)*hs*ptrPlane;
   }
   vec3 rgb,glow=vec3(0.);
   float sub[15];float subMean=-1.,subLo=0.,subHi=0.;
@@ -418,14 +437,21 @@ void main(){
   // Reveal: under the spot the characters take the source's own colour and a little more ink.
   if(spot>0.)lift=spot*.22;
   if(uHoverMode==2){
-    // Lantern: a soft light and its fading tail lift the characters they pass. Nothing moves the image.
+    // Lantern: a soft light and its fading tail lift the characters they pass. With depth enabled, relights 3D surface normals & depth plane!
     vec2 ap=vec2(aspect,1.),d=(uv-uLight.xy)*ap;
     float r2=uLightRadius*uLightRadius,glowL=uLight.z*exp(-dot(d,d)/r2);
     for(int i=0;i<12;i++){vec2 e=(uv-uTrail[i].xy)*ap;glowL+=uTrail[i].z*exp(-dot(e,e)/(r2*.55));}
-    glowL=min(glowL,1.)*hs;
+    glowL=min(glowL,1.)*hs*ptrPlane;
+    float normRelight=1.;
+    if(uDepthOn>.5){
+      vec3 lDir=normalize(vec3(-d*1.8,.55+(depth-.5)*.45));
+      float ndl=max(dot(normal,lDir),0.);
+      float fres=pow(1.-clamp(normal.z,0.,1.),1.8)*subject;
+      normRelight=.52+.72*ndl+.38*fres;
+    }
     float grain=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
-    lift=glowL*uLightGain*(.7+.6*grain);
-    wake=glowL*.4;
+    lift=glowL*uLightGain*normRelight*(.7+.6*grain);
+    wake=glowL*.4*normRelight;
     // A few letters at the light's rim step up the ramp and back, as if being retyped.
     flick=uFlicker*step(.9,fract(grain*13.7+floor(uClock*7.+grain*5.)*.37))*glowL*(1.-glowL)*4.;
   }
@@ -448,11 +474,24 @@ void main(){
   tone=clamp(tone+lift,0.,1.);
   tone+=(1.-2.*tone)*trailFold;
   float hoverWake=clamp(max(wake,max(0.,tone-calm)),0.,1.);
-  // Pulses: rings sent by the interface (field.pulse()), e.g. on a save or a notification.
+  // Pulses: rings sent by the interface (field.pulse()), or 3D geodesic depth-plane shockwaves when depth is active!
   for(int i=0;i<4;i++){
     if(uPulse[i].w<=0.)continue;
-    float dist=length((uv-uPulse[i].xy)*vec2(aspect,1.)),front=uPulse[i].z*.95;
-    float ring=exp(-pow((dist-front)/.1,2.))*uPulse[i].w*exp(-uPulse[i].z*.85);
+    vec2 pVec=(uv-uPulse[i].xy)*vec2(aspect,1.);
+    float dist2d=length(pVec);
+    float dist=dist2d;
+    float crestBoost=1.;
+    if(uDepthOn>.5){
+      vec4 pD=depthAt(uPulse[i].xy);
+      // True 3D geodesic relief distance: hugs clicked subject & depth plane FIRST before spilling across depth cliffs!
+      dist=dist2d*.46+abs(depth-pD.r)*1.42+abs(subject-pD.a)*.68;
+      vec3 pDir=normalize(vec3(-pVec*1.6,.52+(depth-pD.r)*.5));
+      float ndl=max(dot(normal,pDir),0.);
+      float fres=pow(1.-clamp(normal.z,0.,1.),1.8)*subject;
+      crestBoost=.65+.55*ndl+.45*fres;
+    }
+    float front=uPulse[i].z*.95;
+    float ring=exp(-pow((dist-front)/(uDepthOn>.5?.085:.1),2.))*uPulse[i].w*exp(-uPulse[i].z*.85)*crestBoost;
     tone=clamp(tone+ring*.85,0.,1.);
   }
   if(uTapOn>0.){

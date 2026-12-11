@@ -245,11 +245,17 @@ export interface GlyphFieldSettings {
   /**
    * How a press on a photo or video source answers, and what `pulse()` sends. `surface` (default) is a wave that travels over
    * the picture: fast over water, sky and smooth areas, slow on detail, held back by strong edges and the subject's outline so
-   * it wraps round the subject; water rings with glints, sky swells softly, solid ground gives a short shudder, all shaded by
-   * the photo's own light. `ring` sends the plain ring; `none` leaves presses alone (`pulse()` then sends the ring).
-   * Fields without a source keep the ring.
+   * it wraps round the subject. `depth` sends a 3D geodesic depth-plane shockwave computed from our on-device neural depth,
+   * surface normals, and subject mask (wrapping over the clicked 3D subject before crossing depth cliffs). `ring` sends the
+   * plain ring; `none` leaves presses alone (`pulse()` then sends the ring). Fields without a source keep the ring.
    */
-  tap: 'surface' | 'ring' | 'none';
+  tap: 'surface' | 'ring' | 'depth' | 'none';
+  /**
+   * Enable on-device 3D depth, surface-normal, and subject-mask guidance (`SpatialUNetV2`) for hovers, clicks, and custom
+   * `defineFieldEffect` shaders (`depth`, `subject`, `normal`, `depthAt(uv)` in GLSL). Automatically enabled when `tap: 'depth'`
+   * or any attached effect sets `depth: true`. Default `false`.
+   */
+  depth: boolean;
   maxPixelRatio: number;
   /** Stop ambient motion and soften the wake when the visitor prefers reduced motion. */
   respectReducedMotion: boolean;
@@ -314,6 +320,7 @@ export const DEFAULT_FIELD_SETTINGS: GlyphFieldSettings = {
   post: DEFAULT_FIELD_POST,
   scope: 'all',
   tap: 'surface',
+  depth: false,
   maxPixelRatio: 2,
   respectReducedMotion: true,
 };
@@ -489,7 +496,8 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
       tintBlend: input.post?.tintBlend === 'multiply' || input.post?.tintBlend === 'screen' || input.post?.tintBlend === 'overlay' || input.post?.tintBlend === 'color' ? input.post.tintBlend : base.post.tintBlend,
     },
     scope: input.scope === undefined ? base.scope : normalizeHoverScope(input.scope),
-    tap: input.tap === 'ring' || input.tap === 'none' || input.tap === 'surface' ? input.tap : base.tap,
+    tap: input.tap === 'ring' || input.tap === 'none' || input.tap === 'surface' || input.tap === 'depth' ? input.tap : base.tap,
+    depth: typeof input.depth === 'boolean' ? input.depth : base.depth,
     maxPixelRatio: clamp(input.maxPixelRatio, 0.5, 4, base.maxPixelRatio),
     respectReducedMotion: typeof input.respectReducedMotion === 'boolean' ? input.respectReducedMotion : base.respectReducedMotion,
   };

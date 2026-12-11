@@ -21,6 +21,12 @@ export interface MicroNetBundle {
   readonly layers: readonly MicroNetLayerSpec[];
 }
 
+export interface SpatialUNetBundle {
+  readonly channels: readonly [number, number, number];
+  readonly weightsB64: string;
+  readonly layers: readonly MicroNetLayerSpec[];
+}
+
 interface DecodedLayer {
   readonly spec: MicroNetLayerSpec;
   readonly weights: Float32Array;
@@ -54,9 +60,9 @@ export function decodeBase64Uint8(b64: string): Uint8Array {
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 }
 
-const decodedCache = new WeakMap<MicroNetBundle, Record<string, DecodedLayer>>();
+const decodedCache = new WeakMap<MicroNetBundle | SpatialUNetBundle, Record<string, DecodedLayer>>();
 
-function getDecodedBundle(bundle: MicroNetBundle): Record<string, DecodedLayer> {
+function getDecodedBundle(bundle: MicroNetBundle | SpatialUNetBundle): Record<string, DecodedLayer> {
   const hit = decodedCache.get(bundle);
   if (hit) return hit;
   const qAll = decodeBase64Int8(bundle.weightsB64);
@@ -344,4 +350,220 @@ export function runPyramidMicroNet(
   const outCh = layers.head.spec.shape[0];
   const raw = conv1x1(h, ch, outCh, n, layers.head, false);
   return { raw, feat, outCh };
+}
+
+/**
+ * Extracts the exact 16 physical features matching our Colab GPU `SpatialUNetV2` trainer
+ * in planar CHW layout:
+ *   0..2: R, G, B | 3: luma | 4..5: opponent chroma (r-g, 0.5*(r+g)-b)
+ *   6..7: border figure-ground dist + smoothed | 8..9: fine & coarse DoG focus
+ *   10..12: Sobel gx, gy, edgeMag | 13..15: x, y, radial center prior
+ */
+export function extractFeatures16(rgba: Uint8ClampedArray, w: number, h: number): Float32Array {
+  const n = w * h;
+  const feat = new Float32Array(16 * n);
+  const rCh = feat.subarray(0, n);
+  const gCh = feat.subarray(n, 2 * n);
+  const bCh = feat.subarray(2 * n, 3 * n);
+  const luma = feat.subarray(3 * n, 4 * n);
+  const oppA = feat.subarray(4 * n, 5 * n);
+  const oppB = feat.subarray(5 * n, 6 * n);
+  const fgDist = feat.subarray(6 * n, 7 * n);
+
+  const band = Math.max(1, Math.min(4, Math.floor(Math.min(w, h) / 8)));
+  let topR = 0, topG = 0, topB = 0, topN = 0;
+  let sideR = 0, sideG = 0, sideB = 0, sideN = 0;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const p4 = i * 4;
+      const r = (rgba[p4] ?? 0) / 255;
+      const g = (rgba[p4 + 1] ?? 0) / 255;
+      const b = (rgba[p4 + 2] ?? 0) / 255;
+      rCh[i] = r; gCh[i] = g; bCh[i] = b;
+      luma[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      oppA[i] = r - g;
+      oppB[i] = 0.5 * (r + g) - b;
+      if (y < band) { topR += r; topG += g; topB += b; topN++; }
+      if (x < band || x >= w - band) { sideR += r; sideG += g; sideB += b; sideN++; }
+    }
+  }
+  const bgR = 0.55 * (topR / Math.max(1, topN)) + 0.45 * (sideR / Math.max(1, sideN));
+  const bgG = 0.55 * (topG / Math.max(1, topN)) + 0.45 * (sideG / Math.max(1, sideN));
+  const bgB = 0.55 * (topB / Math.max(1, topN)) + 0.45 * (sideB / Math.max(1, sideN));
+
+  for (let i = 0; i < n; i++) {
+    const dr = rCh[i] - bgR, dg = gCh[i] - bgG, db = bCh[i] - bgB;
+    fgDist[i] = clamp01(Math.sqrt(0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db + 1e-6) * 1.45);
+  }
+  const rSm = Math.max(1, Math.min(4, Math.floor(Math.min(w, h) / 10)));
+  const rMid = Math.max(1, Math.min(3, Math.floor(Math.min(w, h) / 14)));
+  const rCoarse = Math.max(2, Math.min(7, Math.floor(Math.min(w, h) / 7)));
+  feat.set(boxBlur1ch(fgDist, w, h, rSm), 7 * n);
+
+  const lFine = boxBlur1ch(luma, w, h, 1);
+  const lMid = boxBlur1ch(luma, w, h, rMid);
+  const lCoarse = boxBlur1ch(luma, w, h, rCoarse);
+  const dogFineRaw = new Float32Array(n);
+  const dogCoarseRaw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    dogFineRaw[i] = Math.abs(luma[i] - lMid[i]) + 0.6 * Math.abs(lFine[i] - lCoarse[i]);
+    dogCoarseRaw[i] = Math.abs(lMid[i] - lCoarse[i]);
+  }
+  const dogFineSm = boxBlur1ch(dogFineRaw, w, h, rSm);
+  const dogCoarseSm = boxBlur1ch(dogCoarseRaw, w, h, rSm);
+  const dogFCh = feat.subarray(8 * n, 9 * n);
+  const dogCCh = feat.subarray(9 * n, 10 * n);
+  for (let i = 0; i < n; i++) {
+    dogFCh[i] = clamp01(dogFineSm[i] * 4.5);
+    dogCCh[i] = clamp01(dogCoarseSm[i] * 5.0);
+  }
+
+  const gxCh = feat.subarray(10 * n, 11 * n);
+  const gyCh = feat.subarray(11 * n, 12 * n);
+  const edgeCh = feat.subarray(12 * n, 13 * n);
+  const xsCh = feat.subarray(13 * n, 14 * n);
+  const ysCh = feat.subarray(14 * n, 15 * n);
+  const ctrCh = feat.subarray(15 * n, 16 * n);
+
+  for (let y = 0; y < h; y++) {
+    const ym = y > 0 ? y - 1 : 0;
+    const yp = y + 1 < h ? y + 1 : h - 1;
+    const ny = h > 1 ? y / (h - 1) : 0.5;
+    for (let x = 0; x < w; x++) {
+      const xm = x > 0 ? x - 1 : 0;
+      const xp = x + 1 < w ? x + 1 : w - 1;
+      const i = y * w + x;
+      const tl = luma[ym * w + xm], tc = luma[ym * w + x], tr = luma[ym * w + xp];
+      const ml = luma[y * w + xm], mr = luma[y * w + xp];
+      const bl = luma[yp * w + xm], bc = luma[yp * w + x], br = luma[yp * w + xp];
+      const gx = (-tl + tr - 2 * ml + 2 * mr - bl + br) * 0.5;
+      const gy = (-tl - 2 * tc - tr + bl + 2 * bc + br) * 0.5;
+      const gxc = gx < -1 ? -1 : gx > 1 ? 1 : gx;
+      const gyc = gy < -1 ? -1 : gy > 1 ? 1 : gy;
+      gxCh[i] = gxc;
+      gyCh[i] = gyc;
+      edgeCh[i] = clamp01(Math.sqrt(gxc * gxc + gyc * gyc + 1e-6) * 1.6);
+      const nx = w > 1 ? x / (w - 1) : 0.5;
+      xsCh[i] = nx;
+      ysCh[i] = ny;
+      const cx = (nx - 0.5) / 0.48;
+      const cy = (ny - 0.52) / 0.52;
+      ctrCh[i] = Math.exp(-(cx * cx + cy * cy));
+    }
+  }
+  return feat;
+}
+
+function avgPool2(input: Float32Array, ch: number, w: number, h: number): { data: Float32Array; gw: number; gh: number } {
+  const gw = Math.max(1, Math.floor(w / 2));
+  const gh = Math.max(1, Math.floor(h / 2));
+  const gn = gw * gh;
+  const n = w * h;
+  const out = new Float32Array(ch * gn);
+  for (let c = 0; c < ch; c++) {
+    const inOff = c * n;
+    const outOff = c * gn;
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = gy * 2;
+      const y1 = Math.min(h - 1, y0 + 1);
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = gx * 2;
+        const x1 = Math.min(w - 1, x0 + 1);
+        out[outOff + gy * gw + gx] = 0.25 * (
+          input[inOff + y0 * w + x0] +
+          input[inOff + y0 * w + x1] +
+          input[inOff + y1 * w + x0] +
+          input[inOff + y1 * w + x1]
+        );
+      }
+    }
+  }
+  return { data: out, gw, gh };
+}
+
+function runDWRes(input: Float32Array, ch: number, w: number, h: number, dw: DecodedLayer, pw: DecodedLayer): Float32Array {
+  return addResAct(input, conv1x1(dwConv3x3(input, ch, w, h, dw), ch, ch, w * h, pw, false));
+}
+
+function applyGlobalContext(input: Float32Array, ch: number, n: number, layer: DecodedLayer): Float32Array {
+  const gap = new Float32Array(ch);
+  const invN = 1 / Math.max(1, n);
+  for (let c = 0; c < ch; c++) {
+    let s = 0;
+    const off = c * n;
+    for (let i = 0; i < n; i++) s += input[off + i];
+    gap[c] = s * invN;
+  }
+  const w = layer.weights;
+  const b = layer.bias;
+  const out = new Float32Array(ch * n);
+  for (let oc = 0; oc < ch; oc++) {
+    let z = b[oc];
+    const wOff = oc * ch;
+    for (let ic = 0; ic < ch; ic++) z += gap[ic] * w[wOff + ic];
+    const gate = 1 / (1 + Math.exp(-z));
+    const off = oc * n;
+    for (let i = 0; i < n; i++) out[off + i] = input[off + i] * gate;
+  }
+  return out;
+}
+
+/**
+ * Runs our 3-scale int8-quantized `SpatialUNetV2` encoder-decoder with global scene context
+ * (~3–5 ms at 48×48, zero dependencies) and returns `{ raw, luma, outCh }`.
+ */
+export function runSpatialUNet(
+  bundle: SpatialUNetBundle,
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { raw: Float32Array; luma: Float32Array; outCh: number } {
+  const [c1, c2, c3] = bundle.channels;
+  const n1 = width * height;
+  const layers = getDecodedBundle(bundle);
+  const feat = extractFeatures16(rgba, width, height);
+
+  // Scale 1 (1x)
+  let s1 = conv1x1(feat, 16, c1, n1, layers.stem, true);
+  s1 = runDWRes(s1, c1, width, height, layers.e1a_dw, layers.e1a_pw);
+  s1 = runDWRes(s1, c1, width, height, layers.e1b_dw, layers.e1b_pw);
+
+  // Scale 2 (1/2x)
+  const p2 = avgPool2(s1, c1, width, height);
+  const n2 = p2.gw * p2.gh;
+  let s2 = conv1x1(p2.data, c1, c2, n2, layers.e2_in, true);
+  s2 = runDWRes(s2, c2, p2.gw, p2.gh, layers.e2a_dw, layers.e2a_pw);
+  s2 = runDWRes(s2, c2, p2.gw, p2.gh, layers.e2b_dw, layers.e2b_pw);
+
+  // Scale 3 (1/4x + Global Scene Context)
+  const p3 = avgPool2(s2, c2, p2.gw, p2.gh);
+  const n3 = p3.gw * p3.gh;
+  let s3 = conv1x1(p3.data, c2, c3, n3, layers.e3_in, true);
+  s3 = runDWRes(s3, c3, p3.gw, p3.gh, layers.e3a_dw, layers.e3a_pw);
+  s3 = runDWRes(s3, c3, p3.gw, p3.gh, layers.e3b_dw, layers.e3b_pw);
+  s3 = runDWRes(s3, c3, p3.gw, p3.gh, layers.e3c_dw, layers.e3c_pw);
+  s3 = applyGlobalContext(s3, c3, n3, layers.gctx);
+
+  // Decoder Scale 2
+  const u2 = bilinearUpsample(s3, c3, p3.gw, p3.gh, p2.gw, p2.gh);
+  const cat2 = new Float32Array((c3 + c2) * n2);
+  cat2.set(u2, 0);
+  cat2.set(s2, c3 * n2);
+  let d2 = conv1x1(cat2, c3 + c2, c2, n2, layers.d2_fuse, true);
+  d2 = runDWRes(d2, c2, p2.gw, p2.gh, layers.d2a_dw, layers.d2a_pw);
+
+  // Decoder Scale 1
+  const u1 = bilinearUpsample(d2, c2, p2.gw, p2.gh, width, height);
+  const cat1 = new Float32Array((c2 + c1) * n1);
+  cat1.set(u1, 0);
+  cat1.set(s1, c2 * n1);
+  let d1 = conv1x1(cat1, c2 + c1, c1, n1, layers.d1_fuse, true);
+  d1 = runDWRes(d1, c1, width, height, layers.d1a_dw, layers.d1a_pw);
+  d1 = runDWRes(d1, c1, width, height, layers.d1b_dw, layers.d1b_pw);
+
+  const outCh = layers.head.spec.shape[0];
+  const raw = conv1x1(d1, c1, outCh, n1, layers.head, false);
+  return { raw, luma: feat.subarray(3 * n1, 4 * n1), outCh };
 }

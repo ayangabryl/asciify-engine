@@ -25,6 +25,11 @@ export interface FieldEffectSpec<P extends FieldEffectParams = FieldEffectParams
   shade?: string;
   /** True when the effect moves on its own over `time`; the field then keeps drawing while motion is allowed. Default false. */
   animate?: boolean;
+  /**
+   * True when the effect reads 3D `depth`, `subject`, `normal`, or `depthAt(uv)` from the field's on-device neural spatial
+   * map (`SpatialUNetV2`). Automatically runs once per source image (~3–5 ms, zero deps) and uploads `uDepthMap` to WebGL2.
+   */
+  depth?: boolean;
 }
 
 /**
@@ -36,6 +41,10 @@ export interface FieldEffectSpec<P extends FieldEffectParams = FieldEffectParams
  * - `pointer` vec2: the pointer in the same space as `uv`; `pointerOn` float 0–1 eases in when it arrives and out when it leaves.
  * - `color` vec3 (in `shade`): the source colour sampled for this cell, or the generated scene's.
  * - `motion` float: 1 when motion is allowed, 0 under reduced motion.
+ * - `depth` float: 0–1 monocular 3D depth at this cell (when `depth: true` on effect or field; `0.5` otherwise).
+ * - `subject` float: 0–1 foreground subject mask at this cell (when `depth: true`; `1.0` otherwise).
+ * - `normal` vec3: unit 3D surface normal at this cell (when `depth: true`; `(0,0,1)` otherwise).
+ * - `depthAt(vec2 uv)` vec4: `(depth, nx*0.5+0.5, ny*0.5+0.5, subject)` at any field UV (e.g. `depthAt(pointer)`).
  * - `hash(vec2)`, `noise(vec2)` and `fbm(vec2)`: the field's value noise, 0–1.
  */
 export interface FieldEffect<P extends FieldEffectParams = FieldEffectParams> {
@@ -45,6 +54,7 @@ export interface FieldEffect<P extends FieldEffectParams = FieldEffectParams> {
   readonly displace: string;
   readonly shade: string;
   readonly animate: boolean;
+  readonly depth: boolean;
   /** Called with a redraw function for each field that mounts the effect; returns the unsubscribe. Used by the field. */
   subscribe(redraw: () => void): () => void;
 }
@@ -92,7 +102,7 @@ export function defineFieldEffect<P extends FieldEffectParams = FieldEffectParam
     deleteProperty() { return false; },
   });
   return {
-    name, params, displace, shade, animate: !!spec.animate,
+    name, params, displace, shade, animate: !!spec.animate, depth: !!spec.depth,
     subscribe(redraw) { listeners.add(redraw); return () => { listeners.delete(redraw); }; },
   };
 }

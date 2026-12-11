@@ -15,8 +15,8 @@
  * low-end devices without WebGL2).
  */
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
-import { SPATIAL_NET_CH, SPATIAL_NET_LAYERS, SPATIAL_NET_WEIGHTS_B64 } from './spatial-weights';
-import { boxBlur1ch, runPyramidMicroNet, type MicroNetBundle } from './micro-net';
+import { SPATIAL_NET_CHANNELS, SPATIAL_NET_LAYERS, SPATIAL_NET_WEIGHTS_B64 } from './spatial-weights';
+import { boxBlur1ch, runSpatialUNet, type SpatialUNetBundle } from './micro-net';
 import { coverUvTransform, observeVisible } from './wave2-gl';
 
 export interface SpatialField {
@@ -73,8 +73,8 @@ export interface SpatialRelightHandle extends KitHandle<SpatialRelightOptions> {
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
 
-const SPATIAL_BUNDLE: MicroNetBundle = {
-  ch: SPATIAL_NET_CH,
+const SPATIAL_BUNDLE: SpatialUNetBundle = {
+  channels: SPATIAL_NET_CHANNELS,
   weightsB64: SPATIAL_NET_WEIGHTS_B64,
   layers: SPATIAL_NET_LAYERS,
 };
@@ -140,7 +140,7 @@ export function computeTangentField(
  */
 export function inferSpatialField(rgba: Uint8ClampedArray, width: number, height: number): SpatialField {
   const n = width * height;
-  const { raw, feat } = runPyramidMicroNet(SPATIAL_BUNDLE, rgba, width, height);
+  const { raw, luma } = runSpatialUNet(SPATIAL_BUNDLE, rgba, width, height);
 
   const depth = new Float32Array(n);
   const normalX = new Float32Array(n);
@@ -153,7 +153,6 @@ export function inferSpatialField(rgba: Uint8ClampedArray, width: number, height
     subjectMask[i] = sigmoid(raw[3 * n + i]);
   }
 
-  const luma = feat.subarray(3 * n, 4 * n);
   const { tangentX, tangentY, coherence } = computeTangentField(luma, normalX, normalY, width, height);
   return { width, height, depth, normalX, normalY, subjectMask, tangentX, tangentY, coherence };
 }

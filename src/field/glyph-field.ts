@@ -11,6 +11,7 @@ import { FrameScale, trackGlState } from './field-gl';
 import { WIDE_FONT, isWideGlyph } from '../studio/characters';
 import { InkTrail } from '../surface/ink-trail';
 import { buildHoverGuide, type HoverGuide } from '../surface/hover-guide';
+import { inferSpatialField } from '../kit/spatial-infer';
 import { buildPhotoCues, type PhotoCues } from '../surface/photo-cues';
 import { SurfaceTap, photoMedium, shadePhotoTap } from '../surface/surface-tap';
 import {
@@ -802,6 +803,40 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   // Hover scope: the source's subject on a small grid, rebuilt with a still and a few times a second for video.
   let scopeTexture: WebGLTexture | null = null, scopeGuide: HoverGuide | null = null, scopeOn = false, scopeAt = -Infinity;
   let scopePixels = new Uint8Array(0), scopeContext: CanvasRenderingContext2D | null = null;
+  // On-device 3D depth/normal/subject map (SpatialUNetV2) for depth-aware hovers, clicks & custom defineFieldEffect shaders.
+  let depthTexture: WebGLTexture | null = null, depthOn = false, depthSource: unknown = null;
+  let depthPixels = new Uint8Array(0), depthContext: CanvasRenderingContext2D | null = null;
+  const wantsDepth = () => settings.depth || settings.tap === 'depth' || effects.some(e => e.depth);
+  const measureDepth = () => {
+    if (!source || !wantsDepth()) { depthOn = false; depthSource = null; return; }
+    if (depthOn && depthSource === source && !(source instanceof HTMLVideoElement) && !live) return;
+    const sw = sourceWidth || 1, sh = sourceHeight || 1;
+    const w = Math.max(16, Math.round(sw >= sh ? 64 : 64 * sw / sh)), h = Math.max(16, Math.round(sh >= sw ? 64 : 64 * sh / sw));
+    try {
+      depthContext ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      if (!depthContext) return;
+      const probe = depthContext.canvas;
+      if (probe.width !== w || probe.height !== h) { probe.width = w; probe.height = h; } else depthContext.clearRect(0, 0, w, h);
+      depthContext.drawImage(source as CanvasImageSource, 0, 0, w, h);
+      const rgba = depthContext.getImageData(0, 0, w, h).data;
+      const sp = inferSpatialField(rgba, w, h);
+      if (depthPixels.length !== w * h * 4) depthPixels = new Uint8Array(w * h * 4);
+      for (let i = 0; i < w * h; i++) {
+        const k = i * 4;
+        depthPixels[k] = Math.max(0, Math.min(255, Math.round(sp.depth[i] * 255)));
+        depthPixels[k + 1] = Math.max(0, Math.min(255, Math.round((sp.normalX[i] * 0.5 + 0.5) * 255)));
+        depthPixels[k + 2] = Math.max(0, Math.min(255, Math.round((sp.normalY[i] * 0.5 + 0.5) * 255)));
+        depthPixels[k + 3] = Math.max(0, Math.min(255, Math.round(sp.subjectMask[i] * 255)));
+      }
+      depthTexture ??= texture(gl.LINEAR);
+      gl.bindTexture(gl.TEXTURE_2D, depthTexture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, depthPixels);
+      depthOn = true;
+      depthSource = source;
+    } catch { depthOn = false; }
+  };
   const measureScope = () => {
     scopeOn = false;
     scopeOnGpu = false;
@@ -822,6 +857,13 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     scopeOnGpu = false;
     if (!source || settings.scope === 'all') return;
     scopeGuide = buildHoverGuide(rgba, w, h, null, scopeGuide);
+    if (scopeGuide.key === 'none' && w >= 24 && h >= 24) {
+      // Real opaque photograph with busy ground: fall back to our on-device neural subject mask so scope: 'subject' / 'outside' works everywhere!
+      const sp = inferSpatialField(rgba instanceof Uint8ClampedArray ? rgba : Uint8ClampedArray.from(rgba), w, h);
+      scopeGuide.subject.set(sp.subjectMask);
+      scopeGuide.depth.set(sp.depth);
+      scopeGuide.key = 'ground';
+    }
     if (scopeGuide.key === 'none') return;
     if (scopePixels.length !== w * h * 4) scopePixels = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i++) scopePixels[i * 4 + 3] = Math.round(scopeGuide.subject[i] * 255);
@@ -867,6 +909,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     // On the GPU even the first measure waits for this frame's upload; on the CPU it reads the source now.
     if (!onGpu && levelsDue === 'now') { measureLevels(); levelsAt = now; }
     if (!onGpu && scopeDue === 'now') { measureScope(); scopeAt = now; }
+    if (!moving && wantsDepth()) measureDepth();
     gl.bindTexture(gl.TEXTURE_2D, sourceTexture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -1052,6 +1095,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u1f(gl, u.uLevelsFromMap, levelMap ? 1 : 0);
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, tapTexture ?? sourceTexture); u1i(gl, u.uTapMap, 7);
     u1f(gl, u.uTapOn, tapOn && source && photographic ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D, depthTexture ?? sourceTexture); u1i(gl, u.uDepthMap, 12);
+    u1f(gl, u.uDepthOn, depthOn && wantsDepth() && source ? 1 : 0);
     u1f(gl, u.uScopeMode, scopeOn && settings.scope !== 'all' ? (settings.scope === 'subject' ? 1 : 2) : 0);
     u1f(gl, u.uFluidMode, stableOn ? 1 : 0);
     u1i(gl, u.uHoverMode, hover === 'fluid' ? 1 : hover === 'lantern' ? 2 : hover === 'trail' && trailUploaded ? 3 : hover === 'loupe' ? 4 : hover === 'reveal' ? 5 : 0);
@@ -1374,7 +1419,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     ownFrames?.reset();
     shaders.length = 0; vertexShader = null; atlasEntry = null;
     cellProgram = pixelProgram = fluidProgram = null; cells = null;
-    fluidTextures = []; fluidBuffers = []; stable = null; stableOn = false; trailTexture = null; inkTrail = null; trailUploaded = false; scopeTexture = null; scopeOn = false; tapTexture = null; tap = null; tapOn = false;
+    fluidTextures = []; fluidBuffers = []; stable = null; stableOn = false; trailTexture = null; inkTrail = null; trailUploaded = false; scopeTexture = null; scopeOn = false; depthTexture = null; depthOn = false; depthSource = null; tapTexture = null; tap = null; tapOn = false;
     forgetFieldMeasure(gl); gpuMeasure = undefined; levelsOnGpu = scopeOnGpu = false;
     clearTexture = null; clearOn = false; clearCols = clearRows = 0; clearStale = true;
     try { init(); dirty = true; wake(); } catch (error) { report(error); }
@@ -1582,12 +1627,13 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       }
       if (settings.levels !== before.levels) { measureLevels(); }
       if (settings.scope !== before.scope && !lost) { measureScope(); scopeAt = performance.now(); }
+      if ((settings.depth !== before.depth || settings.tap !== before.tap) && !lost) { measureDepth(); }
       const wasFluid = !!before.fluid && activeFieldHover(before) === 'fluid';
       const fluidChanged = wasFluid !== wantsFluid() || (settings.fluid && before.fluid && settings.fluid.resolution !== before.fluid.resolution);
       if (fluidChanged) resizeFluid();
       if ('source' in next) void setSource(next.source ?? null);
       if ('live' in next) live = !!next.live;
-      if ('effects' in next && !sameEffects(next.effects ?? [], effects)) { setEffects(next.effects ?? []); if (!lost) buildPrograms(); }
+      if ('effects' in next && !sameEffects(next.effects ?? [], effects)) { setEffects(next.effects ?? []); if (!lost) { buildPrograms(); measureDepth(); } }
       // The pixel pass is built for its mark and surface finish: another mark or surface builds (or finds) that one's.
       else if ((settings.mark !== before.mark || settings.surface !== before.surface || postOn(settings) !== pixelPost) && !lost) {
         if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
@@ -1666,6 +1712,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         gl.deleteTexture(sourceTexture);
         if (trailTexture) gl.deleteTexture(trailTexture);
         if (scopeTexture) gl.deleteTexture(scopeTexture);
+        if (depthTexture) gl.deleteTexture(depthTexture);
         reader?.dispose();
         gpuMeasure?.dispose();
         if (shapesTexture) gl.deleteTexture(shapesTexture);

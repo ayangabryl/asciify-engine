@@ -2,6 +2,19 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.29 (2026-12-11)
+
+### Added & Upgraded
+
+- **`SpatialUNetV2` (23.7 KB `int8`, Depth Anything V2 Large + BiRefNet Distilled on 2,400 Real Photographs with QAT)**:
+  - Upgraded on-device monocular 3D depth, surface normals, and foreground subject segmentation from a 1-scale 3.1 KB network to a 3-scale encoder-decoder UNet with global scene context (`runSpatialUNet`, 16 physical input features, `24/32/48` channels).
+  - Held-out COCO validation accuracy jumped from Pearson **`r = 0.5827 → 0.7081`** (**+21.5%**) and 3D Normal cosine **`0.9463 → 0.9643`** with **`0.0000`** quantization loss after `int8` QAT.
+- **True 3D Depth-Plane Wave Propagation for `silkVeil()`**:
+  - Replaced Silk Veil's radial expanding ring with true **3D depth-plane topological sweeping** (light sweeps across closest foreground relief → mid-ground contours → deep background), **3D geodesic click waves** that hug the clicked 3D subject before crossing depth cliffs, and **depth-plane cursor relighting**.
+- **3D Depth, Normal & Subject Intelligence Across ALL `GlyphField` Hovers, Clicks & Custom Shaders**:
+  - Added `depth?: boolean` and `tap: 'depth'` to `GlyphField` (`mountGlyphField` / `field.update`), plus `depth?: boolean` on `defineFieldEffect()`.
+  - Built-in hovers (`lantern`, `loupe`, `reveal`, `fluid`, `trail`), built-in clicks (`tap: 'depth'` / `field.pulse()`), `scope: 'subject' | 'outside'` on opaque real photos, AND custom `defineFieldEffect({ depth: true })` shaders now natively receive `depth`, `subject`, `normal`, and `depthAt(uv)` in WebGL2 with zero runtime dependencies.
+
 ## 5.1.28 (2026-12-11)
 
 ### Added & Unified

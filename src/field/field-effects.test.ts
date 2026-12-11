@@ -62,4 +62,19 @@ describe('field effects', () => {
     expect(vignette).toBeLessThan(clear);
     expect(code).toContain('ink=mix(ink,clamp(fxInk,0.,1.),clamp(fxInkAmount,0.,1.));');
   });
+
+  it('exposes depth, subject, normal and depthAt(uv) when an effect opts into depth', () => {
+    const fx = defineFieldEffect({
+      name: 'depth-relight',
+      depth: true,
+      params: { gain: 0.6 },
+      shade: 'float pd = depthAt(pointer).r; float m = exp(-abs(depth - pd) * 4.0); tone += m * subject * max(normal.z, 0.0) * params.gain * pointerOn;',
+    });
+    expect(fx.depth).toBe(true);
+    const code = fieldCellShader(false, [fx]);
+    expect(code).toContain('uniform sampler2D uDepthMap;');
+    expect(code).toContain('vec4 depthAt(vec2 p)');
+    expect(code).toContain('float depth=dCell.r,subject=dCell.a;');
+    expect(code).toContain('vec3 normal=');
+  });
 });

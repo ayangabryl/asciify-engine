@@ -19,7 +19,7 @@ import {
 import { ditherPixels, noise, rgb } from "./dither";
 import { createStudioGpuDither, isGpuDitherAlgorithm, type StudioGpuDither } from "./dither-gpu";
 import { createStudioGpuLuxury, isStudioLuxuryStyle, type StudioGpuLuxury } from "./luxury-gpu";
-import { inferSpatialField, type SpatialField } from "../kit/spatial-field";
+import { inferSpatialField, type SpatialField } from "../kit/spatial-infer";
 import { createStudioFinish } from "./finish";
 import { WaterSurface, hoverTone, marksGround } from "../surface/water-surface";
 import { buildHoverGuide, scopeWeight, type HoverGuide } from "../surface/hover-guide";
