@@ -171,7 +171,7 @@ export function photoMedium(tap: SurfaceTap, cues: PhotoCues, light: [number, nu
   return light;
 }
 
-function soften(values: Float32Array, cols: number, rows: number, radius: number) {
+export function soften(values: Float32Array, cols: number, rows: number, radius: number) {
   const copy = new Float32Array(values.length);
   for (let pass = 0; pass < 2; pass++) {
     const from = pass ? copy : values, to = pass ? values : copy;

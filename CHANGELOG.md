@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.30 (2026-12-11)
+
+### Upgraded
+
+- **Page-aware click wave for `shockwave` (`tap: 'surface'`)**: when `clear` is a set of rects (the page's text line boxes), the simulation now reads them as the medium a press travels over. The wave slows as it nears a headline or button, bends round it instead of crossing it, and draws a lit contour along the content's edge as the swell arrives, shaded toward the light. Simulations can opt in through the new optional `Simulation.surface(mask)` / `wantsSurface()` hooks; the mask is only rebuilt while a wave is out.
+
 ## 5.1.29 (2026-12-11)
 
 ### Added & Upgraded

@@ -37,6 +37,8 @@ export class Shockwave implements Simulation {
   dens = new Float32Array(0);
   streaks = new Float32Array(0);
   tap: SurfaceTap | null = null;
+  /** The page's content over the stage (0 open, 1 content), when the host gives it: what the surface tap flows round. */
+  page: Float32Array | null = null;
   private crossed = new Uint8Array(0);
   readonly rings = new Float32Array(MAX_RINGS * STRIDE);
   count = 0;
@@ -49,7 +51,7 @@ export class Shockwave implements Simulation {
   resize(cols: number, rows: number) {
     this.cols = cols; this.rows = rows;
     this.heat = new Float32Array(cols * rows); this.grain = new Float32Array(cols * rows); this.dens = new Float32Array(cols * rows); this.streaks = new Float32Array(cols * rows); this.gusts = new Float32Array(cols * rows);
-    this.tap = null;
+    this.tap = null; this.page = null;
     for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i++) this.grain[i] = hash2(x * 3 + 7, y * 5 + 11);
     this.freq = 3.6 / Math.max(8, rows);
     this.warm = false;
@@ -96,10 +98,14 @@ export class Shockwave implements Simulation {
     const tap = this.tap;
     if (tap?.live) {
       // The wind is the medium: dense gusts slow the front and hold part of it back, open air lets it run.
-      const { dens, gusts } = this;
+      // The page's content is the shore: the front slows as it nears a headline or a card, bends round it and holds back
+      // from crossing it, so it flows between the copy instead of over it.
+      const { dens, gusts } = this, page = this.page && this.page.length === dens.length ? this.page : null;
       for (let i = 0; i < dens.length; i++) {
-        const d = 0.6 * smoothstep(0.2, 0.7, gusts[i]) + 0.4 * smoothstep(0.25, 0.65, dens[i]), s = 1 - 0.85 * d;
-        tap.speed[i] = s * s; tap.damp[i] = 0.4 + 2.4 * d; tap.wall[i] = 0.07 * smoothstep(0.6, 0.85, dens[i]);
+        const d = 0.6 * smoothstep(0.2, 0.7, gusts[i]) + 0.4 * smoothstep(0.25, 0.65, dens[i]), m = page ? page[i] : 0;
+        const s = (1 - 0.85 * d) * (1 - 0.7 * m);
+        tap.speed[i] = s * s; tap.damp[i] = 0.4 + 2.4 * d + 5 * m * m;
+        tap.wall[i] = Math.max(0.07 * smoothstep(0.6, 0.85, dens[i]), 0.22 * smoothstep(0.55, 0.95, m));
       }
       tap.base = this.rows * 0.8;
       // The wind carries the front: it runs ahead downwind and lags upwind, and the carry eases with the front.
@@ -183,7 +189,7 @@ export class Shockwave implements Simulation {
     // The front's crest lights the streaks it is passing, shaded by its slope against a light from the upper left; the
     // streaks it has crossed stay lit for a moment.
     const amp = Shockwave.strength(tap.age), scale = 1 / Math.max(0.02, tap.front), crossed = this.crossed;
-    const H = tap.h, T = tap.trace;
+    const H = tap.h, T = tap.trace, page = this.page && this.page.length === H.length ? this.page : null;
     for (let y = 1, i = cols + 1; y < rows - 1; y++, i += 2) {
       for (let x = 1; x < cols - 1; x++, i++) {
         const v = H[i] * scale;
@@ -198,7 +204,16 @@ export class Shockwave implements Simulation {
         const lit = 0.75 + 0.5 * Math.max(-1, Math.min(1, (sx * 0.55 + sy * 0.8) * 2.4));
         const rim = crest * lit * (0.5 + 0.5 * grain[i]) * (0.6 + 0.6 * smoothstep(0.2, 0.6, dens[i]));
         const inner = smoothstep(0.2, 0.9, T[i] * scale) * (1 - crest) * smoothstep(0.25, 0.65, dens[i]);
-        const o = out[i] + amp * (1.5 * rim + 0.55 * inner);
+        let o = out[i] + amp * (1.5 * rim + 0.55 * inner);
+        if (page) {
+          // Where the front meets the page's content it catches the edge: a lit contour round the copy, brightest on the
+          // side the wave arrives from and facing the light, fading as the swell passes.
+          const gx = page[i + 1] - page[i - 1], gy = page[i + cols] - page[i - cols], g = Math.hypot(gx, gy);
+          if (g > 0.02) {
+            const swell = Math.min(1, Math.max(0, v) * 1.6 + 0.8 * T[i] * scale), face = 0.6 + 0.4 * Math.max(-1, Math.min(1, -(gx * 0.55 + gy * 0.8) / g));
+            o += amp * 1.9 * smoothstep(0.02, 0.15, g) * swell * face * (0.55 + 0.45 * grain[i]);
+          }
+        }
         out[i] = o > 1 ? 1 : o;
       }
     }
@@ -230,6 +245,8 @@ export class Shockwave implements Simulation {
     this.warm = true;
   }
   leave() { this.vel = 0; }
+  surface(mask: Float32Array) { this.page = mask.length ? mask : null; }
+  wantsSurface() { return !!this.tap?.live; }
   /** One front out of the press: the ring of lit letters (default), or a wave over the wind. */
   press(x: number, y: number, tap: TapStyle = 'ring') {
     if (tap === 'ring') { this.add(x, y, 1); return; }

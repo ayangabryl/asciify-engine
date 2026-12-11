@@ -1,10 +1,11 @@
 import type { GlyphFieldOptions } from '../../field';
+import type { FieldRect } from '../../field/field-model';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountSurface, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
 import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, cursorEffects, glyphCells, dotCells, lettersLook, markOf } from './gpu';
-import type { TapStyle } from '../../surface/surface-tap';
+import { soften, type TapStyle } from '../../surface/surface-tap';
 
 /**
  * A simulation drawn into a tone grid each frame. The grid is the field's source: one value per source pixel, 0 empty to 1
@@ -23,6 +24,12 @@ export interface Simulation {
   /** A click at a grid position; `tap` is the asked-for response (`'surface'` by default). */
   press?(x: number, y: number, tap?: TapStyle): void;
   leave?(): void;
+  /**
+   * The page's content over the stage, cols × rows, 0 open ground to 1 content (the `clear` rects, grown by the clear map's
+   * halo and softened), handed over on each press and then every few frames while `wantsSurface()` holds.
+   */
+  surface?(mask: Float32Array): void;
+  wantsSurface?(): boolean;
 }
 
 export interface SimSpec {
@@ -87,6 +94,27 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   const sim = spec.create(1);
   let cols = 0, rows = 0, tones = new Float32Array(1), pixels: ImageData | null = null, last = 0, lastX = NaN, lastY = NaN, settled = false;
   const effectOf = cursorEffects();
+  let mask = new Float32Array(0), surfaceFrame = 0;
+  // The content the page keeps clear, as the medium a press travels over: what the field already fades behind is what the wave meets.
+  const readSurface = () => {
+    if (!sim.surface || !cols) return;
+    const s = context.settings(), clear = s.clear;
+    const rects: readonly FieldRect[] | null = typeof clear === 'function' ? clear() : Array.isArray(clear) ? clear : clear ? [(clear as HTMLElement).getBoundingClientRect()] : null;
+    if (mask.length !== cols * rows) mask = new Float32Array(cols * rows); else mask.fill(0);
+    if (rects && rects.length) {
+      const box = host.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      const kx = cols / box.width, ky = rows / box.height, halo = s.clearMap.padding + s.clearMap.softness * 0.6;
+      for (let n = 0; n < rects.length; n++) {
+        const r = rects[n];
+        const x0 = Math.max(0, Math.floor((r.left - halo - box.left) * kx)), x1 = Math.min(cols, Math.ceil((r.left + r.width + halo - box.left) * kx));
+        const y0 = Math.max(0, Math.floor((r.top - halo - box.top) * ky)), y1 = Math.min(rows, Math.ceil((r.top + r.height + halo - box.top) * ky));
+        for (let y = y0; y < y1; y++) mask.fill(1, y * cols + x0, y * cols + Math.max(x0, x1));
+      }
+      soften(mask, cols, rows, 2);
+    }
+    sim.surface(mask);
+  };
   const look = (): GlyphFieldOptions => {
       const s = context.settings();
       const surface = s.finish ?? 'plain';
@@ -134,6 +162,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       last = now;
       const s = context.settings();
       const speed = s.speed;
+      if (sim.surface && sim.wantsSurface?.() && ++surfaceFrame % 4 === 0) readSurface();
       const moving = still ? false : sim.step(dt, speed);
       sim.render(tones);
       const mapTone = (s.finish ?? 'plain') !== 'plain' ? spec.shaderTone : undefined;
@@ -178,6 +207,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
     if (event.button !== 0 || context.settings().tap === false || off(event)) return;
     const p = at(event);
     if (!p) return;
+    readSurface();
     sim.press?.(p[0], p[1], context.settings().tap || undefined);
     surface.kick();
   };

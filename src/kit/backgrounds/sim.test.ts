@@ -140,6 +140,26 @@ describe('surface tap', () => {
     const beyond = (t: SurfaceTap) => { let e = 0; for (let y = 0; y < 40; y++) for (let x = 52; x < 80; x++) e += Math.abs(t.h[y * 80 + x]); return e; };
     expect(beyond(walled)).toBeLessThan(beyond(open) * 0.5);
   });
+  it('flows round the page content it is given and lights its edge', () => {
+    const run = (page: boolean) => {
+      const s = new Shockwave(1), out = new Float32Array(160 * 90);
+      s.resize(160, 90);
+      const mask = new Float32Array(160 * 90);
+      for (let y = 20; y < 34; y++) mask.fill(1, y * 160 + 50, y * 160 + 110);
+      if (page) s.surface(mask);
+      s.step(1 / 60, 1); s.render(out);
+      s.press(80, 60, 'surface');
+      expect(s.wantsSurface()).toBe(true);
+      let lit = 0;
+      for (let i = 0; i < 40; i++) { s.step(1 / 60, 1); s.render(out); lit = Math.max(lit, out[34 * 160 + 80]); }
+      let inside = 0;
+      for (let y = 22; y < 32; y++) for (let x = 55; x < 105; x++) inside += Math.abs(s.tap!.h[y * 160 + x]);
+      return { inside, lit };
+    };
+    const open = run(false), shore = run(true);
+    expect(shore.inside).toBeLessThan(open.inside * 0.5);
+    expect(shore.lit).toBeGreaterThan(open.lit);
+  });
 });
 
 describe('simulation presets', () => {
