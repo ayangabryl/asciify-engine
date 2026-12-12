@@ -352,7 +352,7 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
   const rJb2 = Math.max(1, Math.min(3, Math.floor(Math.min(width, height) / 10)));
   const bilateralDepth = jointBilateral(jointBilateral(rawDepth, rJb1, 3.4, 0.22), rJb2, 2.2, 0.22);
 
-  // For real photographs (>= 32x32), run our upgraded on-device SpatialUNetV2 (Depth Anything V2 Large + RMBG/SAM distilled!)
+  // For real photographs (>= 32x32), run our upgraded on-device SpatialUNetV2 (distilled from Depth Anything V2 Small and BiRefNet)
   // at native 64x64 resolution, followed by an RGB-guided joint bilateral snap for razor-sharp pixel silhouette boundaries!
   let depth = bilateralDepth;
   let neuralSubj: Float32Array | null = null;

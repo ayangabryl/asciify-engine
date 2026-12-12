@@ -1,8 +1,8 @@
 /**
  * Single-Image -> Interactive 3D Relightable & Spatial-Parallax Field (Breakthrough #1).
  *
- * Runs a GPU-distilled 3.1 KB int8 Multi-Scale Pyramid Micro-CNN (`SpatialMicroNet`, trained
- * offline on Colab L4 against Depth Anything V2 Large + SAM 2.1 Large) in ~2-4 ms in pure JS
+ * Runs a small int8 network (SpatialUNetV2, 24 kB, distilled on a Colab L4 from Depth Anything V2 Small and BiRefNet, both
+ * open licences) in about 20 ms at 64 px in pure JS
  * with ZERO runtime ML dependencies, predicting:
  *   - `depth`       [0..1] monocular 3D depth surface
  *   - `normalX/Y`   [-1..1] 3D surface normals

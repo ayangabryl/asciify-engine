@@ -2,6 +2,12 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.1.36 (2026-12-12)
+
+### Changed
+
+- **Sharper depth and subject for photo effects.** The spatial net behind the photo field, `spatialRelight`, `silkVeil` and the other photo effects was distilled again on Colab. Depth and normals now come from Depth Anything V2 Small (Apache-2.0) and the subject from BiRefNet (MIT), on 5,000 COCO pictures, with the same graph and size, so it is just as fast (about 19 ms at 64 px). On 88 held-out photos its depth agrees with the teacher better (Spearman 0.737, median 0.812, against 0.699). Its subject mask matches BiRefNet's far more closely (IoU 0.573 against 0.448), finding subjects the old weights missed, such as a bird in snow or a plane at night. The previous weights were distilled from the Large model, whose licence is non-commercial.
+
 ## 5.1.35 (2026-12-12)
 
 ### Added
