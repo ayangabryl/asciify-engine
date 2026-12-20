@@ -83,7 +83,7 @@ check('width, height and the sub-cell modes', () => {
   assert.match(half.stdout, /\x1b\[38;2;\d+;\d+;\d+;48;2;/);
   assert.equal(half.stdout.trimEnd().split('\n').length, 8);
   const sextant = run(['disc.png', '-w', '20', '--sextant']);
-  assert.ok(sextant.stdout.trimEnd().split('\n').every(line => [...line].length === 20));
+  assert.ok(sextant.stdout.replace(/\r?\n$/, '').split('\n').every(line => [...line].length === 20));
 });
 
 check('SVG, HTML and JSON files', () => {
@@ -246,7 +246,10 @@ check('mcp: a Model Context Protocol server on stdio, its tools doing what the f
   const r = spawnSync(process.execPath, [cli, 'mcp'], { input: messages.map(m => JSON.stringify(m)).join('\n') + '\n', encoding: 'utf8', cwd: dir, timeout: 60000 });
   const replies = new Map(r.stdout.trim().split('\n').map(line => JSON.parse(line)).map(m => [m.id, m]));
   assert.equal(replies.get(1).result.serverInfo.name, 'asciify-engine');
-  assert.deepEqual(replies.get(2).result.tools.map(t => t.name), ['asciify_image', 'asciify_text', 'asciify_fix_diagram', 'asciify_table', 'asciify_box', 'asciify_tree', 'asciify_options', 'asciify_docs']);
+  const toolNames = replies.get(2).result.tools.map(t => t.name);
+  for (const name of ['asciify_catalog', 'asciify_recipe', 'asciify_background_code', 'asciify_dither_svg', 'asciify_image', 'asciify_text', 'asciify_fix_diagram', 'asciify_table', 'asciify_box', 'asciify_tree', 'asciify_options', 'asciify_docs']) {
+    assert.ok(toolNames.includes(name), `missing MCP tool ${name}`);
+  }
   const torus = replies.get(3).result.content[0].text;
   assert.ok(torus.split('\n').some(line => line.trim().length > 20), 'a torus in characters');
   assert.ok(!/\x1b\[/.test(torus), 'no escape codes');
@@ -362,10 +365,12 @@ if (ffmpeg) {
     assert.equal(probe.stdout.trim(), '6');
     const later = run(['clip.mp4', '--start', '0.5', '--frame', '2', '-w', '32']);
     assert.equal(later.status, 0, later.stderr);
-    // A still picture ffmpeg reads (WebP here) is a picture, not a one-frame video.
-    spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=1:duration=1', '-frames:v', '1', path.join(dir, 'shot.webp')]);
-    const webp = run(['shot.webp', '-w', '30']);
-    assert.equal(webp.status, 0, webp.stderr);
+    // A still picture ffmpeg reads (WebP here) is a picture, not a one-frame video (skip when ffmpeg lacks libwebp).
+    const madeWebp = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=1:duration=1', '-frames:v', '1', path.join(dir, 'shot.webp')]);
+    if (madeWebp.status === 0 && fs.existsSync(path.join(dir, 'shot.webp'))) {
+      const webp = run(['shot.webp', '-w', '30']);
+      assert.equal(webp.status, 0, webp.stderr);
+    }
   });
 } else console.log('skip video (no ffmpeg)');
 

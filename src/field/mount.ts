@@ -1,16 +1,28 @@
-import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE } from '../studio/blue-noise';
 import { mountFieldInWorker } from './field-offscreen';
 import { fieldGlyphPainter, mountGlyphField as mountHere, type GlyphField, type GlyphFieldOptions } from './glyph-field';
 
 let cachedBlueNoise: { size: number; data: Uint8Array } | null = null;
-function getFieldBlueNoise() {
-  if (!cachedBlueNoise) {
-    const data = new Uint8Array(BLUE_NOISE_RANKS.length);
-    const inv = 255 / BLUE_NOISE_RANKS.length;
-    for (let i = 0; i < BLUE_NOISE_RANKS.length; i++) data[i] = Math.min(255, Math.round((BLUE_NOISE_RANKS[i] + 0.5) * inv));
-    cachedBlueNoise = { size: BLUE_NOISE_SIZE, data };
+let loadingBlueNoise: Promise<{ size: number; data: Uint8Array } | null> | null = null;
+const blueNoiseWaiters = new Set<() => void>();
+
+function getFieldBlueNoise(onReady?: () => void) {
+  if (cachedBlueNoise) return cachedBlueNoise;
+  if (onReady) blueNoiseWaiters.add(onReady);
+  if (!loadingBlueNoise) {
+    loadingBlueNoise = import('../studio/blue-noise').then(({ BLUE_NOISE_RANKS, BLUE_NOISE_SIZE }) => {
+      const data = new Uint8Array(BLUE_NOISE_RANKS.length);
+      const inv = 255 / BLUE_NOISE_RANKS.length;
+      for (let i = 0; i < BLUE_NOISE_RANKS.length; i++) data[i] = Math.min(255, Math.round((BLUE_NOISE_RANKS[i] + 0.5) * inv));
+      cachedBlueNoise = { size: BLUE_NOISE_SIZE, data };
+      for (const cb of blueNoiseWaiters) cb();
+      blueNoiseWaiters.clear();
+      return cachedBlueNoise;
+    }, () => {
+      blueNoiseWaiters.clear();
+      return null;
+    });
   }
-  return cachedBlueNoise;
+  return null;
 }
 fieldGlyphPainter.blueNoise = getFieldBlueNoise;
 

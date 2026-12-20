@@ -1,4 +1,4 @@
-import type { GlyphFieldOptions } from '../../field';
+import type { FieldMark, GlyphFieldOptions } from '../../field';
 import type { FieldRect } from '../../field/field-model';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountSurface, type PaintFrame } from '../core';
@@ -36,7 +36,7 @@ export interface SimSpec {
   id: string; name: string; description: string;
   cellSize: number; speed?: number; charset: string; opacity?: number;
   /** Default mark when neither `mark` nor `charset` is specified. Default `'glyph'`. */
-  mark?: 'glyph' | 'dot';
+  mark?: FieldMark;
   /** Grid cells per CSS pixel along the long side, before the cap. Default 1/3. */
   detail?: number;
   create(seed: number): Simulation;
@@ -135,8 +135,24 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ...spec.tune?.(s),
         ramp: ramp ?? [],
         surface,
+        ...(s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? { mark: s.mark } : {}),
+        ...(s.hoverOptions ? { hoverOptions: s.hoverOptions } : {}),
+        ...(s.clickOptions ? { clickOptions: s.clickOptions } : {}),
+        ...(s.post ? { post: s.post } : {}),
+        ...(s.depth !== undefined ? { depth: s.depth } : {}),
+        ...(s.scope !== undefined ? { scope: s.scope } : {}),
+        ...(s.sample !== undefined ? { sample: s.sample } : {}),
+        ...(s.glyphOrder !== undefined ? { glyphOrder: s.glyphOrder } : {}),
+        ...(s.brightness !== undefined ? { brightness: s.brightness } : {}),
+        ...(s.contrast !== undefined ? { contrast: s.contrast } : {}),
+        ...(s.gamma !== undefined ? { gamma: s.gamma } : {}),
+        ...(s.invert !== undefined ? { invert: s.invert } : {}),
+        ...(s.saturation !== undefined ? { saturation: s.saturation } : {}),
+        ...(s.vignette !== undefined ? { vignette: s.vignette } : {}),
+        ...(s.onClick ? { onClick: s.onClick } : {}),
+        ...(s.onHover ? { onHover: s.onHover } : {}),
         // A shader hover or tap, or an effect of the page's own, draws over the simulation, beside its own answer to the pointer.
-        ...pointerLook(s, false), ...s.look,
+        ...pointerLook(s, false, s.effects ?? []), ...s.look,
       } satisfies GlyphFieldOptions;
     };
   // A ramp draws every character at full ink, so it takes the quieter graphite the scenes use.

@@ -43,11 +43,18 @@ const workerSource = {
 // build, for Node and SSR where no worker runs, keeps it inline.
 const workerChunk = {
   name: 'studio-worker-chunk',
-  setup(build: { initialOptions: { outExtension?: Record<string, string> }; onResolve(options: { filter: RegExp }, callback: () => { path: string; external: boolean } | undefined): void }) {
+  setup(build: { initialOptions: { outExtension?: Record<string, string> }; onResolve(options: { filter: RegExp }, callback: (args: { path: string; importer?: string }) => { path: string; external: boolean } | undefined): void }) {
     if (build.initialOptions.outExtension?.['.js'] === '.cjs') return;
     build.onResolve({ filter: /^\.\/worker-source$/ }, () => ({ path: './studio-worker.js', external: true }));
     build.onResolve({ filter: /^\.\/gpu-worker-source$/ }, () => ({ path: './headless-gpu-worker.js', external: true }));
     build.onResolve({ filter: /^\.\/field-worker-source$/ }, () => ({ path: './field-worker.js', external: true }));
+    // Heavy optional tables, shaders & neural weights: split into shared ESM chunks loaded on demand so importing a kit
+    // component or plain background never downloads unused neural weights, blue-noise tables, luxury shaders, or photo cues.
+    build.onResolve({ filter: /^\.\.\/kit\/spatial-infer$/ }, () => ({ path: './spatial-infer.js', external: true }));
+    build.onResolve({ filter: /^\.\.\/studio\/blue-noise$|^\.\/blue-noise$/ }, () => ({ path: './blue-noise.js', external: true }));
+    build.onResolve({ filter: /^\.\/field-surface-shaders$/ }, () => ({ path: './field-surface-shaders.js', external: true }));
+    build.onResolve({ filter: /^\.\/look-effects$/ }, () => ({ path: './look-effects.js', external: true }));
+    build.onResolve({ filter: /^\.\.\/surface\/photo-cues$/ }, () => ({ path: './photo-cues.js', external: true }));
   },
 };
 
@@ -83,6 +90,14 @@ async function buildVendor() {
   }
 }
 
+const sharedReact = () => ({
+  name: 'v5-shared-react',
+  setup(build: { initialOptions: { outExtension?: Record<string, string> }; onResolve(options: { filter: RegExp }, callback: (args: { path: string }) => { path: string; external: boolean }): void }) {
+    const ext = build.initialOptions.outExtension?.['.js'] === '.cjs' ? 'cjs' : 'js';
+    build.onResolve({ filter: /^\.\/(backgrounds|field|kit)$/ }, args => ({ path: `${args.path}.${ext}`, external: true }));
+  },
+});
+
 const BUILTINS = new Set(builtinModules);
 
 const shared: Options = { sourcemap: true, splitting: false, treeshake: true, minify: 'terser', esbuildPlugins: [workerSource, vendored('./')] };
@@ -104,10 +119,10 @@ const kitEsm: Options = {
 export default defineConfig([
   {
     ...shared,
-    entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'],
+    entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
@@ -116,11 +131,24 @@ export default defineConfig([
         build({ ...shared, config: false, entry: { 'studio-worker': 'src/studio/worker-source.ts' }, format: ['esm'], sourcemap: false }),
         build({ ...shared, config: false, entry: { 'headless-gpu-worker': 'src/headless/gpu-worker-source.ts' }, format: ['esm'], sourcemap: false }),
         build({ ...shared, config: false, entry: { 'field-worker': 'src/field/field-worker-source.ts' }, format: ['esm'], sourcemap: false }),
+        build({
+          ...shared,
+          config: false,
+          entry: {
+            'spatial-infer': 'src/kit/spatial-infer.ts',
+            'blue-noise': 'src/studio/blue-noise.ts',
+            'field-surface-shaders': 'src/field/field-surface-shaders.ts',
+            'look-effects': 'src/field/look-effects.ts',
+            'photo-cues': 'src/surface/photo-cues.ts',
+          },
+          format: ['esm'],
+          sourcemap: true,
+        }),
         build({ ...shared, config: false, entry: ['src/kit.ts'], format: ['cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedField(ext => `./field.${ext}`)] }),
         build({ ...kitEsm, config: false }),
         build({ ...shared, config: false, entry: ['src/backgrounds.ts', 'src/components.ts'], format: ['esm', 'cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedKit()] }),
         // React bindings: React is the one import allowed, and only here; marked for the client in frameworks that split.
-        build({ ...shared, config: false, entry: { react: 'src/react.ts' }, format: ['esm', 'cjs'], external: ['react'] }),
+        build({ ...shared, config: false, entry: { react: 'src/react.ts' }, format: ['esm', 'cjs'], external: ['react'], esbuildPlugins: [sharedReact()] }),
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.
         build({ ...shared, config: false, entry: { cli: 'src/cli.ts' }, format: ['esm'], platform: 'node', target: 'node18', sourcemap: false, banner: { js: '#!/usr/bin/env node' } }),
       ]);

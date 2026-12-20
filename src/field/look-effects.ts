@@ -1,4 +1,4 @@
-import { defineFieldEffect, type FieldEffect } from './field-effects';
+import { applyEffectOverrides, defineFieldEffect, type FieldEffect } from './field-effects';
 import { FIELD_HOVER_EFFECTS } from './hover-effects';
 import type { ShaderHover, ShaderTap } from './pointer-looks';
 
@@ -184,15 +184,21 @@ const make = (name: string, spec: Spec) => {
   return made.get(name)!;
 };
 
-/** The effect a shader hover draws with. */
-export function hoverLook(name: ShaderHover): FieldEffect {
+/** The effect a shader hover draws with, with optional `hoverOptions` parameter overrides. */
+export function hoverLook(name: ShaderHover, overrides?: Record<string, number | undefined>): FieldEffect {
   const key = `hover-${name}`;
+  let base: FieldEffect;
   if (name === 'gravity' || name === 'ripple' || name === 'scatter') {
     if (!made.has(key)) made.set(key, FIELD_HOVER_EFFECTS[name]());
-    return made.get(key)!;
+    base = made.get(key)!;
+  } else {
+    base = make(key, HOVERS[name]);
   }
-  return make(key, HOVERS[name]);
+  return overrides ? applyEffectOverrides(base, overrides) : base;
 }
 
-/** The effect a shader tap draws with. */
-export const tapLook = (name: ShaderTap): FieldEffect => make(`tap-${name}`, TAPS[name]);
+/** The effect a shader tap / click draws with, with optional `clickOptions` parameter overrides. */
+export const tapLook = (name: ShaderTap, overrides?: Record<string, number | undefined>): FieldEffect => {
+  const base = make(`tap-${name}`, TAPS[name]);
+  return overrides ? applyEffectOverrides(base, overrides) : base;
+};

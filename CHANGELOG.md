@@ -2,6 +2,39 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.2.0 (2026-12-21)
+
+### Added
+
+- **Unified Hover, Click & Background API across all 25 presets & `mountGlyphField`:**
+  - Every one of the **25 backgrounds** (including all 7 full-color GPU shaders `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderGrain`, `shaderTopo`, `shaderZine`, plus scenes, editorial plates, and simulations) now supports the exact same options: `hover` (alias for `cursor`), `click` (alias for `tap`), `hoverOptions` & `clickOptions` (live uniform tuning without shader recompilation), `finish` (all 11 Retina & luxury optical finishes), `mark` (all 21 marks), `palette`, `charset`, `post`, `depth`, `scope`, `sample`, `glyphOrder`, `effects`, `onClick`, and `onHover`.
+  - Added `click` (alias for `tap`), `finish` (alias for `surface`), `hoverOptions`, `clickOptions`, `onClick`, `onHover`, and direct custom `FieldEffect` values on `hover:` / `click:` to `mountGlyphField` and `<asciify-field>`.
+- **First-class Custom Hovers, Clicks & Backgrounds (`defineHover`, `defineClick`, `defineTap`, `defineEffect`, 5-mode `defineBackground`):**
+  - `defineHover()` supports **11 declarative zero-GLSL modes** (`glow`, `lens`, `magnet`, `repel`, `vortex`, `ripple`, `scramble`, `chromatic`, `relight`, `burnish`, `ink`) PLUS full GLSL (`displace`, `shade`), `.with(overrides)`, and live `.params`.
+  - `defineClick()` / `defineTap()` supports **9 declarative zero-GLSL modes** (`ring`, `shockwave`, `bloom`, `ink`, `decode`, `ripple`, `flash`, `vortex`, `prism`) PLUS ergonomic per-click `onClick` / `onDisplace` GLSL wrappers and `.with(overrides)`.
+  - `defineBackground()` now supports **5 creative modes**: `scene`, `simulation`, custom GLSL `shader`, zero-GLSL 2D Canvas `paint(ctx, frame)`, and live media/3D `source` — all inheriting unified `hover`, `click`, `finish`, `palette`, `mark`, `post`, `depth`, and `audio` defaults.
+- **ASCII Drawing Editor & Animation Engine (`asciify-engine/canvas`, also re-exported on `/headless`):**
+  - `createAsciiCanvas(cols, rows)`: multi-layer canvas with visibility, lock, opacity, offsets, blend modes, `drawLine` (Bresenham + automatic box-drawing junction merging `┼┬┴├┤┌┐└┘`), `drawRect`, `drawEllipse`, `drawText`, iterative `floodFill`, `blit`, `copyRegion`/`pasteRegion`, flips, `rotate90`, `shift`, `resize`, `crop`, full `checkpoint()`/`undo()`/`redo()` stack, JSON serialize/deserialize, and `toGrid`/`toText`/`toAnsi`/`toSvg`/`toHtml` (`10.7 KB` gzipped, `0.08 ms` / `12,786 FPS` at 160×60).
+  - `diffAsciiGrids(prev, next)` (`0.15 ms` minimal cell patch) and `createAsciiTimeline()` (multi-frame animation with onion-skinning & `toAnimatedSvg()`).
+- **Drop-In React Components (`asciify-engine/react`, 2.0 KB gzip):**
+  - Added `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, and `createAsciifyComponent` alongside `useAsciify` and `<Asciify>`, with zero-boilerplate prop syncing, `autoClear` headline protection, SSR safety, and StrictMode cleanup.
+- **Reproducible Benchmark Suite (`npm run bench`):**
+  - Added `scripts/benchmark-all.mjs` and the full [v5.2.0 Performance & Bundle Report](docs/benchmarks/2026-12-21-v5.2-performance.md).
+- Added `cols` alias for `columns` across `toAsciiGrid`, `toBlockGrid`, `toUnicodeShapeGrid`, and `toDualRealityGrid` for consistent option naming.
+
+### Changed & Optimized (Bit-Exact Output Verified on 122/122 Golden Checks)
+
+- **-55% Smaller Core GPU Bundle via On-Demand Code Splitting:**
+  - Split 5 heavy optional subsystems into lazy ESM chunks (`spatial-infer.js` 36.4 KB gz, `blue-noise.js` 29.1 KB gz, `field-surface-shaders.js` 7.1 KB gz, `photo-cues.js` 5.4 KB gz, `look-effects.js` 4.0 KB gz).
+  - `dist/field.js`: `136.7 KB → 62.0 KB` gzip (**-54.6%**). `buttonLoading` / `fieldBackground` alone: `144.7 / 143.0 KB → 65.9 / 64.3 KB` gzip (**-54.5% / -55.0%**).
+  - Decoupled `ditherPatternSvg` and `dist/mcp.js` from studio dithering & blue-noise tables: `ditherPatternSvg` dropped from `~46 KB` raw to **2.8 KB (1.5 KB gzip)** (**-95%**) and `dist/mcp.js` dropped **-51% gzip** (`27.8 KB` gz).
+- **1.4× to 3.6× Faster CPU, Neural & Dithering Hot Paths:**
+  - **Dithering (`src/studio/dither.ts`)**: Flattened palettes/kernels, zero per-pixel allocations, specialized RGB & OKLab loops — Floyd-Steinberg RGB **3.6× faster** (`75.2 → 21.0 ms`), Jarvis **3.5× faster** (`121.0 → 34.3 ms`), Bayer 8×8 **2.2× faster** (`12.5 ms` / 80 FPS), Floyd-Steinberg OKLab **2.7× faster**.
+  - **Neural models (`src/headless/glyph-net.ts`, `src/kit/micro-net.ts`, `src/headless/auto-tone.ts`)**: 4×4 register-blocked SGEMM, packed embeddings, tiled fused `conv1x1`, sliding-window `boxBlur1ch`, pooled `UNetArena`, and O(n+256) histogram quantiles — `autoTone` **3.2–3.5× faster** (`3.51 ms` at 1080p), `glyphNet` **3.1× faster** (`229 → 73.5 ms`), `SpatialUNetV2` **2.95× faster** (`24.7 → 8.39 ms` / 119 FPS).
+  - **Headless grids, blocks & formatters (`src/headless/grid.ts`, `blocks.ts`, `format.ts`)**: Unrolled 3×5 `soften()`, specialized `sampleShrink()`, shift-pruned `fastScoreOf()` with `WeakMap` cache, O(1) incremental bitmask DP for OKLab bipartition, `HEX2` LUT, zero-array ANSI assembly — `toAsciiGrid` 1080p shape mode **4.31 ms (232 FPS)**, tone mode **3.00 ms (334 FPS)**, ANSI/SVG/HTML **0.50–0.87 ms**.
+  - **Silk Veil (`src/kit/silk-veil.ts`)**: O(w·h) sliding-window `blurBox` and 2048-entry `EXP_LUT` joint bilateral filter — `analyzeContentPixels(160×100)` **1.63× faster** (`31.1 → 19.1 ms`).
+- **MCP Server (`src/mcp.ts`)**: Fixed the stale `custom-hover-effect` recipe (replaced invalid `tone:` / `setEffectParams` with `defineHover` / `defineClick` / `defineBackground`), expanded catalog to all 11 finishes, 12 hovers, and 8 clicks, upgraded `react-nextjs-setup` to `<AsciiHero>`, and added the `ascii-canvas-editor` recipe.
+
 ## 5.1.36 (2026-12-12)
 
 ### Changed

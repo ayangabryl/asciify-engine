@@ -1,4 +1,4 @@
-import type { GlyphFieldOptions } from '../field';
+import type { FieldMark, FieldPostOptions, GlyphFieldOptions } from '../field';
 import { SHADER_HOVERS, SHADER_TAPS, type ShaderHover, type ShaderTap } from '../field/pointer-looks';
 import { background, type BackgroundClearRects, type BackgroundHandle, type BackgroundOptions, type BackgroundPreset } from './background';
 
@@ -24,12 +24,24 @@ export interface BackgroundConfig {
   font?: string;
   /** The font's weight, 100–900. */
   fontWeight?: number;
-  /** Pointer response: `false` is off, `true` the preset's own, or a named hover. */
-  cursor?: boolean | 'trail' | 'fluid' | 'lantern' | ShaderHover;
-  /** How a click answers; `false` turns clicks off. Every preset answers one by default. */
-  tap?: 'ring' | 'surface' | ShaderTap | false;
-  /** Characters or halftone dots. */
-  mark?: 'glyph' | 'dot';
+  /** Pointer response: `false` / `'none'` is off, `true` the preset's own, or any named hover. Alias: `hover`. */
+  cursor?: boolean | 'trail' | 'fluid' | 'lantern' | 'loupe' | 'reveal' | 'none' | ShaderHover;
+  /** Canonical alias for `cursor` (unified with `mountGlyphField()`). */
+  hover?: boolean | 'trail' | 'fluid' | 'lantern' | 'loupe' | 'reveal' | 'none' | ShaderHover;
+  /** Unified hover parameter overrides (plain numbers). */
+  hoverOptions?: Record<string, number>;
+  /** How a click answers; `false` turns clicks off. Every preset answers one by default. Alias: `click`. */
+  tap?: 'ring' | 'surface' | 'depth' | 'none' | ShaderTap | false;
+  /** Canonical alias for `tap` (unified with `mountGlyphField()`). */
+  click?: 'ring' | 'surface' | 'depth' | 'none' | ShaderTap | false;
+  /** Unified click parameter overrides (plain numbers). */
+  clickOptions?: Record<string, number>;
+  /** Characters, halftone dots, or any of the 21 `FIELD_MARKS`. */
+  mark?: FieldMark;
+  /** GPU post-processing passes as plain JSON. */
+  post?: Partial<FieldPostOptions>;
+  /** Enable on-device 3D depth guidance (`SpatialUNetV2`). */
+  depth?: boolean;
   /** A ramp from empty to dense, or scattered letters lit by the tone. Default: the preset's own. */
   texture?: 'ramp' | 'letters';
   /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain' | 'mercury' | 'prism' | 'foil' | 'silk'`). */
@@ -159,20 +171,22 @@ export function loadBackground(id: string): Promise<BackgroundPreset> {
 }
 
 const CURSORS: string[] = ['trail', 'fluid', 'lantern', ...SHADER_HOVERS];
-const TAPS: readonly unknown[] = [false, 'ring', 'surface', ...SHADER_TAPS];
+const ALL_HOVERS: string[] = [...CURSORS, 'loupe', 'reveal', 'none'];
+const TAPS_MSG: readonly unknown[] = [false, 'ring', 'surface', ...SHADER_TAPS];
+const ALL_TAPS: readonly unknown[] = [false, 'ring', 'surface', 'depth', 'none', ...SHADER_TAPS];
 const MAX_TEXT = 400;
 const NUMBERS: Record<string, [number, number]> = {
   speed: [0, 5], cellSize: [3, 96], fontWeight: [100, 900], opacity: [0, 1], dither: [0, 1], clearPadding: [0, 400], clearSoftness: [0, 600], clearStrength: [0, 1],
 };
 const STRINGS = ['accent', 'charset', 'font', 'text', 'poster'] as const;
-const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback'] as const;
+const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback', 'depth'] as const;
 const CHOICES: Record<string, readonly string[]> = {
-  mark: ['glyph', 'dot'],
+  mark: ['glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk', 'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise'],
   texture: ['ramp', 'letters'],
   clearShape: ['oval', 'text'],
   finish: ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain', 'mercury', 'prism', 'foil', 'silk'],
 };
-const KEYS = new Set(['preset', 'palette', 'cursor', 'tap', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
+const KEYS = new Set(['preset', 'palette', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'post', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT;
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
@@ -239,12 +253,25 @@ export function parseBackgroundConfig(input: unknown): ParsedBackgroundConfig {
       } else if (plain(value) && (text(value.light) || text(value.dark))) {
         config.palette = { ...(text(value.light) ? { light: value.light } : {}), ...(text(value.dark) ? { dark: value.dark } : {}) };
       } else drop(key, 'must be a colour, a 2–6 colour ramp array, or { light, dark }');
-    } else if (key === 'cursor') {
-      if (typeof value === 'boolean' || (typeof value === 'string' && CURSORS.includes(value))) config.cursor = value as BackgroundConfig['cursor'];
+    } else if (key === 'cursor' || key === 'hover') {
+      if (typeof value === 'boolean' || (typeof value === 'string' && ALL_HOVERS.includes(value))) out[key] = value;
       else drop(key, `must be true, false or one of ${CURSORS.join(', ')}`);
-    } else if (key === 'tap') {
-      if (TAPS.includes(value)) config.tap = value as BackgroundConfig['tap'];
-      else drop(key, `must be false or one of ${TAPS.filter(Boolean).join(', ')}`);
+    } else if (key === 'tap' || key === 'click') {
+      if (ALL_TAPS.includes(value)) out[key] = value;
+      else drop(key, `must be false or one of ${TAPS_MSG.filter(Boolean).join(', ')}`);
+    } else if (key === 'hoverOptions' || key === 'clickOptions') {
+      if (!plain(value)) { drop(key, 'must be an object of numeric parameters'); continue; }
+      const nums: Record<string, number> = {};
+      for (const [k, v] of Object.entries(value)) {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+        if (typeof v === 'number' && Number.isFinite(v)) nums[k] = v;
+        else drop(`${key}.${k}`, 'must be a finite number');
+      }
+      if (Object.keys(nums).length) out[key] = nums;
+    } else if (key === 'post') {
+      const copy = jsonOnly(value);
+      if (plain(copy)) config.post = copy as Partial<FieldPostOptions>;
+      else drop(key, 'must be a plain JSON object');
     } else if (key === 'clear') {
       if (value === false || text(value)) config.clear = value; else drop(key, 'must be a CSS selector or false');
     } else if (key === 'look') {
@@ -317,7 +344,7 @@ function findClear(host: HTMLElement, selector: string): HTMLElement | null {
 }
 
 // Every option a config can set, so a key left out of the next config is handed to `update()` as undefined and returns to its default.
-const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'tap', 'mark', 'texture', 'finish', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
+const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'mark', 'texture', 'finish', 'post', 'depth', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
 
 /**
  * Mounts a background from a config (see `BackgroundConfig`): the data form of `background()`. The preset's code is fetched

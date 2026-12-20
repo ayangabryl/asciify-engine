@@ -90,25 +90,42 @@ export function gridToAnsi(grid: AsciiGrid, options: AnsiOptions = {}): string {
   const backs = grid.backgrounds ?? null, colors = grid.colors, alpha = grid.alpha ?? null;
   const mode = options.color === undefined ? (colors || backs ? 'truecolor' : false) : options.color;
   if (!mode || (!colors && !backs)) return gridToText(grid);
-  return grid.lines.map((line, r) => {
+  const cols = grid.columns, rowCount = grid.lines.length;
+  const linesOut = new Array<string>(rowCount);
+  for (let r = 0; r < rowCount; r++) {
+    const line = grid.lines[r];
+    const hasSurr = SURROGATE.test(line);
+    const cells = hasSurr ? Array.from(line) : null;
+    const len = cells ? cells.length : line.length;
     let out = '', open = '';
-    const cells = cellsOf(line);
-    for (let c = 0; c < cells.length; c++) {
-      const at = (r * grid.columns + c) * 3, ch = cells[c];
+    const rowOff = r * cols;
+    for (let c = 0; c < len; c++) {
+      const ch = cells ? cells[c] : line[c];
       // Without backgrounds a space shows nothing, so the colour is left as it is across it.
       if (!backs && ch === ' ') { out += ch; continue; }
+      const cellIdx = rowOff + c, at = cellIdx * 3;
       // Where the picture does not cover a cell, the terminal's own background shows: all of it, or around the glyph.
-      const cover = alpha ? alpha[r * grid.columns + c] : 255;
-      const code = cover === 0 ? '0' : cover < 255 ? `49;${colors ? ansi(mode, colors, at, 38) : '39'}` : [colors ? ansi(mode, colors, at, 38) : '', backs ? ansi(mode, backs, at, 48) : ''].filter(Boolean).join(';');
+      const cover = alpha ? alpha[cellIdx] : 255;
+      let code: string;
+      if (cover === 0) code = '0';
+      else if (cover < 255) code = `49;${colors ? ansi(mode, colors, at, 38) : '39'}`;
+      else if (colors && backs) code = `${ansi(mode, colors, at, 38)};${ansi(mode, backs, at, 48)}`;
+      else if (colors) code = ansi(mode, colors, at, 38);
+      else code = ansi(mode, backs!, at, 48);
       if (code !== open && !(code === '0' && open === '')) { out += `\x1b[${code}m`; open = code; }
       out += ch;
     }
-    return open && open !== '0' ? `${out}\x1b[0m` : out;
-  }).join('\n');
+    linesOut[r] = open && open !== '0' ? `${out}\x1b[0m` : out;
+  }
+  return linesOut.join('\n');
 }
 
-const escapeXml = (text: string) => text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
-const hex = (colors: Uint8Array, at: number) => `#${[0, 1, 2].map(k => colors[at + k].toString(16).padStart(2, '0')).join('')}`;
+const XML_MAP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const XML_TEST = /[&<>"']/;
+const XML_RE = /[&<>"']/g;
+const escapeXml = (text: string) => (XML_TEST.test(text) ? text.replace(XML_RE, ch => XML_MAP[ch]) : text);
+const HEX2 = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+const hex = (colors: Uint8Array, at: number) => `#${HEX2[colors[at]]}${HEX2[colors[at + 1]]}${HEX2[colors[at + 2]]}`;
 
 export interface MarkupOptions {
   /** CSS font family. Default a monospace stack. */
@@ -169,13 +186,17 @@ export function blockShape(ch: string): { rects: readonly (readonly [number, num
 
 // Runs of cells that share colours, so markup stays a few spans per row rather than one per character.
 function runs(grid: AsciiGrid, r: number, useColor: boolean, skip?: (ch: string) => boolean) {
-  const cells = cellsOf(grid.lines[r]), out: { text: string; color: string; back: string }[] = [];
-  const colors = useColor ? grid.colors : null, backs = useColor ? grid.backgrounds ?? null : null;
-  for (let c = 0; c < cells.length; c++) {
-    let ch = cells[c];
+  const line = grid.lines[r];
+  const cells = SURROGATE.test(line) ? Array.from(line) : null;
+  const len = cells ? cells.length : line.length;
+  const out: { text: string; color: string; back: string }[] = [];
+  const colors = useColor ? grid.colors : null, backs = useColor ? grid.backgrounds ?? null : null, alpha = grid.alpha ?? null;
+  const rowOff = r * grid.columns;
+  for (let c = 0; c < len; c++) {
+    let ch = cells ? cells[c] : line[c];
     if (skip?.(ch)) ch = ' ';
-    const at = (r * grid.columns + c) * 3;
-    const clear = grid.alpha ? grid.alpha[r * grid.columns + c] < 255 : false;
+    const cellIdx = rowOff + c, at = cellIdx * 3;
+    const clear = alpha ? alpha[cellIdx] < 255 : false;
     const color = colors && ch !== ' ' ? hex(colors, at) : NO_COLOR, back = backs && !clear ? hex(backs, at) : NO_COLOR;
     const last = out[out.length - 1];
     if (last && last.back === back && (last.color === color || ch === ' ')) last.text += ch;

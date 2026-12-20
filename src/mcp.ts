@@ -12,8 +12,9 @@ import { CHARACTER_SETS } from './studio/characters';
 
 export const MCP_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
 
-export const MCP_FINISHES = ['plain', 'ascii', 'hybrid', 'grain', 'gradient', 'bayer', 'halftone'] as const;
-export const MCP_CURSORS = ['trail', 'fluid', 'lantern', 'gravity', 'ripple', 'scatter'] as const;
+export const MCP_FINISHES = ['plain', 'ascii', 'hybrid', 'grain', 'gradient', 'bayer', 'halftone', 'mercury', 'prism', 'foil', 'silk'] as const;
+export const MCP_CURSORS = ['trail', 'fluid', 'lantern', 'loupe', 'reveal', 'gravity', 'ripple', 'scatter', 'liquid-glass', 'gold-burnish', 'studio-light', 'silk-fold'] as const;
+export const MCP_CLICKS = ['ring', 'surface', 'depth', 'liquid-glass', 'gold-bloom', 'ink-drop', 'silk-sweep', 'glyph-decode'] as const;
 export const MCP_DITHER_PATTERNS: readonly DitherPatternKind[] = ['bayer4', 'bayer8', 'blue-noise', 'halftone', 'lines', 'dots'] as const;
 export const MCP_DITHER_ENGINES = [
   'floyd-steinberg', 'atkinson', 'jarvis', 'stucki', 'burkes', 'sierra', 'sierra-two-row', 'sierra-lite',
@@ -390,45 +391,86 @@ nextButton.onclick = () => {
   },
   {
     id: 'custom-hover-effect',
-    title: 'Author Custom GPU Hovers, Click Ripples & Procedural Backgrounds',
-    tags: ['custom', 'hover', 'click', 'effect', 'shader', 'glsl', 'defineFieldEffect', 'defineBackground'],
-    summary: 'Write bespoke WebGL2 pointer hovers, click distortions, and custom generative backgrounds in ~10 lines of GLSL using `defineFieldEffect` and `defineBackground`.',
+    title: 'Author Custom Hovers, Clicks & Generative Backgrounds (Zero-GLSL or Full GLSL)',
+    tags: ['custom', 'hover', 'click', 'tap', 'effect', 'shader', 'glsl', 'paint', 'defineHover', 'defineClick', 'defineBackground', 'defineFieldEffect'],
+    summary: 'Create bespoke pointer hovers (`defineHover`), click bursts (`defineClick`), and custom generative backgrounds (`defineBackground` in scene, simulation, GLSL shader, 2D paint, or live source mode) — either declaratively with zero GLSL or with full WebGL2 GLSL hooks.',
     notes: [
-      'Every `defineFieldEffect` runs inside Asciify’s shared WebGL2 pipeline with automatic HiDPI sizing, shape-matched glyph atlases, and clean `destroy()` disposal.',
-      'Use `displace` (UV warp), `tone` (brightness modulation), or `glyph` (character override) hooks with typed `params` updated smoothly on pointer move or click.',
+      'Zero-GLSL declarative modes: `defineHover` supports 11 modes (`glow`, `lens`, `magnet`, `repel`, `vortex`, `ripple`, `scramble`, `chromatic`, `relight`, `burnish`, `ink`) and `defineClick` supports 9 modes (`ring`, `shockwave`, `bloom`, `ink`, `decode`, `ripple`, `flash`, `vortex`, `prism`), both with `.with(overrides)` for instant preset variants.',
+      'Full GLSL escape hatch: pass `displace` / `shade` to `defineHover`, `onClick` / `onDisplace` / `shade` to `defineClick`, or `shader` (GLSL) / `paint(ctx, frame)` (2D Canvas) to `defineBackground`.',
+      'Pass custom hovers and clicks directly to `hover:` / `click:` on any `background()`, `mountGlyphField()`, `<AsciiBackground>`, `<AsciiHero>`, or `<AsciiField>`, and tune built-ins live with `hoverOptions` and `clickOptions` without recompiling GLSL.',
     ],
-    code: `${imp('{ defineFieldEffect, mountGlyphField }', 'asciify-engine/field')}
+    code: `${imp('{ defineHover, defineClick, defineBackground, background }', 'asciify-engine/backgrounds')}
 
-const magneticShear = defineFieldEffect({
-  name: 'magneticShear',
-  animate: true,
-  params: { mx: 0.5, my: 0.5, energy: 0 },
-  displace: \`
-    vec2 d = at - vec2(params.mx, params.my);
-    float falloff = exp(-dot(d, d) * 14.0) * params.energy;
-    at -= normalize(d + 1e-4) * falloff * 0.045;
-  \`,
-  tone: \`
-    vec2 d2 = at - vec2(params.mx, params.my);
-    v = clamp(v + exp(-dot(d2, d2) * 18.0) * params.energy * 0.35, 0.0, 1.0);
-  \`,
+// 1. Custom hover (declarative mode — zero GLSL needed, or pass \`displace\` / \`shade\` GLSL)
+const brandVortex = defineHover({
+  name: 'brand-vortex',
+  mode: 'vortex',     // glow | lens | magnet | repel | vortex | ripple | scramble | chromatic | relight | burnish | ink
+  radius: 0.28,
+  strength: 0.9,
+  tint: '#38bdf8',
 });
 
-const field = mountGlyphField(canvasEl, {
-  source: '/images/subject.webp',
-  sample: 'shape',
-  cellSize: 6,
-  effects: [magneticShear],
+// 2. Custom click wave (declarative mode — or pass \`onClick\` / \`onDisplace\` GLSL)
+const brandPrism = defineClick({
+  name: 'brand-prism',
+  mode: 'prism',      // ring | shockwave | bloom | ink | decode | ripple | flash | vortex | prism
+  speed: 1.15,
+  strength: 1.1,
+  tint: '#f472b6',
 });
 
-canvasEl.addEventListener('pointermove', e => {
-  const r = canvasEl.getBoundingClientRect();
-  field.setEffectParams('magneticShear', {
-    mx: (e.clientX - r.left) / r.width,
-    my: (e.clientY - r.top) / r.height,
-    energy: 1,
-  });
-});`,
+// 3. Custom background (supports \`paint\` 2D canvas, \`shader\` GLSL, \`simulation\`, \`scene\`, or \`source\`)
+const orbitalRings = defineBackground({
+  id: 'orbital-rings',
+  name: 'Orbital Rings',
+  paint(ctx, { width, height, time }) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(width * 0.5, height * 0.5, 90 + Math.sin(time * 2) * 32, 0, Math.PI * 2);
+    ctx.stroke();
+  },
+  hover: brandVortex,
+  click: brandPrism,
+});
+
+const bg = background(heroEl, orbitalRings, {
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  onClick: ({ x, y }) => console.log('clicked', x, y),
+});
+// Tune live without remounting or recompiling GLSL:
+// brandVortex.params.radius = 0.36;
+// bg.update({ hover: 'liquid-glass', hoverOptions: { radius: 0.3, strength: 1.2 } });`,
+  },
+  {
+    id: 'ascii-canvas-editor',
+    title: 'Multi-Layer ASCII Drawing Editor, Smart Box-Joining & Animation Timeline (`asciify-engine/canvas`)',
+    tags: ['editor', 'canvas', 'draw', 'layers', 'undo', 'redo', 'paint', 'timeline', 'animation', 'diff', 'tui', 'box'],
+    summary: 'Build interactive ASCII art editors, diagram tools, roguelike maps, and frame-by-frame ASCII animations with multi-layer compositing, auto-joining box lines, flood fill, undo/redo history, minimal grid diffs, and SVG/ANSI/HTML/JSON export.',
+    notes: [
+      '`createAsciiCanvas(cols, rows)` runs in browsers, Node, Workers, and edge runtimes with zero DOM dependencies (`10.7 KB` gzipped, `0.08 ms` per 160×60 3-layer composite).',
+      'Pass `{ boxStyle: "single" | "double" | "heavy" | "rounded" }` to `drawLine()` so intersecting lines automatically join into crisp `┼ ┬ ┴ ├ ┤ ┌ ┐ └ ┘` corners.',
+      'Use `diffAsciiGrids(prev, next)` to stream minimal per-cell terminal or DOM patches, and `createAsciiTimeline()` for multi-frame animations with onion-skin preview and `toAnimatedSvg()`.',
+    ],
+    code: `${imp('{ createAsciiCanvas, createAsciiTimeline, diffAsciiGrids }', 'asciify-engine/canvas')}
+
+const canvas = createAsciiCanvas(60, 20);
+canvas.drawRect(2, 1, 24, 7, { style: 'rounded', fg: '#38bdf8' });
+canvas.drawLine(26, 4, 42, 4, { boxStyle: 'single', fg: '#94a3b8' });
+canvas.drawText(5, 4, 'asciify-engine', { fg: '#f8fafc' });
+canvas.checkpoint(); // enables canvas.undo() / canvas.redo()
+
+// Multi-layer compositing & export:
+const overlay = canvas.addLayer('highlights', { opacity: 0.9 });
+canvas.setActiveLayer(overlay.id);
+canvas.drawEllipse(46, 4, 8, 3, { char: '·', fg: '#f472b6' });
+
+const svg = canvas.toSvg({ background: '#0b0c10' });
+const ansi = canvas.toAnsi();
+const snapshotJson = canvas.serialize();`,
   },
   {
     id: 'zero-webgl-dither',
@@ -462,26 +504,36 @@ const dithered = ditherImage(photoStageEl, {
   },
   {
     id: 'react-nextjs-setup',
-    title: 'React 19 & Next.js App Router Integration (`asciify-engine/react`)',
-    tags: ['react', 'next', 'nextjs', 'ssr', 'use-client', 'hook', 'strictmode'],
-    summary: 'Clean `"use client"` React hook (`useAsciify`) and `<Asciify />` wrapper that safely mounts any Asciify background or component with StrictMode cleanup and zero SSR crashes.',
+    title: 'React 19 & Next.js App Router Drop-In Components (`asciify-engine/react`)',
+    tags: ['react', 'next', 'nextjs', 'ssr', 'use-client', 'hook', 'strictmode', 'AsciiHero', 'AsciiBackground', 'AsciiField'],
+    summary: 'Zero-boilerplate `"use client"` React components (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`) and hooks (`useAsciiBackground`, `useAsciiField`, `useAsciify`) with StrictMode cleanup, SSR safety, and unified `hover`/`click`/`finish` props.',
     notes: [
-      '`asciify-engine/react` is pre-marked `"use client"` and imports React only as an optional peer dependency.',
-      'Pass stable options or let `useAsciify` route changed options through `.update()` without tearing down the WebGL context.',
+      '`asciify-engine/react` is pre-marked `"use client"`, only 2.0 KB gzipped, and imports React only as an optional peer dependency.',
+      'Use `<AsciiHero autoClear preset="shaderArcs" finish="hybrid" hover="liquid-glass" click="gold-bloom">` for instant full-bleed heroes with automatic headline clear zones, or `<AsciiBackground>` / `<AsciiField>` for arbitrary containers and media.',
+      'Changing props updates the live GPU field through `.update()` without tearing down the WebGL context.',
     ],
     code: `'use client';
-${imp('{ useRef }', 'react')}
-${imp('{ useAsciify }', 'asciify-engine/react')}
-${imp('{ background, shaderRibbon }', 'asciify-engine/backgrounds')}
+${imp('{ AsciiHero, AsciiBackground, AsciiField }', 'asciify-engine/react')}
 
-export function ShaderBanner() {
-  const ref = useRef<HTMLDivElement>(null);
-  useAsciify(ref, (el, opts) => background(el, shaderRibbon, opts), {
-    finish: 'grain',
-    palette: 'thermal-violet',
-    cursor: 'fluid',
-  });
-  return <div ref={ref} style={{ position: 'relative', height: 420, overflow: 'hidden' }} />;
+export function LandingHero() {
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}
+    >
+      <h1>Living type behind every pixel.</h1>
+    </AsciiHero>
+  );
+}
+
+// Or mount any photo/video/3D canvas directly:
+export function PhotoField() {
+  return <AsciiField source="/photo.webp" hover="gold-burnish" click="ink-drop" style={{ height: 420 }} />;
 }`,
   },
   {
@@ -618,7 +670,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_catalog',
     title: 'Asciify complete v5 catalog',
-    description: 'Returns the structured catalog of all 25 GPU backgrounds, 7 unified Retina finishes, 16 multi-stop shader palettes, 23 character sets, 20 flagship UI components, 6 cursor hovers, 19 OKLab dither engines, and 12 real-world recipes. Filter with `section` to stay concise.',
+    description: 'Returns the structured catalog of all 25 GPU backgrounds, 11 unified finishes (7 Retina + 4 luxury optical), 20 multi-stop shader palettes, 23 character sets, 20 flagship UI components, 12 unified hovers, 8 unified clicks, 19 OKLab dither engines, and 13 real-world recipes. Filter with `section` to stay concise.',
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -635,7 +687,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_recipe',
     title: 'Production Asciify recipe & code generator',
-    description: 'Returns complete, verified TypeScript/React/CSS production code and design rules for real-world Asciify use cases: `footer-wordmark` (background-respecting reactive footer with font-area hovers), `shader-background` (all 25 backgrounds + 7 Retina finishes), `hybrid-hero`, `silk-veil-reveal`, `ai-agent-ide` (streamText ink/shutter + thinking optical field), `voice-orb`, `optical-wave-transition`, `custom-hover-effect`, `zero-webgl-dither`, `react-nextjs-setup`, `live-media-dropzone`, and `cli-python-server`. Accepts an exact `id` or a free-text `goal`.',
+    description: 'Returns complete, verified TypeScript/React/CSS production code and design rules for real-world Asciify use cases: `footer-wordmark`, `shader-background`, `hybrid-hero`, `silk-veil-reveal`, `ai-agent-ide`, `voice-orb`, `optical-wave-transition`, `custom-hover-effect` (`defineHover`/`defineClick`/`defineBackground`), `ascii-canvas-editor` (`createAsciiCanvas`), `zero-webgl-dither`, `react-nextjs-setup` (`<AsciiHero>`/`<AsciiBackground>`), `live-media-dropzone`, and `cli-python-server`. Accepts an exact `id` or a free-text `goal`.',
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -655,18 +707,20 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_background_code',
     title: 'Generate & validate Asciify background code',
-    description: 'Validates any Asciify background configuration (any of the 25 presets, 7 Retina finishes, 16 shader palettes or custom hex colors, 23 character sets, hovers, click taps, clear zone, and optional audio/BPM sync) and returns ready-to-paste Vanilla TS, React, Next.js ("use client"), or Web Component code.',
+    description: 'Validates any Asciify background configuration (any of the 25 presets, 11 unified finishes, 20 shader palettes or custom hex colors, 23 character sets, 12 hovers, 8 click effects, clear zone, and optional audio/BPM sync) and returns ready-to-paste Vanilla TS, React (`<AsciiHero>`/`<AsciiBackground>`), Next.js ("use client"), or Web Component code.',
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
       required: ['preset'],
       properties: {
         preset: { type: 'string', description: `One of the 25 presets: ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.` },
-        finish: { type: 'string', enum: [...MCP_FINISHES], description: 'Retina surface finish: plain, ascii, hybrid, grain, gradient, bayer, or halftone.' },
-        palette: { type: 'string', description: `One of the 16 SHADER_PALETTES (${Object.keys(SHADER_PALETTES).join(', ')}), a CSS hex color (#f3ba32), or comma-separated hex stops.` },
+        finish: { type: 'string', enum: [...MCP_FINISHES], description: 'Unified finish across all 25 backgrounds: plain, ascii, hybrid, grain, gradient, bayer, halftone, mercury, prism, foil, or silk.' },
+        palette: { type: 'string', description: `One of the 20 SHADER_PALETTES (${Object.keys(SHADER_PALETTES).join(', ')}), a CSS hex color (#f3ba32), or comma-separated hex stops.` },
         charset: { type: 'string', description: `Named character set (${Object.keys(CHARACTER_SETS).join(', ')}) or custom string.` },
-        cursor: { type: 'string', enum: [...MCP_CURSORS, 'off'], description: 'Pointer hover reaction. Default preset own.' },
-        tap: { type: 'string', enum: ['ring', 'surface', 'off'], description: 'Click tap impulse. Default ring.' },
+        hover: { type: 'string', enum: [...MCP_CURSORS, 'off'], description: 'Unified pointer hover reaction (same as `cursor`). Default preset own.' },
+        cursor: { type: 'string', enum: [...MCP_CURSORS, 'off'], description: 'Alias for `hover`. Default preset own.' },
+        click: { type: 'string', enum: [...MCP_CLICKS, 'off'], description: 'Unified click impulse (same as `tap`). Default ring.' },
+        tap: { type: 'string', enum: [...MCP_CLICKS, 'off'], description: 'Alias for `click`. Default ring.' },
         clear: { type: 'boolean', description: 'Include scroll-tracked clear-zone protection behind hero typography. Default true.' },
         audio: { type: 'boolean', description: 'Include Web Audio <audio> element binding.' },
         bpm: numSchema('Optional tempo pulse (40-220 BPM) without microphone/audio.', 40, 220),
@@ -827,10 +881,16 @@ export function generateBackgroundCode(input: Json): { ok: true; text: string } 
     paletteVal = bg.defaultPalette ?? 'thermal-violet';
   }
   const charset = typeof input.charset === 'string' && input.charset.trim() ? input.charset.trim() : undefined;
-  const cursor = typeof input.cursor === 'string'
-    ? (input.cursor === 'off' ? false : (MCP_CURSORS as readonly string[]).includes(input.cursor) ? input.cursor : bg.defaultCursor)
+  const rawHover = typeof input.hover === 'string' ? input.hover : typeof input.cursor === 'string' ? input.cursor : undefined;
+  const cursor = rawHover !== undefined
+    ? (rawHover === 'off' ? false : (MCP_CURSORS as readonly string[]).includes(rawHover) ? rawHover : bg.defaultCursor)
     : bg.defaultCursor;
-  const tap = input.tap === 'off' ? false : input.tap === 'surface' ? 'surface' : 'ring';
+  const rawClick = typeof input.click === 'string' ? input.click : typeof input.tap === 'string' ? input.tap : undefined;
+  const tap = rawClick === 'off'
+    ? false
+    : rawClick && (MCP_CLICKS as readonly string[]).includes(rawClick)
+      ? rawClick
+      : 'ring';
   const clear = input.clear !== false;
   const audio = input.audio === true;
   const bpm = typeof input.bpm === 'number' && Number.isFinite(input.bpm) ? Math.max(40, Math.min(220, Math.round(input.bpm))) : undefined;
@@ -934,6 +994,10 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           gradient: 'Smooth continuous darkroom shader bands at native Retina pixel resolution.',
           bayer: 'Ordered 8×8 Bayer dither matrix quantizing the live GPU shader.',
           halftone: '45° angled print halftone dots over the live GPU shader.',
+          mercury: 'Physically-based liquid sterling chrome with beveled glyph speculars.',
+          prism: 'Optical Cauchy RGB dispersion glass tiles with micro-glyph etching.',
+          foil: 'Blind-embossed cotton rag paper with anisotropic 24K champagne gold leaf.',
+          silk: 'Structure-tensor contour-flowing satin ribbons with iridescent glyphs.',
         },
         supportedAcross: 'All 25 backgrounds equally (7 shaders, 3 editorial, 4 organic sims, 4 ambient, 4 geometric, 3 tech).',
       };
@@ -951,6 +1015,8 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
       counts: {
         backgrounds: MCP_BACKGROUNDS.length,
         finishes: MCP_FINISHES.length,
+        hovers: MCP_CURSORS.length,
+        clicks: MCP_CLICKS.length,
         shaderPalettes: Object.keys(SHADER_PALETTES).length,
         charsets: Object.keys(CHARACTER_SETS).length,
         components: MCP_COMPONENTS.length,
@@ -959,6 +1025,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
       },
       finishes: MCP_FINISHES,
       cursors: MCP_CURSORS,
+      clicks: MCP_CLICKS,
       shaderPalettes: Object.keys(SHADER_PALETTES),
       charsets: Object.keys(CHARACTER_SETS),
       backgrounds: MCP_BACKGROUNDS.filter(b => match(`${b.id} ${b.name} ${b.group} ${b.summary}`)).map(({ id, name, group, defaultFinish }) => ({ id, name, group, defaultFinish })),
@@ -1057,9 +1124,11 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         return textRes([
           `Asciify Engine v${options.version} (${options.mode === 'http' ? 'Hosted Streamable HTTP https://asciify.org/mcp — for local binary image/GIF/video/3D/FIGlet conversion run `npx -y asciify-engine mcp`' : 'Local stdio MCP'})`,
           `Backgrounds (25): ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.`,
-          `Unified Retina Finishes (7, all 25 backgrounds): ${MCP_FINISHES.join(', ')}.`,
-          `Shader Palettes (16): ${Object.keys(SHADER_PALETTES).join(', ')}.`,
-          `Cursor Hovers (6): ${MCP_CURSORS.join(', ')}.`,
+          `Unified Finishes (11, all 25 backgrounds): ${MCP_FINISHES.join(', ')}.`,
+          `Shader Palettes (${Object.keys(SHADER_PALETTES).length}): ${Object.keys(SHADER_PALETTES).join(', ')}.`,
+          `Unified Hovers (12): ${MCP_CURSORS.join(', ')}.`,
+          `Unified Clicks (8): ${MCP_CLICKS.join(', ')}.`,
+          `Custom Authoring: defineHover(), defineClick(), defineBackground() (scene/simulation/shader/paint/source), defineEffect(), plus createAsciiCanvas() in asciify-engine/canvas.`,
           `Flagship UI Components (20): ${MCP_COMPONENTS.map(c => `${c.id} (${c.exportName})`).join(', ')}.`,
           `Production Recipes (asciify_recipe): ${MCP_RECIPES.map(r => r.id).join(', ')}.`,
           `Zero-WebGL SVG Dither Patterns (asciify_dither_svg): ${MCP_DITHER_PATTERNS.join(', ')}.`,
@@ -1202,7 +1271,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
               version: options.version,
             },
             instructions:
-              'Complete Asciify Engine v5 server: 25 GPU backgrounds with 7 unified Retina finishes (plain, ascii, hybrid, grain, gradient, bayer, halftone), 16 shader palettes, 23 character sets, 20 flagship UI components (including background-respecting reactive footer wordmarks with font-area hovers, Silk Veil, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), zero-WebGL SVG dither generator, diagram/table/box/tree formatters, and full skill documentation. Call asciify_catalog or asciify_recipe before writing Asciify code.',
+              'Complete Asciify Engine v5.2 server: 25 GPU backgrounds with 11 unified finishes (plain, ascii, hybrid, grain, gradient, bayer, halftone, mercury, prism, foil, silk), 12 unified hovers, 8 unified clicks, zero-GLSL or GLSL custom authoring (defineHover, defineClick, defineBackground), drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), multi-layer ASCII editor (asciify-engine/canvas), 20 shader palettes, 23 character sets, 20 flagship UI components (including background-respecting reactive footer wordmarks with font-area hovers, Silk Veil, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), zero-WebGL SVG dither generator, diagram/table/box/tree formatters, and full skill documentation. Call asciify_catalog or asciify_recipe before writing Asciify code.',
           });
         }
         case 'ping':

@@ -1,4 +1,13 @@
-import { bayer } from '../studio/dither';
+// Local Bayer recurrence keeps dither-pattern self-contained (zero import of studio/dither or the 128×128 blue-noise tile).
+function bayer(x: number, y: number, size: number): number {
+  let value = 0;
+  for (let step = 1; step < size; step *= 2) {
+    const a = ((Math.floor(x / step) % 2) + 2) % 2;
+    const b = ((Math.floor(y / step) % 2) + 2) % 2;
+    value = value * 4 + (b === 0 ? (a === 0 ? 0 : 2) : (a === 0 ? 3 : 1));
+  }
+  return (value + 0.5) / (size * size) - 0.5;
+}
 
 // GPU-baked 16×16 toroidal Void-and-Cluster + Multi-Level Radial FFT blue-noise micro-tile (256 bytes).
 // Seamless across 16×16 CSS tile boundaries (continuous LF15 ratio 4e-6) without importing the 128×128 studio tile.

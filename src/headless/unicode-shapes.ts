@@ -25,8 +25,10 @@ export interface UnicodeShapePreset {
 export interface UnicodeShapeGridOptions {
   /** Which measured Unicode shape alphabet to use: `'kanji'` (41 ideographs) or `'katakana'` (48 half-width kana). Default `'kanji'`. */
   preset?: UnicodeShapePresetName;
-  /** Characters across. Default `60` for kanji, `80` for katakana. */
+  /** Characters across. Default `60` for kanji, `80` for katakana. Alias: `cols`. */
   columns?: number;
+  /** Alias for `columns`. */
+  cols?: number;
   /** Rows down; default derived from image aspect and `cellAspect`. */
   rows?: number;
   /** Cell height/width ratio override. */
@@ -119,7 +121,7 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
 
   const presetName = options.preset ?? 'kanji';
   const preset = getUnicodeShapePreset(presetName);
-  const columns = Math.max(1, Math.round(options.columns ?? (presetName === 'kanji' ? 56 : 80)));
+  const columns = Math.max(1, Math.round(options.columns ?? options.cols ?? (presetName === 'kanji' ? 56 : 80)));
   const cellAspect = options.cellAspect && options.cellAspect > 0 ? options.cellAspect : preset.cellAspect;
   const rows = Math.max(1, Math.round(options.rows ?? (columns * (height / width)) / cellAspect));
   const light = options.background === 'light';

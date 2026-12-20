@@ -10,7 +10,7 @@ Releases follow [semantic versioning](https://semver.org):
 - **Minor** (4.43.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
 - **Major** (5.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
 
-The public API is everything exported from the package's entry points (`asciify-engine`, `/core`, `/headless`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/field`, `/hover`, `/studio`, `/kit`, `/react`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
+The public API is everything exported from the package's 18 entry points (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/canvas`, `/field`, `/core`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/hover`, `/studio`, `/kit`, `/mcp`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
 
 ### Experimental APIs
 
@@ -31,7 +31,9 @@ New APIs may ship marked **experimental** in their doc comment and in the change
 | `asciify-engine mcp` | 4.38.0 | Tools may gain inputs; the four tool names and their existing inputs keep their meaning. |
 | The 4.40 Studio styles (`STUDIO_EXTRA_STYLES`) | 4.40.0 | How each draws may be tuned in minor releases; the style names keep their meaning. |
 | `asciify-engine/diagram` | 4.39.0 | `fixDiagram` may line up more kinds of diagram; what it returns keeps its shape. Drawing options may gain values. |
-| `asciify-engine/react` | 4.38.0 | `useAsciify`, `<Asciify>` and `createAsciifyBinding` keep their signatures; when options are sent may be refined. |
+| `asciify-engine/react` | 4.38.0 | `useAsciify`, `<Asciify>`, `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `createAsciifyComponent`, and `createAsciifyBinding` keep their signatures; when options are sent may be refined. |
+| `asciify-engine/canvas` | 5.2.0 | `createAsciiCanvas`, `createAsciiTimeline`, and `diffAsciiGrids` keep their API and JSON serialization schema; additional drawing primitives and blend modes may be added. |
+| `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` | 5.2.0 | Declarative modes and GLSL hooks keep their names and params; new modes may be added in minor releases. |
 
 ## How things look is part of the API
 

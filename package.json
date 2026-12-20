@@ -1,6 +1,6 @@
 {
   "name": "asciify-engine",
-  "version": "5.1.36",
+  "version": "5.2.0",
   "description": "The ASCII engine for the web and the terminal: interface components and animated backgrounds drawn in characters on the GPU, image, GIF, video and 3D to ASCII in the browser, Node and the edge, text banners, a CLI and an agent skill.",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -38,6 +38,16 @@
       "require": {
         "types": "./dist/headless.d.cts",
         "default": "./dist/headless.cjs"
+      }
+    },
+    "./canvas": {
+      "import": {
+        "types": "./dist/canvas.d.ts",
+        "default": "./dist/canvas.js"
+      },
+      "require": {
+        "types": "./dist/canvas.d.cts",
+        "default": "./dist/canvas.cjs"
       }
     },
     "./glyph-net": {
@@ -213,6 +223,7 @@
     "test:finish": "node tests/hero-finish-browser.mjs",
     "test:studio": "node tests/studio-browser.mjs",
     "test:parity": "node tests/studio-parity-browser.mjs",
+    "bench": "node scripts/benchmark-all.mjs",
     "bench:looks": "node tests/hover-cost-browser.mjs",
     "bench:dither": "node scripts/benchmark-dither.mjs",
     "bench:hover": "node scripts/benchmark-hover-fields.mjs",

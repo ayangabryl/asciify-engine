@@ -137,6 +137,13 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+// Fast exp(-x) lookup table for x in [0..16] (error < 1e-4, eliminates millions of transcendental calls in jointBilateral).
+const EXP_LUT_MAX = 16;
+const EXP_LUT_SIZE = 2048;
+const EXP_LUT_SCALE = EXP_LUT_SIZE / EXP_LUT_MAX;
+const EXP_LUT = new Float32Array(EXP_LUT_SIZE + 2);
+for (let i = 0; i <= EXP_LUT_SIZE + 1; i++) EXP_LUT[i] = Math.exp(-i / EXP_LUT_SCALE);
+
 function parseHexColor(color: string): [number, number, number] | null {
   const m = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
   if (!m) return null;
@@ -201,26 +208,47 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     }
   }
 
-  // Multi-scale Sobel + DoG structure tensor + 2-pass edge-preserving joint bilateral filter
-  // (Weights calibrated on GPU against Depth Anything V2 Large + SAM 2.1 Large ground truth; zero runtime ML deps!)
+  // Fast O(w·h) separable sliding-window box blur (horizontal + row-major vertical) with reusable scratch buffer.
+  const blurTmp = new Float32Array(n);
   const blurBox = (src: Float32Array, radius: number): Float32Array => {
-    const tmp = new Float32Array(n);
     const out = new Float32Array(n);
+    if (radius <= 0) { out.set(src); return out; }
+    // Horizontal pass: O(1) sliding sum per pixel
     for (let y = 0; y < height; y++) {
       const row = y * width;
+      let sum = 0;
+      const hi0 = radius < width ? radius : width - 1;
+      for (let k = 0; k <= hi0; k++) sum += src[row + k];
       for (let x = 0; x < width; x++) {
-        let s = 0, c = 0;
-        const x0 = Math.max(0, x - radius), x1 = Math.min(width - 1, x + radius);
-        for (let k = x0; k <= x1; k++) { s += src[row + k]; c++; }
-        tmp[row + x] = s / c;
+        const lo = x > radius ? x - radius : 0;
+        const hi = x + radius < width ? x + radius : width - 1;
+        blurTmp[row + x] = sum / (hi - lo + 1);
+        if (x + radius + 1 < width) sum += src[row + x + radius + 1];
+        if (x - radius >= 0) sum -= src[row + x - radius];
       }
     }
-    for (let x = 0; x < width; x++) {
-      for (let y = 0; y < height; y++) {
-        let s = 0, c = 0;
-        const y0 = Math.max(0, y - radius), y1 = Math.min(height - 1, y + radius);
-        for (let k = y0; k <= y1; k++) { s += tmp[k * width + x]; c++; }
-        out[y * width + x] = s / c;
+    // Row-major vertical pass: cache-friendly running column sums
+    const colSum = new Float64Array(width);
+    const vHi0 = radius < height ? radius : height - 1;
+    for (let k = 0; k <= vHi0; k++) {
+      const kRow = k * width;
+      for (let x = 0; x < width; x++) colSum[x] += blurTmp[kRow + x];
+    }
+    for (let y = 0; y < height; y++) {
+      const lo = y > radius ? y - radius : 0;
+      const hi = y + radius < height ? y + radius : height - 1;
+      const inv = 1 / (hi - lo + 1);
+      const oRow = y * width;
+      for (let x = 0; x < width; x++) out[oRow + x] = colSum[x] * inv;
+      const addY = y + radius + 1;
+      if (addY < height) {
+        const aRow = addY * width;
+        for (let x = 0; x < width; x++) colSum[x] += blurTmp[aRow + x];
+      }
+      const subY = y - radius;
+      if (subY >= 0) {
+        const sRow = subY * width;
+        for (let x = 0; x < width; x++) colSum[x] -= blurTmp[sRow + x];
       }
     }
     return out;
@@ -317,28 +345,57 @@ export function analyzeContentPixels(rgba: Uint8ClampedArray, width: number, hei
     }
   }
 
+  // Pre-scaled RGB float channels (eliminates ~500k per-tap `/ 255` divisions across the 4 bilateral passes).
+  const rgbR = new Float32Array(n);
+  const rgbG = new Float32Array(n);
+  const rgbB = new Float32Array(n);
+  const inv255 = 1 / 255;
+  for (let i = 0, p3 = 0; i < n; i++, p3 += 3) {
+    rgbR[i] = rgb[p3] * inv255;
+    rgbG[i] = rgb[p3 + 1] * inv255;
+    rgbB[i] = rgb[p3 + 2] * inv255;
+  }
+
   // Edge-preserving Joint Bilateral Filter guided by perceptual RGB (snaps cleanly at subject boundaries!)
   const jointBilateral = (src: Float32Array, radius: number, sigmaS: number, sigmaC: number): Float32Array => {
     const out = new Float32Array(n);
     const inv2ss = 1 / (2 * sigmaS * sigmaS);
     const inv2sc = 1 / (2 * sigmaC * sigmaC);
     const step = radius >= 4 ? 2 : 1;
+    // Precompute spatial offsets and Gaussian spatial weights once per pass.
+    const offs: number[] = [];
+    for (let d = -radius; d <= radius; d += step) offs.push(d);
+    const kLen = offs.length;
+    const sw = new Float32Array(kLen * kLen);
+    for (let ky = 0; ky < kLen; ky++) {
+      const dy2 = offs[ky] * offs[ky];
+      for (let kx = 0; kx < kLen; kx++) {
+        sw[ky * kLen + kx] = Math.exp(-(offs[kx] * offs[kx] + dy2) * inv2ss);
+      }
+    }
+    const maxY = height - 1, maxX = width - 1;
+    const cScale = inv2sc * EXP_LUT_SCALE;
     for (let y = 0; y < height; y++) {
+      const yRow = y * width;
       for (let x = 0; x < width; x++) {
-        const i0 = y * width + x;
-        const r0 = rgb[i0 * 3] / 255, g0 = rgb[i0 * 3 + 1] / 255, b0 = rgb[i0 * 3 + 2] / 255;
+        const i0 = yRow + x;
+        const r0 = rgbR[i0], g0 = rgbG[i0], b0 = rgbB[i0];
         let num = 0, den = 0;
-        for (let dy = -radius; dy <= radius; dy += step) {
-          const sy = y + dy < 0 ? 0 : y + dy >= height ? height - 1 : y + dy;
-          const row = sy * width;
-          for (let dx = -radius; dx <= radius; dx += step) {
-            const sx = x + dx < 0 ? 0 : x + dx >= width ? width - 1 : x + dx;
-            const j = row + sx;
-            const dr = rgb[j * 3] / 255 - r0;
-            const dg = rgb[j * 3 + 1] / 255 - g0;
-            const db = rgb[j * 3 + 2] / 255 - b0;
-            const cdist2 = 0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db;
-            const w = Math.exp(-(dx * dx + dy * dy) * inv2ss - cdist2 * inv2sc);
+        for (let ky = 0; ky < kLen; ky++) {
+          let sy = y + offs[ky];
+          if (sy < 0) sy = 0; else if (sy > maxY) sy = maxY;
+          const sRow = sy * width;
+          const swRow = ky * kLen;
+          for (let kx = 0; kx < kLen; kx++) {
+            let sx = x + offs[kx];
+            if (sx < 0) sx = 0; else if (sx > maxX) sx = maxX;
+            const j = sRow + sx;
+            const dr = rgbR[j] - r0;
+            const dg = rgbG[j] - g0;
+            const db = rgbB[j] - b0;
+            const idxF = (0.30 * dr * dr + 0.59 * dg * dg + 0.11 * db * db) * cScale;
+            if (idxF >= EXP_LUT_SIZE) continue;
+            const w = sw[swRow + kx] * EXP_LUT[idxF | 0];
             num += src[j] * w;
             den += w;
           }

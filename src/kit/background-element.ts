@@ -32,9 +32,9 @@ export interface AsciifyBackgroundElement extends HTMLElement {
 }
 
 const NUMBERS = new Set(['speed', 'cellSize', 'fontWeight', 'opacity', 'dither', 'clearPadding', 'clearSoftness', 'clearStrength']);
-const BOOLEANS = new Set(['lazy', 'reducedMotion', 'cpuFallback']);
-const TEXTS = new Set(['preset', 'accent', 'charset', 'font', 'text', 'poster', 'mark', 'texture', 'clearShape']);
-const ATTRIBUTES = ['config', 'palette', 'palette-light', 'palette-dark', 'cursor', 'tap', 'clear', 'look',
+const BOOLEANS = new Set(['lazy', 'reducedMotion', 'cpuFallback', 'depth']);
+const TEXTS = new Set(['preset', 'accent', 'charset', 'font', 'text', 'poster', 'mark', 'texture', 'finish', 'clearShape']);
+const ATTRIBUTES = ['config', 'palette', 'palette-light', 'palette-dark', 'cursor', 'hover', 'hover-options', 'tap', 'click', 'click-options', 'post', 'clear', 'look',
   ...[...NUMBERS, ...BOOLEANS, ...TEXTS].map(key => key.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`))];
 
 const camel = (name: string) => name.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
@@ -52,10 +52,10 @@ export function backgroundConfigFromAttributes(element: Element): Record<string,
     if (value === null || name === 'config' || name === 'palette-light' || name === 'palette-dark') continue;
     const key = camel(name);
     if (NUMBERS.has(key)) out[key] = value;
-    else if (BOOLEANS.has(key) || key === 'cursor' || key === 'tap') out[key] = flag(value);
+    else if (BOOLEANS.has(key) || key === 'cursor' || key === 'hover' || key === 'tap' || key === 'click') out[key] = flag(value);
     else if (key === 'clear') out.clear = value.trim() === 'false' ? false : value;
-    else if (key === 'look') out.look = json(value);
-    else if (key === 'palette') out.palette = /^\s*\{/.test(value) ? json(value) : value;
+    else if (key === 'look' || key === 'post' || key === 'hoverOptions' || key === 'clickOptions') out[key] = json(value);
+    else if (key === 'palette') out.palette = /^\s*[\[{]/.test(value) ? json(value) : value;
     else out[key] = value;
   }
   if (light !== null || dark !== null) {

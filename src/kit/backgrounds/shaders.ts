@@ -1,8 +1,10 @@
-import type { BackgroundContext, BackgroundPreset, BackgroundRun, BackgroundSettings } from '../background';
+import type { FieldScene } from '../../field';
+import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { isDark } from '../core';
 import { watchTheme } from '../../field/field-gl';
 import { SHADER_PALETTES, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import { wrappedField, type WrappedFinish, type WrappedPalette, type WrappedStyle } from '../wrapped-field';
+import { glyphCells, hoverOf, mountField, ownsTap, SCENE_GRAPHITE } from './gpu';
 
 interface ShaderSpec {
   id: string;
@@ -76,6 +78,76 @@ function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
   };
 }
 
+const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
+
+/**
+ * When a caller passes any unified field feature (named/custom hover, named/custom click, hoverOptions, clickOptions,
+ * custom effects, post-fx, non-basic marks, text clear rects, depth, callbacks, or `look`), run the shader background
+ * through the unified GPU GlyphField pipeline so ALL 25 backgrounds share 100% identical capabilities.
+ */
+function needsUnifiedField(s: BackgroundSettings): boolean {
+  return typeof s.cursor === 'string'
+    || (typeof s.cursor === 'object' && s.cursor !== null)
+    || (s.tap !== undefined && s.tap !== false && s.tap !== 'ring')
+    || !!s.hoverOptions
+    || !!s.clickOptions
+    || !!s.effects?.length
+    || !!s.post
+    || (!!s.mark && s.mark !== 'glyph' && s.mark !== 'dot')
+    || typeof s.clear === 'function'
+    || Array.isArray(s.clear)
+    || !!s.depth
+    || !!s.scope
+    || !!s.sample
+    || !!s.glyphOrder
+    || !!s.look
+    || !!s.onClick
+    || !!s.onHover;
+}
+
+function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): BackgroundRun | null {
+  const scene = spec.style as FieldScene;
+  const run = mountField(context, (s) => {
+    const finish = s.finish ?? spec.finish;
+    const defaultRamp = [...SHADER_PALETTES[spec.palette]];
+    const ramp = s.ramp ?? (finish === 'plain' ? [] : defaultRamp);
+    const mark = s.mark ?? (finish === 'halftone' ? 'dot' : 'glyph');
+    return {
+      scene,
+      color: 'ink',
+      shade: 0,
+      background: 'transparent',
+      vignette: 0,
+      speed: s.speed,
+      maxPixelRatio: 2,
+      levels: 'none',
+      blend: 'on',
+      mark,
+      surface: finish,
+      ramp,
+      charset: s.charset ?? ' .·:-=+*#%@',
+      ...glyphCells(s),
+      hover: hoverOf(s, 'fluid'),
+      lantern: { radius: 0.16, strength: 0.75, trail: 0.9, follow: 9 },
+      trail: { strength: 1, radius: 0.42 },
+      fluid: { radius: 0.09, refraction: 0.03, glow: 0.6 },
+      clear: clearOf(s, { padding: 0, feather: 0.3, shape: 'ellipse', pointer: 0.8 }, false),
+    };
+  }, SCENE_GRAPHITE);
+  if (!run) return null;
+  const { host } = context;
+  const onDown = (event: PointerEvent) => {
+    const s = context.settings();
+    if (event.button !== 0 || s.tap === false || ownsTap(s) || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
+    const box = run.canvas.getBoundingClientRect();
+    const strength = typeof s.clickOptions?.strength === 'number' && Number.isFinite(s.clickOptions.strength) ? Math.max(0, s.clickOptions.strength) : 1;
+    run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength });
+  };
+  host.addEventListener('pointerdown', onDown);
+  const destroy = run.destroy.bind(run);
+  return Object.assign(run, { destroy() { host.removeEventListener('pointerdown', onDown); destroy(); } });
+}
+
 function shaderPreset(spec: ShaderSpec): BackgroundPreset {
   return {
     id: spec.id,
@@ -86,6 +158,9 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
     cursor: true,
     opacity: 1,
     mount(context: BackgroundContext): BackgroundRun | null {
+      if (needsUnifiedField(context.settings())) {
+        return mountUnifiedShader(spec, context);
+      }
       const host = context.host;
       const ownPos = host.style.getPropertyValue('position');
       const ownIso = host.style.getPropertyValue('isolation');

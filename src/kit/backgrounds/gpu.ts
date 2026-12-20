@@ -1,14 +1,14 @@
-import type { FieldClearZone, FieldEffect, FieldScene, GlyphFieldOptions } from '../../field';
+import type { FieldClearZone, FieldEffect, FieldHover as AllFieldHover, FieldScene, GlyphFieldOptions } from '../../field';
 import { isShaderHover, isShaderTap, type ShaderHover } from '../../field/pointer-looks';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountPageField, type PageField } from '../page-field';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField } from './cpu';
 
-export type FieldHover = 'trail' | 'fluid' | 'lantern' | ShaderHover | 'none';
+export type FieldHover = AllFieldHover;
 
 /** The pointer response for a GPU preset: off, the preset's own, or the one you name. */
-export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : typeof s.cursor === 'string' ? s.cursor : own);
+export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : typeof s.cursor === 'string' ? s.cursor as FieldHover : own);
 
 /**
  * Runs a GPU field preset under the host's content; `look` is the site's look for the ground, and `graphite` its default ink.
@@ -34,6 +34,24 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
     // Opaque shader finishes need full [0..1] tonal headroom even on subtle plain-mode presets like Swell (contrast 0.62 / brightness -0.19).
     const shaderTone = surface !== 'plain' ? { contrast: Math.max(1.08, mine.contrast ?? 1), brightness: Math.max(0.02, mine.brightness ?? 0) } : {};
+    const unified: GlyphFieldOptions = {
+      ...(s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? { mark: s.mark } : {}),
+      ...(s.hoverOptions ? { hoverOptions: s.hoverOptions } : {}),
+      ...(s.clickOptions ? { clickOptions: s.clickOptions } : {}),
+      ...(s.post ? { post: s.post } : {}),
+      ...(s.depth !== undefined ? { depth: s.depth } : {}),
+      ...(s.scope !== undefined ? { scope: s.scope } : {}),
+      ...(s.sample !== undefined ? { sample: s.sample } : {}),
+      ...(s.glyphOrder !== undefined ? { glyphOrder: s.glyphOrder } : {}),
+      ...(s.brightness !== undefined ? { brightness: s.brightness } : {}),
+      ...(s.contrast !== undefined ? { contrast: s.contrast } : {}),
+      ...(s.gamma !== undefined ? { gamma: s.gamma } : {}),
+      ...(s.invert !== undefined ? { invert: s.invert } : {}),
+      ...(s.saturation !== undefined ? { saturation: s.saturation } : {}),
+      ...(s.vignette !== undefined ? { vignette: s.vignette } : {}),
+      ...(s.onClick ? { onClick: s.onClick } : {}),
+      ...(s.onHover ? { onHover: s.onHover } : {}),
+    };
     return {
       ...mine,
       ...shaderTone,
@@ -41,7 +59,8 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       ...(asLetters(s, mine) ? lettersLook(s, letters) : {}),
       ramp: ramp ?? [],
       surface,
-      ...pointerLook(s, own, mine.effects),
+      ...unified,
+      ...pointerLook(s, own, [...(mine.effects ?? []), ...(s.effects ?? [])]),
       ...s.look,
     };
   };
@@ -83,20 +102,21 @@ export const lettersLook = (s: BackgroundSettings, charset: string | null = LETT
 export const SIM_GRAPHITE = { light: '#3f3d39', dark: '#d2cfc8' };
 const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
 
-/** A click the field answers itself (a shader tap by name, or an effect of the page's own) rather than the preset's ring. */
-export const ownsTap = (s: BackgroundSettings): boolean => isShaderTap(s.tap) || (!!s.tap && typeof s.tap === 'object');
+/** A click the field answers itself (a shader tap by name, `'depth'`, or an effect of the page's own) rather than the preset's ring. */
+export const ownsTap = (s: BackgroundSettings): boolean => s.tap === 'depth' || isShaderTap(s.tap) || (!!s.tap && typeof s.tap === 'object');
 
 /**
- * What a background's `cursor` and `tap` add to its field: the field's shader hover or tap by name (`'gold-burnish'`,
- * `'ink-drop'` ...), and a hover or click effect of the page's own after `base`. `own` is the preset's default cursor.
+ * What a background's `hover`/`cursor` and `click`/`tap` add to its field: any field hover or click by name,
+ * custom effects from `defineHover` / `defineClick`, and extra `effects` after `base`. `own` is the preset's default cursor.
  */
 export function pointerLook(s: BackgroundSettings, own: BackgroundSettings['cursor'] = true, base: readonly FieldEffect[] = []): Pick<GlyphFieldOptions, 'hover' | 'tap' | 'effects'> {
   const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
   const hover = c && typeof c === 'object' ? c : null, tap = s.tap && typeof s.tap === 'object' ? s.tap : null;
+  const extra = [...base, ...(hover ? [hover] : []), ...(tap ? [tap] : [])];
   return {
-    ...(isShaderHover(c) ? { hover: c } : hover ? { hover: 'none' as const } : {}),
-    ...(isShaderTap(s.tap) ? { tap: s.tap } : {}),
-    ...(hover || tap ? { effects: [...base, ...(hover ? [hover] : []), ...(tap ? [tap] : [])] } : {}),
+    ...(isShaderHover(c) || c === 'loupe' || c === 'reveal' ? { hover: c } : hover ? { hover: 'none' as const } : {}),
+    ...(isShaderTap(s.tap) || s.tap === 'depth' ? { tap: s.tap } : {}),
+    ...(extra.length ? { effects: extra } : {}),
   };
 }
 
@@ -109,7 +129,7 @@ export const SCENE_GRAPHITE = { light: '#86847e', dark: '#7c7a74' };
 /** Lighter graphite for the GPU grounds, which draw every glyph at full ink (the site's FIELD_INK). */
 export const FIELD_GRAPHITE = { light: '#8f8d86', dark: '#64625d' };
 
-/** Characters unless dots are asked for, or are the preset's own and no characters were given. */
+/** Characters unless dots/another mark are asked for, or dots are the preset's own and no characters were given. */
 export const markOf = (s: BackgroundSettings, own: BackgroundMark): BackgroundMark => s.mark ?? (s.charset || s.look?.charset ? 'glyph' : own);
 
 /** The cells the glyph presets draw characters in: the site's mono at its drift proportions. */
@@ -172,7 +192,8 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
         const s = context.settings();
         if (event.button !== 0 || s.tap === false || ownsTap(s) || s.cursor === false || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE))) return;
         const box = run.canvas.getBoundingClientRect();
-        run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength: 1 });
+        const strength = typeof s.clickOptions?.strength === 'number' && Number.isFinite(s.clickOptions.strength) ? Math.max(0, s.clickOptions.strength) : 1;
+        run.field?.pulse({ x: event.clientX - box.left, y: event.clientY - box.top, strength });
       };
       host.addEventListener('pointerdown', tap);
       const stop = spec.extra?.(context, run);

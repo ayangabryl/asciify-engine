@@ -167,15 +167,16 @@ export { pullRefresh } from './kit/pull-refresh';
 export type { PullRefreshOptions, PullRefreshHandle, PullState } from './kit/pull-refresh';
 // backgrounds
 export { background, backgroundCharset } from './kit/background';
-export type { BackgroundOptions, BackgroundHandle, BackgroundPreset, BackgroundContext, BackgroundRun, BackgroundSettings, BackgroundCursor, BackgroundCharset, BackgroundMark, BackgroundTexture, BackgroundClearRects, BackgroundAudio } from './kit/background';
+export type { BackgroundOptions, BackgroundHandle, BackgroundPreset, BackgroundContext, BackgroundRun, BackgroundSettings, BackgroundHover, BackgroundCursor, BackgroundClick, BackgroundCharset, BackgroundMark, BackgroundTexture, BackgroundClearRects, BackgroundAudio } from './kit/background';
 // Backgrounds as data: a JSON config, presets loaded by id, an element, and your own presets.
 export { mountBackground, parseBackgroundConfig, loadBackground, BACKGROUND_IDS } from './kit/background-config';
 export type { BackgroundConfig, ParsedBackgroundConfig, ConfiguredBackground, MountBackgroundOptions, BackgroundSource } from './kit/background-config';
 export { defineAsciifyBackground } from './kit/background-element';
 export type { AsciifyBackgroundElement } from './kit/background-element';
-export { defineHover } from './kit/core';
+export { defineHover, defineClick, defineTap, defineEffect } from './kit/core';
+export type { HoverOptions, ClickOptions, CustomHover, CustomClick, CustomHoverSpec, CustomClickSpec } from './kit/core';
 export { defineBackground } from './kit/backgrounds/define';
-export type { BackgroundSpec, SceneBackgroundSpec, SimulationBackgroundSpec, BackgroundSimulation } from './kit/backgrounds/define';
+export type { BackgroundSpec, SceneBackgroundSpec, SimulationBackgroundSpec, ShaderBackgroundSpec, PaintBackgroundSpec, SourceBackgroundSpec, BackgroundSimulation, BackgroundPaintFrame } from './kit/backgrounds/define';
 // The curated set: GPU scenes that follow setGlobalLook and take `cursor: false`.
 export { swell } from './kit/backgrounds/swell';
 export { drift } from './kit/backgrounds/drift';

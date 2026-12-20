@@ -116,6 +116,10 @@ export {
   mountSurface,
   resolveColor,
   cubicBezier,
+  defineHover,
+  defineClick,
+  defineTap,
+  defineEffect,
 } from './kit';
 
 export type {
@@ -298,6 +302,12 @@ export type {
   PullRefreshHandle,
   PullState,
   DotMatrixOptions,
+  HoverOptions,
+  ClickOptions,
+  CustomHover,
+  CustomClick,
+  CustomHoverSpec,
+  CustomClickSpec,
   PixelIconName,
   CursorTrailOptions,
   CursorTrailHandle,

@@ -1,6 +1,6 @@
-import { FIELD_VERTEX, fieldCellShader, fieldCompositeShader, fieldFluidShader, sceneId } from './field-shaders';
-import { MAX_FIELD_EFFECTS, MAX_FX_TAPS, effectUniforms, type FieldEffect } from './field-effects';
-import { hoverLook, tapLook } from './look-effects';
+import { FIELD_VERTEX, fieldCellShader, fieldCompositeShader, fieldFluidShader, hasSurfaceShaders, registerSurfaceShaders, sceneId } from './field-shaders';
+import { MAX_FIELD_EFFECTS, MAX_FX_TAPS, applyEffectOverrides, effectUniforms, isFieldEffect, type FieldEffect } from './field-effects';
+import type { ClickOptions, HoverOptions } from './custom-interactions';
 import { isShaderHover, isShaderTap } from './pointer-looks';
 import { createStableFluid, type FieldProgram, type StableFluid } from './field-fluid';
 import { createMipReader } from './field-readback';
@@ -13,8 +13,80 @@ import { FrameScale, trackGlState } from './field-gl';
 import { WIDE_FONT, isWideGlyph } from '../studio/characters';
 import { InkTrail } from '../surface/ink-trail';
 import { buildHoverGuide, type HoverGuide } from '../surface/hover-guide';
-import { inferSpatialField } from '../kit/spatial-infer';
-import { buildPhotoCues, type PhotoCues } from '../surface/photo-cues';
+import type { PhotoCues } from '../surface/photo-cues';
+
+type LookEffectsMod = typeof import('./look-effects');
+let cachedLookEffects: LookEffectsMod | null = null;
+let loadingLookEffects: Promise<LookEffectsMod | null> | null = null;
+const lookEffectsWaiters = new Set<() => void>();
+function loadLookEffects(onReady?: () => void): LookEffectsMod | null {
+  if (cachedLookEffects) return cachedLookEffects;
+  if (onReady) lookEffectsWaiters.add(onReady);
+  if (!loadingLookEffects) {
+    loadingLookEffects = import('./look-effects').then(m => {
+      cachedLookEffects = m;
+      for (const cb of lookEffectsWaiters) cb();
+      lookEffectsWaiters.clear();
+      return m;
+    }, () => { lookEffectsWaiters.clear(); return null; });
+  }
+  return null;
+}
+
+let loadingSurfaceShaders: Promise<boolean> | null = null;
+const surfaceShaderWaiters = new Set<() => void>();
+function ensureSurfaceShaders(onReady?: () => void): boolean {
+  if (hasSurfaceShaders()) return true;
+  if (onReady) surfaceShaderWaiters.add(onReady);
+  if (!loadingSurfaceShaders) {
+    loadingSurfaceShaders = import('./field-surface-shaders').then(m => {
+      registerSurfaceShaders(m.FIELD_SURFACE_DECLS, m.FIELD_SURFACE_BODY);
+      for (const cb of surfaceShaderWaiters) cb();
+      surfaceShaderWaiters.clear();
+      return true;
+    }, () => { surfaceShaderWaiters.clear(); return false; });
+  }
+  return false;
+}
+
+type BuildPhotoCuesFn = typeof import('../surface/photo-cues')['buildPhotoCues'];
+let cachedBuildPhotoCues: BuildPhotoCuesFn | null = null;
+let loadingPhotoCues: Promise<BuildPhotoCuesFn | null> | null = null;
+const photoCuesWaiters = new Set<() => void>();
+function loadPhotoCues(onReady?: () => void): BuildPhotoCuesFn | null {
+  if (cachedBuildPhotoCues) return cachedBuildPhotoCues;
+  if (onReady) photoCuesWaiters.add(onReady);
+  if (!loadingPhotoCues) {
+    loadingPhotoCues = import('../surface/photo-cues').then(m => {
+      cachedBuildPhotoCues = m.buildPhotoCues;
+      for (const cb of photoCuesWaiters) cb();
+      photoCuesWaiters.clear();
+      return cachedBuildPhotoCues;
+    }, () => { photoCuesWaiters.clear(); return null; });
+  }
+  return null;
+}
+
+type SpatialInferFn = typeof import('../kit/spatial-infer')['inferSpatialField'];
+let cachedSpatialInfer: SpatialInferFn | null = null;
+let loadingSpatialInfer: Promise<SpatialInferFn | null> | null = null;
+const spatialWaiters = new Set<() => void>();
+function loadSpatialInfer(onReady?: () => void): SpatialInferFn | null {
+  if (cachedSpatialInfer) return cachedSpatialInfer;
+  if (onReady) spatialWaiters.add(onReady);
+  if (!loadingSpatialInfer) {
+    loadingSpatialInfer = import('../kit/spatial-infer').then(m => {
+      cachedSpatialInfer = m.inferSpatialField;
+      for (const cb of spatialWaiters) cb();
+      spatialWaiters.clear();
+      return cachedSpatialInfer;
+    }, () => {
+      spatialWaiters.clear();
+      return null;
+    });
+  }
+  return null;
+}
 import { SurfaceTap, photoMedium, shadePhotoTaps } from '../surface/surface-tap';
 import {
   FIELD_MARKS, FIELD_SURFACES, activeFieldHover, fieldWords, fieldCellLayout, fieldCellPitch, fieldClearFromRects, fieldGlyphs, fieldLevels, glyphsOf,  fieldSourceRect, fieldSourceScale, normalizeFieldSettings, parseFieldColor, fieldClearGrid, rasterClearMap,
@@ -25,6 +97,34 @@ import {
 let refetchBlocked = false;
 
 export type FieldSource = string | HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap;
+
+/** Payload passed to `onClick` on `mountGlyphField()` and `background()`. */
+export interface FieldClickEvent {
+  /** Click X in CSS pixels relative to the field canvas. */
+  x: number;
+  /** Click Y in CSS pixels relative to the field canvas. */
+  y: number;
+  /** Normalized click X in `[0..1]`, left to right. */
+  uvX: number;
+  /** Normalized click Y in `[0..1]`, top to bottom. */
+  uvY: number;
+  /** Underlying DOM pointer event. */
+  event: PointerEvent;
+}
+
+/** Payload passed to `onHover` on `mountGlyphField()` and `background()`. */
+export interface FieldHoverEvent {
+  /** Pointer X in CSS pixels relative to the field canvas (NaN when inactive). */
+  x: number;
+  /** Pointer Y in CSS pixels relative to the field canvas (NaN when inactive). */
+  y: number;
+  /** Normalized pointer X in `[0..1]` (-1 when inactive). */
+  uvX: number;
+  /** Normalized pointer Y in `[0..1]` (-1 when inactive). */
+  uvY: number;
+  /** True while the pointer is over the field, false once it leaves. */
+  active: boolean;
+}
 
 export interface GlyphFieldOptions extends Omit<GlyphFieldInput, 'clear'> {
   /**
@@ -39,6 +139,14 @@ export interface GlyphFieldOptions extends Omit<GlyphFieldInput, 'clear'> {
   /** Accessible name for the canvas. */
   label?: string;
   onError?: (error: Error) => void;
+  /** Called whenever a visitor clicks the field (ignoring interactive child controls like buttons and links). */
+  onClick?: (info: FieldClickEvent) => void;
+  /** Called as the pointer moves across or leaves the field. */
+  onHover?: (info: FieldHoverEvent) => void;
+  /** Unified tuning parameters for the active hover (built-in or custom `defineHover`). */
+  hoverOptions?: HoverOptions;
+  /** Unified tuning parameters for the active click / tap (built-in or custom `defineClick`). */
+  clickOptions?: ClickOptions;
   /**
    * Custom effects from `defineFieldEffect`, run in order on every cell after the field's own hovers (up to four, counting a
    * shader `hover` or `tap` such as `'gold-burnish'` or `'ink-drop'`, which run as effects ahead of these). An effect
@@ -197,7 +305,7 @@ function fieldPixelRatio(settings: GlyphFieldSettings, width: number, height: nu
 export const fieldGlyphPainter: {
   atlas: (settings: GlyphFieldSettings, layout: CellLayout, shared: boolean) => { image: TexImageSource; final: boolean };
   shapes: (settings: GlyphFieldSettings) => Uint8Array;
-  blueNoise: () => { size: number; data: Uint8Array } | null;
+  blueNoise: (onReady?: () => void) => { size: number; data: Uint8Array } | null;
 } = { atlas: (settings, layout, shared) => paintGlyphAtlas(settings, layout, shared), shapes: settings => measureGlyphShapes(settings), blueNoise: () => null };
 /** The key an atlas is known by: its glyphs, font and cell size. @internal */
 export const fieldAtlasKey = (settings: GlyphFieldSettings, layout: CellLayout) => atlasKeyOf(settings, layout);
@@ -314,6 +422,13 @@ export function isGlyphFieldSupported(options: { allowSoftware?: boolean } = {})
 }
 
 const sameEffects = (a: readonly FieldEffect[], b: readonly FieldEffect[]) => a.length === b.length && a.every((effect, i) => effect === b[i]);
+const sameEffectProgram = (a: readonly FieldEffect[], b: readonly FieldEffect[]) => a.length === b.length && a.every((effect, i) => {
+  const other = b[i];
+  if (effect === other) return true;
+  if (effect.name !== other.name || effect.displace !== other.displace || effect.shade !== other.shade || effect.depth !== other.depth) return false;
+  const ka = Object.keys(effect.params), kb = Object.keys(other.params);
+  return ka.length === kb.length && ka.every((k, j) => k === kb[j]);
+});
 
 /**
  * A GPU character field: every cell samples the source once and draws its glyph texel for texel,
@@ -398,11 +513,33 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   // Custom effects, the pointer they read (eased in and out), and whether the source is a live canvas uploaded every frame.
   // The shader hover and tap run first, as effects of the field's own; then the caller's.
   let ownEffects: readonly FieldEffect[] = options.effects ?? [];
-  const composeEffects = () => [
-    ...(isShaderHover(settings.hover) ? [hoverLook(settings.hover)] : []),
-    ...(isShaderTap(settings.tap) ? [tapLook(settings.tap)] : []),
-    ...ownEffects,
-  ].slice(0, MAX_FIELD_EFFECTS);
+  let customHover: FieldEffect | null = isFieldEffect(options.hover) ? options.hover : null;
+  const rawInitialClick = options.click !== undefined ? options.click : options.tap;
+  let customClick: FieldEffect | null = isFieldEffect(rawInitialClick) ? rawInitialClick : null;
+  let hoverOpts: HoverOptions | undefined = options.hoverOptions;
+  let clickOpts: ClickOptions | undefined = options.clickOptions;
+  let onClickCb = options.onClick;
+  let onHoverCb = options.onHover;
+  const onLooksReady = () => {
+    if (destroyed || lost) return;
+    const next = composeEffects();
+    if (!sameEffects(next, effects)) {
+      const recompile = !sameEffectProgram(next, effects);
+      setEffects(next);
+      if (recompile) { buildPrograms(); measureDepth(); }
+      dirty = true;
+      wake();
+    }
+  };
+  const composeEffects = () => {
+    const needLook = (!customHover && isShaderHover(settings.hover)) || (!customClick && isShaderTap(settings.tap));
+    const looks = needLook ? loadLookEffects(onLooksReady) : null;
+    return [
+      ...(customHover ? [applyEffectOverrides(customHover, hoverOpts)] : looks && isShaderHover(settings.hover) ? [looks.hoverLook(settings.hover, hoverOpts)] : []),
+      ...(customClick ? [applyEffectOverrides(customClick, clickOpts)] : looks && isShaderTap(settings.tap) ? [looks.tapLook(settings.tap, clickOpts)] : []),
+      ...ownEffects,
+    ].slice(0, MAX_FIELD_EFFECTS);
+  };
   let effects: readonly FieldEffect[] = composeEffects();
   let live = !!options.live;
   let unsubscribeEffects: (() => void)[] = [];
@@ -527,7 +664,9 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if (probe.width !== cols || probe.height !== rows) { probe.width = cols; probe.height = rows; } else tapContext.clearRect(0, 0, cols, rows);
       const sw = sourceWidth || 1, sh = sourceHeight || 1;
       tapContext.drawImage(source as CanvasImageSource, map.offset[0] * sw, map.offset[1] * sh, map.scale[0] * sw, map.scale[1] * sh, 0, 0, cols, rows);
-      tapCues = buildPhotoCues(tapContext.getImageData(0, 0, cols, rows).data, cols, rows, tapCues);
+      const buildCues = loadPhotoCues(() => { if (!destroyed && !lost && waves.length) { readTapMedium(); dirty = true; wake(); } });
+      if (!buildCues) return;
+      tapCues = buildCues(tapContext.getImageData(0, 0, cols, rows).data, cols, rows, tapCues);
       tapGrid[0] = cols; tapGrid[1] = rows;
       photoMedium(first, tapCues, tapLight, cols, rows);
       for (let k = 1; k < waves.length; k++) shareMedium(first, waves[k]);
@@ -763,13 +902,27 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   let pixelMark = -1, pixelPost = false, pixelSurface = -1;
   const postOn = (s: GlyphFieldSettings) => s.post.bloom > 0 || s.post.scanlines > 0 || s.post.grain > 0 || s.post.chroma > 0 || s.post.curvature > 0
     || s.post.vignette > 0 || s.post.glitch > 0 || s.post.dust > 0 || (s.post.tintAmount > 0 && !!s.post.tint);
+  const linkPixelPass = () => {
+    if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
+    pixelMark = FIELD_MARKS.indexOf(settings.mark);
+    pixelPost = postOn(settings);
+    const wantedSurface = FIELD_SURFACES.indexOf(settings.surface);
+    const readySurf = wantedSurface > 0 && ensureSurfaceShaders(() => {
+      if (destroyed || lost) return;
+      if (FIELD_SURFACES.indexOf(settings.surface) > 0 && pixelSurface === 0) {
+        linkPixelPass();
+        dirty = true;
+        wake();
+      }
+    });
+    pixelSurface = wantedSurface > 0 && readySurf ? wantedSurface : 0;
+    pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost, pixelSurface));
+  };
   function buildPrograms() {
     if (cellProgram && !shared) gl.deleteProgram(cellProgram.program);
-    if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
     releaseCells();
     cellProgram = link(fieldCellShader(packed, effects));
-    pixelMark = FIELD_MARKS.indexOf(settings.mark); pixelPost = postOn(settings); pixelSurface = FIELD_SURFACES.indexOf(settings.surface);
-    pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost, pixelSurface));
+    linkPixelPass();
     // Without parallel compilation the check blocks either way, so a broken driver still throws from mount.
     if (shared ? !host!.canCompileInParallel : !parallel) programsReady(true);
   }
@@ -848,6 +1001,10 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const measureDepth = () => {
     if (!source || !wantsDepth()) { depthOn = false; depthSource = null; return; }
     if (depthOn && depthSource === source && !(source instanceof HTMLVideoElement) && !live) return;
+    const infer = loadSpatialInfer(() => {
+      if (!destroyed && !lost && source && wantsDepth()) { measureDepth(); dirty = true; wake(); }
+    });
+    if (!infer) return;
     const sw = sourceWidth || 1, sh = sourceHeight || 1;
     const w = Math.max(16, Math.round(sw >= sh ? 64 : 64 * sw / sh)), h = Math.max(16, Math.round(sh >= sw ? 64 : 64 * sh / sw));
     try {
@@ -857,7 +1014,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if (probe.width !== w || probe.height !== h) { probe.width = w; probe.height = h; } else depthContext.clearRect(0, 0, w, h);
       depthContext.drawImage(source as CanvasImageSource, 0, 0, w, h);
       const rgba = depthContext.getImageData(0, 0, w, h).data;
-      const sp = inferSpatialField(rgba, w, h);
+      const sp = infer(rgba, w, h);
       if (depthPixels.length !== w * h * 4) depthPixels = new Uint8Array(w * h * 4);
       for (let i = 0; i < w * h; i++) {
         const k = i * 4;
@@ -897,10 +1054,15 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     scopeGuide = buildHoverGuide(rgba, w, h, null, scopeGuide);
     if (scopeGuide.key === 'none' && w >= 24 && h >= 24) {
       // Real opaque photograph with busy ground: fall back to our on-device neural subject mask so scope: 'subject' / 'outside' works everywhere!
-      const sp = inferSpatialField(rgba instanceof Uint8ClampedArray ? rgba : Uint8ClampedArray.from(rgba), w, h);
-      scopeGuide.subject.set(sp.subjectMask);
-      scopeGuide.depth.set(sp.depth);
-      scopeGuide.key = 'ground';
+      const infer = loadSpatialInfer(() => {
+        if (!destroyed && !lost && source && settings.scope !== 'all') { measureScope(); dirty = true; wake(); }
+      });
+      if (infer) {
+        const sp = infer(rgba instanceof Uint8ClampedArray ? rgba : Uint8ClampedArray.from(rgba), w, h);
+        scopeGuide.subject.set(sp.subjectMask);
+        scopeGuide.depth.set(sp.depth);
+        scopeGuide.key = 'ground';
+      }
     }
     if (scopeGuide.key === 'none') return;
     if (scopePixels.length !== w * h * 4) scopePixels = new Uint8Array(w * h * 4);
@@ -1255,7 +1417,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     const post = settings.post;
     gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, target.glow ?? sourceTexture); u1i(gl, p.uGlow, 10);
     if (settings.mark === 'blue-noise' && !blueNoiseTexture) {
-      const bn = fieldGlyphPainter.blueNoise();
+      const bn = fieldGlyphPainter.blueNoise(() => { if (!destroyed) { dirty = true; wake(); } });
       if (bn) {
         blueNoiseTexture = texture(gl.NEAREST);
         gl.activeTexture(gl.TEXTURE3);
@@ -1271,7 +1433,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     const tint = post.tint ? parseFieldColor(post.tint) : null;
     u4f(gl, p.uPost3, post.vignette, post.glitch, post.dust, tint ? post.tintAmount : 0);
     u4f(gl, p.uTint, tint?.[0] ?? 0, tint?.[1] ?? 0, tint?.[2] ?? 0, ['color', 'multiply', 'screen', 'overlay'].indexOf(post.tintBlend));
-    if (settings.surface !== 'plain') {
+    if (pixelSurface > 0) {
       const sp = p;
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sourceTexture); u1i(gl, sp.uSurfSource, 0);
       u4f(gl, sp.uSurfSourceMap, map.scale[0], map.scale[1], map.offset[0], map.offset[1]);
@@ -1414,6 +1576,15 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     return [x, 1 - y];
   };
   const moveTo = (point: [number, number] | null) => {
+    if (onHoverCb) {
+      if (point && point[0] >= 0 && point[0] <= 1 && point[1] >= 0 && point[1] <= 1) {
+        const rect = canvas.getBoundingClientRect();
+        const uvX = point[0], uvY = 1 - point[1];
+        onHoverCb({ x: uvX * rect.width, y: uvY * rect.height, uvX, uvY, active: true });
+      } else {
+        onHoverCb({ x: NaN, y: NaN, uvX: -1, uvY: -1, active: false });
+      }
+    }
     if (effects.length && !paused) { fx.target = point ? [point[0], 1 - point[1]] : null; wake(); }
     const hover = activeFieldHover(settings);
     if (hover === 'none' || isShaderHover(hover) || paused) { previous = null; lantern.target = null; return; }
@@ -1443,7 +1614,13 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     if (target === window) pointerClient.inside = !!point;
     moveTo(point);
   };
-  const onPointerLeave = () => { previous = null; inkTrail?.leave(); if (fx.target) { fx.target = null; wake(); } if (lantern.target) { lantern.target = null; wake(); } };
+  const onPointerLeave = () => {
+    previous = null;
+    inkTrail?.leave();
+    if (onHoverCb) onHoverCb({ x: NaN, y: NaN, uvX: -1, uvY: -1, active: false });
+    if (fx.target) { fx.target = null; wake(); }
+    if (lantern.target) { lantern.target = null; wake(); }
+  };
   const target: HTMLElement | Window = options.interactionTarget ?? window;
   // The page's one pointer listener serves every field (an element in a shadow root or another document is listened to directly).
   // A field scrolled out of reach skips moves elsewhere on the page, once the pointer has left it.
@@ -1451,16 +1628,25 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const unwatch: (() => void)[] = [watchPointer(pointerClient)];
   // A press on a photo or video sends a tap through it; presses arrive through the page's one pointer listener.
   function onPointerDown(press: PointerEvent) {
-    if (effects.length && press.button === 0 && !(typeof Element !== 'undefined' && press.target instanceof Element && press.target.closest('button, a, input, select, summary, textarea, label'))) {
-      const at = toField(press.clientX, press.clientY);
-      if (at && at[0] >= 0 && at[0] <= 1 && at[1] >= 0 && at[1] <= 1) { fx.down = true; recordTap(at[0], 1 - at[1], 1); }
-    }
-    if (settings.tap === 'none' || isShaderTap(settings.tap) || !source || !photographic || paused || destroyed || reduced() || press.button !== 0) return;
+    if (press.button !== 0 || destroyed) return;
     if (typeof Element !== 'undefined' && press.target instanceof Element && press.target.closest('button, a, input, select, summary, textarea, label')) return;
     const point = toField(press.clientX, press.clientY);
     if (!point || point[0] < 0 || point[0] > 1 || point[1] < 0 || point[1] > 1) return;
-    if (settings.tap === 'surface') startTap(point[0], 1 - point[1], 1);
-    else { pulses = [...pulses, { x: point[0], y: 1 - point[1], born: performance.now(), strength: 1 }].slice(-4); wake(); }
+    const uvX = point[0], uvY = 1 - point[1];
+    if (onClickCb) {
+      const rect = canvas.getBoundingClientRect();
+      onClickCb({ x: uvX * rect.width, y: uvY * rect.height, uvX, uvY, event: press });
+    }
+    const clickStrength = typeof clickOpts?.strength === 'number' && Number.isFinite(clickOpts.strength) ? Math.max(0, clickOpts.strength) : 1;
+    if (effects.length && !paused) { fx.down = true; recordTap(uvX, uvY, clickStrength); }
+    if (customClick || settings.tap === 'none' || isShaderTap(settings.tap) || paused || reduced()) return;
+    if (!source || !photographic) {
+      // Allow explicit `tap: 'ring'` / `click: 'ring'` on generated scenes too.
+      if (settings.tap === 'ring') { pulses = [...pulses, { x: uvX, y: uvY, born: performance.now(), strength: clickStrength }].slice(-4); wake(); }
+      return;
+    }
+    if (settings.tap === 'surface') startTap(uvX, uvY, clickStrength);
+    else { pulses = [...pulses, { x: uvX, y: uvY, born: performance.now(), strength: clickStrength }].slice(-4); wake(); }
   }
 
   const onResize = () => { const resized = measure(); measureClear(); if (clearRects) { clearStale = true; dirty = true; } if (resized || dirty) wake(); };
@@ -1702,13 +1888,22 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if ('source' in next) void setSource(next.source ?? null);
       if ('live' in next) live = !!next.live;
       if ('effects' in next) ownEffects = next.effects ?? [];
+      if ('hover' in next) customHover = isFieldEffect(next.hover) ? next.hover : null;
+      if ('click' in next) customClick = isFieldEffect(next.click) ? next.click : null;
+      else if ('tap' in next) customClick = isFieldEffect(next.tap) ? next.tap : null;
+      if ('hoverOptions' in next) hoverOpts = next.hoverOptions;
+      if ('clickOptions' in next) clickOpts = next.clickOptions;
+      if ('onClick' in next) onClickCb = next.onClick;
+      if ('onHover' in next) onHoverCb = next.onHover;
       const composed = composeEffects();
-      if (!sameEffects(composed, effects)) { setEffects(composed); if (!lost) { buildPrograms(); measureDepth(); } }
+      if (!sameEffects(composed, effects)) {
+        const recompile = !sameEffectProgram(composed, effects);
+        setEffects(composed);
+        if (recompile && !lost) { buildPrograms(); measureDepth(); }
+      }
       // The pixel pass is built for its mark and surface finish: another mark or surface builds (or finds) that one's.
       else if ((settings.mark !== before.mark || settings.surface !== before.surface || postOn(settings) !== pixelPost) && !lost) {
-        if (pixelProgram && !shared) gl.deleteProgram(pixelProgram.program);
-        pixelMark = FIELD_MARKS.indexOf(settings.mark); pixelPost = postOn(settings); pixelSurface = FIELD_SURFACES.indexOf(settings.surface);
-        pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost, pixelSurface));
+        linkPixelPass();
       }
       dirty = true;
       wake();

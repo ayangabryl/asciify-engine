@@ -163,3 +163,38 @@ export function effectUniforms(effects: readonly FieldEffect[], into = new Float
   });
   return into;
 }
+
+/** Type guard: true for any `FieldEffect`, `CustomHover`, or `CustomClick`. */
+export function isFieldEffect(value: unknown): value is FieldEffect {
+  return !!value && typeof value === 'object' && typeof (value as FieldEffect).name === 'string' && typeof (value as FieldEffect).subscribe === 'function';
+}
+
+/** Clones any `FieldEffect` with numeric parameter overrides applied (returns `effect` unchanged when no overrides apply). */
+export function applyEffectOverrides(effect: FieldEffect, overrides?: Record<string, number | undefined>): FieldEffect {
+  if (!overrides) return effect;
+  let changed = false;
+  const next: FieldEffectParams = { ...effect.params };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (typeof value === 'number' && Number.isFinite(value) && key in next && next[key] !== value) {
+      next[key] = value;
+      changed = true;
+    }
+  }
+  if (!changed) return effect;
+  const base = defineFieldEffect({
+    name: effect.name,
+    params: next,
+    displace: effect.displace || undefined,
+    shade: effect.shade || undefined,
+    animate: effect.animate,
+    depth: effect.depth,
+  });
+  const tagged = effect as FieldEffect & { kind?: 'hover' | 'click'; with?: (o: Record<string, number | undefined>) => FieldEffect };
+  if (tagged.kind) {
+    Object.assign(base, {
+      kind: tagged.kind,
+      with: (more: Record<string, number | undefined>) => applyEffectOverrides(base, more),
+    });
+  }
+  return base;
+}

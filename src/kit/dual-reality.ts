@@ -30,8 +30,10 @@ export interface DualRealityGrid {
 }
 
 export interface DualRealityGridOptions {
-  /** Number of character columns (24..160). Default `72`. */
+  /** Number of character columns (24..160). Default `72`. Alias: `columns`. */
   cols?: number;
+  /** Alias for `cols`. */
+  columns?: number;
   /** Character aspect ratio height/width. Default `1.85`. */
   cellAspect?: number;
   /** Polarity split point in [0.42..0.60]. Default: GPU-calibrated `0.56`. */
@@ -72,7 +74,7 @@ export function toDualRealityGrid(
   height: number,
   options: DualRealityGridOptions = {},
 ): DualRealityGrid {
-  const cols = Math.max(8, Math.min(180, Math.round(options.cols ?? 72)));
+  const cols = Math.max(8, Math.min(180, Math.round(options.columns ?? options.cols ?? 72)));
   const cellAspect = options.cellAspect ?? 1.85;
   const rows = Math.max(4, Math.round((cols * height) / Math.max(1, width * cellAspect)));
   const split = options.split ?? DUAL_REALITY_CALIBRATION.split;

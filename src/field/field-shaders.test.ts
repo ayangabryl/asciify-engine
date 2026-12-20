@@ -1,8 +1,11 @@
 // @ts-ignore The engine has no Node types; Vitest runs this in Node.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FIELD_COMPOSITE, fieldCellShader, fieldCompositeShader, fieldFluidShader, sceneId } from './field-shaders';
+import { FIELD_COMPOSITE, fieldCellShader, fieldCompositeShader, fieldFluidShader, registerSurfaceShaders, sceneId } from './field-shaders';
+import { FIELD_SURFACE_BODY, FIELD_SURFACE_DECLS } from './field-surface-shaders';
 import { FIELD_MARKS, FIELD_SCENES, normalizeFieldSettings } from './field-model';
+
+registerSurfaceShaders(FIELD_SURFACE_DECLS, FIELD_SURFACE_BODY);
 
 // Uniform locations are read from the linked program, so a misspelt name would be silently ignored by WebGL.
 const declared = (shader: string) => new Set([...shader.matchAll(/uniform\s+\w+\s+([^;]+);/g)].flatMap(([, names]) => names.split(',').map(name => name.trim().replace(/\[\d+\]$/, ''))));

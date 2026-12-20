@@ -1,4 +1,20 @@
-import { defineFieldEffect, isGlyphFieldSupported, type FieldEffect, type FieldEffectSpec, type FieldEffectParams, type GlyphField, type GlyphFieldOptions } from '../field';
+import {
+  defineClick as fieldDefineClick,
+  defineFieldEffect,
+  defineHover as fieldDefineHover,
+  isGlyphFieldSupported,
+  type ClickOptions,
+  type CustomClick,
+  type CustomClickSpec,
+  type CustomHover,
+  type CustomHoverSpec,
+  type FieldEffect,
+  type FieldEffectParams,
+  type FieldEffectSpec,
+  type GlyphField,
+  type GlyphFieldOptions,
+  type HoverOptions,
+} from '../field';
 import { disposeKit, liveField, poster, setPosterSource, withCharset, kitCharset } from './core-live';
 import { ambientFactor, cancelFieldFrame, coveredByModal, requestFieldFrame, watchDialogClose, watchMotionPreference, watchPointer, watchTheme, watchVisibility, whenUncovered } from '../field/field-gl';
 /** For the kit's own loops outside this module (CPU backgrounds): through here, so they share the field's copy. */
@@ -8,11 +24,32 @@ export { coveredByModal, watchDialogClose, whenUncovered };
 export const fieldSupported = () => isGlyphFieldSupported();
 
 /**
- * A pointer response of your own design: a few lines of GLSL run for every character under and round the pointer. Pass the
- * result as a background's `cursor`. `displace` moves what each cell shows (a lens, a ripple, a pull); `shade` changes its
- * tone, its character and its ink. The same thing as `defineFieldEffect` on `asciify-engine/field`, named for what it is here.
+ * A pointer hover response of your own design: choose a zero-GLSL creative `mode` (`'glow'`, `'lens'`, `'magnet'`,
+ * `'repel'`, `'vortex'`, `'ripple'`, `'scramble'`, `'chromatic'`, `'relight'`, `'burnish'`, `'ink'`) or write custom
+ * GLSL (`displace` / `shade`). Pass directly to `hover:` (or `cursor:`) on any background or glyph field.
  */
-export function defineHover<P extends FieldEffectParams = FieldEffectParams>(spec: FieldEffectSpec<P>): FieldEffect<P> { return defineFieldEffect(spec); }
+export function defineHover<P extends FieldEffectParams = FieldEffectParams>(spec: CustomHoverSpec<P>): CustomHover<P> {
+  return fieldDefineHover(spec);
+}
+
+/**
+ * A click / tap response of your own design: choose a zero-GLSL creative `mode` (`'ring'`, `'shockwave'`, `'bloom'`,
+ * `'ink'`, `'decode'`, `'ripple'`, `'flash'`, `'vortex'`, `'prism'`), write ergonomic per-click GLSL (`onClick` /
+ * `onDisplace`), or write full GLSL (`displace` / `shade`). Pass directly to `click:` (or `tap:`) on any background or field.
+ */
+export function defineClick<P extends FieldEffectParams = FieldEffectParams>(spec: CustomClickSpec<P>): CustomClick<P> {
+  return fieldDefineClick(spec);
+}
+
+/** Alias for `defineClick()`. */
+export const defineTap = defineClick;
+
+/** Friendly alias for `defineFieldEffect()`: author any custom GPU effect with GLSL `displace` and/or `shade`. */
+export function defineEffect<P extends FieldEffectParams = FieldEffectParams>(spec: FieldEffectSpec<P>): FieldEffect<P> {
+  return defineFieldEffect(spec);
+}
+
+export type { HoverOptions, ClickOptions, CustomHover, CustomClick, CustomHoverSpec, CustomClickSpec };
 
 /** Options every kit component takes. */
 export interface KitOptions {

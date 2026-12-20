@@ -10,8 +10,10 @@ import { levelsOf, type AsciiGrid, type AsciiPixels } from './grid';
 export type BlockMode = 'braille' | 'half' | 'quad' | 'sextant';
 
 export interface BlockGridOptions {
-  /** Characters across. Default 80. */
+  /** Characters across. Default 80. Alias: `cols`. */
   columns?: number;
+  /** Alias for `columns`. */
+  cols?: number;
   /** Rows; default from the picture's aspect and `cellAspect`. */
   rows?: number;
   /** Height over width of a character where it is shown. Default 2 (a terminal's cells). */
@@ -31,8 +33,18 @@ export interface BlockGridOptions {
 }
 
 const LAYOUT: Record<BlockMode, [number, number]> = { braille: [2, 4], half: [1, 2], quad: [2, 2], sextant: [2, 3] };
-// Braille dot bits by (x, y) in the 2 by 4 cell.
-const BRAILLE = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+// Braille lookup table by 8-bit pixel mask (bit i is pixel i row-by-row), eliminating nested loops per cell.
+const BRAILLE_MAP: readonly string[] = (() => {
+  const bits = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+  const out: string[] = new Array(256);
+  for (let m = 0; m < 256; m++) {
+    let code = 0;
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) if (m & (1 << (y * 2 + x))) code |= bits[y][x];
+    out[m] = String.fromCharCode(0x2800 + code);
+  }
+  return out;
+})();
+const HALF_MAP = [' ', '▀', '▄', '█'];
 // Quadrants by bits (top-left 1, top-right 2, bottom-left 4, bottom-right 8).
 const QUAD = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█';
 // Sextants by bits (rows top to bottom, left then right: 1, 2, 4, 8, 16, 32). Unicode leaves out the four that already exist
@@ -62,7 +74,7 @@ for (let y = 0; y < 8; y++) {
 }
 const LINEAR = new Float32Array(256);
 for (let i = 0; i < 256; i++) { const c = i / 255; LINEAR[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
-const toSrgb = (v: number) => Math.max(0, Math.min(255, Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 / 2.4) - 0.055))));
+const toSrgb = (v: number) => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)));
 
 /** Exact linear-RGB -> perceptual OKLab (L, a, b) for globally optimal 2-color cell partitioning. */
 function linRgbToOklab(r: number, g: number, b: number, out: Float32Array, off: number): void {
@@ -74,84 +86,152 @@ function linRgbToOklab(r: number, g: number, b: number, out: Float32Array, off: 
   out[off + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
 }
 
-/** The character for a cell's lit pixels (bit i is pixel i, row by row). */
-function glyphOf(mode: BlockMode, bits: number) {
-  if (mode === 'half') return bits === 0 ? ' ' : bits === 1 ? '▀' : bits === 2 ? '▄' : '█';
-  if (mode === 'quad') return QUAD[bits];
-  if (mode === 'sextant') return SEXTANT[bits];
-  let code = 0;
-  for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) if (bits & (1 << (y * 2 + x))) code |= BRAILLE[y][x];
-  return String.fromCharCode(0x2800 + code);
-}
+// Reusable per-cell scratch arrays for color block partitioning (eliminates 50k+ TypedArray allocations per frame).
+const cellLab = new Float32Array(8 * 3);
+const cellR = new Float32Array(8);
+const cellG = new Float32Array(8);
+const cellB = new Float32Array(8);
+// O(1) incremental subset-sum DP tables for up to 31 half-masks (sextant M=6 -> halfMasks=31).
+const dpL = new Float64Array(32);
+const dpA = new Float64Array(32);
+const dpB = new Float64Array(32);
+const dpCnt = new Uint8Array(32);
 
 /** Pixels to a grid of sub-cell characters (see `BlockMode`). Pure and synchronous, like `toAsciiGrid`. */
 export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {}): AsciiGrid {
   const { width, height, data } = pixels, channels = pixels.channels ?? 4;
   if (!(width > 0 && height > 0) || data.length < width * height * channels) throw new Error('toBlockGrid needs width × height × channels pixel values.');
   const mode = options.mode ?? 'braille', [sx, sy] = LAYOUT[mode];
-  const columns = Math.max(1, Math.round(options.columns ?? 80));
+  const columns = Math.max(1, Math.round(options.columns ?? options.cols ?? 80));
   const cellAspect = options.cellAspect && options.cellAspect > 0 ? options.cellAspect : 2;
   const rows = Math.max(1, Math.round(options.rows ?? (columns * (height / width)) / cellAspect));
   const light = options.background === 'light', color = !!options.color;
   const pw = columns * sx, ph = rows * sy, n = pw * ph;
+  const glyphMap = mode === 'half' ? HALF_MAP : mode === 'quad' ? QUAD : mode === 'sextant' ? SEXTANT : BRAILLE_MAP;
+
   // Each sub-pixel the average light of its box of picture pixels (transparency shows the ground).
   const red = new Float32Array(n), green = new Float32Array(n), blue = new Float32Array(n), count = new Float32Array(n);
   const cover = channels === 4 ? new Float32Array(n) : null;
   const ground = light ? 1 : 0;
-  for (let y = 0; y < height; y++) {
-    const py = Math.min(ph - 1, Math.floor((y * ph) / height));
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * channels, p = py * pw + Math.min(pw - 1, Math.floor((x * pw) / width));
-      let r: number, g: number, b: number;
-      if (channels === 1) r = g = b = LINEAR[data[i] & 255];
-      else { r = LINEAR[data[i] & 255]; g = LINEAR[data[i + 1] & 255]; b = LINEAR[data[i + 2] & 255]; }
-      if (channels === 4) { const a = (data[i + 3] & 255) / 255; r = r * a + ground * (1 - a); g = g * a + ground * (1 - a); b = b * a + ground * (1 - a); cover![p] += a; }
-      red[p] += r; green[p] += g; blue[p] += b; count[p]++;
+
+  // Precompute pixel-x -> sub-pixel-x once (eliminates 2M float divisions on 1080p!).
+  const pxOf = new Int32Array(width);
+  for (let x = 0; x < width; x++) {
+    const px = Math.floor((x * pw) / width);
+    pxOf[x] = px < pw ? px : pw - 1;
+  }
+
+  if (channels === 4) {
+    const cov = cover!;
+    const inv255 = 1 / 255;
+    for (let y = 0; y < height; y++) {
+      let py = Math.floor((y * ph) / height);
+      if (py >= ph) py = ph - 1;
+      const pRow = py * pw;
+      let i = y * width * 4;
+      for (let x = 0; x < width; x++, i += 4) {
+        const p = pRow + pxOf[x];
+        let r = LINEAR[data[i] & 255];
+        let g = LINEAR[data[i + 1] & 255];
+        let b = LINEAR[data[i + 2] & 255];
+        const a8 = data[i + 3] & 255;
+        if (a8 === 255) {
+          cov[p] += 1;
+        } else {
+          const a = a8 * inv255, g0 = ground * (1 - a);
+          r = r * a + g0; g = g * a + g0; b = b * a + g0;
+          cov[p] += a;
+        }
+        red[p] += r; green[p] += g; blue[p] += b; count[p]++;
+      }
+    }
+  } else if (channels === 3) {
+    for (let y = 0; y < height; y++) {
+      let py = Math.floor((y * ph) / height);
+      if (py >= ph) py = ph - 1;
+      const pRow = py * pw;
+      let i = y * width * 3;
+      for (let x = 0; x < width; x++, i += 3) {
+        const p = pRow + pxOf[x];
+        red[p] += LINEAR[data[i] & 255];
+        green[p] += LINEAR[data[i + 1] & 255];
+        blue[p] += LINEAR[data[i + 2] & 255];
+        count[p]++;
+      }
+    }
+  } else {
+    for (let y = 0; y < height; y++) {
+      let py = Math.floor((y * ph) / height);
+      if (py >= ph) py = ph - 1;
+      const pRow = py * pw;
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
+        const p = pRow + pxOf[x];
+        const v = LINEAR[data[row + x] & 255];
+        red[p] += v; green[p] += v; blue[p] += v; count[p]++;
+      }
     }
   }
+
   // A picture smaller than the grid's sub-pixels leaves some with no pixel in them: they take the pixel under their centre.
-  for (let py = 0; py < ph; py++) for (let px = 0; px < pw; px++) {
-    const p = py * pw + px;
-    if (count[p]) continue;
-    const x = Math.min(width - 1, Math.floor(((px + 0.5) * width) / pw)), y = Math.min(height - 1, Math.floor(((py + 0.5) * height) / ph));
-    const i = (y * width + x) * channels;
-    let r: number, g: number, b: number;
-    if (channels === 1) r = g = b = LINEAR[data[i] & 255];
-    else { r = LINEAR[data[i] & 255]; g = LINEAR[data[i + 1] & 255]; b = LINEAR[data[i + 2] & 255]; }
-    if (channels === 4) { const a = (data[i + 3] & 255) / 255; r = r * a + ground * (1 - a); g = g * a + ground * (1 - a); b = b * a + ground * (1 - a); cover![p] = a; }
-    red[p] = r; green[p] = g; blue[p] = b; count[p] = 1;
+  if (width < pw || height < ph) {
+    for (let py = 0; py < ph; py++) {
+      const pRow = py * pw;
+      const y = Math.min(height - 1, Math.floor(((py + 0.5) * height) / ph));
+      for (let px = 0; px < pw; px++) {
+        const p = pRow + px;
+        if (count[p]) continue;
+        const x = Math.min(width - 1, Math.floor(((px + 0.5) * width) / pw));
+        const i = (y * width + x) * channels;
+        let r: number, g: number, b: number;
+        if (channels === 1) r = g = b = LINEAR[data[i] & 255];
+        else { r = LINEAR[data[i] & 255]; g = LINEAR[data[i + 1] & 255]; b = LINEAR[data[i + 2] & 255]; }
+        if (channels === 4) { const a = (data[i + 3] & 255) / 255; r = r * a + ground * (1 - a); g = g * a + ground * (1 - a); b = b * a + ground * (1 - a); cover![p] = a; }
+        red[p] = r; green[p] = g; blue[p] = b; count[p] = 1;
+      }
+    }
   }
-  const tone = new Float32Array(n);
-  for (let p = 0; p < n; p++) {
-    const k = Math.max(1, count[p]);
-    red[p] /= k; green[p] /= k; blue[p] /= k;
-    const l = 0.2126 * red[p] + 0.7152 * green[p] + 0.0722 * blue[p];
-    tone[p] = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
-  }
-  const lines: string[] = [], fg = color ? new Uint8Array(columns * rows * 3) : null, bg = color && mode !== 'braille' ? new Uint8Array(columns * rows * 3) : null;
+
+  const lines: string[] = [];
+  const fg = color ? new Uint8Array(columns * rows * 3) : null;
+  const bg = color && mode !== 'braille' ? new Uint8Array(columns * rows * 3) : null;
+
   if (color && mode !== 'braille') {
-    // Two colours a cell: the pixels above the cell's mean tone light the glyph in their mean colour; the rest are the
-    // background, in theirs. A cell the picture does not cover at all is left empty and unpainted.
+    for (let p = 0; p < n; p++) {
+      const k = count[p] > 1 ? count[p] : 1;
+      red[p] /= k; green[p] /= k; blue[p] /= k;
+    }
+    const M = sx * sy;
+    const invM = 1 / M;
+    const fullBits = (1 << M) - 1;
+    const halfMasks = (1 << (M - 1)) - 1;
     let alpha: Uint8Array | null = null;
+    dpL[0] = 0; dpA[0] = 0; dpB[0] = 0; dpCnt[0] = 0;
+
     for (let r = 0; r < rows; r++) {
       let line = '';
+      const rSy = r * sy;
       for (let c = 0; c < columns; c++) {
+        const cSx = c * sx;
         if (cover) {
           let covered = 0, seen = 0;
-          for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) { const p = (r * sy + y) * pw + c * sx + x; covered += cover[p]; seen += count[p]; }
+          for (let y = 0; y < sy; y++) {
+            const pBase = (rSy + y) * pw + cSx;
+            for (let x = 0; x < sx; x++) { const p = pBase + x; covered += cover[p]; seen += count[p]; }
+          }
           const share = seen ? covered / seen : 0;
           if (share < 1 - 1e-6) {
-            // Partly covered (an edge of the picture): the covered pixels make the glyph, in their own colour, and the
-            // rest of the cell is left unpainted, so the edge is crisp on any ground. Not covered at all: an empty cell.
             alpha ??= new Uint8Array(columns * rows).fill(255);
             const at = (r * columns + c) * 3, cell = r * columns + c;
             let bits = 0, on = 0, sr = 0, sg = 0, sb = 0;
-            for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) {
-              const p = (r * sy + y) * pw + c * sx + x, a = count[p] ? cover[p] / count[p] : 0;
-              if (a < 0.5) continue;
-              bits |= 1 << (y * sx + x); on++;
-              // The pixel's own colour, without the ground it was laid over.
-              sr += (red[p] - ground * (1 - a)) / a; sg += (green[p] - ground * (1 - a)) / a; sb += (blue[p] - ground * (1 - a)) / a;
+            for (let y = 0; y < sy; y++) {
+              const pBase = (rSy + y) * pw + cSx;
+              for (let x = 0; x < sx; x++) {
+                const p = pBase + x, a = count[p] ? cover[p] / count[p] : 0;
+                if (a < 0.5) continue;
+                bits |= 1 << (y * sx + x); on++;
+                sr += (red[p] - ground * (1 - a)) / a; sg += (green[p] - ground * (1 - a)) / a; sb += (blue[p] - ground * (1 - a)) / a;
+              }
             }
             if (!on) {
               alpha[cell] = 0;
@@ -161,72 +241,63 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
             }
             alpha[cell] = Math.max(1, Math.min(254, Math.round(share * 255)));
             fg![at] = bg![at] = toSrgb(sr / on); fg![at + 1] = bg![at + 1] = toSrgb(sg / on); fg![at + 2] = bg![at + 2] = toSrgb(sb / on);
-            line += glyphOf(mode, bits);
+            line += glyphMap[bits];
             continue;
           }
         }
-        // Globally optimal 3D OKLab 2-color bipartition across ALL unique sub-cell bitmasks!
-        // Evaluates exact perceptual OKLab SSE for every possible half (1), quad (7), or sextant (31)
-        // split — strictly optimal even on isoluminant red/cyan or blue/amber color edges.
-        const M = sx * sy;
-        const cellLab = new Float32Array(M * 3);
-        const cellR = new Float32Array(M);
-        const cellG = new Float32Array(M);
-        const cellB = new Float32Array(M);
+        // Globally optimal 3D OKLab 2-color bipartition across ALL unique sub-cell bitmasks using O(1) incremental bitmask DP.
         let sumL = 0, sumA = 0, sumB = 0;
         let totR = 0, totG = 0, totB = 0;
         let idx = 0;
         for (let y = 0; y < sy; y++) {
+          const pBase = (rSy + y) * pw + cSx;
           for (let x = 0; x < sx; x++) {
-            const p = (r * sy + y) * pw + c * sx + x;
+            const p = pBase + x;
             const cr = red[p], cg = green[p], cb = blue[p];
             cellR[idx] = cr; cellG[idx] = cg; cellB[idx] = cb;
             totR += cr; totG += cg; totB += cb;
-            linRgbToOklab(cr, cg, cb, cellLab, idx * 3);
-            sumL += cellLab[idx * 3];
-            sumA += cellLab[idx * 3 + 1];
-            sumB += cellLab[idx * 3 + 2];
+            const o3 = idx * 3;
+            linRgbToOklab(cr, cg, cb, cellLab, o3);
+            sumL += cellLab[o3];
+            sumA += cellLab[o3 + 1];
+            sumB += cellLab[o3 + 2];
             idx++;
           }
         }
 
-        // Check if cell is perceptually flat (no visible color contrast across sub-pixels -> crisp solid block)
-        const meanL = sumL / M, meanA = sumA / M, meanB = sumB / M;
+        const meanL = sumL * invM, meanA = sumA * invM, meanB = sumB * invM;
         let spread2 = 0;
         for (let i = 0; i < M; i++) {
-          const dL = cellLab[i * 3] - meanL;
-          const dA = cellLab[i * 3 + 1] - meanA;
-          const dB = cellLab[i * 3 + 2] - meanB;
+          const o3 = i * 3;
+          const dL = cellLab[o3] - meanL;
+          const dA = cellLab[o3 + 1] - meanA;
+          const dB = cellLab[o3 + 2] - meanB;
           spread2 += dL * dL + dA * dA + dB * dB;
         }
 
         const at = (r * columns + c) * 3;
         if (spread2 < 2.5e-5) {
-          const fullBits = (1 << M) - 1;
           fg![at] = bg![at] = toSrgb(totR / M);
           fg![at + 1] = bg![at + 1] = toSrgb(totG / M);
           fg![at + 2] = bg![at + 2] = toSrgb(totB / M);
-          line += glyphOf(mode, fullBits);
+          line += glyphMap[fullBits];
           continue;
         }
 
-        // Exact exhaustive search over the 2^(M-1)-1 unique 2-partitions (1 for half, 7 for quad, 31 for sextant)
-        const halfMasks = (1 << (M - 1)) - 1;
+        // Exact exhaustive search over the 2^(M-1)-1 unique 2-partitions in O(1) per mask via lowest-set-bit DP.
         let bestMask = 1;
         let bestScore = -1;
         for (let mask = 1; mask <= halfMasks; mask++) {
-          let l1 = 0, a1 = 0, b1 = 0, cnt1 = 0;
-          for (let i = 0; i < M; i++) {
-            if (mask & (1 << i)) {
-              l1 += cellLab[i * 3];
-              a1 += cellLab[i * 3 + 1];
-              b1 += cellLab[i * 3 + 2];
-              cnt1++;
-            }
-          }
+          const prev = mask & (mask - 1);
+          const bit = 31 - Math.clz32(mask ^ prev);
+          const o3 = bit * 3;
+          const l1 = dpL[prev] + cellLab[o3];
+          const a1 = dpA[prev] + cellLab[o3 + 1];
+          const b1 = dpB[prev] + cellLab[o3 + 2];
+          const cnt1 = dpCnt[prev] + 1;
+          dpL[mask] = l1; dpA[mask] = a1; dpB[mask] = b1; dpCnt[mask] = cnt1;
           const cnt0 = M - cnt1;
           const l0 = sumL - l1, a0 = sumA - a1, b0 = sumB - b1;
-          // Maximizing between-cluster OKLab energy is mathematically identical to minimizing within-cluster SSE!
           const score = (l1 * l1 + a1 * a1 + b1 * b1) / cnt1 + (l0 * l0 + a0 * a0 + b0 * b0) / cnt0;
           if (score > bestScore) {
             bestScore = score;
@@ -234,16 +305,14 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
           }
         }
 
-        // Orient foreground cluster to the brighter OKLab L cluster for consistent terminal/SVG rendering
-        let l1 = 0, c1 = 0, r1 = 0, g1 = 0, b1 = 0;
-        for (let i = 0; i < M; i++) {
-          if (bestMask & (1 << i)) {
-            l1 += cellLab[i * 3];
-            r1 += cellR[i]; g1 += cellG[i]; b1 += cellB[i];
-            c1++;
-          }
-        }
+        // Orient foreground cluster to the brighter OKLab L cluster for consistent terminal/SVG rendering.
+        const c1 = dpCnt[bestMask];
         const c0 = M - c1;
+        const l1 = dpL[bestMask];
+        let r1 = 0, g1 = 0, b1 = 0;
+        for (let i = 0; i < M; i++) {
+          if (bestMask & (1 << i)) { r1 += cellR[i]; g1 += cellG[i]; b1 += cellB[i]; }
+        }
         const avgL1 = l1 / c1;
         const avgL0 = (sumL - l1) / c0;
         let bits = bestMask;
@@ -252,60 +321,100 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
           fgR = r1 / c1; fgG = g1 / c1; fgB = b1 / c1;
           bgR = (totR - r1) / c0; bgG = (totG - g1) / c0; bgB = (totB - b1) / c0;
         } else {
-          bits = ((1 << M) - 1) ^ bestMask;
+          bits = fullBits ^ bestMask;
           fgR = (totR - r1) / c0; fgG = (totG - g1) / c0; fgB = (totB - b1) / c0;
           bgR = r1 / c1; bgG = g1 / c1; bgB = b1 / c1;
         }
         fg![at] = toSrgb(fgR); fg![at + 1] = toSrgb(fgG); fg![at + 2] = toSrgb(fgB);
         bg![at] = toSrgb(bgR); bg![at + 1] = toSrgb(bgG); bg![at + 2] = toSrgb(bgB);
-        line += glyphOf(mode, bits);
+        line += glyphMap[bits];
       }
       lines.push(line);
     }
     return { columns, rows, lines, colors: fg, backgrounds: bg, alpha, background: light ? 'light' : 'dark', cellAspect };
   }
+
   // One colour: each pixel lit by tone, after levels, dithered.
+  const tone = new Float32Array(n);
+  for (let p = 0; p < n; p++) {
+    const k = count[p] > 1 ? count[p] : 1;
+    const rr = red[p] / k, gg = green[p] / k, bb = blue[p] / k;
+    red[p] = rr; green[p] = gg; blue[p] = bb;
+    const l = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
+    tone[p] = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
+  }
   const [lo, hi] = options.levels === 'none' ? [0, 1] : levelsOf(tone);
   const span = 1 / Math.max(hi - lo, 1e-3), want = new Float32Array(n);
-  for (let p = 0; p < n; p++) { const t = Math.min(1, Math.max(0, (tone[p] - lo) * span)); want[p] = light ? 1 - t : t; }
-  const threshold = options.threshold ?? 0.5, dither = options.dither === true ? 'diffuse' : options.dither ?? 'diffuse', lit = new Uint8Array(n);
-  for (let y = 0; y < ph; y++) {
-    const rev = dither === 'diffuse' && (y & 1) === 1;
-    const dir = rev ? -1 : 1;
-    for (let step = 0; step < pw; step++) {
-      const x = rev ? pw - 1 - step : step;
-      const p = y * pw + x, v = want[p];
-      const cut = dither === 'ordered' ? BAYER8[(y & 7) * 8 + (x & 7)] : threshold;
-      const on = v > cut ? 1 : 0;
-      lit[p] = on;
-      if (dither === 'diffuse') {
+  for (let p = 0; p < n; p++) {
+    let t = (tone[p] - lo) * span;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    want[p] = light ? 1 - t : t;
+  }
+  const threshold = options.threshold ?? 0.5;
+  const dither = options.dither === true ? 'diffuse' : options.dither ?? 'diffuse';
+  const lit = new Uint8Array(n);
+  if (dither === 'diffuse') {
+    for (let y = 0; y < ph; y++) {
+      const rev = (y & 1) === 1;
+      const dir = rev ? -1 : 1;
+      const hasNextRow = y + 1 < ph;
+      const yOff = y * pw;
+      for (let step = 0; step < pw; step++) {
+        const x = rev ? pw - 1 - step : step;
+        const p = yOff + x, v = want[p];
+        const on = v > threshold ? 1 : 0;
+        lit[p] = on;
         const error = v - on;
         const nx = x + dir;
-        if (nx >= 0 && nx < pw) want[p + dir] += error * 7 / 16;
-        if (y + 1 < ph) {
+        if (nx >= 0 && nx < pw) want[p + dir] += error * 0.4375;
+        if (hasNextRow) {
           const px = x - dir;
-          if (px >= 0 && px < pw) want[p + pw - dir] += error * 3 / 16;
-          want[p + pw] += error * 5 / 16;
-          if (nx >= 0 && nx < pw) want[p + pw + dir] += error / 16;
+          if (px >= 0 && px < pw) want[p + pw - dir] += error * 0.1875;
+          want[p + pw] += error * 0.3125;
+          if (nx >= 0 && nx < pw) want[p + pw + dir] += error * 0.0625;
         }
       }
     }
+  } else if (dither === 'ordered') {
+    for (let y = 0; y < ph; y++) {
+      const bRow = (y & 7) * 8;
+      const yOff = y * pw;
+      for (let x = 0; x < pw; x++) {
+        const p = yOff + x;
+        lit[p] = want[p] > BAYER8[bRow + (x & 7)] ? 1 : 0;
+      }
+    }
+  } else {
+    for (let p = 0; p < n; p++) lit[p] = want[p] > threshold ? 1 : 0;
   }
+
   for (let r = 0; r < rows; r++) {
     let line = '';
+    const rSy = r * sy;
     for (let c = 0; c < columns; c++) {
-      let bits = 0, on = 0;
-      const sums = [0, 0, 0];
-      for (let y = 0; y < sy; y++) for (let x = 0; x < sx; x++) {
-        const p = (r * sy + y) * pw + c * sx + x;
-        if (lit[p]) { bits |= 1 << (y * sx + x); on++; sums[0] += red[p]; sums[1] += green[p]; sums[2] += blue[p]; }
+      let bits = 0, on = 0, sr = 0, sg = 0, sb = 0;
+      const cSx = c * sx;
+      for (let y = 0; y < sy; y++) {
+        const pBase = (rSy + y) * pw + cSx;
+        const bRow = y * sx;
+        for (let x = 0; x < sx; x++) {
+          const p = pBase + x;
+          if (lit[p]) {
+            bits |= 1 << (bRow + x);
+            if (fg) { on++; sr += red[p]; sg += green[p]; sb += blue[p]; }
+          }
+        }
       }
       if (fg) {
-        // Braille in colour: the dots in the mean colour of the pixels they stand for.
         const at = (r * columns + c) * 3;
-        for (let k = 0; k < 3; k++) fg[at + k] = on ? toSrgb(sums[k] / on) : 0;
+        if (on) {
+          const inv = 1 / on;
+          fg[at] = toSrgb(sr * inv); fg[at + 1] = toSrgb(sg * inv); fg[at + 2] = toSrgb(sb * inv);
+        } else {
+          fg[at] = fg[at + 1] = fg[at + 2] = 0;
+        }
       }
-      line += glyphOf(mode, bits);
+      line += glyphMap[bits];
     }
     lines.push(line);
   }

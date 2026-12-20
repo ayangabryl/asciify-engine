@@ -1,5 +1,20 @@
-import type { GlyphField, GlyphFieldOptions, FieldClearElement, FieldClearRects, FieldEffect } from '../field';
-import { isShaderTap, type ShaderHover, type ShaderTap } from '../field/pointer-looks';
+import type {
+  ClickOptions,
+  FieldClearElement,
+  FieldClearRects,
+  FieldClickEvent,
+  FieldEffect,
+  FieldHover,
+  FieldHoverEvent,
+  FieldMark,
+  FieldPostOptions,
+  FieldTap,
+  GlyphField,
+  GlyphFieldOptions,
+  HoverOptions,
+} from '../field';
+import type { HoverScope } from '../surface/hover-guide';
+import { isShaderHover, isShaderTap, type ShaderHover, type ShaderTap } from '../field/pointer-looks';
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
@@ -8,13 +23,24 @@ import type { WrappedFinish } from './wrapped-field';
 import type { TapStyle } from '../surface/surface-tap';
 
 /**
- * `true` follows the pointer with the preset's own response. Every preset also takes any of the field's shader hovers by name
- * (`'gravity'`, `'ripple'`, `'scatter'`, `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`; see
- * `FIELD_HOVERS`) or one of your own from `defineHover`.
+ * Unified pointer hover across EVERY background and glyph field:
+ * - `true` keeps the preset's own response; `false` or `'none'` turns it off
+ * - Any built-in field hover (`'fluid'`, `'lantern'`, `'trail'`, `'loupe'`, `'reveal'`, `'liquid-glass'`, `'gold-burnish'`,
+ *   `'studio-light'`, `'silk-fold'`, `'gravity'`, `'ripple'`, `'scatter'`)
+ * - Any custom hover from `defineHover()` / `defineEffect()`
  */
-export type BackgroundCursor = boolean | 'trail' | 'fluid' | 'lantern' | ShaderHover | FieldEffect;
-/** What the GPU presets draw in each cell: characters, or halftone dots sized by the tone. */
-export type BackgroundMark = 'glyph' | 'dot';
+export type BackgroundHover = boolean | FieldHover | FieldEffect;
+/** Backward-compatible alias for `BackgroundHover`. */
+export type BackgroundCursor = BackgroundHover;
+/**
+ * Unified click / tap response across EVERY background and glyph field:
+ * - `true` keeps the preset's own click response; `false` or `'none'` disables clicks
+ * - Any built-in click / tap (`'ring'`, `'surface'`, `'depth'`, `'liquid-glass'`, `'gold-bloom'`, `'ink-drop'`, `'silk-sweep'`, `'glyph-decode'`)
+ * - Any custom click from `defineClick()` / `defineEffect()`
+ */
+export type BackgroundClick = boolean | TapStyle | FieldTap | ShaderTap | FieldEffect;
+/** What GPU backgrounds draw in each cell: `'glyph'`, `'dot'`, or any of the 21 `FIELD_MARKS`. */
+export type BackgroundMark = FieldMark;
 /** How the characters carry the picture: a ramp from empty to dense, or scattered letters lit by the tone. */
 export type BackgroundTexture = 'ramp' | 'letters';
 /** A named ramp from the engine's character sets, `'dots'`, or your own characters from empty to dense. */
@@ -38,24 +64,56 @@ export interface BackgroundOptions extends KitOptions {
   /** Characters from empty to dense, or a named set (`blocks`, `braille`, `dots`, ...). Default: the preset's own. */
   charset?: BackgroundCharset;
   /**
-   * Pointer response. `false` turns it off: the background never reacts to the pointer. `true` keeps the preset's own response;
-   * the GPU presets also take a named hover. Default: on for the presets that answer the cursor.
+   * Unified pointer hover response — identical across every background and `mountGlyphField()`.
+   * Takes `true` (preset default), `false` / `'none'` (off), any built-in `FieldHover` (`'fluid'`, `'lantern'`, `'trail'`,
+   * `'loupe'`, `'reveal'`, `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`, `'gravity'`, `'ripple'`, `'scatter'`),
+   * or any custom hover from `defineHover()`. Alias: `cursor`.
    */
+  hover?: BackgroundHover;
+  /** Alias for `hover` (kept for backward compatibility). */
   cursor?: BackgroundCursor;
+  /** Unified tuning parameters for the active hover (built-in or custom `defineHover`). */
+  hoverOptions?: HoverOptions;
   /**
-   * How a click answers; every preset answers one. `false` turns clicks off and keeps the pointer response (`cursor: false`
-   * turns both off). On the scene presets (`halo`, `drift`, `caustics` ...) a click sends one ring through the field, whichever
-   * style is named. On the simulations (`shockwave`, `estuary`, `capillary`) `'ring'` is one front with the
-   * same timing every time: `shockwave`'s default, a patchy ring of lit letters that opens fast, eases to a stop and breaks
-   * into arcs as it fades (`estuary` a round glow, `capillary` a round flood). `'surface'` sends a damped wave over the preset's own field: it
-   * slows and bends on dense areas and slips through open ones (`estuary`'s and `capillary`'s default).
-   * Any of the field's shader taps by name (`'liquid-glass'`, `'gold-bloom'`, `'ink-drop'`, `'silk-sweep'`, `'glyph-decode'`; see `FIELD_TAPS`) or any `FieldEffect`
-   * (from `defineFieldEffect` / `defineHover`) replaces the preset's own answer: the effect reads each press through `tapAt(i)` /
-   * `tapWave(...)` and draws it, the same on every preset.
+   * Unified click / tap response — identical across every background and `mountGlyphField()`.
+   * Takes `true` (preset default), `false` / `'none'` (off), any built-in click (`'ring'`, `'surface'`, `'depth'`,
+   * `'liquid-glass'`, `'gold-bloom'`, `'ink-drop'`, `'silk-sweep'`, `'glyph-decode'`), or any custom click from `defineClick()`.
+   * Alias: `tap`.
    */
-  tap?: TapStyle | false | ShaderTap | FieldEffect;
-  /** GPU presets: characters (`'glyph'`) or halftone dots (`'dot'`). Default: the preset's own; a `charset` asks for characters. */
+  click?: BackgroundClick;
+  /** Alias for `click` (kept for backward compatibility). */
+  tap?: BackgroundClick;
+  /** Unified tuning parameters for the active click / tap (built-in or custom `defineClick`). */
+  clickOptions?: ClickOptions;
+  /** Additional custom GPU effects from `defineEffect()` / `defineHover()` / `defineClick()` stacked on top. */
+  effects?: readonly FieldEffect[];
+  /** GPU post-processing passes (`bloom`, `scanlines`, `grain`, `chroma`, `curvature`, `vignette`, `glitch`, `dust`, `tint`). */
+  post?: Partial<FieldPostOptions>;
+  /** GPU presets: characters (`'glyph'`), halftone dots (`'dot'`), or any of the 21 `FIELD_MARKS`. Default: the preset's own; a `charset` asks for characters. */
   mark?: BackgroundMark;
+  /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk'`). Alias: `surface`. */
+  finish?: WrappedFinish;
+  /** Alias for `finish`. */
+  surface?: WrappedFinish;
+  /** Enable on-device 3D depth, normal, and subject guidance (`SpatialUNetV2`) for depth-aware hovers & clicks. */
+  depth?: boolean;
+  /** Where pointer hovers act (`'all' | 'subject' | 'outside'`). */
+  scope?: HoverScope;
+  /** Cell sampling mode (`'area' | 'point' | 'shape'`). */
+  sample?: 'area' | 'point' | 'shape';
+  /** Character ordering (`'tone' | 'text' | 'scatter'`). */
+  glyphOrder?: 'tone' | 'text' | 'scatter';
+  /** Tone controls shared with `mountGlyphField()`. */
+  brightness?: number;
+  contrast?: number;
+  gamma?: number;
+  invert?: boolean;
+  saturation?: number;
+  vignette?: number;
+  /** Called when a visitor clicks the background canvas (ignoring interactive child elements). */
+  onClick?: (info: FieldClickEvent) => void;
+  /** Called as the pointer moves across or leaves the background canvas. */
+  onHover?: (info: FieldHoverEvent) => void;
   /**
    * How the characters carry the picture, the same choice on every preset. `'ramp'`: a short run from empty to dense
    * (` .:-=+*#`), where a denser character is a brighter spot. `'letters'`: every cell keeps one letter or digit and the tone
@@ -89,8 +147,6 @@ export interface BackgroundOptions extends KitOptions {
    * passes. `false` leaves the element plain there, as before 4.34. A `poster` stands in instead when you give one. Default true.
    */
   cpuFallback?: boolean;
-  /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`). */
-  finish?: WrappedFinish;
   /** Optional audio or BPM pulse reactivity (`false` by default — zero unsolicited audio UI or sampling). */
   audio?: BackgroundAudio;
 }
@@ -104,8 +160,20 @@ export interface BackgroundSettings {
   cellSize: number;
   charset: string | undefined;
   cursor: BackgroundCursor;
-  /** The asked-for tap, `false` for no answer to clicks, or undefined for the preset's own default. */
-  tap: TapStyle | false | ShaderTap | FieldEffect | undefined;
+  /** Canonical alias for `cursor`. */
+  hover: BackgroundHover;
+  /** Unified tuning parameters for the active hover. */
+  hoverOptions: HoverOptions | undefined;
+  /** The asked-for tap / click, `false` for no answer to clicks, or undefined for the preset's own default. */
+  tap: TapStyle | 'depth' | false | ShaderTap | FieldEffect | undefined;
+  /** Canonical alias for `tap`. */
+  click: TapStyle | 'depth' | false | ShaderTap | FieldEffect | undefined;
+  /** Unified tuning parameters for the active click / tap. */
+  clickOptions: ClickOptions | undefined;
+  /** Extra custom effects stacked on top. */
+  effects: readonly FieldEffect[] | undefined;
+  /** GPU post-processing passes. */
+  post: Partial<FieldPostOptions> | undefined;
   mark: BackgroundMark | undefined;
   /** The asked-for texture, or undefined for the preset's own. */
   texture: BackgroundTexture | undefined;
@@ -120,10 +188,22 @@ export interface BackgroundSettings {
   look: GlyphFieldOptions | undefined;
   /** Whether to draw on the CPU where there is no hardware WebGL2. */
   cpuFallback: boolean;
-  /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'`). */
+  /** Composable surface finish across every GPU & shader background. */
   finish: WrappedFinish | undefined;
   /** Optional audio / BPM reactivity driver (false when disabled). */
   audio: BackgroundAudio;
+  depth: boolean | undefined;
+  scope: HoverScope | undefined;
+  sample: 'area' | 'point' | 'shape' | undefined;
+  glyphOrder: 'tone' | 'text' | 'scatter' | undefined;
+  brightness: number | undefined;
+  contrast: number | undefined;
+  gamma: number | undefined;
+  invert: boolean | undefined;
+  saturation: number | undefined;
+  vignette: number | undefined;
+  onClick: ((info: FieldClickEvent) => void) | undefined;
+  onHover: ((info: FieldHoverEvent) => void) | undefined;
 }
 
 /** What `background()` hands a preset when it mounts. Settings and ink are read live, so `update()` needs no remount. */
@@ -203,14 +283,26 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
 
   const settings = (): BackgroundSettings => {
     const o = state.current, p = o.preset;
+    const rawHover = o.hover !== undefined ? o.hover : o.cursor;
+    const resolvedCursor: BackgroundCursor = o.look?.hover === 'none' || rawHover === 'none' ? false : rawHover ?? p.cursor;
+    const rawClick = o.click !== undefined ? o.click : o.tap;
+    const resolvedTap: BackgroundSettings['tap'] =
+      rawClick === false || rawClick === 'none' ? false
+      : rawClick === 'ring' || rawClick === 'surface' || rawClick === 'depth' || isShaderTap(rawClick) || (rawClick && typeof rawClick === 'object') ? rawClick
+      : undefined;
     return {
       speed: num(o.speed, p.speed, 0, 5),
       cellSize: num(o.cellSize, p.cellSize, 3, 96),
       charset: backgroundCharset(o.charset),
-      // A `look.hover` of 'none' (the components dialog's Cursor: Off) turns the response off for every preset, canvas ones too.
-      cursor: o.look?.hover === 'none' ? false : o.cursor ?? p.cursor,
-      tap: o.tap === false || o.tap === 'ring' || o.tap === 'surface' || isShaderTap(o.tap) || (o.tap && typeof o.tap === 'object') ? o.tap : undefined,
-      mark: o.mark === 'glyph' || o.mark === 'dot' ? o.mark : undefined,
+      cursor: resolvedCursor,
+      hover: resolvedCursor,
+      hoverOptions: o.hoverOptions,
+      tap: resolvedTap,
+      click: resolvedTap,
+      clickOptions: o.clickOptions,
+      effects: o.effects,
+      post: o.post,
+      mark: o.mark,
       texture: o.texture === 'ramp' || o.texture === 'letters' ? o.texture : undefined,
       clear: o.clear ?? false,
       clearMap: { padding: num(o.clearPadding, 8, 0, 400), softness: num(o.clearSoftness, 28, 0, 600), strength: num(o.clearStrength, 0.85, 0, 1) },
@@ -220,8 +312,20 @@ export function background(element: HTMLElement, options: BackgroundOptions): Ba
       text: o.text?.trim() || 'ASCIIFY',
       look: o.look,
       cpuFallback: o.cpuFallback !== false,
-      finish: o.finish,
+      finish: o.finish ?? o.surface,
       audio: o.audio ?? false,
+      depth: o.depth,
+      scope: o.scope,
+      sample: o.sample,
+      glyphOrder: o.glyphOrder,
+      brightness: o.brightness,
+      contrast: o.contrast,
+      gamma: o.gamma,
+      invert: o.invert,
+      saturation: o.saturation,
+      vignette: o.vignette,
+      onClick: o.onClick,
+      onHover: o.onHover,
     };
   };
   const ink = (dark: boolean) => {

@@ -317,6 +317,54 @@ export function sceneTones(scene: FieldScene, out: Float32Array, grid: SceneGrid
       });
       return;
     }
+    case 'arcs': {
+      each((x, y) => {
+        const sy = Math.abs(y), de = Math.max(0, 0.5 - sy);
+        const sway = (noise(x * 3.4, sy * 3.8 - t * 0.36) - 0.5) * 0.028;
+        const r = Math.hypot(x * 0.72, sy + 0.06), halfW = 0.085 + Math.max(0, 0.36 - de) * 0.54;
+        const horiz = Math.exp(-((x / halfW) ** 2));
+        const vert = Math.exp(-((de / 0.25) ** 1.42)) * smoothstep(0.37, 0.015, de);
+        const wave = (0.5 + 0.5 * Math.cos(r * 86 + t * 1.85 + sway * 18)) ** 1.32;
+        return clamp((Math.max(0, horiz * vert * (0.04 + 1.24 * wave)) ** 0.86) * 0.96, 0, 1);
+      });
+      return;
+    }
+    case 'thermal': {
+      each((x, y) => {
+        const rpx = 0.898 * x - 0.438 * y, rpy = 0.438 * x + 0.898 * y;
+        let hA = 0, hB = 0;
+        for (let s = 0; s < 2; s++) {
+          const qx = s === 0 ? rpx : -rpx + 0.1, qy = s === 0 ? rpy : -rpy;
+          const tt = t * 0.55 + s * 1.35, m = smoothstep(0.09, 0.24, qy);
+          if (m > 0.001) {
+            const fl = 0.072 * Math.sin(qx * 3.5 - tt * 1.05) + 0.042 * Math.cos(qx * 6 + tt * 0.78) + (noise(qx * 2.2 - tt * 0.36, qy * 2.1 + 1.7) - 0.5) * 0.088;
+            const y1 = 0.27 + fl, y2 = 0.44 + fl * 0.84 + 0.038 * Math.sin(qx * 4.8 + tt * 1.25);
+            const c1 = 0.72 + 0.38 * (0.5 + 0.5 * Math.sin(qx * 3.4 - tt * 1.35 + 0.4));
+            const c2 = 0.66 + 0.42 * (0.5 + 0.5 * Math.cos(qx * 4.1 + tt * 0.95));
+            const v = clamp((Math.exp(-(((qy - y1) / 0.056) ** 2)) * c1 + Math.exp(-(((qy - y2) / 0.068) ** 2)) * c2 * 0.94) * m, 0, 1);
+            if (s === 0) hA = v; else hB = v;
+          }
+        }
+        return clamp(Math.max(hA, hB), 0, 1);
+      });
+      return;
+    }
+    case 'prism': {
+      const tt = t * 0.28;
+      const c1x = -0.08 + Math.sin(tt * 0.62) * 0.055, c1y = -0.28 + Math.cos(tt * 0.46) * 0.024;
+      const c2x = 0.36 + Math.cos(tt * 0.54) * 0.055, c2y = 0.37 + Math.sin(tt * 0.52) * 0.024;
+      each((x, y) => {
+        const tpx = 0.966 * x - 0.259 * y, tpy = 0.259 * x + 0.966 * y;
+        const dx1 = tpx - c1x, dy1 = (tpy - c1y) + 0.42 * dx1 * dx1;
+        const d1sq = (dx1 / 0.44) ** 2 + (dy1 / 0.21) ** 2;
+        const h1 = Math.exp(-d1sq * 1.75) * smoothstep(1.85, 0.42, d1sq) * (0.08 + 1.1 * ((0.5 + 0.5 * Math.cos(dy1 * 48 - t * 1.25)) ** 1.32));
+        const dx2 = tpx - c2x, dy2 = (tpy - c2y) + 0.42 * dx2 * dx2;
+        const d2sq = (dx2 / 0.44) ** 2 + (dy2 / 0.21) ** 2;
+        const h2 = Math.exp(-d2sq * 1.75) * smoothstep(1.85, 0.42, d2sq) * (0.08 + 1.1 * ((0.5 + 0.5 * Math.cos(dy2 * 48 + t * 1.1)) ** 1.32));
+        return clamp(Math.max(h1, h2), 0, 1);
+      });
+      return;
+    }
     default:
       out.fill(0, 0, cols * rows);
   }

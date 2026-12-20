@@ -4,7 +4,7 @@ import { CHARACTER_SETS } from './studio/characters';
 export type ColorMode = 'grayscale' | 'fullcolor' | 'matrix' | 'accent';
 export type RenderMode = 'ascii' | 'dots';
 export type AnimationStyle = import('./surface/ambient-motion').AmbientMotion | import('./surface/ambient-motion').LegacyAmbientMotion;
-/** Core media draws ASCII/dots; use StudioStyle for the 15 render styles. */
+/** Core media draws ASCII/dots; use StudioStyle for the full render style lineup. */
 export type ArtStyle = 'classic';
 export type HoverEffect = 'spotlight' | 'magnify' | 'repel' | 'glow' | 'colorShift' | 'attract' | 'shatter' | 'trail' | 'glitchText';
 export type HoverShape = 'circle' | 'box';
@@ -90,13 +90,9 @@ export interface AsciiOptions {
    */
   colorMode: ColorMode;
   /**
-   * The accent colour used when `colorMode` is `'accent'` or `'matrix'`.
-   * Any CSS colour string. Default: `'#d4ff00'`
-   */
-  /**
-   * Hex color string used when `colorMode` is `'accent'`.
-   * Set to `'auto'` to let the engine pick contrasting ink automatically:
-   * dark ink (`#0d0d0d`) in light mode, light ink (`#faf9f7`) in dark mode.
+   * Accent colour used when `colorMode` is `'accent'` or `'matrix'`.
+   * Any CSS colour string (default: `'#d4ff00'`), or `'auto'` to pick contrasting ink automatically
+   * (`#0d0d0d` in light mode, `#faf9f7` in dark mode).
    */
   accentColor: string;
   /**

@@ -9,7 +9,7 @@ export type FieldFit = 'cover' | 'contain';
  * Generated motion used when there is no media source. The later ones are the kit's background scenes: caustic light, drifting contour lines, aurora ribbons, water rings, a halo,
  * two interfering ring grids, a gradient mesh, falling streaks in three depths, and linked points.
  */
-export const FIELD_SCENES = ['none', 'flow', 'orb', 'drift', 'swell', 'caustics', 'contour', 'aurora', 'ripple', 'halo', 'interference', 'mesh', 'cascade', 'constellation', 'topographic', 'ribbon', 'zine'] as const;
+export const FIELD_SCENES = ['none', 'flow', 'orb', 'drift', 'swell', 'caustics', 'contour', 'aurora', 'ripple', 'halo', 'interference', 'mesh', 'cascade', 'constellation', 'topographic', 'ribbon', 'zine', 'arcs', 'thermal', 'prism'] as const;
 export type FieldScene = typeof FIELD_SCENES[number];
 /**
  * What each cell draws. `glyph` draws characters from the atlas; `dot` draws a halftone: one circle per cell, its area
@@ -353,7 +353,19 @@ export const DEFAULT_FIELD_SETTINGS: GlyphFieldSettings = {
   respectReducedMotion: true,
 };
 
-export type GlyphFieldInput = Partial<Omit<GlyphFieldSettings, 'fluid' | 'focus' | 'lantern' | 'trail' | 'clear' | 'post'>> & {
+export type GlyphFieldInput = Partial<Omit<GlyphFieldSettings, 'fluid' | 'focus' | 'lantern' | 'trail' | 'clear' | 'post' | 'hover' | 'tap'>> & {
+  /** Built-in hover name, `false` (`'none'`), `true` (default), or a custom hover from `defineHover()`. */
+  hover?: FieldHover | boolean | { name: string; subscribe(redraw: () => void): () => void };
+  /** Built-in click / tap response, `false` (`'none'`), `true` (default), or a custom click from `defineClick()`. Alias for `tap`. */
+  click?: FieldTap | boolean | { name: string; subscribe(redraw: () => void): () => void };
+  /** Built-in tap / click response, `false` (`'none'`), `true` (default), or a custom click from `defineClick()`. */
+  tap?: FieldTap | boolean | { name: string; subscribe(redraw: () => void): () => void };
+  /** Unified parameter overrides for the active hover (built-in or custom). */
+  hoverOptions?: Record<string, number | undefined>;
+  /** Unified parameter overrides for the active click / tap (built-in or custom). */
+  clickOptions?: Record<string, number | undefined>;
+  /** Alias for `surface` (`'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk'`). */
+  finish?: FieldSurface;
   post?: Partial<FieldPostOptions>;
   clear?: Partial<FieldClearZone> | false;
   trail?: Partial<FieldTrailOptions>;
@@ -426,20 +438,41 @@ const rampOf = (value: unknown, fallback: string[]) => {
 type ClearElementLike = { element: unknown } | { nodeType: number } | { rects: unknown };
 export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & { clear?: GlyphFieldInput['clear'] | ClearElementLike } = {}, base: GlyphFieldSettings = DEFAULT_FIELD_SETTINGS): GlyphFieldSettings {
   const charset = typeof input.charset === 'string' && fieldGlyphs(input.charset).length >= 2 ? input.charset : base.charset;
+  const hOpts = input.hoverOptions;
   const fluidBase = base.fluid || DEFAULT_FIELD_FLUID;
   const fluidInput = input.fluid === undefined ? base.fluid : input.fluid;
   const fluid: FieldFluidOptions | false = fluidInput === false ? false : (() => {
     const next = fluidInput === true || !fluidInput ? fluidBase : { ...fluidBase, ...fluidInput };
     return {
-      radius: clamp(next.radius, 0.005, 0.5, DEFAULT_FIELD_FLUID.radius),
-      force: clamp(next.force, 0, 8, DEFAULT_FIELD_FLUID.force),
-      dissipation: clamp(next.dissipation, 0.05, 20, DEFAULT_FIELD_FLUID.dissipation),
-      refraction: clamp(next.refraction, 0, 0.5, DEFAULT_FIELD_FLUID.refraction),
-      glow: clamp(next.glow, 0, 2, DEFAULT_FIELD_FLUID.glow),
-      resolution: Math.round(clamp(next.resolution, 16, 512, DEFAULT_FIELD_FLUID.resolution)),
-      curl: clamp(next.curl, 0, 80, DEFAULT_FIELD_FLUID.curl),
+      radius: clamp(next.radius ?? hOpts?.radius, 0.005, 0.5, DEFAULT_FIELD_FLUID.radius),
+      force: clamp(next.force ?? hOpts?.force ?? (typeof hOpts?.strength === 'number' ? hOpts.strength : undefined), 0, 8, DEFAULT_FIELD_FLUID.force),
+      dissipation: clamp(next.dissipation ?? hOpts?.dissipation, 0.05, 20, DEFAULT_FIELD_FLUID.dissipation),
+      refraction: clamp(next.refraction ?? hOpts?.refraction, 0, 0.5, DEFAULT_FIELD_FLUID.refraction),
+      glow: clamp(next.glow ?? hOpts?.glow, 0, 2, DEFAULT_FIELD_FLUID.glow),
+      resolution: Math.round(clamp(next.resolution ?? hOpts?.resolution, 16, 512, DEFAULT_FIELD_FLUID.resolution)),
+      curl: clamp(next.curl ?? hOpts?.curl, 0, 80, DEFAULT_FIELD_FLUID.curl),
     };
   })();
+  // Apply `hoverOptions` when explicit `fluid` overrides weren't set on the same keys.
+  if (fluid && hOpts) {
+    if (typeof hOpts.radius === 'number' && (typeof input.fluid !== 'object' || input.fluid?.radius === undefined)) fluid.radius = clamp(hOpts.radius, 0.005, 0.5, fluid.radius);
+    if (typeof hOpts.force === 'number' && (typeof input.fluid !== 'object' || input.fluid?.force === undefined)) fluid.force = clamp(hOpts.force, 0, 8, fluid.force);
+    else if (typeof hOpts.strength === 'number' && (typeof input.fluid !== 'object' || input.fluid?.force === undefined)) fluid.force = clamp(hOpts.strength, 0, 8, fluid.force);
+    if (typeof hOpts.dissipation === 'number' && (typeof input.fluid !== 'object' || input.fluid?.dissipation === undefined)) fluid.dissipation = clamp(hOpts.dissipation, 0.05, 20, fluid.dissipation);
+    if (typeof hOpts.refraction === 'number' && (typeof input.fluid !== 'object' || input.fluid?.refraction === undefined)) fluid.refraction = clamp(hOpts.refraction, 0, 0.5, fluid.refraction);
+    if (typeof hOpts.glow === 'number' && (typeof input.fluid !== 'object' || input.fluid?.glow === undefined)) fluid.glow = clamp(hOpts.glow, 0, 2, fluid.glow);
+    if (typeof hOpts.resolution === 'number' && (typeof input.fluid !== 'object' || input.fluid?.resolution === undefined)) fluid.resolution = Math.round(clamp(hOpts.resolution, 16, 512, fluid.resolution));
+    if (typeof hOpts.curl === 'number' && (typeof input.fluid !== 'object' || input.fluid?.curl === undefined)) fluid.curl = clamp(hOpts.curl, 0, 80, fluid.curl);
+  }
+  const rawHover = input.hover;
+  const resolvedHover: FieldHover = rawHover === false || (rawHover && typeof rawHover === 'object')
+    ? 'none'
+    : rawHover === true ? base.hover : (FIELD_HOVERS.some(h => h.value === rawHover) ? rawHover as FieldHover : base.hover);
+  const rawTap = input.click !== undefined ? input.click : input.tap;
+  const resolvedTap: FieldTap = rawTap === false || (rawTap && typeof rawTap === 'object')
+    ? 'none'
+    : rawTap === true ? base.tap : (FIELD_TAPS.some(t => t.value === rawTap) ? rawTap as FieldTap : base.tap);
+  const rawSurface = input.surface ?? input.finish;
   const scene = FIELD_SCENES.includes(input.scene as FieldScene) ? input.scene as FieldScene : base.scene;
   const elementLike = !!input.clear && typeof input.clear === 'object' && ('element' in input.clear || 'nodeType' in input.clear || 'rects' in input.clear);
   const clearInput = input.clear === undefined || elementLike ? base.clear : input.clear as Partial<FieldClearZone> | false;
@@ -461,7 +494,7 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
     fontWeight: Math.round(clamp(input.fontWeight, 100, 900, base.fontWeight)),
     glyphScale: clamp(input.glyphScale, 0.3, 1.6, base.glyphScale),
     mark: FIELD_MARKS.includes(input.mark as FieldMark) ? input.mark as FieldMark : base.mark,
-    surface: FIELD_SURFACES.includes(input.surface as FieldSurface) ? input.surface as FieldSurface : base.surface,
+    surface: FIELD_SURFACES.includes(rawSurface as FieldSurface) ? rawSurface as FieldSurface : base.surface,
     dotScale: clamp(input.dotScale, 0.1, 1.4, base.dotScale),
     markAngle: clamp(input.markAngle, -360, 360, base.markAngle),
     accents: clamp(input.accents, 0, 0.3, base.accents),
@@ -497,17 +530,17 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
     scale: clamp(input.scale, 0.2, 6, base.scale),
     clear,
     speed: clamp(input.speed, 0, 5, base.speed),
-    hover: FIELD_HOVERS.some(h => h.value === input.hover) ? input.hover! : base.hover,
+    hover: resolvedHover,
     fluid,
     lantern: {
-      radius: clamp(input.lantern?.radius, 0.02, 0.6, base.lantern.radius),
-      strength: clamp(input.lantern?.strength, 0, 1.5, base.lantern.strength),
-      trail: clamp(input.lantern?.trail, 0, 3, base.lantern.trail),
-      follow: clamp(input.lantern?.follow, 1, 60, base.lantern.follow),
+      radius: clamp(input.lantern?.radius ?? hOpts?.radius, 0.02, 0.6, base.lantern.radius),
+      strength: clamp(input.lantern?.strength ?? hOpts?.strength, 0, 1.5, base.lantern.strength),
+      trail: clamp(input.lantern?.trail ?? hOpts?.trail, 0, 3, base.lantern.trail),
+      follow: clamp(input.lantern?.follow ?? hOpts?.follow, 1, 60, base.lantern.follow),
     },
     trail: {
-      strength: clamp(input.trail?.strength, 0, 1, base.trail.strength),
-      radius: clamp(input.trail?.radius, 0.1, 1, base.trail.radius),
+      strength: clamp(input.trail?.strength ?? hOpts?.strength, 0, 1, base.trail.strength),
+      radius: clamp(input.trail?.radius ?? hOpts?.radius, 0.1, 1, base.trail.radius),
     },
     post: {
       bloom: clamp(input.post?.bloom, 0, 2, base.post.bloom),
@@ -524,7 +557,7 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
       tintBlend: input.post?.tintBlend === 'multiply' || input.post?.tintBlend === 'screen' || input.post?.tintBlend === 'overlay' || input.post?.tintBlend === 'color' ? input.post.tintBlend : base.post.tintBlend,
     },
     scope: input.scope === undefined ? base.scope : normalizeHoverScope(input.scope),
-    tap: FIELD_TAPS.some(t => t.value === input.tap) ? input.tap! : base.tap,
+    tap: resolvedTap,
     depth: typeof input.depth === 'boolean' ? input.depth : base.depth,
     maxPixelRatio: clamp(input.maxPixelRatio, 0.5, 4, base.maxPixelRatio),
     respectReducedMotion: typeof input.respectReducedMotion === 'boolean' ? input.respectReducedMotion : base.respectReducedMotion,

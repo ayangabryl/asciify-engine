@@ -37,12 +37,16 @@ export function fieldWorkerFits(options: GlyphFieldOptions) {
   const element = typeof HTMLElement === 'function' && (clear instanceof HTMLElement || (!!clear && typeof clear === 'object' && (clear as { element?: unknown }).element instanceof HTMLElement));
   const rectsCall = !!clear && typeof clear === 'object' && typeof (clear as { rects?: unknown }).rects === 'function';
   const target = options.interactionTarget;
-  return !options.effects?.length && !isShaderHover(options.hover) && !isShaderTap(options.tap) && !element && !rectsCall && (target == null || target === window);
+  const hasCustom = (typeof options.hover === 'object' && options.hover !== null)
+    || (typeof options.tap === 'object' && options.tap !== null)
+    || (typeof options.click === 'object' && options.click !== null)
+    || !!options.hoverOptions || !!options.clickOptions || !!options.onClick || !!options.onHover;
+  return !options.effects?.length && !hasCustom && !isShaderHover(options.hover) && !isShaderTap(options.tap) && !isShaderTap(options.click) && !element && !rectsCall && (target == null || target === window);
 }
 
 /** The options the worker is sent: the plain settings, without the source, callbacks or page objects. */
 const forWorker = (options: GlyphFieldOptions) => {
-  const { source: _source, onError: _error, effects: _effects, interactionTarget: _target, worker: _worker, label: _label, ...rest } = options as GlyphFieldOptions & { worker?: boolean };
+  const { source: _source, onError: _error, onClick: _onClick, onHover: _onHover, effects: _effects, hoverOptions: _ho, clickOptions: _co, interactionTarget: _target, worker: _worker, label: _label, ...rest } = options as GlyphFieldOptions & { worker?: boolean };
   return rest;
 };
 
@@ -239,7 +243,15 @@ export function mountFieldInWorker(canvas: HTMLCanvasElement, input: GlyphFieldO
       else if (data.type === 'error') report(new Error(String(data.message)));
       else if (data.type === 'atlas' || data.type === 'shapes') void paintFor(data as never);
       else if (data.type === 'blue-noise') {
-        const bn = fieldGlyphPainter.blueNoise();
+        const sendBn = () => {
+          if (destroyed || fallback) return;
+          const bn = fieldGlyphPainter.blueNoise();
+          if (bn) {
+            const copy = bn.data.slice();
+            send({ type: 'blue-noise', size: bn.size, data: copy }, [copy.buffer]);
+          }
+        };
+        const bn = fieldGlyphPainter.blueNoise(sendBn);
         if (bn) {
           const copy = bn.data.slice();
           send({ type: 'blue-noise', size: bn.size, data: copy }, [copy.buffer]);

@@ -1,8 +1,8 @@
 # Make your own: backgrounds, hovers, interactions and characters
 
-Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "make it react when I click", "draw it in our own symbols". Everything here needs asciify-engine 4.34 or later. You write a small piece; the engine keeps the canvas, sizing, theme, clear zone, reduced motion, off-screen pause and cleanup.
+Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "make it react when I click", "draw it in our own symbols". Since **5.2.0**, `defineHover`, `defineClick`, and `defineBackground` work **both declaratively with zero GLSL** and with **full WebGL2 GLSL or 2D Canvas `paint()`** — and every custom hover, click, or background works uniformly across all 25 built-in backgrounds, `mountGlyphField`, and React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`).
 
-Before inventing, check the built-ins: fifteen presets (`swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), six pointer responses (`cursor: 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter'`), and `texture`, `mark`, `charset`, `palette`. A preset with different options is usually closer to the ask than new code.
+Before inventing, check the built-ins: **25 presets** (7 full-color shaders `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderGrain`, `shaderTopo`, `shaderZine` + `topographic`, `ribbon`, `zine`, `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), **12 unified hovers** (`trail`, `fluid`, `lantern`, `loupe`, `reveal`, `gravity`, `ripple`, `scatter`, `liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`), **8 unified clicks** (`ring`, `surface`, `depth`, `liquid-glass`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`), **11 finishes**, and `hoverOptions`/`clickOptions` live tuning. A built-in with `hoverOptions` / `clickOptions` is often closer to the ask than new code.
 
 ## What you can design without a new engine version
 
@@ -32,16 +32,28 @@ The last row is the general case: if you can draw it on a canvas, with 2D, WebGL
 | A response to clicks or your own events | `press` in a simulation, or `tap`, or `handle.field?.pulse()` | see Interaction |
 | Different letters, symbols or a brand typeface | A charset and font | `charset`, `font`, `texture` |
 
-## 1. A hover of your own
+## 1. A hover or click of your own (`defineHover`, `defineClick`)
 
-A hover is a few lines of GLSL run for every character cell, every frame. `displace` moves what a cell shows; `shade` changes how it is drawn.
+Start declaratively with **zero GLSL** — pick one of 11 hover modes (`glow`, `lens`, `magnet`, `repel`, `vortex`, `ripple`, `scramble`, `chromatic`, `relight`, `burnish`, `ink`) or 9 click modes (`ring`, `shockwave`, `bloom`, `ink`, `decode`, `ripple`, `flash`, `vortex`, `prism`), tune `radius`, `strength`, `speed`, `tint`, and fork variants with `.with()`:
 
 ```ts
-import { background, defineHover, drift } from 'asciify-engine/kit';
+import { background, defineHover, defineClick, halo } from 'asciify-engine/backgrounds';
+
+const vortex = defineHover({ name: 'brand-vortex', mode: 'vortex', radius: 0.28, strength: 0.9, tint: '#38bdf8' });
+const prism = defineClick({ name: 'brand-prism', mode: 'prism', speed: 1.2, strength: 1.1, tint: '#f472b6' });
+const bigVortex = vortex.with({ radius: 0.42, strength: 1.3 });
+
+background(hero, halo, { hover: bigVortex, click: prism }); // works on ALL 25 presets, mountGlyphField, & React
+```
+
+Need completely custom GPU math? Pass raw GLSL (`displace` / `shade` for hovers, `onClick` / `onDisplace` / `shade` for clicks) to the same `defineHover` and `defineClick` builders:
+
+```ts
+import { background, defineHover, defineClick, drift } from 'asciify-engine/backgrounds';
 
 const spotlight = defineHover({
   name: 'spotlight',
-  params: { radius: 0.2 },                       // live: spotlight.params.radius = 0.3 redraws
+  params: { radius: 0.2 },                       // live: spotlight.params.radius = 0.3 redraws without recompiling
   shade: `
     float r = length((uv - pointer) * vec2(aspect, 1.));   // round on any stage
     float k = smoothstep(params.radius, 0., r) * pointerOn;
@@ -49,7 +61,18 @@ const spotlight = defineHover({
     ink = vec3(1., .5, .2); inkAmount = k;
   `,
 });
-background(hero, { preset: drift, cursor: spotlight });      // any preset: scenes, simulations and fluid
+
+const bloom = defineClick({
+  name: 'brand-bloom',
+  params: { speed: 0.6 },
+  onClick: `                                     // runs automatically for each of the 4 active click slots
+    float w = tapWave(i, uv, params.speed, 0.05);
+    tone = clamp(tone + w * 0.8, 0.0, 1.0);
+    ink = vec3(1.0, 0.8, 0.4); inkAmount = max(inkAmount, w);
+  `,
+});
+
+background(hero, drift, { hover: spotlight, click: bloom });
 ```
 
 Inputs: `uv` (the cell, 0 to 1 from the top left), `cell` (column and row), `cellUv` (one cell in `uv`), `aspect` (width over height), `time` (seconds; stands still under reduced motion), `pointer` and `pointerOn` (0 to 1, eases in and out), `velocity` / `pointerSpeed` (the pointer's motion, `uv` per second), `pressed` (0 to 1 while held), `motion` (0 under reduced motion), `color` (in `shade`), and `hash(vec2)`, `noise(vec2)`, `fbm(vec2)`, all 0 to 1. Presses: `tapAt(i)` (`x, y, age, strength` of the last four), `tapCount`, `tapWave(i, uv, speed, width)`. The picture at any point: `source(p)`, `sourceBlur(p, blur)`. With `depth: true`: `depth`, `subject`, `normal`, `depthAt(p)`.
@@ -83,32 +106,42 @@ Rules that keep it working:
 
 The three ready-made ones are the reference implementations: `gravityHover()`, `rippleHover()`, `scatterHover()` from `asciify-engine/field` (source: `src/field/hover-effects.ts` in the engine repo). Copy the closest and change it.
 
-## 2. A background of your own, as a scene
+## 2. A background of your own — 5 creative modes (`defineBackground`)
 
-For motion that depends only on position and time. Write the picture as a `shade` effect that sets `tone`, over an empty scene.
+`defineBackground` supports **5 modes**, all sharing unified `hover`, `click`, `finish`, `palette`, `charset`, `mark`, `post`, `depth`, and `audio` defaults:
 
-```ts
-import { defineBackground } from 'asciify-engine/kit';
-import { defineFieldEffect } from 'asciify-engine/field';
+1. **Custom GLSL `shader`** (runs on WebGL2 with `uv`, `aspect`, `time`, `pointer`, `pointerOn`, `tone`, `ink`, `inkAmount`):
+   ```ts
+   import { defineBackground, background } from 'asciify-engine/backgrounds';
 
-const rings = defineFieldEffect({
-  name: 'rings', animate: true,
-  shade: `
-    vec2 p = (uv - .5) * vec2(aspect, 1.);
-    float d = length(p);
-    tone = smoothstep(.75, 1., sin(d * 40. - time * 1.5)) * smoothstep(.7, .1, d);
-  `,
-});
-export const sonar = defineBackground({
-  id: 'sonar', name: 'Sonar', description: 'Rings travelling out from the centre.',
-  scene: 'none', charset: ' .:-=+*#', hover: 'lantern',
-  tune: () => ({ effects: [rings] }),
-});
-```
+   export const sonar = defineBackground({
+     id: 'sonar', name: 'Sonar', description: 'Rings travelling out from the centre.',
+     shader: `
+       vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+       float d = length(p);
+       tone = smoothstep(0.75, 1.0, sin(d * 40.0 - time * 1.5)) * smoothstep(0.7, 0.1, d);
+     `,
+     hover: 'liquid-glass', click: 'gold-bloom', finish: 'hybrid', palette: 'thermal-violet',
+   });
+   background(hero, sonar);
+   ```
+2. **Custom 2D Canvas `paint(ctx, frame)`** (zero GLSL — draw anything with standard Canvas 2D; Asciify converts it on the GPU every frame):
+   ```ts
+   export const rings2d = defineBackground({
+     id: 'rings-2d', name: 'Rings 2D',
+     paint(ctx, { width, height, time, pointer }) {
+       ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height);
+       ctx.strokeStyle = '#fff'; ctx.lineWidth = 10;
+       ctx.beginPath(); ctx.arc(pointer.x * width, pointer.y * height, 70 + Math.sin(time * 3) * 20, 0, Math.PI * 2); ctx.stroke();
+     },
+     hover: 'fluid', click: 'ink-drop',
+   });
+   ```
+3. **Custom media / live 3D `source`** (`defineBackground({ id, source: videoOrThreeCanvas, live: true })`).
+4. **Built-in `scene`** (`defineBackground({ id, scene: 'halo', finish: 'hybrid', palette: 'thermal-violet' })`).
+5. **Stateful JS `simulation`** (section 3 below — runs on both GPU and CPU fallback).
 
-Start from a built-in scene instead (`scene: 'halo'` and so on) when you only want to bend or recolour one: a `displace` effect moves the scene, a `shade` effect re-tones it.
-
-Limits to tell the user about: a scene written as an effect has no CPU fallback (where a visitor has no GPU, the element is left plain; give it a `poster`), and effects are marked experimental in STABILITY.md.
+Limits to tell the user about: a GLSL `shader` background has no CPU fallback (where a visitor has no GPU, give it a `poster`).
 
 ## 3. A background of your own, as a simulation
 

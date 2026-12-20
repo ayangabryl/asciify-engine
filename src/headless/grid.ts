@@ -14,8 +14,10 @@ export interface AsciiPixels {
 }
 
 export interface AsciiGridOptions {
-  /** Characters across. Default 80. */
+  /** Characters across. Default 80. Alias: `cols`. */
   columns?: number;
+  /** Alias for `columns`. */
+  cols?: number;
   /** Characters down. Default: from the picture's aspect and `cellAspect`. */
   rows?: number;
   /** Height over width of one character cell where the text is shown. Default 1.93, a typical monospace font at line-height 1. */
@@ -146,13 +148,28 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
  */
 function soften(v: Float32Array, at: number, out: Float32Array, amount: number) {
   if (amount <= 0) { for (let k = 0; k < SUB; k++) out[k] = v[at + k]; return; }
-  const side = amount / 4;
-  for (let y = 0; y < GLYPH_ROWS; y++) for (let x = 0; x < GLYPH_COLS; x++) {
-    const self = v[at + y * GLYPH_COLS + x];
-    const l = x > 0 ? v[at + y * GLYPH_COLS + x - 1] : self, r = x < GLYPH_COLS - 1 ? v[at + y * GLYPH_COLS + x + 1] : self;
-    const u = y > 0 ? v[at + (y - 1) * GLYPH_COLS + x] : self, d = y < GLYPH_ROWS - 1 ? v[at + (y + 1) * GLYPH_COLS + x] : self;
-    out[y * GLYPH_COLS + x] = self * (1 - amount) + (l + r + u + d) * side;
-  }
+  const selfW = 1 - amount, side = amount * 0.25;
+  // Unrolled 3×5 grid (eliminates 60 bounds ternaries per structured cell).
+  const v0 = v[at], v1 = v[at + 1], v2 = v[at + 2];
+  const v3 = v[at + 3], v4 = v[at + 4], v5 = v[at + 5];
+  const v6 = v[at + 6], v7 = v[at + 7], v8 = v[at + 8];
+  const v9 = v[at + 9], v10 = v[at + 10], v11 = v[at + 11];
+  const v12 = v[at + 12], v13 = v[at + 13], v14 = v[at + 14];
+  out[0] = v0 * selfW + (v0 + v1 + v0 + v3) * side;
+  out[1] = v1 * selfW + (v0 + v2 + v1 + v4) * side;
+  out[2] = v2 * selfW + (v1 + v2 + v2 + v5) * side;
+  out[3] = v3 * selfW + (v3 + v4 + v0 + v6) * side;
+  out[4] = v4 * selfW + (v3 + v5 + v1 + v7) * side;
+  out[5] = v5 * selfW + (v4 + v5 + v2 + v8) * side;
+  out[6] = v6 * selfW + (v6 + v7 + v3 + v9) * side;
+  out[7] = v7 * selfW + (v6 + v8 + v4 + v10) * side;
+  out[8] = v8 * selfW + (v7 + v8 + v5 + v11) * side;
+  out[9] = v9 * selfW + (v9 + v10 + v6 + v12) * side;
+  out[10] = v10 * selfW + (v9 + v11 + v7 + v13) * side;
+  out[11] = v11 * selfW + (v10 + v11 + v8 + v14) * side;
+  out[12] = v12 * selfW + (v12 + v13 + v9 + v12) * side;
+  out[13] = v13 * selfW + (v12 + v14 + v10 + v13) * side;
+  out[14] = v14 * selfW + (v13 + v14 + v11 + v14) * side;
 }
 const FILL = ' .:-=+*#%@';
 const FILL_SYMBOLS = ` .,:;'\`"^-_~=+*<>!?|/\\()[]{}#%@&$`;
@@ -285,30 +302,77 @@ function sampleShrink(data: ArrayLike<number>, width: number, height: number, ch
   const flush = () => {
     if (rowAt < 0) return;
     const r = (rowAt / GLYPH_ROWS) | 0, rowBase = r * columns * SUB + (rowAt - r * GLYPH_ROWS) * GLYPH_COLS;
-    for (let sx = 0; sx < subColumns; sx++) { const c = (sx / GLYPH_COLS) | 0; tones[rowBase + c * SUB + (sx - c * GLYPH_COLS)] += rowSum[sx]; rowSum[sx] = 0; }
-    if (rowRgb && cellRgb) for (let i = 0; i < rowRgb.length; i++) { cellRgb[r * columns * 3 + i] += rowRgb[i]; rowRgb[i] = 0; }
+    for (let c = 0, sx = 0, tOff = rowBase; c < columns; c++, sx += 3, tOff += SUB) {
+      tones[tOff] += rowSum[sx]; rowSum[sx] = 0;
+      tones[tOff + 1] += rowSum[sx + 1]; rowSum[sx + 1] = 0;
+      tones[tOff + 2] += rowSum[sx + 2]; rowSum[sx + 2] = 0;
+    }
+    if (rowRgb && cellRgb) {
+      const rgbBase = r * columns * 3;
+      for (let i = 0; i < rowRgb.length; i++) { cellRgb[rgbBase + i] += rowRgb[i]; rowRgb[i] = 0; }
+    }
   };
-  for (let y = offset; y < height; y += step) {
-    const sy = subY[y];
-    if (sy !== rowAt) { flush(); rowAt = sy; }
-    let i = (y * width + offset) * channels;
-    for (let x = offset; x < width; x += step, i += channels * step) {
-      let red: number, green: number, blue: number;
-      if (channels === 1) red = green = blue = TO_LINEAR[data[i] & 255];
-      else { red = TO_LINEAR[data[i] & 255]; green = TO_LINEAR[data[i + 1] & 255]; blue = TO_LINEAR[data[i + 2] & 255]; }
-      if (channels === 4) {
+  const stepCh = channels * step;
+  const inv255 = 1 / 255;
+  if (channels === 4 && !rowRgb) {
+    for (let y = offset; y < height; y += step) {
+      const sy = subY[y];
+      if (sy !== rowAt) { flush(); rowAt = sy; }
+      let i = (y * width + offset) * 4;
+      for (let x = offset; x < width; x += step, i += stepCh) {
+        let red = TO_LINEAR[data[i] & 255], green = TO_LINEAR[data[i + 1] & 255], blue = TO_LINEAR[data[i + 2] & 255];
         const alpha = data[i + 3] & 255;
-        if (alpha !== 255) { const a = alpha / 255, g0 = ground * (1 - a); red = red * a + g0; green = green * a + g0; blue = blue * a + g0; }
+        if (alpha !== 255) { const a = alpha * inv255, g0 = ground * (1 - a); red = red * a + g0; green = green * a + g0; blue = blue * a + g0; }
+        rowSum[subX[x]] += 0.2126 * red + 0.7152 * green + 0.0722 * blue;
       }
-      rowSum[subX[x]] += 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-      if (rowRgb) { const cell = colCell[x] * 3; rowRgb[cell] += red; rowRgb[cell + 1] += green; rowRgb[cell + 2] += blue; }
+    }
+  } else if (channels === 4 && rowRgb) {
+    for (let y = offset; y < height; y += step) {
+      const sy = subY[y];
+      if (sy !== rowAt) { flush(); rowAt = sy; }
+      let i = (y * width + offset) * 4;
+      for (let x = offset; x < width; x += step, i += stepCh) {
+        let red = TO_LINEAR[data[i] & 255], green = TO_LINEAR[data[i + 1] & 255], blue = TO_LINEAR[data[i + 2] & 255];
+        const alpha = data[i + 3] & 255;
+        if (alpha !== 255) { const a = alpha * inv255, g0 = ground * (1 - a); red = red * a + g0; green = green * a + g0; blue = blue * a + g0; }
+        rowSum[subX[x]] += 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        const cell = colCell[x] * 3;
+        rowRgb[cell] += red; rowRgb[cell + 1] += green; rowRgb[cell + 2] += blue;
+      }
+    }
+  } else if (channels === 3) {
+    for (let y = offset; y < height; y += step) {
+      const sy = subY[y];
+      if (sy !== rowAt) { flush(); rowAt = sy; }
+      let i = (y * width + offset) * 3;
+      for (let x = offset; x < width; x += step, i += stepCh) {
+        const red = TO_LINEAR[data[i] & 255], green = TO_LINEAR[data[i + 1] & 255], blue = TO_LINEAR[data[i + 2] & 255];
+        rowSum[subX[x]] += 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        if (rowRgb) { const cell = colCell[x] * 3; rowRgb[cell] += red; rowRgb[cell + 1] += green; rowRgb[cell + 2] += blue; }
+      }
+    }
+  } else {
+    for (let y = offset; y < height; y += step) {
+      const sy = subY[y];
+      if (sy !== rowAt) { flush(); rowAt = sy; }
+      let i = y * width + offset;
+      for (let x = offset; x < width; x += step, i += step) {
+        const v = TO_LINEAR[data[i] & 255];
+        rowSum[subX[x]] += v;
+        if (rowRgb) { const cell = colCell[x] * 3; rowRgb[cell] += v; rowRgb[cell + 1] += v; rowRgb[cell + 2] += v; }
+      }
     }
   }
   flush();
   const subRows = perRow.length;
   for (let sy = 0; sy < subRows; sy++) {
     const r = (sy / GLYPH_ROWS) | 0, rowBase = r * columns * SUB + (sy - r * GLYPH_ROWS) * GLYPH_COLS;
-    for (let sx = 0; sx < subColumns; sx++) { const c = (sx / GLYPH_COLS) | 0; counts[rowBase + c * SUB + (sx - c * GLYPH_COLS)] = perRow[sy] * perCol[sx]; }
+    const pr = perRow[sy];
+    for (let c = 0, sx = 0, tOff = rowBase; c < columns; c++, sx += 3, tOff += SUB) {
+      counts[tOff] = pr * perCol[sx];
+      counts[tOff + 1] = pr * perCol[sx + 1];
+      counts[tOff + 2] = pr * perCol[sx + 2];
+    }
   }
   if (cellCounts) for (let r = 0; r < cellCounts.length / columns; r++) {
     let rowsIn = 0;
@@ -366,47 +430,131 @@ interface MatchInput {
 }
 
 /** Hands the tone a cell could not show to the cells still to come, damped across luminance discontinuities (edge-aware Floyd–Steinberg). */
-function spreadError(target: Float32Array, columns: number, rows: number, c: number, r: number, error: number, stride: number, baseMeans: Float32Array | null) {
-  let selfMean = 0;
+function spreadNeighbor(target: Float32Array, idx: number, error: number, frac: number, stride: number, baseMeans: Float32Array | null, selfMean: number) {
+  let w = frac;
   if (baseMeans) {
-    selfMean = baseMeans[r * columns + c];
-    if (selfMean <= 0.004 || selfMean >= 0.996) return;
+    const nb = baseMeans[idx];
+    if (nb <= 0.004 || nb >= 0.996) return;
+    const diff = nb - selfMean;
+    const g = 1 - (diff < 0 ? -diff : diff) / EDGE_CUT;
+    if (g <= 0) return;
+    w *= g;
   }
-  const damp = (nc: number, nr: number, frac: number) => {
-    let w = frac;
-    if (baseMeans) {
-      const nb = baseMeans[nr * columns + nc];
-      if (nb <= 0.004 || nb >= 0.996) return;
-      const g = 1 - Math.abs(nb - selfMean) / EDGE_CUT;
-      if (g <= 0) return;
-      w *= g;
-    }
-    const at = (nr * columns + nc) * stride, e = error * w;
-    for (let k = 0; k < stride; k++) target[at + k] += e;
-  };
-  if (c + 1 < columns) damp(c + 1, r, 7 / 16);
-  if (r + 1 >= rows) return;
-  if (c > 0) damp(c - 1, r + 1, 3 / 16);
-  damp(c, r + 1, 5 / 16);
-  if (c + 1 < columns) damp(c + 1, r + 1, 1 / 16);
+  const e = error * w;
+  if (stride === 1) { target[idx] += e; return; }
+  const at = idx * stride;
+  for (let k = 0; k < stride; k++) target[at + k] += e;
 }
 
-/** The shape score from shiftedTable: three dot products plus directional gradient preservation, the best of the shifts. */
-function fastScoreOf(ink: Float32Array, square: Float32Array, gx: Float32Array, gy: Float32Array, soft: Float32Array, glyph: number, softSquare: number, cellGx: number, cellGy: number) {
-  let score = Infinity;
-  for (let s = 0; s < 3; s++) {
-    if (s !== 1 && !SHIFT_COST) continue;
-    const gs = glyph * 3 + s, at = gs * SUB;
-    let dot = 0;
-    for (let k = 0; k < SUB; k++) dot += ink[at + k] * soft[k];
-    let v = square[gs] - 2 * dot + softSquare + (s !== 1 ? SHIFT_COST : 0);
-    if (GRAD_WEIGHT > 0) {
-      const dx = gx[gs] - cellGx, dy = gy[gs] - cellGy;
-      v += GRAD_WEIGHT * (dx * dx + dy * dy);
-    }
-    if (v < score) score = v;
+function spreadError(target: Float32Array, columns: number, rows: number, c: number, r: number, error: number, stride: number, baseMeans: Float32Array | null) {
+  const selfIdx = r * columns + c;
+  let selfMean = 0;
+  if (baseMeans) {
+    selfMean = baseMeans[selfIdx];
+    if (selfMean <= 0.004 || selfMean >= 0.996) return;
   }
-  return score;
+  if (c + 1 < columns) spreadNeighbor(target, selfIdx + 1, error, 0.4375, stride, baseMeans, selfMean);
+  if (r + 1 >= rows) return;
+  const nextRow = selfIdx + columns;
+  if (c > 0) spreadNeighbor(target, nextRow - 1, error, 0.1875, stride, baseMeans, selfMean);
+  spreadNeighbor(target, nextRow, error, 0.3125, stride, baseMeans, selfMean);
+  if (c + 1 < columns) spreadNeighbor(target, nextRow + 1, error, 0.0625, stride, baseMeans, selfMean);
+}
+
+/** The shape score from shiftedTable: unrolled 15-element dot products plus directional gradient preservation, with exact shift pruning. */
+function fastScoreOf(
+  ink: Float32Array, square: Float32Array, gx: Float32Array, gy: Float32Array,
+  s0: number, s1: number, s2: number, s3: number, s4: number, s5: number, s6: number, s7: number, s8: number, s9: number, s10: number, s11: number, s12: number, s13: number, s14: number,
+  glyph: number, softSquare: number, cellGx: number, cellGy: number, limit: number,
+) {
+  const g3 = glyph * 3;
+  // Shift 0 (centred, s = 1)
+  let gs = g3 + 1, at = gs * SUB;
+  let dot = ink[at] * s0 + ink[at + 1] * s1 + ink[at + 2] * s2 + ink[at + 3] * s3 + ink[at + 4] * s4
+    + ink[at + 5] * s5 + ink[at + 6] * s6 + ink[at + 7] * s7 + ink[at + 8] * s8 + ink[at + 9] * s9
+    + ink[at + 10] * s10 + ink[at + 11] * s11 + ink[at + 12] * s12 + ink[at + 13] * s13 + ink[at + 14] * s14;
+  let score = square[gs] - 2 * dot + softSquare;
+  if (GRAD_WEIGHT > 0) { const dx = gx[gs] - cellGx, dy = gy[gs] - cellGy; score += GRAD_WEIGHT * (dx * dx + dy * dy); }
+  // Exact pruning: shifted scores are always >= SHIFT_COST (shape + gradient terms are non-negative), so skip both shifts
+  // whenever neither could beat the current best (`limit`) or the centered score itself.
+  if (!SHIFT_COST || SHIFT_COST >= limit || SHIFT_COST >= score) return score;
+
+  // Shift -1 (s = 0)
+  gs = g3; at = gs * SUB;
+  dot = ink[at] * s0 + ink[at + 1] * s1 + ink[at + 2] * s2 + ink[at + 3] * s3 + ink[at + 4] * s4
+    + ink[at + 5] * s5 + ink[at + 6] * s6 + ink[at + 7] * s7 + ink[at + 8] * s8 + ink[at + 9] * s9
+    + ink[at + 10] * s10 + ink[at + 11] * s11 + ink[at + 12] * s12 + ink[at + 13] * s13 + ink[at + 14] * s14;
+  let v = square[gs] - 2 * dot + softSquare + SHIFT_COST;
+  if (GRAD_WEIGHT > 0) { const dx = gx[gs] - cellGx, dy = gy[gs] - cellGy; v += GRAD_WEIGHT * (dx * dx + dy * dy); }
+  if (v < score) score = v;
+
+  // Shift +1 (s = 2)
+  gs = g3 + 2; at = gs * SUB;
+  dot = ink[at] * s0 + ink[at + 1] * s1 + ink[at + 2] * s2 + ink[at + 3] * s3 + ink[at + 4] * s4
+    + ink[at + 5] * s5 + ink[at + 6] * s6 + ink[at + 7] * s7 + ink[at + 8] * s8 + ink[at + 9] * s9
+    + ink[at + 10] * s10 + ink[at + 11] * s11 + ink[at + 12] * s12 + ink[at + 13] * s13 + ink[at + 14] * s14;
+  v = square[gs] - 2 * dot + softSquare + SHIFT_COST;
+  if (GRAD_WEIGHT > 0) { const dx = gx[gs] - cellGx, dy = gy[gs] - cellGy; v += GRAD_WEIGHT * (dx * dx + dy * dy); }
+  return v < score ? v : score;
+}
+
+interface PreparedMatchCache {
+  glyphs: string[];
+  indices: Int32Array;
+  toneOf: Float64Array;
+  strokeTone: Float64Array;
+  fill: Int32Array;
+  shapeMode: boolean;
+  inFill: Uint8Array;
+  byTone: Int32Array;
+  toneSorted: Float64Array;
+  glyphIndex: Map<string, number>;
+  fillOrder: Int32Array;
+  sortedFill: Int32Array;
+  sortedTone: Float64Array;
+}
+const matchCacheFor = new WeakMap<GlyphTable, Map<string, PreparedMatchCache>>();
+
+function getPreparedMatchCache(t: GlyphTable, charset: string | undefined, mode: 'shape' | 'tone'): PreparedMatchCache {
+  let map = matchCacheFor.get(t);
+  if (!map) matchCacheFor.set(t, (map = new Map()));
+  const key = `${mode}\u0000${charset || ''}`;
+  const hit = map.get(key);
+  if (hit) return hit;
+
+  const { mean } = t;
+  const pool = Array.from(charset || GLYPH_CHARS);
+  const known = pool.filter(char => GLYPH_CHARS.includes(char));
+  const glyphs = [...new Set(mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool)];
+  const indicesArr = glyphs.map(char => GLYPH_CHARS.indexOf(char));
+  const allKnown = indicesArr.every(i => i >= 0);
+  const shapeMode = mode === 'shape' && allKnown;
+  const fillSet = FILL_ALL === 'all' ? null : FILL_ALL === 'symbols' ? FILL_SYMBOLS : FILL;
+  const fillArr = shapeMode && fillSet ? glyphs.map((_, g) => g).filter(g => fillSet.includes(glyphs[g])) : glyphs.map((_, g) => g);
+  if (fillArr.length < 2) fillArr.splice(0, fillArr.length, ...glyphs.map((_, g) => g));
+  const ramp = shapeMode ? glyphs.map((_, g) => g).filter(g => FILL.includes(glyphs[g])) : fillArr;
+  const fillTop = Math.max(...(ramp.length ? ramp : fillArr).map(g => (allKnown ? mean[indicesArr[g]] : 0)), 1e-6) * (shapeMode ? INK_SCALE : 1);
+  const toneOfArr = indicesArr.map((index, g) => (allKnown ? mean[index] / fillTop : g / Math.max(1, glyphs.length - 1)));
+  const strokeToneArr = toneOfArr.map(v => v * (shapeMode ? INK_SCALE ** STROKE_LIFT : 1));
+
+  const indices = Int32Array.from(indicesArr);
+  const toneOf = Float64Array.from(toneOfArr);
+  const strokeTone = Float64Array.from(strokeToneArr);
+  const fill = Int32Array.from(fillArr);
+  const inFill = new Uint8Array(glyphs.length);
+  for (let i = 0; i < fill.length; i++) inFill[fill[i]] = 1;
+  const byTone = Int32Array.from(Array.from(indices, (_, g) => g).sort((a, b) => strokeTone[a] - strokeTone[b]));
+  const toneSorted = Float64Array.from(byTone, g => strokeTone[g]);
+  const glyphIndex = new Map(glyphs.map((char, g) => [char, g]));
+  const fillOrder = new Int32Array(glyphs.length).fill(-1);
+  for (let i = 0; i < fill.length; i++) if (fillOrder[fill[i]] < 0) fillOrder[fill[i]] = i;
+  const sortedFill = Int32Array.from(Array.from(fill).sort((a, b) => toneOf[a] - toneOf[b] || fillOrder[a] - fillOrder[b]));
+  const sortedTone = Float64Array.from(sortedFill, g => toneOf[g]);
+
+  const entry: PreparedMatchCache = { glyphs, indices, toneOf, strokeTone, fill, shapeMode, inFill, byTone, toneSorted, glyphIndex, fillOrder, sortedFill, sortedTone };
+  if (map.size > 64) map.clear();
+  map.set(key, entry);
+  return entry;
 }
 
 /**
@@ -414,40 +562,28 @@ function fastScoreOf(ink: Float32Array, square: Float32Array, gx: Float32Array, 
  * cells with structure are matched by shape among the glyphs near their tone. A top-level function with no closures, so the
  * engine keeps its loop variables in registers.
  */
-function matchCells(m: MatchInput): { out: string[]; colors: Uint8Array | null } {
-  const { columns, rows, target, glyphs, indices, shape, weight, toneOf, strokeTone, fill, shapeMode, sharpness, sharpen, diffuse, ordered, previous, cellRgb, stride } = m;
-  const out: string[] = [];
+function matchCells(m: MatchInput & { cache: PreparedMatchCache }): { out: string[]; colors: Uint8Array | null } {
+  const { columns, rows, target, shape, weight, shapeMode, sharpness, sharpen, diffuse, ordered, previous, cellRgb, stride, cache } = m;
+  const { glyphs, indices, toneOf, strokeTone, inFill, byTone, toneSorted, glyphIndex, fillOrder, sortedFill, sortedTone } = cache;
+  const out: string[] = new Array(rows);
   const colors = cellRgb ? new Uint8Array(columns * rows * 3) : null;
   const cellTarget = new Float32Array(SUB), softTarget = new Float32Array(SUB);
-  const inFill = new Uint8Array(glyphs.length);
-  for (let i = 0; i < fill.length; i++) inFill[fill[i]] = 1;
-  // Glyphs in order of tone, so each cell scans outward from the tone it wants and stops on a side once the tone term alone
-  // costs more than the best match so far: the same answer as trying every glyph, in a fraction of the work.
-  const byTone = Int32Array.from(Array.from(indices, (_, g) => g).sort((a, b) => strokeTone[a] - strokeTone[b]));
-  const toneSorted = Float64Array.from(byTone, g => strokeTone[g]);
-  const glyphIndex = new Map(glyphs.map((char, g) => [char, g]));
   const picked = new Int32Array(columns);
   const keepTone = shapeMode ? KEEP_TONE : KEEP_TONE * TONE_KEEP;
-  // The branch-free score (see shiftedTable) whenever ink over and ink missing cost the same, as tuned.
   const fastShape = shapeMode && EXTRA_INK === 1, fast = fastShape ? shiftedTable(m.table) : null;
   const fastInk = fast ? fast.ink : new Float32Array(0), fastSquare = fast ? fast.square : new Float32Array(0);
   const fastGx = fast ? fast.gx : new Float32Array(0), fastGy = fast ? fast.gy : new Float32Array(0);
   const baseMeans = diffuse && shapeMode && EDGE_CUT > 0 ? cellMeans(target, stride) : null;
-  // The fill characters sorted by tone (ties in fill order), so a flat cell finds its neighbours by binary search: the same
-  // characters a scan of the whole fill ramp would pick, in a few steps instead of one per character.
-  const fillOrder = new Int32Array(glyphs.length).fill(-1);
-  for (let i = 0; i < fill.length; i++) if (fillOrder[fill[i]] < 0) fillOrder[fill[i]] = i;
-  const sortedFill = Int32Array.from(Array.from(fill).sort((a, b) => toneOf[a] - toneOf[b] || fillOrder[a] - fillOrder[b]));
-  const sortedTone = Float64Array.from(sortedFill, g => toneOf[g]), last = sortedFill.length - 1;
-  /** Index in sortedFill of the first character whose tone is at least `want`, or sortedFill.length. */
-  const firstAtLeast = (want: number) => { let a = 0, b = sortedFill.length; while (a < b) { const m = (a + b) >> 1; if (sortedTone[m] < want) a = m + 1; else b = m; } return a; };
-  /** Index of the first character in the run of equal tones that ends at `i`. */
+  const last = sortedFill.length - 1;
+  const sortedLen = sortedFill.length;
+  const byToneLen = byTone.length;
+  const firstAtLeast = (want: number) => { let a = 0, b = sortedLen; while (a < b) { const mid = (a + b) >> 1; if (sortedTone[mid] < want) a = mid + 1; else b = mid; } return a; };
   const runStart = (i: number) => { while (i > 0 && sortedTone[i - 1] === sortedTone[i]) i--; return i; };
   for (let r = 0; r < rows; r++) {
-    // By character, not UTF-16 unit, so a charset with emoji or other astral characters still lines up by column.
     const prevLine = previous ? Array.from(previous[r]) : null;
+    const rowBase = r * columns;
     for (let c = 0; c < columns; c++) {
-      const base = (r * columns + c) * stride;
+      const base = (rowBase + c) * stride;
       let want = 0, most = 0;
       for (let k = 0; k < stride; k++) { let v = target[base + k]; v = v < 0 ? 0 : v > 1 ? 1 : v; cellTarget[k] = v; want += v; if (v > most) most = v; }
       want /= stride;
@@ -456,47 +592,51 @@ function matchCells(m: MatchInput): { out: string[]; colors: Uint8Array | null }
       const structured = shapeMode && Math.sqrt(spread2 / SUB) > STRUCTURE * (want + 0.08);
       const keep = prevLine ? glyphIndex.get(prevLine[c]) : undefined;
       if (structured) {
-        // Sharpen the cell's own contrast so a soft edge still reads as a stroke on one side, then take the nearest glyph.
-        if (sharpness > 1 && most > 0) for (let k = 0; k < SUB; k++) { const x = (cellTarget[k] / most) * 1024, i = x | 0; cellTarget[k] = most * (sharpen[i] + (sharpen[i + 1] - sharpen[i]) * (x - i)); }
+        if (sharpness > 1 && most > 0) {
+          const invMost = 1024 / most;
+          for (let k = 0; k < SUB; k++) { const x = cellTarget[k] * invMost, i = x | 0; cellTarget[k] = most * (sharpen[i] + (sharpen[i + 1] - sharpen[i]) * (x - i)); }
+        }
         soften(cellTarget, 0, softTarget, SOFTEN);
         let peak = 1e-6;
         for (let k = 0; k < SUB; k++) if (softTarget[k] > peak) peak = softTarget[k];
-        for (let k = 0; k < SUB; k++) softTarget[k] /= peak;
+        const invPeak = 1 / peak;
+        for (let k = 0; k < SUB; k++) softTarget[k] *= invPeak;
+        const s0 = softTarget[0], s1 = softTarget[1], s2 = softTarget[2], s3 = softTarget[3], s4 = softTarget[4];
+        const s5 = softTarget[5], s6 = softTarget[6], s7 = softTarget[7], s8 = softTarget[8], s9 = softTarget[9];
+        const s10 = softTarget[10], s11 = softTarget[11], s12 = softTarget[12], s13 = softTarget[13], s14 = softTarget[14];
         let softSquare = 0, cellGx = 0, cellGy = 0;
         if (fastShape) {
-          for (let k = 0; k < SUB; k++) softSquare += weight[k] * softTarget[k] * softTarget[k];
+          softSquare = weight[0] * s0 * s0 + weight[1] * s1 * s1 + weight[2] * s2 * s2 + weight[3] * s3 * s3 + weight[4] * s4 * s4
+            + weight[5] * s5 * s5 + weight[6] * s6 * s6 + weight[7] * s7 * s7 + weight[8] * s8 * s8 + weight[9] * s9 * s9
+            + weight[10] * s10 * s10 + weight[11] * s11 * s11 + weight[12] * s12 * s12 + weight[13] * s13 * s13 + weight[14] * s14 * s14;
           if (GRAD_WEIGHT > 0) {
-            for (let y = 0; y < GLYPH_ROWS; y++) cellGx += softTarget[y * GLYPH_COLS + (GLYPH_COLS - 1)] - softTarget[y * GLYPH_COLS];
-            cellGx /= GLYPH_ROWS;
-            let topS = 0, botS = 0;
-            for (let x = 0; x < GLYPH_COLS; x++) { topS += softTarget[x] + softTarget[GLYPH_COLS + x]; botS += softTarget[(GLYPH_ROWS - 2) * GLYPH_COLS + x] + softTarget[(GLYPH_ROWS - 1) * GLYPH_COLS + x]; }
-            cellGy = (botS - topS) / (2 * GLYPH_COLS);
+            cellGx = ((s2 - s0) + (s5 - s3) + (s8 - s6) + (s11 - s9) + (s14 - s12)) * 0.2;
+            cellGy = ((s9 + s10 + s11 + s12 + s13 + s14) - (s0 + s1 + s2 + s3 + s4 + s5)) * (1 / 6);
           }
         }
-        let hi = 0;
-        while (hi < toneSorted.length && toneSorted[hi] < want) hi++;
-        let lo = hi - 1, loOpen = lo >= 0, hiOpen = hi < byTone.length;
+        // Binary search for first tone >= want
+        let hi = 0, bHi = byToneLen;
+        while (hi < bHi) { const mid = (hi + bHi) >> 1; if (toneSorted[mid] < want) hi = mid + 1; else bHi = mid; }
+        let lo = hi - 1, loOpen = lo >= 0, hiOpen = hi < byToneLen;
         while (loOpen || hiOpen) {
-          // Take whichever side is nearer in tone next.
           const useLo = loOpen && (!hiOpen || want - toneSorted[lo] <= toneSorted[hi] - want);
           const g = byTone[useLo ? lo : hi];
           const miss = strokeTone[g] - want, toneCost = TONE_WEIGHT * miss * miss;
           if (toneCost >= bestScore) { if (useLo) loOpen = false; else hiOpen = false; continue; }
-          const score = toneCost + (fastShape ? fastScoreOf(fastInk, fastSquare, fastGx, fastGy, softTarget, indices[g], softSquare, cellGx, cellGy) : shapeScoreAt(indices[g] * SUB, softTarget, shape, weight, bestScore - toneCost));
+          const score = toneCost + (fastShape
+            ? fastScoreOf(fastInk, fastSquare, fastGx, fastGy, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, indices[g], softSquare, cellGx, cellGy, bestScore - toneCost)
+            : shapeScoreAt(indices[g] * SUB, softTarget, shape, weight, bestScore - toneCost));
           if (score < bestScore) { bestScore = score; best = g; }
-          if (useLo) loOpen = --lo >= 0; else hiOpen = ++hi < byTone.length;
+          if (useLo) loOpen = --lo >= 0; else hiOpen = ++hi < byToneLen;
         }
-        // With the previous frame given, a cell keeps its character while that is still nearly as good: still footage stays
-        // still instead of trading between near-equal glyphs.
         if (keep !== undefined && keep !== best) {
-          const miss = strokeTone[keep] - want, kept = TONE_WEIGHT * miss * miss + (fastShape ? fastScoreOf(fastInk, fastSquare, fastGx, fastGy, softTarget, indices[keep], softSquare, cellGx, cellGy) : shapeScoreAt(indices[keep] * SUB, softTarget, shape, weight, Infinity));
+          const miss = strokeTone[keep] - want;
+          const kept = TONE_WEIGHT * miss * miss + (fastShape
+            ? fastScoreOf(fastInk, fastSquare, fastGx, fastGy, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, indices[keep], softSquare, cellGx, cellGy, bestScore + KEEP_MARGIN - TONE_WEIGHT * miss * miss)
+            : shapeScoreAt(indices[keep] * SUB, softTarget, shape, weight, Infinity));
           if (kept <= bestScore + KEEP_MARGIN) best = keep;
         }
       } else if (ordered) {
-        // Ordered dithering: between the fill characters just below and just above the tone, the cell's place in a 4×4
-        // pattern decides, in proportion to how close the tone is to each. Smooth gradients without the frame-to-frame churn
-        // of error diffusion, and exact black or white stay exact.
-        // The nearest fill tone at or below the cell's, and at or above it (the first in fill order among equal tones).
         const up = firstAtLeast(want);
         const hi = up <= last ? sortedFill[up] : -1;
         let down = up <= last && sortedTone[up] === want ? up : up - 1;
@@ -504,10 +644,8 @@ function matchCells(m: MatchInput): { out: string[]; colors: Uint8Array | null }
         const lo = down >= 0 ? sortedFill[down] : -1;
         if (lo < 0) best = hi; else if (hi < 0 || hi === lo) best = lo;
         else best = (want - toneOf[lo]) / (toneOf[hi] - toneOf[lo]) > (BAYER[(r & 3) * 4 + (c & 3)] + 0.5) / 16 ? hi : lo;
-        // An empty cell is always empty: no character is kept over nothing.
         if (keep !== undefined && keep !== best && want > 0 && inFill[keep] && Math.abs(toneOf[keep] - want) <= keepTone) best = keep;
       } else {
-        // The nearest fill tone either side; on a tie, the one that comes first in fill order, as a scan would choose.
         const up = firstAtLeast(want), down = up - 1;
         let bestDelta = Infinity;
         for (let side = 0; side < 2; side++) {
@@ -521,13 +659,16 @@ function matchCells(m: MatchInput): { out: string[]; colors: Uint8Array | null }
       picked[c] = best;
       if (diffuse) spreadError(target, columns, rows, c, r, want - (structured ? strokeTone : toneOf)[best], stride, baseMeans);
       if (colors && cellRgb) {
-        const at = (r * columns + c) * 3;
-        for (let k = 0; k < 3; k++) { const v = cellRgb[at + k]; colors[at + k] = Math.round(toPerceptual(v < 0 ? 0 : v > 1 ? 1 : v) * 255); }
+        const at = (rowBase + c) * 3;
+        const v0 = cellRgb[at], v1 = cellRgb[at + 1], v2 = cellRgb[at + 2];
+        colors[at] = Math.round(toPerceptual(v0 < 0 ? 0 : v0 > 1 ? 1 : v0) * 255);
+        colors[at + 1] = Math.round(toPerceptual(v1 < 0 ? 0 : v1 > 1 ? 1 : v1) * 255);
+        colors[at + 2] = Math.round(toPerceptual(v2 < 0 ? 0 : v2 > 1 ? 1 : v2) * 255);
       }
     }
     let line = '';
     for (let c = 0; c < columns; c++) line += glyphs[picked[c]];
-    out.push(line);
+    out[r] = line;
   }
   return { out, colors };
 }
@@ -607,7 +748,7 @@ export const glyphTables = (glyphs?: AsciiGlyphs | null) => { const t = glyphTab
 /** The grid size and tone settings an options object asks for, read the same way by every matcher. @internal */
 export function gridParams(options: AsciiGridOptions, width: number, height: number) {
   const cellAspect = finite(options.cellAspect, GLYPH_CELL_ASPECT, 0.25, 8);
-  const columns = Math.round(finite(options.columns, 80, 1, 2000));
+  const columns = Math.round(finite(options.columns ?? options.cols, 80, 1, 2000));
   const rows = Math.round(finite(options.rows, Math.max(1, Math.round(columns * (height / width) / cellAspect)), 1, 2000));
   const light = options.background === 'light';
   const mode: 'shape' | 'tone' = options.mode === 'tone' ? 'tone' : 'shape';
@@ -702,7 +843,9 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
   const [lo, hi] = options.levels === 'none' ? [0, 1] : levelsOf(tones);
   // What each sub-cell asks for, 0–1: light on dark wants ink where the picture is bright, dark on light where it is dark.
   const glyphTableNow = glyphTable(options.glyphs), { shape, weight } = glyphTableNow;
-  const { glyphs, indices, toneOf, strokeTone, fill, shapeMode, sharpness } = prepareMatch(options, mode);
+  const cache = getPreparedMatchCache(glyphTableNow, options.charset, mode);
+  const { glyphs, indices, toneOf, strokeTone, fill, shapeMode } = cache;
+  const sharpness = finite(options.sharpness, 1.8, 1, 4);
   const target = new Float32Array(tones.length), sharpen = poweredTable(sharpness);
   // Matched as seen: a share of the densest fill character's light, on the perceptual scale. (Matching in linear light scored
   // worse and looked too sparse: small glyphs on a screen are read, not averaged.)
@@ -714,7 +857,7 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
   const { out, colors } = matchCells({
     columns, rows, target: cells, glyphs, indices, shape, weight, table: glyphTableNow, toneOf, strokeTone, fill, shapeMode, sharpness, sharpen, diffuse, ordered,
     previous: options.previous && options.previous.columns === columns && options.previous.rows === rows ? options.previous.lines : null,
-    cellRgb: wantColor ? cellRgb : null, stride: toneCells ? 1 : stride,
+    cellRgb: wantColor ? cellRgb : null, stride: toneCells ? 1 : stride, cache,
   });
   return { columns, rows, lines: out, colors, background: light ? 'light' : 'dark', cellAspect };
 }
