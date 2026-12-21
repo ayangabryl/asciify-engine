@@ -268,9 +268,19 @@ export function backgroundCharset(charset: string | undefined): string | undefin
  * An animated ASCII background under an element's content: any of the /backgrounds presets, drawn the same way as on the site.
  * The curated presets drive the GPU glyph field, so they follow `setGlobalLook`; the deprecated canvas templates draw with a 2D canvas.
  */
-export function background(element: HTMLElement, options: BackgroundOptions): BackgroundHandle {
+export function background(element: HTMLElement, options: BackgroundOptions): BackgroundHandle;
+export function background(element: HTMLElement, preset: BackgroundPreset, options?: Omit<BackgroundOptions, 'preset'>): BackgroundHandle;
+export function background(
+  element: HTMLElement,
+  presetOrOptions: BackgroundPreset | BackgroundOptions,
+  extra?: Omit<BackgroundOptions, 'preset'>,
+): BackgroundHandle {
+  const options: BackgroundOptions =
+    presetOrOptions && typeof (presetOrOptions as BackgroundPreset).mount === 'function'
+      ? { ...(extra ?? {}), preset: presetOrOptions as BackgroundPreset }
+      : (presetOrOptions as BackgroundOptions);
   if (!options || !options.preset || typeof options.preset.mount !== 'function') {
-    throw new TypeError('background() needs a preset, such as `aurora` imported from asciify-engine/kit.');
+    throw new TypeError('background() needs a preset, such as `halo` imported from asciify-engine/backgrounds.');
   }
   // A poster is a still of one preset: once another is on screen it would cover it whenever a field waits or is released.
   const pictured = options.preset;

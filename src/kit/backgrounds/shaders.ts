@@ -100,7 +100,7 @@ function needsUnifiedField(s: BackgroundSettings): boolean {
     || !!s.scope
     || !!s.sample
     || !!s.glyphOrder
-    || !!s.look
+    || (!!s.look && Object.keys(s.look).length > 0)
     || !!s.onClick
     || !!s.onHover;
 }
@@ -158,46 +158,72 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
     cursor: true,
     opacity: 1,
     mount(context: BackgroundContext): BackgroundRun | null {
-      if (needsUnifiedField(context.settings())) {
-        return mountUnifiedShader(spec, context);
-      }
-      const host = context.host;
-      const ownPos = host.style.getPropertyValue('position');
-      const ownIso = host.style.getPropertyValue('isolation');
-      if (typeof getComputedStyle === 'function' && getComputedStyle(host).position === 'static') {
-        host.style.setProperty('position', 'relative');
-      }
-      host.style.setProperty('isolation', 'isolate');
+      let unified = needsUnifiedField(context.settings());
+      const mountWrapped = (): BackgroundRun | null => {
+        const host = context.host;
+        const ownPos = host.style.getPropertyValue('position');
+        const ownIso = host.style.getPropertyValue('isolation');
+        if (typeof getComputedStyle === 'function' && getComputedStyle(host).position === 'static') {
+          host.style.setProperty('position', 'relative');
+        }
+        host.style.setProperty('isolation', 'isolate');
 
-      const handle = wrappedField(host, resolveOptions(spec, context));
-      const canvas = handle.canvas;
-      if (!handle.supported || !canvas) {
-        handle.destroy();
-        if (ownPos) host.style.setProperty('position', ownPos); else host.style.removeProperty('position');
-        if (ownIso) host.style.setProperty('isolation', ownIso); else host.style.removeProperty('isolation');
-        return null;
-      }
-      canvas.style.zIndex = '-1';
-      const unwatchTheme = watchTheme(() => handle.update(resolveOptions(spec, context)));
-
-      return {
-        field: null,
-        canvas,
-        refresh() {
-          handle.update(resolveOptions(spec, context));
-        },
-        play() {
-          handle.play();
-        },
-        pause() {
-          handle.pause();
-        },
-        destroy() {
-          unwatchTheme();
+        const handle = wrappedField(host, resolveOptions(spec, context));
+        const canvas = handle.canvas;
+        if (!handle.supported || !canvas) {
           handle.destroy();
           if (ownPos) host.style.setProperty('position', ownPos); else host.style.removeProperty('position');
           if (ownIso) host.style.setProperty('isolation', ownIso); else host.style.removeProperty('isolation');
+          return null;
+        }
+        canvas.style.zIndex = '-1';
+        const unwatchTheme = watchTheme(() => handle.update(resolveOptions(spec, context)));
+
+        return {
+          field: null,
+          canvas,
+          refresh() {
+            handle.update(resolveOptions(spec, context));
+          },
+          play() {
+            handle.play();
+          },
+          pause() {
+            handle.pause();
+          },
+          destroy() {
+            unwatchTheme();
+            handle.destroy();
+            if (ownPos) host.style.setProperty('position', ownPos); else host.style.removeProperty('position');
+            if (ownIso) host.style.setProperty('isolation', ownIso); else host.style.removeProperty('isolation');
+          },
+        };
+      };
+
+      let active = unified ? mountUnifiedShader(spec, context) : mountWrapped();
+      if (!active) return null;
+
+      return {
+        get field() { return active?.field ?? null; },
+        get canvas() { return active!.canvas; },
+        refresh() {
+          const wantUnified = needsUnifiedField(context.settings());
+          if (wantUnified !== unified) {
+            const prev = active;
+            unified = wantUnified;
+            const next = unified ? mountUnifiedShader(spec, context) : mountWrapped();
+            if (next) {
+              prev?.destroy();
+              active = next;
+              return;
+            }
+            unified = !wantUnified;
+          }
+          active?.refresh();
         },
+        play() { active?.play(); },
+        pause() { active?.pause(); },
+        destroy() { active?.destroy(); active = null; },
       };
     },
   };

@@ -242,6 +242,41 @@ float generatedSurf(vec2 uv,float aspect){
     float env=smoothstep(1.35,.22,min(dA,dB));
     return clamp(smoothstep(.16,.92,carrier*screen)*(.38+.62*env),0.,1.);
   }
+  if(uSurfScene==18){
+    float sy=abs(p.y),de=max(0.,.5-sy);
+    float sway=(sNoise(vec2(p.x*3.4,sy*3.8-uTime*.36))-.5)*.028;
+    float r=length(vec2(p.x*.72,sy+.06)),halfW=.085+max(0.,.36-de)*.54;
+    float horiz=exp(-pow(p.x/halfW,2.)),vert=exp(-pow(de/.25,1.42))*smoothstep(.37,.015,de);
+    float wave=pow(.5+.5*cos(r*86.+uTime*1.85+sway*18.),1.32);
+    return clamp(pow(max(0.,horiz*vert*(.04+1.24*wave)),.86)*.96,0.,1.);
+  }
+  if(uSurfScene==19){
+    vec2 rp=mat2(.898,.438,-.438,.898)*p;
+    float hA=0.,hB=0.;
+    for(int s=0;s<2;s++){
+      vec2 q=s==0?rp:-rp+vec2(.1,0.);
+      float tt=uTime*.55+float(s)*1.35,m=smoothstep(.09,.24,q.y);
+      if(m>.001){
+        float fl=.072*sin(q.x*3.5-tt*1.05)+.042*cos(q.x*6.+tt*.78)+(sNoise(vec2(q.x*2.2-tt*.36,q.y*2.1+1.7))-.5)*.088;
+        float y1=.27+fl,y2=.44+fl*.84+.038*sin(q.x*4.8+tt*1.25);
+        float c1=.72+.38*(.5+.5*sin(q.x*3.4-tt*1.35+.4)),c2=.66+.42*(.5+.5*cos(q.x*4.1+tt*.95));
+        float v=clamp((exp(-pow((q.y-y1)/.056,2.))*c1+exp(-pow((q.y-y2)/.068,2.))*c2*.94)*m,0.,1.);
+        if(s==0)hA=v;else hB=v;
+      }
+    }
+    return clamp(max(hA,hB),0.,1.);
+  }
+  if(uSurfScene==20){
+    float tt=uTime*.28;
+    vec2 tp=mat2(.966,.259,-.259,.966)*p;
+    vec2 c1=vec2(-.08+sin(tt*.62)*.055,-.28+cos(tt*.46)*.024);
+    vec2 c2=vec2(.36+cos(tt*.54)*.055,.37+sin(tt*.52)*.024);
+    float dy1=(tp.y-c1.y)+.42*pow(tp.x-c1.x,2.),d1sq=pow((tp.x-c1.x)/.44,2.)+pow(dy1/.21,2.);
+    float h1=exp(-d1sq*1.75)*smoothstep(1.85,.42,d1sq)*(.08+1.1*pow(.5+.5*cos(dy1*48.-uTime*1.25),1.32));
+    float dy2=(tp.y-c2.y)+.42*pow(tp.x-c2.x,2.),d2sq=pow((tp.x-c2.x)/.44,2.)+pow(dy2/.21,2.);
+    float h2=exp(-d2sq*1.75)*smoothstep(1.85,.42,d2sq)*(.08+1.1*pow(.5+.5*cos(dy2*48.+uTime*1.1),1.32));
+    return clamp(max(h1,h2),0.,1.);
+  }
   return 0.;
 }`;
 

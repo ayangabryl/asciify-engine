@@ -66,8 +66,11 @@ describe('glyph field programs', () => {
     expect(new Set(ids).size).toBe(FIELD_SCENES.length);
     for (const scene of FIELD_SCENES) {
       expect(normalizeFieldSettings({ scene }).scene).toBe(scene);
-      // 'none' draws nothing; every other scene has a branch.
-      if (scene !== 'none') expect(cell).toContain(`uScene==${sceneId(scene)}){`);
+      // 'none' draws nothing; every other scene has a branch in both the cell pass and the Retina surface pass.
+      if (scene !== 'none') {
+        expect(cell).toContain(`uScene==${sceneId(scene)}){`);
+        expect(FIELD_SURFACE_DECLS).toContain(`uSurfScene==${sceneId(scene)}){`);
+      }
     }
     expect(field).toContain('u1i(gl, u.uScene, source ? 0 : sceneId(settings.scene))');
   });

@@ -2,6 +2,16 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.2.1 (2026-12-21)
+
+### Fixed
+
+- **Thermal shader backgrounds (`shaderArcs`, `shaderThermal`, `shaderPrism`) rendering blank on Retina GPU surfaces:**
+  - Added `uSurfScene == 18` (`arcs`), `19` (`thermal`), and `20` (`prism`) to the on-demand Retina surface shader (`src/field/field-surface-shaders.ts`) so all three thermal scenes render identically in both the fast `wrappedField` path and the unified `GlyphField` path (`finish: 'grain' | 'hybrid' | 'ascii' | 'gradient' | 'bayer' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk'`).
+  - Fixed `needsUnifiedField()` in `src/kit/backgrounds/shaders.ts` ignoring empty `look: {}` objects and added seamless live switching between `wrappedField` and unified `GlyphField` on `bg.update(...)`.
+  - Added 3-argument overload `background(el, preset, options)` alongside `background(el, { preset, ...options })` so both call forms work seamlessly.
+  - Added a regression test in `src/field/field-shaders.test.ts` guaranteeing every non-`none` `FIELD_SCENES` entry has a branch in both the cell shader and the Retina surface shader.
+
 ## 5.2.0 (2026-12-21)
 
 ### Added
