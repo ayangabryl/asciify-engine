@@ -645,7 +645,7 @@ Options: `colors` (two to six CSS colours or tokens, faintest light first, the c
 
 ### globe
 
-A 3D interactive optical globe with a built-in **0.333° Natural Earth 1:50m world & 200-country atlas** (public domain, tree-shaken when unused), **exact country border flood highlights**, **true 3D geodesic ripple shockwaves** (on click, hover wake, arrival, and imperative `ripple(lat, lon)`), **spring drop-in pins**, an optional **curved radial country/location dial** (`dial: true`, supporting wheel/trackpad inertia, click, arrow keys, and type-to-jump), **`'full'` and monumental `'dome'` layouts**, 2-axis drag momentum, great-circle network arcs with traveling comet pulses, and live switching across `dots` (crisp native-Retina 1-bit sphere dots), `mercury`, `prism`, `foil`, `silk`, `ascii`, `braille`, and `halftone` modes. Also ships `<AsciiGlobe>` and `useAsciiGlobe` in `asciify-engine/react`, plus `GLOBE_COUNTRIES`, `findGlobeCountry`, and `globeCountryAt`.
+A 3D interactive optical globe built on a 0.333° Natural Earth 1:50m world and 200-country atlas, with exact country border flood highlights, 3D geodesic ripple shockwaves, spring drop-in pins, an optional curved radial country dial, full and dome layouts, great-circle arcs, and 8 render modes (`dots`, `mercury`, `prism`, `foil`, `silk`, `ascii`, `braille`, `halftone`).
 
 ```ts
 import { globe } from 'asciify-engine/components';
