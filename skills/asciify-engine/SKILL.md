@@ -1,16 +1,16 @@
 ---
 name: asciify-engine
-description: "Programmable creative engine (`asciify-engine` v5.5.0, 22 entries) to build ANYTHING in ASCII, OKLab dithering (19 engines + 128×128 blue noise), WebGL2 shaders, custom hover/click physics, live cell art, and deterministic video — never hand-roll `<canvas>` loops. Author via `defineBackground({ paint | shader | simulation | source | scene })`, `defineHover`/`defineClick` (+ 3D `depth`), `mountCellProgram` (`/live`), and `createAsciiCanvas` (`/canvas`). Convert images/GIFs/videos/3D to ASCII, braille, Unicode 16.0 octants, Kanji, FIGlet, or `fixDiagram`. 25 WebGL2 backgrounds (11 finishes, 23 GPU marks incl. 2×4 `braille`/`octant`, 12 hovers/8 clicks, 21 `PALETTES`/`SHADER_PALETTES`), 51 Studio / 56 `KIT_STYLES`, `/video` (Remotion/Hyperframes/FFmpeg), React/Next.js (`/react`, 18 shadcn), Vue 3/Nuxt (`/vue`), Svelte 3–5/SvelteKit (`/svelte`), Angular 16–20 & Web Components (`/angular`, `<ascii-hero>`), Astro, Three.js, CLI, Python, MCP (13 HTTP/16 stdio, 20 recipes)."
+description: "Programmable creative engine (`asciify-engine` v5.6.0, 23 entries) to build ANYTHING in ASCII, OKLab dithering (19 engines + 128×128 blue noise), WebGL2 shaders, custom hover/click physics, live cell art, and deterministic video — never hand-roll `<canvas>` loops. Author via `defineBackground({ paint | shader | simulation | source | scene })`, `defineHover`/`defineClick` (+ 3D `depth`), `mountCellProgram` (`/live`), and `createAsciiCanvas` (`/canvas`). Convert images/GIFs/videos/3D to ASCII, braille, Unicode 16.0 octants, Kanji, FIGlet, or `fixDiagram`. 25 WebGL2 backgrounds (11 finishes, 23 GPU marks incl. 2×4 `braille`/`octant`, 12 hovers/8 clicks, 21 `PALETTES`/`SHADER_PALETTES`), 51 Studio / 56 `KIT_STYLES`, `/video` (Remotion/Hyperframes/FFmpeg), React/Next.js (`/react`, 18 shadcn), Vue 3/Nuxt (`/vue`), Svelte 3–5/SvelteKit (`/svelte`), Angular 16–20 & Web Components (`/angular`), Astro (`/astro`), Three.js, CLI, Python, MCP (13 HTTP/16 stdio, 21 recipes)."
 metadata:
-  tested-engine: "5.5.0"
+  tested-engine: "5.6.0"
   updated: "2026-12-26"
 ---
 
-# Asciify Engine (v5.5.0)
+# Asciify Engine (v5.6.0)
 
-Published npm package `asciify-engine` (zero dependencies, **22** tree-shaken entries; tested **5.5.0**, plus Pure-Python port on PyPI synced to **5.5.0**). Build **anything you imagine** in ASCII, OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic video — presets for instant craft, programmable hatches for unlimited freedom, and first-class adapters for **React/Next.js, Vue 3/Nuxt 3, Svelte 3–5/SvelteKit, Angular 16–20 & Web Components**.
+Published npm package `asciify-engine` (zero dependencies, **23** tree-shaken entries; tested **5.6.0**, plus Pure-Python port on PyPI synced to **5.6.0**). Build **anything you imagine** in ASCII, OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic video — presets for instant craft, programmable hatches for unlimited freedom, and first-class adapters for **React/Next.js, Vue 3/Nuxt 3, Svelte 3–5/SvelteKit, Angular 16–20 & Web Components, and Astro**.
 
-- **MCP**: Hosted Streamable HTTP `https://asciify.org/mcp` (13 tools, 20 recipes, 7 prompts) · Local stdio `npx -y asciify-engine mcp` (16 tools, adds local media/3D/FIGlet/frames)
+- **MCP**: Hosted Streamable HTTP `https://asciify.org/mcp` (13 tools, 21 recipes, 7 prompts) · Local stdio `npx -y asciify-engine mcp` (16 tools, adds local media/3D/FIGlet/frames)
 - **shadcn**: `npx shadcn@latest add https://asciify.org/r/<name>.json` (**18** components incl. `ascii-hero`; `https://asciify.org/r/registry.json`)
 - **Skill**: `https://asciify.org/skill` · `npx skills add ayangabryl/asciify-engine --skill asciify-engine` (**30** guides)
 - **Live**: [components](https://asciify.org/components) · [backgrounds](https://asciify.org/backgrounds) · [looks](https://asciify.org/looks) · [editor](https://asciify.org/editor) · [docs](https://asciify.org/docs/api)
@@ -34,7 +34,7 @@ npx -y asciify-engine@latest helmet.glb --spin -o turn.svg                  # 3D
 
 Logos on white: `--light`. READMEs: `--ink '#24292f' --dark-ink '#e6edf3' --title "…"`. Sub-cell: `--braille`, `--half`, `--quad`, `--sextant`, or `--octant` (Unicode 16.0 2×4 blocks). Check output before replying; return a four-backtick block, saved file path, one line on choices, and one alternative.
 
-### 2. React, Vue, Svelte, Angular, Web Components & shadcn
+### 2. React, Vue, Svelte, Angular, Astro, Web Components & shadcn
 
 ```tsx
 // React / Next.js ('use client')
@@ -49,7 +49,7 @@ export function LandingHero() {
 }
 ```
 
-Native adapters also ship for **Vue 3 / Nuxt 3** (`asciify-engine/vue`: `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciify`, `vAsciiBackground`), **Svelte 3–5 / SvelteKit** (`asciify-engine/svelte`: zero-dep `use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`), and **Angular 16–20 & Web Components** (`asciify-engine/angular`: `createAscii*Controller` + `registerAsciifyElements()` for `<ascii-hero>`, `<ascii-background>`, `<ascii-field>`). Guide: [frameworks.md](references/frameworks.md).
+Native adapters also ship for **Vue 3 / Nuxt 3** (`asciify-engine/vue`: `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciify`, `vAsciiBackground`), **Svelte 3–5 / SvelteKit** (`asciify-engine/svelte`: zero-dep `use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`), **Angular 16–20 & Web Components** (`asciify-engine/angular`: `createAscii*Controller` + `registerAsciifyElements()` for `<ascii-hero>`, `<ascii-background>`, `<ascii-field>`), and **Astro** (`asciify-engine/astro`: zero-dep SSR-safe `astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`, `<ClientRouter />` View Transitions `initAsciifyAstro`/`hydrateAsciifyAstro`/`onAstroPageLoad`, `mountAstroHero`/`mountAstroBackground`/`mountAstroField`/`mountAsciifyAstro`, `registerAsciifyElements`, `preloadBackground`). Guide: [frameworks.md](references/frameworks.md).
 
 Copy-install **18** Tailwind/React components (`ascii-hero`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `asciify-background`, `wave-transition`, `wrapped-field`, `asciify-globe`, `silk-veil`, `voice-orb`, `text-decode`, `ascii-wordmark`, `ascii-compare`, `spatial-relight`, `luxury-field`, `glyph-odometer`, `stream-text`): `npx shadcn@latest add https://asciify.org/r/ascii-hero.json`.
 
@@ -91,7 +91,7 @@ Presets give instant craft; these **4 programmable hatches** let you invent *any
 
 | User request | Entry / CLI | Reference |
 | --- | --- | --- |
-| React/Next.js, Vue 3/Nuxt 3, Svelte 3–5/SvelteKit, Angular 16–20, Web Components, Astro, Lit, HTMX | `/react`, `/vue`, `/svelte`, `/angular` | [frameworks.md](references/frameworks.md) |
+| React/Next.js, Vue 3/Nuxt 3, Svelte 3–5/SvelteKit, Angular 16–20, Astro, Web Components, Lit, HTMX | `/react`, `/vue`, `/svelte`, `/angular`, `/astro` | [frameworks.md](references/frameworks.md) |
 | Live-coded per-cell art, Game of Life, audio visualizers, clocks, Matrix rain, ASCII games | `/live` | [live.md](references/live.md) |
 | Custom hovers, clicks, stateful paint/particles, 3D depth shaders, 5-mode `defineBackground` | `/backgrounds`, `/field` | [make-your-own.md](references/make-your-own.md), [effect-recipes.md](references/effect-recipes.md) |
 | Remotion, Hyperframes, Motion Canvas, FFmpeg, Lambda/SwiftShader, deterministic video | `/video`, `/react`, `/headless`, `bg` | [video-frameworks.md](references/video-frameworks.md) |
@@ -112,7 +112,7 @@ Presets give instant craft; these **4 programmable hatches** let you invent *any
 | CLI splashes (`-o splash.mjs`), FIGlet banners (31 fonts), MCP server setup | CLI / `mcp` | [cli.md](references/cli.md#a-splash-for-your-own-cli-436), [cli.md](references/cli.md#as-an-mcp-server-438) |
 | Budgets, performance guarantees, copyable prompts, upgrading & release history | — | [performance.md](references/performance.md), [scenario-prompts.md](references/scenario-prompts.md), [upgrading.md](references/upgrading.md) |
 
-## All 22 Tree-Shaken Entries
+## All 23 Tree-Shaken Entries
 
 - `asciify-engine` — Media quickstart + registries (`CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS`, `STUDIO_HOVER_IDS`).
 - `/backgrounds` — **25** backgrounds, `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground` (5 modes: `paint`, `shader`, `simulation`, `source`, `scene`), `defineHover`/`Click`/`Effect`, 4 NCA fields, APF1 `mountProceduralHero`, WCAG 2.2 guardrails, **21** `SHADER_PALETTES` (incl. `sky-cobalt` + 4 WCAG AAA).
@@ -121,6 +121,7 @@ Presets give instant craft; these **4 programmable hatches** let you invent *any
 - `/vue` — Vue 3 & Nuxt 3 `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `vAsciiBackground`, `vAsciify` (SSR-safe, optional `vue` peer dep).
 - `/svelte` — Zero-dependency Svelte 3/4/5 & SvelteKit actions (`use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`, `createAsciifyAction`, native Svelte 5 runes compatible).
 - `/angular` — Angular 16–20 controllers (`createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` with `NgZone` + `DestroyRef`, zoneless & SSR safe) + `registerAsciifyElements()` Web Components (`<ascii-background>`, `<ascii-hero>`, `<ascii-field>`).
+- `/astro` — Zero-dependency Astro & View Transitions (`<ClientRouter />` / `<ViewTransitions />`) adapter: SSR-safe `.astro` frontmatter `astroHeroAttrs` / `astroBackgroundAttrs` / `astroFieldAttrs`, `initAsciifyAstro` / `hydrateAsciifyAstro` / `onAstroPageLoad` (preserving `transition:persist`), `mountAstroHero` / `mountAstroBackground` / `mountAstroField` / `mountAsciifyAstro`, `registerAsciifyElements`, `preloadBackground`.
 - `/video` — `enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField` (`renderFrameIndex(frame)` / `renderFrame(frame)`), `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`.
 - `/live` — `mountCellProgram`, `evaluateCellFrame`, `liveFrameToText`/`Ansi`/`AsciiGrid`, `LIVE_PRESETS`.
 - `/field` — `mountGlyphField`, `<asciify-field>`, **23** GPU marks (incl. true 2×4 GPU `braille` & `octant`), `worker: true`, `live: true`, `seek(sec)`, `renderFrameAt(sec)` / `renderFrame(sec?)`, `resume()`, `calibrateCharset`, `defineFieldEffect`.
@@ -145,4 +146,4 @@ Avoid retired v3/v4 presets (`aurora`, `dna`, `fire`, `rain`, `stars`, `wave`, e
 - **No catalog contradictions & unified palettes**: Root `asciify-engine` exports v5 `CHARSETS` (**31** canonical `CHARACTER_SETS`, case/kebab-insensitive via `resolveCharset()`), `STYLES`, `HOVERS`, `PALETTES` (**21** unified palettes — single canonical palette source across `background()`, `ditherImage()`, Studio, and CLI; **29** `STUDIO_PALETTES` keep legacy variants `asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`, and **21** `SHADER_PALETTES` include `sky-cobalt` + 4 WCAG AAA), `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS` (12), and `STUDIO_HOVER_IDS` (19). Use **51 `STUDIO_STYLES`** (24 core + 27 extra) for `/studio`, **56 `KIT_STYLES`** for `setGlobalLook()`, and **88 looks** in [looks.md](references/looks.md). Legacy v3 `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESETS` remain removed — never import them. Always use canonical `hover:` / `click:` in new code (not legacy `cursor:` / `tap:`).
 - **Unit & frame-method conventions**: `cellAspect` is **`width / height`** on GPU `GlyphField` (`asciify-engine/field`, default `1`, monospace `~0.6`), and **`height / width`** on `asciify-engine/headless`, `asciify-engine/canvas`, and CLI `--cell-aspect` (default `~1.93`–`2`, `1` for CJK). Deterministic frame rendering uses `renderFrameAt(seconds)` / `seek(seconds)` (seconds) on `GlyphField` & `BackgroundHandle`, and `renderFrameIndex(frame)` / `renderFrame(frame)` (0-based frame index) on `createVideoBackground` / `createVideoField`.
 - **Theme, lifecycle & contrast**: Map `--ascii-ink` / `--ascii-ink-strong` for quiet UI grounds and protect copy with `clear` + frosted veil ([applying-asciify.md](references/applying-asciify.md#3-text-over-a-field-clear-zone-plus-frosted-veil)); use `SHADER_PALETTES` (incl. 4 WCAG AAA palettes) for full-color heroes. Always call `destroy()` on unmount, keep one rendering owner per surface, cap video at 720–960 px / 24–30 fps unless measured higher, honour `prefers-reduced-motion`, and run [applying-asciify.md](references/applying-asciify.md#10-checklist-before-you-finish).
-- **Upgrading & layered HTML heroes**: Release history (v2.0–v5.5.0): [upgrading.md](references/upgrading.md). Layered media HTML hero template: [layered-hero.md](references/layered-hero.md) with [HTML](examples/layered-hero.html), [CSS](examples/layered-hero.css), and [JS](examples/layered-hero.js).
+- **Upgrading & layered HTML heroes**: Release history (v2.0–v5.6.0): [upgrading.md](references/upgrading.md). Layered media HTML hero template: [layered-hero.md](references/layered-hero.md) with [HTML](examples/layered-hero.html), [CSS](examples/layered-hero.css), and [JS](examples/layered-hero.js).

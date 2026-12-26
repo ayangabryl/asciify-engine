@@ -1,8 +1,8 @@
 # Framework Adapters & Web Components (React, Vue, Svelte, Angular, Astro & HTML)
 
-`asciify-engine` v5.5.0 ships **22** tree-shaken entry points including four dedicated, SSR-safe framework adapters — **`asciify-engine/react`**, **`asciify-engine/vue`**, **`asciify-engine/svelte`**, and **`asciify-engine/angular`** (which also registers standard **Web Components** for Angular, Astro, Lit, HTMX, Rails, Laravel, and plain HTML).
+`asciify-engine` v5.6.0 ships **23** tree-shaken entry points including five dedicated, SSR-safe framework adapters — **`asciify-engine/react`**, **`asciify-engine/vue`**, **`asciify-engine/svelte`**, **`asciify-engine/angular`**, and **`asciify-engine/astro`** (plus standard **Web Components** via `registerAsciifyElements()` for Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, and plain HTML).
 
-Every adapter shares the exact same unified v5.5.0 engine options across all **25 curated backgrounds** (or custom `defineBackground()`), **11 optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`), **12 built-in hovers** (`defineHover()`), **8 built-in clicks** (`defineClick()`), **21 unified `PALETTES`** / **21 `SHADER_PALETTES`** (incl. 4 WCAG AAA), **31 `CHARACTER_SETS`**, `post`, 3D `depth`, `audio`, `clear`, and deterministic `frame`/`fps`/`time`/`seed` video clocks.
+Every adapter shares the exact same unified v5.6.0 engine options across all **25 curated backgrounds** (or custom `defineBackground()`), **11 optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`), **12 built-in hovers** (`defineHover()`), **8 built-in clicks** (`defineClick()`), **21 unified `PALETTES`** / **21 `SHADER_PALETTES`** (incl. 4 WCAG AAA), **31 `CHARACTER_SETS`**, `post`, 3D `depth`, `audio`, `clear`, and deterministic `frame`/`fps`/`time`/`seed` video clocks.
 
 > **Canonical conventions across every framework:**
 > - Always use canonical `hover:` and `click:` (never legacy `cursor:` or `tap:`).
@@ -18,7 +18,8 @@ Every adapter shares the exact same unified v5.5.0 engine options across all **2
 | **Vue 3.3+ & Nuxt 3** | `asciify-engine/vue` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `vAsciiBackground`, `vAsciify`, `vAsciiField`, `preloadBackground` | Optional `vue >= 3.3` peer dep |
 | **Svelte 3/4/5 & SvelteKit** | `asciify-engine/svelte` | `use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`, `createAsciifyAction` | **Zero** runtime dependencies (native Svelte 5 runes ready) |
 | **Angular 16–20 (Standalone, Signals, Zoneless, SSR)** | `asciify-engine/angular` | `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` (`NgZone` + `DestroyRef`) | **Zero** `@angular/core` runtime coupling |
-| **Web Components (Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, HTML)** | `asciify-engine/angular` | `registerAsciifyElements()` → `<ascii-background>`, `<ascii-hero>`, `<ascii-field>` (plus existing `<asciify-background>` in `/backgrounds` and `<asciify-field>` in `/field`) | **Zero** runtime dependencies |
+| **Astro (`.astro` Zero-JS & View Transitions `<ClientRouter />`)** | `asciify-engine/astro` | `astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`, `initAsciifyAstro`, `hydrateAsciifyAstro`, `onAstroPageLoad`, `mountAstroHero`, `mountAstroBackground`, `mountAstroField`, `mountAsciifyAstro`, `registerAsciifyElements`, `preloadBackground` | **Zero** runtime dependencies (zero Astro package imports, 100% SSR safe) |
+| **Web Components (Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, HTML)** | `asciify-engine/angular` or `asciify-engine/astro` | `registerAsciifyElements()` → `<ascii-background>`, `<ascii-hero>`, `<ascii-field>` (plus existing `<asciify-background>` in `/backgrounds` and `<asciify-field>` in `/field`) | **Zero** runtime dependencies |
 | **Remotion, Hyperframes, Motion Canvas & FFmpeg** | `asciify-engine/video` + `/react` | `enableVideoRenderMode()`, `preloadBackground()`, `createVideoBackground()`, `createVideoField()`, `renderVideoFrameSequence()` | **Zero** React deps on `/video`; see [video-frameworks.md](video-frameworks.md) |
 
 ---
@@ -593,37 +594,290 @@ export class WebComponentHeroComponent {}
 
 ---
 
-## 5. Astro, Remotion & Hyperframes Quick Links
+## 5. Astro (`asciify-engine/astro`)
 
-### Astro (Zero-JS Islands & `.astro` Templates)
+`asciify-engine/astro` is a dedicated, **zero-dependency**, **100% SSR-safe** Astro entry point (zero Astro package imports, zero React/Vue/Svelte client framework runtime). It pairs type-checked `.astro` server frontmatter attribute helpers with automatic **Astro View Transitions (`<ClientRouter />` / `<ViewTransitions />`)** lifecycle management, `transition:persist` zero-flicker preservation, View-Transitions-safe imperative mounts for all **25** kit components, and direct `registerAsciifyElements()` + `preloadBackground()` re-exports.
 
-In Astro, either drop `<ascii-hero>` / `<ascii-background>` / `<ascii-field>` straight into `.astro` markup with a single client `<script>` calling `registerAsciifyElements()`, or mount a React, Vue, or Svelte island with `client:visible`:
+### Zero-Framework `.astro` Frontmatter Helpers + `initAsciifyAstro()`
+
+Spread `astroHeroAttrs(...)`, `astroBackgroundAttrs(...)`, or `astroFieldAttrs(...)` directly onto native HTML elements in your `.astro` template for full TypeScript autocomplete during SSR, then call `initAsciifyAstro()` once in a `<script>` tag (idempotent per document):
 
 ```astro
 ---
-// src/pages/index.astro
+// src/pages/index.astro — zero React/Vue/Svelte client JS
+import {
+  astroHeroAttrs,
+  astroBackgroundAttrs,
+  astroFieldAttrs,
+} from 'asciify-engine/astro';
+
+const heroAttrs = astroHeroAttrs({
+  preset: 'shaderArcs',
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  hover: 'fluid',
+  click: 'gold-bloom',
+  autoClear: true,
+});
+
+const cardBgAttrs = astroBackgroundAttrs({
+  preset: 'halo',
+  finish: 'ascii',
+  hover: 'lantern',
+  click: 'ring',
+});
+
+const fieldAttrs = astroFieldAttrs({
+  scene: 'halo',
+  mark: 'braille',
+  hover: 'fluid',
+  cellSize: 10,
+});
+---
+
+<section {...heroAttrs} style="min-height: 80vh; display: grid; place-items: center;">
+  <h1>Zero-framework Astro ASCII hero.</h1>
+</section>
+
+<div {...cardBgAttrs} style="min-height: 280px; position: relative;" />
+
+<canvas {...fieldAttrs} style="width: 100%; height: 360px;" />
+
+<script>
+  import { initAsciifyAstro } from 'asciify-engine/astro';
+  initAsciifyAstro();
+</script>
+```
+
+- `astroHeroAttrs`, `astroBackgroundAttrs`, and `astroFieldAttrs` run strictly on the server during `.astro` rendering and serialize typed `data-asciify-*` attributes (accepting all unified options: `preset`, `finish`, `palette`, `charset`, `mark`, `hover`, `click`, `cellSize`, `speed`, `autoClear`, `source`, `scene`, `frame`, `fps`, `time`, `seed`, etc.).
+- `initAsciifyAstro()` hydrates every marked node on initial load and is safe to call from shared layouts or multiple pages (idempotent per `document`). Use `hydrateAsciifyAstro(root?, options?)` if you dynamically inject HTML fragments (for example after an HTMX/fetch swap) and want to hydrate a subtree manually.
+
+### Astro View Transitions (`<ClientRouter />` / `<ViewTransitions />`) & `transition:persist`
+
+When `<ClientRouter />` (Astro 5+) or `<ViewTransitions />` (Astro 3–4) is enabled in your layout, `initAsciifyAstro()` automatically:
+
+1. **Destroys** active GPU backgrounds and fields on `astro:before-swap` so soft navigations never leak WebGL2 contexts or listeners.
+2. **Preserves** any element marked with `transition:persist` (keeping its live WebGL2 canvas, fluid simulation state, and clock running smoothly with zero flicker across route transitions).
+3. **Rehydrates** newly swapped elements on `astro:page-load`.
+
+```astro
+---
+// src/layouts/BaseLayout.astro
+import { ClientRouter } from 'astro:transitions';
+import { astroBackgroundAttrs } from 'asciify-engine/astro';
+
+const shellBg = astroBackgroundAttrs({
+  preset: 'shaderRibbon',
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+});
+---
+<html lang="en">
+  <head>
+    <ClientRouter />
+  </head>
+  <body>
+    <!-- Persists seamlessly across page navigations with zero WebGL2 flicker -->
+    <div
+      {...shellBg}
+      transition:persist="global-ascii-bg"
+      style="position: fixed; inset: 0; z-index: -1;"
+    />
+
+    <main>
+      <slot />
+    </main>
+
+    <script>
+      import { initAsciifyAstro, preloadBackground } from 'asciify-engine/astro';
+
+      void preloadBackground('shaderArcs'); // optional: warm dynamic preset ahead of route swap
+      initAsciifyAstro({
+        viewTransitions: true,   // default: auto-cleanup on astro:before-swap + rehydrate on astro:page-load
+        registerElements: false, // set true to also register <ascii-hero>, <ascii-background>, <ascii-field>
+        elementPrefix: 'ascii',
+      });
+    </script>
+  </body>
+</html>
+```
+
+### Custom `defineBackground()` Presets in Astro
+
+Register custom `defineBackground()` presets (any of the 5 modes: `paint`, `shader`, `simulation`, `source`, `scene`) directly in `initAsciifyAstro({ presets })` so server-rendered `astroHeroAttrs({ preset: 'myBrand' })` hydrates your custom preset seamlessly on every navigation:
+
+```astro
+---
+// src/pages/brand.astro
+import { astroHeroAttrs } from 'asciify-engine/astro';
+
+const heroAttrs = astroHeroAttrs({
+  preset: 'myBrand',
+  finish: 'hybrid',
+  mark: 'octant',
+  palette: 'thermal-violet',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+  autoClear: true,
+});
+---
+
+<section {...heroAttrs} style="min-height: 80vh; display: grid; place-items: center;">
+  <h1>Custom shader preset in Astro.</h1>
+</section>
+
+<script>
+  import { initAsciifyAstro } from 'asciify-engine/astro';
+  import { defineBackground } from 'asciify-engine/backgrounds';
+
+  const myBrand = defineBackground({
+    id: 'myBrand',
+    name: 'Brand Sonar',
+    shader: `
+      float d = length((uv - 0.5) * vec2(aspect, 1.0));
+      tone = smoothstep(0.7, 1.0, sin(d * 36.0 - time * 1.4));
+    `,
+  });
+
+  initAsciifyAstro({ presets: { myBrand } });
+</script>
+```
+
+### Imperative `onAstroPageLoad` & View-Transitions-Safe Mounts (All 25 Kit Components)
+
+For custom callbacks, runtime state, or any of the **25** catalog components (`silkVeil`, `wordmark`, `ditherImage`, `globe`, `decode`, `odometer`, `voiceOrb`, `waveTransition`, etc.), use `onAstroPageLoad(setup)` together with `mountAstroHero`, `mountAstroBackground`, `mountAstroField`, or `mountAsciifyAstro`. Each mount automatically calls `.destroy()` on `astro:before-swap` unless `persist: true` is passed or the host carries `transition:persist`:
+
+```astro
+---
+// src/pages/showcase.astro
+---
+<section id="hero" style="min-height: 75vh; position: relative; display: grid; place-items: center;">
+  <h1 id="headline">View-Transitions-safe imperative mounts</h1>
+</section>
+
+<figure id="veil-stage" style="position: relative; max-width: 720px;">
+  <img src="/editorial.jpg" alt="Editorial portrait" />
+</figure>
+
+<div id="footer-mark" style="height: 180px;"></div>
+<canvas id="octant-canvas" style="width: 100%; height: 320px;"></canvas>
+
+<script>
+  import {
+    onAstroPageLoad,
+    mountAstroHero,
+    mountAstroBackground,
+    mountAstroField,
+    mountAsciifyAstro,
+  } from 'asciify-engine/astro';
+  import { silkVeil, wordmark, decode } from 'asciify-engine/components';
+
+  onAstroPageLoad(() => {
+    const heroEl = document.getElementById('hero');
+    if (heroEl) {
+      mountAstroHero(heroEl, {
+        preset: 'shaderArcs',
+        finish: 'hybrid',
+        palette: 'thermal-violet',
+        hover: 'liquid-glass',
+        click: 'gold-bloom',
+        autoClear: true,
+      });
+    }
+
+    const headlineEl = document.getElementById('headline');
+    if (headlineEl) {
+      mountAsciifyAstro(headlineEl, decode, { scramble: true, settle: 'text' });
+    }
+
+    const veilEl = document.getElementById('veil-stage');
+    if (veilEl) {
+      mountAsciifyAstro(veilEl, silkVeil, {
+        variant: 'lumen',
+        mode: 'dots',
+        contentAware: true,
+        ambientBleed: true,
+        hover: 'wake',
+        click: 'ripple',
+      });
+    }
+
+    const markEl = document.getElementById('footer-mark');
+    if (markEl) {
+      mountAsciifyAstro(markEl, wordmark, { text: 'asciify', assemble: 'scroll' });
+    }
+
+    const canvas = document.getElementById('octant-canvas') as HTMLCanvasElement | null;
+    if (canvas) {
+      mountAstroField(canvas, {
+        scene: 'caustics',
+        mark: 'octant',
+        cellSize: 8,
+        hover: 'fluid',
+        click: 'ring',
+      });
+    }
+  });
+</script>
+```
+
+> **Preserving an imperative mount across View Transitions:** Add `transition:persist` to the element in `.astro` markup (or pass `{ persist: true }` in the mount options for `mountAstroHero` / `mountAstroBackground` / `mountAstroField` / `mountAsciifyAstro`) to keep that GPU instance alive across `astro:before-swap`.
+
+### Native Web Components Directly from `asciify-engine/astro`
+
+Prefer declarative Custom Elements (`<ascii-hero>`, `<ascii-background>`, `<ascii-field>`) in `.astro` or MDX content? Import `registerAsciifyElements(prefix = 'ascii')` straight from `asciify-engine/astro` (or pass `initAsciifyAstro({ registerElements: true })`):
+
+```astro
+---
+// src/pages/web-components.astro
 ---
 <ascii-hero
-  preset="shaderArcs"
+  preset="shaderPrism"
   finish="hybrid"
-  palette="thermal-violet"
+  palette="thermal-prism"
   hover="liquid-glass"
   click="gold-bloom"
   auto-clear
   style="display: grid; place-items: center; min-height: 80vh;"
 >
-  <h1>Zero-island Astro ASCII hero</h1>
+  <h1>Declarative Web Components in Astro</h1>
 </ascii-hero>
 
+<ascii-background
+  preset="topographic"
+  finish="ascii"
+  palette="obsidian"
+  hover="lantern"
+  click="ring"
+  style="display: block; min-height: 280px;"
+></ascii-background>
+
+<ascii-field
+  scene="halo"
+  mark="braille"
+  cell-size="10"
+  hover="fluid"
+  click="ring"
+  style="display: block; width: 100%; height: 340px;"
+></ascii-field>
+
 <script>
-  import { registerAsciifyElements } from 'asciify-engine/angular';
-  registerAsciifyElements();
+  import { registerAsciifyElements } from 'asciify-engine/astro';
+  registerAsciifyElements(); // idempotent & SSR-safe; optional custom prefix e.g. registerAsciifyElements('brand')
 </script>
 ```
 
+- You can also combine `asciify-engine/astro` with React (`asciify-engine/react`), Vue (`asciify-engine/vue`), or Svelte (`asciify-engine/svelte`) islands (`client:visible`) whenever a page already ships interactive islands.
+
+---
+
+## 6. Remotion, Hyperframes & Related Guides
+
 ### Remotion, Hyperframes, Motion Canvas & FFmpeg
 
-Every framework adapter (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `use:asciiBackground`, `createAsciiBackgroundController`, and `<ascii-background>`) accepts deterministic `frame`, `fps`, `time`, `seed`, `allowSoftware`, and `preserveDrawingBuffer`. Pair `enableVideoRenderMode()` + `preloadBackground()` from `asciify-engine/video` for Remotion Lambda, SwiftShader, Hyperframes, Motion Canvas, or pure-Node `renderBackgroundFrame()` pipelines.
+Every framework adapter (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `use:asciiBackground`, `createAsciiBackgroundController`, `astroHeroAttrs` / `mountAstroHero`, and `<ascii-background>`) accepts deterministic `frame`, `fps`, `time`, `seed`, `allowSoftware`, and `preserveDrawingBuffer`. Pair `enableVideoRenderMode()` + `preloadBackground()` from `asciify-engine/video` for Remotion Lambda, SwiftShader, Hyperframes, Motion Canvas, or pure-Node `renderBackgroundFrame()` pipelines.
 
 - Full video guide: [video-frameworks.md](video-frameworks.md)
 - Custom shaders, stateful 2D paint, `defineHover`/`defineClick`: [make-your-own.md](make-your-own.md)

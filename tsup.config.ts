@@ -98,7 +98,7 @@ const sharedReact = () => ({
   name: 'v5-shared-react',
   setup(build: { initialOptions: { outExtension?: Record<string, string> }; onResolve(options: { filter: RegExp }, callback: (args: { path: string }) => { path: string; external: boolean }): void }) {
     const ext = build.initialOptions.outExtension?.['.js'] === '.cjs' ? 'cjs' : 'js';
-    build.onResolve({ filter: /^\.\/(backgrounds|field|kit|video|headless)$/ }, args => ({ path: `${args.path}.${ext}`, external: true }));
+    build.onResolve({ filter: /^\.\/(backgrounds|field|kit|video|headless|angular)$/ }, args => ({ path: `${args.path}.${ext}`, external: true }));
   },
 });
 
@@ -126,7 +126,7 @@ export default defineConfig([
     entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/vue.ts', 'src/svelte.ts', 'src/angular.ts', 'src/video.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/vue.ts', 'src/svelte.ts', 'src/angular.ts', 'src/astro.ts', 'src/video.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
@@ -161,6 +161,8 @@ export default defineConfig([
         build({ ...shared, config: false, entry: { svelte: 'src/svelte.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
         // Zero-dependency Angular 16–20 controllers & native Custom Elements.
         build({ ...shared, config: false, entry: { angular: 'src/angular.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
+        // Zero-dependency Astro 4/5/6 SSR attribute helpers & View Transitions lifecycle bindings.
+        build({ ...shared, config: false, entry: { astro: 'src/astro.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.
         build({ ...shared, config: false, entry: { cli: 'src/cli.ts' }, format: ['esm'], platform: 'node', target: 'node18', sourcemap: false, banner: { js: '#!/usr/bin/env node' } }),
       ]);
@@ -195,7 +197,7 @@ export default defineConfig([
         }
       }
       // One shared context per page: the kit, video, and framework adapters must reach the field's through ./field, never carry a copy of their own.
-      for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', 'dist/vue.js', 'dist/vue.cjs', 'dist/svelte.js', 'dist/svelte.cjs', 'dist/angular.js', 'dist/angular.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
+      for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', 'dist/vue.js', 'dist/vue.cjs', 'dist/svelte.js', 'dist/svelte.cjs', 'dist/angular.js', 'dist/angular.cjs', 'dist/astro.js', 'dist/astro.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
         if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} bundles its own copy of the field's shared context`);
       }
       // Headless entry point must never bundle the WebGL2 GlyphField / DOM runtime.

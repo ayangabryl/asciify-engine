@@ -10,12 +10,47 @@ import {
   MCP_SHADCN_REGISTRY,
   findRecipe,
   generateBackgroundCode,
+  generateComponentCode,
 } from './mcp';
 
 const ENGINE_ROOT = resolve(__dirname, '..');
 const SKILL_MD_PATH = resolve(ENGINE_ROOT, 'skills/asciify-engine/SKILL.md');
 const MCP_TS_PATH = resolve(ENGINE_ROOT, 'src/mcp.ts');
+const ASTRO_TS_PATH = resolve(ENGINE_ROOT, 'src/astro.ts');
 const SITE_REGISTRY_PATH = resolve(ENGINE_ROOT, '../site/public/r/registry.json');
+
+const EXPECTED_ASTRO_EXPORTS = [
+  'astroBackgroundAttrs',
+  'astroHeroAttrs',
+  'astroFieldAttrs',
+  'isAstroPersisted',
+  'initAsciifyAstro',
+  'hydrateAsciifyAstro',
+  'onAstroPageLoad',
+  'mountAstroBackground',
+  'mountAstroHero',
+  'mountAstroField',
+  'mountAsciifyAstro',
+  'createAsciifyBinding',
+  'registerAsciifyElements',
+  'preloadBackground',
+] as const;
+
+function extractNamedValueImports(source: string, specifier: string): string[] {
+  const escaped = specifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`import\\s*\\{([^}]+)\\}\\s*from\\s*['"]${escaped}['"]`, 'g');
+  const names: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(source)) !== null) {
+    for (const part of m[1].split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed || /^type\s+/.test(trimmed)) continue;
+      const cleaned = trimmed.split(/\s+as\s+/)[0]?.trim();
+      if (cleaned) names.push(cleaned);
+    }
+  }
+  return names;
+}
 
 const PUBLISHED_SHADCN_SLUGS = [
   'ascii-hero',
@@ -128,15 +163,16 @@ describe('docs & MCP snippets CI guardrails', () => {
     expect(pythonRecipe?.code).toContain('to_unicode_shape_grid');
     expect(pythonRecipe?.code).toContain('create_ascii_canvas');
 
-    // v5.5.0 counts, entry points, recipes, and native Vue/Svelte/Angular/Web Components codegen
-    expect(MCP_DEFAULT_VERSION).toBe('5.5.0');
-    expect(MCP_ENTRY_POINTS).toHaveLength(22);
+    // v5.6.0 counts, entry points, recipes, and native Vue/Svelte/Angular/Astro/Web Components codegen
+    expect(MCP_DEFAULT_VERSION).toBe('5.6.0');
+    expect(MCP_ENTRY_POINTS).toHaveLength(23);
     expect(MCP_ENTRY_POINTS).toEqual(expect.arrayContaining([
       'asciify-engine/vue',
       'asciify-engine/svelte',
       'asciify-engine/angular',
+      'asciify-engine/astro',
     ]));
-    expect(MCP_RECIPES).toHaveLength(20);
+    expect(MCP_RECIPES).toHaveLength(21);
 
     const fwRecipe = findRecipe('vue-svelte-angular-setup');
     expect(fwRecipe?.code).toContain("from 'asciify-engine/vue'");
@@ -144,6 +180,15 @@ describe('docs & MCP snippets CI guardrails', () => {
     expect(fwRecipe?.code).toContain("from 'asciify-engine/angular'");
     expect(fwRecipe?.code).toContain('createAsciiBackgroundController');
     expect(fwRecipe?.code).toContain('registerAsciifyElements');
+
+    const astroRecipe = findRecipe('astro-setup');
+    expect(astroRecipe?.code).toContain("from 'asciify-engine/astro'");
+    expect(astroRecipe?.code).toContain('astroHeroAttrs');
+    expect(astroRecipe?.code).toContain('initAsciifyAstro');
+    expect(astroRecipe?.code).toContain('onAstroPageLoad');
+    expect(astroRecipe?.code).toContain('mountAstroHero');
+    expect(astroRecipe?.code).toContain('mountAsciifyAstro');
+    expect(astroRecipe?.code).toContain('registerAsciifyElements');
 
     const pyOctantRecipe = findRecipe('python-oklab-octants');
     expect(pyOctantRecipe?.code).toContain('to_block_grid');
@@ -158,6 +203,16 @@ describe('docs & MCP snippets CI guardrails', () => {
     expect(svelteCode.ok && svelteCode.text).toContain('use:asciiBackground={{');
     const angularCode = generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'angular' });
     expect(angularCode.ok && angularCode.text).toContain('createAsciiBackgroundController');
+    const astroHeroCode = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'astro' });
+    expect(astroHeroCode.ok && astroHeroCode.text).toContain("from 'asciify-engine/astro'");
+    expect(astroHeroCode.ok && astroHeroCode.text).toContain('astroHeroAttrs');
+    expect(astroHeroCode.ok && astroHeroCode.text).toContain('initAsciifyAstro');
+    const astroBgCode = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', clear: false, framework: 'astro' });
+    expect(astroBgCode.ok && astroBgCode.text).toContain('astroBackgroundAttrs');
+    const astroCompCode = generateComponentCode({ component: 'silk-veil', framework: 'astro' });
+    expect(astroCompCode.ok && astroCompCode.text).toContain("from 'asciify-engine/astro'");
+    expect(astroCompCode.ok && astroCompCode.text).toContain('mountAsciifyAstro');
+    expect(astroCompCode.ok && astroCompCode.text).toContain('onAstroPageLoad');
     const wcCode = generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'web-components' });
     expect(wcCode.ok && wcCode.text).toContain('<ascii-background');
 
@@ -177,5 +232,61 @@ describe('docs & MCP snippets CI guardrails', () => {
       shaderTopo: { finish: 'ascii', palette: 'wrapped-solar' },
       shaderZine: { finish: 'halftone', palette: 'aurora' },
     });
+  });
+
+  it('verifies every Astro docs & MCP snippet import against src/astro.ts exports', async () => {
+    const snippets: [string, string][] = [];
+    const astroRecipe = findRecipe('astro-setup');
+    if (astroRecipe) snippets.push(['recipe:astro-setup', astroRecipe.code]);
+
+    const bgHero = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'astro' });
+    if (bgHero.ok) snippets.push(['background_code:astro-hero', bgHero.text]);
+
+    const bgPlain = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', clear: false, framework: 'astro' });
+    if (bgPlain.ok) snippets.push(['background_code:astro-bg', bgPlain.text]);
+
+    const compHero = generateComponentCode({ component: 'ascii-hero', framework: 'astro' });
+    if (compHero.ok) snippets.push(['component_code:astro-hero', compHero.text]);
+
+    const compVeil = generateComponentCode({ component: 'silk-veil', framework: 'astro' });
+    if (compVeil.ok) snippets.push(['component_code:astro-silk-veil', compVeil.text]);
+
+    for (const relDoc of ['README.md', 'skills/asciify-engine/SKILL.md', 'skills/asciify-engine/references/frameworks.md']) {
+      const fullPath = resolve(ENGINE_ROOT, relDoc);
+      if (existsSync(fullPath)) snippets.push([relDoc, readFileSync(fullPath, 'utf8')]);
+    }
+
+    const expectedSet = new Set<string>(EXPECTED_ASTRO_EXPORTS);
+    const importedSymbols = new Set<string>();
+
+    for (const [label, content] of snippets) {
+      for (const sym of extractNamedValueImports(content, 'asciify-engine/astro')) {
+        importedSymbols.add(sym);
+        expect(
+          expectedSet.has(sym),
+          `Unknown import "${sym}" from "asciify-engine/astro" in ${label}`,
+        ).toBe(true);
+      }
+    }
+
+    expect(importedSymbols.size).toBeGreaterThan(0);
+
+    // Cross-check live runtime exports of src/astro.ts whenever present
+    if (existsSync(ASTRO_TS_PATH)) {
+      const astroSpec = './astro';
+      const astroMod = (await import(/* @vite-ignore */ astroSpec)) as Record<string, unknown>;
+      for (const expectedExport of EXPECTED_ASTRO_EXPORTS) {
+        expect(
+          typeof astroMod[expectedExport],
+          `src/astro.ts is missing expected export "${expectedExport}"`,
+        ).toBe('function');
+      }
+      for (const sym of importedSymbols) {
+        expect(
+          sym in astroMod,
+          `Astro snippet imports "${sym}" which is not exported by src/astro.ts`,
+        ).toBe(true);
+      }
+    }
   });
 });

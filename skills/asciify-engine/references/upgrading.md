@@ -253,3 +253,14 @@ Additive minor release with zero breaking changes and zero visual regressions. H
   - Added [frameworks.md](frameworks.md) (**30** reference guides; **31** MCP `SKILL_TOPICS` incl. `skill`), expanded `MCP_RECIPES` from `18 → 20`, and added a 10-task blind Agent Eval harness (`npm run test:agent-eval`).
 - **Synced Pure-Python PyPI `5.5.0` Release**:
   - Bumped `engine/python/` (`pip install asciify-engine`) to `5.5.0` alongside npm `asciify-engine@5.5.0`.
+
+## 5.6.0: First-class Astro & View Transitions adapter (`23` entries, `21` MCP recipes)
+
+Additive minor release with zero breaking changes and zero visual regressions. Highlights:
+
+- **New `asciify-engine/astro` Entry Point (`22 → 23` tree-shaken entries, zero dependencies, 100% SSR safe; see [frameworks.md](frameworks.md))**:
+  - Server-side `.astro` frontmatter attribute helpers (`astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`) for full TypeScript autocomplete with zero client framework JS.
+  - Automatic Astro View Transitions (`<ClientRouter />` / `<ViewTransitions />`) lifecycle via `initAsciifyAstro()`, `hydrateAsciifyAstro()`, and `onAstroPageLoad()` — tearing down WebGL2 instances on `astro:before-swap` while preserving `transition:persist` elements with zero flicker, and rehydrating on `astro:page-load`.
+  - View-Transitions-safe imperative mounts (`mountAstroBackground`, `mountAstroHero`, `mountAstroField`, and `mountAsciifyAstro` for all **25** kit components), plus `registerAsciifyElements()` and `preloadBackground()` re-exports.
+- **MCP (`21` Recipes), 11-Task Agent Eval & Pure-Python `5.6.0` Sync**:
+  - Added the `astro-setup` MCP recipe (`20 → 21` recipes), expanded the blind Agent Eval harness (`10 → 11` tasks), and synced `engine/python/` (`pip install asciify-engine`) to `5.6.0`.

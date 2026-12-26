@@ -45,8 +45,8 @@ const memoryDocs: McpDocsProvider = {
   },
 };
 
-describe('asciify-engine/mcp pure v5.5.0 core', () => {
-  const handler = createMcpHandler({ version: '5.5.0', mode: 'http', docs: memoryDocs });
+describe('asciify-engine/mcp pure v5.6.0 core', () => {
+  const handler = createMcpHandler({ version: '5.6.0', mode: 'http', docs: memoryDocs });
 
   it('stays 100% pure & edge-safe (zero node: imports and zero bare external import literals)', () => {
     const src = readFileSync(resolve(__dirname, 'mcp.ts'), 'utf8');
@@ -92,12 +92,13 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
     for (const slug of Object.values(MCP_SHADCN_REGISTRY)) {
       expect((MCP_SHADCN_ITEMS as readonly string[])).toContain(slug);
     }
-    expect(MCP_RECIPES).toHaveLength(20);
-    expect(MCP_ENTRY_POINTS).toHaveLength(22);
+    expect(MCP_RECIPES).toHaveLength(21);
+    expect(MCP_ENTRY_POINTS).toHaveLength(23);
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/vue');
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/svelte');
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/angular');
-    expect(MCP_DEFAULT_VERSION).toBe('5.5.0');
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/astro');
+    expect(MCP_DEFAULT_VERSION).toBe('5.6.0');
     expect(MCP_PROMPTS).toHaveLength(7);
     expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
     expect(Object.keys(SHADER_PALETTES)).toHaveLength(21);
@@ -135,11 +136,13 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
     expect(init.result.instructions).toContain('createAsciiCanvas');
     expect(init.result.instructions).toContain('23 GPU marks');
     expect(init.result.instructions).toContain('56 kit styles');
-    expect(init.result.instructions).toContain('22 published entry points');
+    expect(init.result.instructions).toContain('23 published entry points');
     expect(init.result.instructions).toContain('asciify-engine/vue');
     expect(init.result.instructions).toContain('asciify-engine/svelte');
     expect(init.result.instructions).toContain('asciify-engine/angular');
-    expect(init.result.instructions).toContain('v5.5.0');
+    expect(init.result.instructions).toContain('asciify-engine/astro');
+    expect(init.result.instructions).toContain('Astro');
+    expect(init.result.instructions).toContain('v5.6.0');
 
     // No invalid object ink syntax (`ink: { light: ..., dark: ... }`) anywhere in recipes, component codegen, or recommendations.
     const wmRecipe = MCP_RECIPES.find(r => r.id === 'footer-wordmark');
@@ -169,17 +172,18 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
       params: { name: 'asciify_options', arguments: {} },
     }) as { result: { content: { text: string }[] } };
     const optsText = optsRes.result.content[0].text;
-    expect(optsText).toContain('Entry Points (22)');
+    expect(optsText).toContain('Entry Points (23)');
     expect(optsText).toContain('asciify-engine/vue');
     expect(optsText).toContain('asciify-engine/svelte');
     expect(optsText).toContain('asciify-engine/angular');
+    expect(optsText).toContain('asciify-engine/astro');
     expect(optsText).toContain('Backgrounds (25)');
     expect(optsText).toContain('Unified Finishes (11, all 25 backgrounds)');
     expect(optsText).toContain('Field Marks (23');
     expect(optsText).toContain('Kit Styles (56');
     expect(optsText).toContain('Flagship UI Components (25)');
     expect(optsText).toContain('shadcn Registry Items (18');
-    expect(optsText).toContain('Production & Creative Recipes (20');
+    expect(optsText).toContain('Production & Creative Recipes (21');
     expect(optsText).toContain('Character sets (31)');
     expect(optsText).toContain('OKLab Dither Engines (19)');
     expect(optsText).toContain('mountCellProgram');
@@ -196,7 +200,7 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
     const parsedCat = JSON.parse(catRes.result.content[0].text);
     expect(catRes.result.structuredContent).toEqual(parsedCat);
     expect(parsedCat.counts).toMatchObject({
-      entryPoints: 22,
+      entryPoints: 23,
       backgrounds: 25,
       finishes: 11,
       hovers: 12,
@@ -210,10 +214,11 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
       components: 25,
       shadcnItems: 18,
       ditherEngines: 19,
-      recipes: 20,
+      recipes: 21,
       prompts: 7,
     });
-    expect(parsedCat.entryPoints).toHaveLength(22);
+    expect(parsedCat.entryPoints).toHaveLength(23);
+    expect(parsedCat.entryPoints).toContain('asciify-engine/astro');
     expect(parsedCat.kitStyles).toHaveLength(56);
     const stylesRes = await handler.handleRequest({
       jsonrpc: '2.0',
@@ -277,12 +282,12 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
     expect(recRes.result.content[0].text).toContain('Top 3 Asciify Recommendations');
   });
 
-  it('generates clean v5.5 background code across all 13 frameworks incl. Vue, Svelte, Angular & Web Components', () => {
+  it('generates clean v5.6 background code across all 13 frameworks incl. Vue, Svelte, Angular, Astro & Web Components', () => {
     expect(MCP_BACKGROUND_FRAMEWORKS).toEqual([
       'react', 'nextjs', 'remotion', 'hyperframes', 'vanilla', 'vue', 'svelte', 'angular', 'astro', 'html', 'web-component', 'web-components', 'shadcn',
     ]);
     expect(MCP_COMPONENT_FRAMEWORKS).toEqual([
-      'vanilla', 'react', 'nextjs', 'shadcn', 'vue', 'svelte', 'angular', 'web-components',
+      'vanilla', 'react', 'nextjs', 'shadcn', 'vue', 'svelte', 'angular', 'astro', 'web-components',
     ]);
 
     // React uses <AsciiHero> + canonical hover/click (NOT useEffect/useRef + cursor/tap)
@@ -401,6 +406,24 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
       expect(ngOut.text).toContain('NgZone');
       expect(ngOut.text).toContain('DestroyRef');
       expect(ngOut.text).toContain('standalone: true');
+    }
+
+    // Native v5.6 Astro (.astro frontmatter astroHeroAttrs / astroBackgroundAttrs + initAsciifyAstro View Transitions)
+    const astroHero = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', hover: 'fluid', framework: 'astro' });
+    expect(astroHero.ok).toBe(true);
+    if (astroHero.ok) {
+      expect(astroHero.text).toContain("from 'asciify-engine/astro'");
+      expect(astroHero.text).toContain('astroHeroAttrs');
+      expect(astroHero.text).toContain('initAsciifyAstro()');
+      expect(astroHero.text).toContain('registerAsciifyElements');
+      expect(astroHero.text).toContain('astro:before-swap');
+    }
+    const astroBg = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', clear: false, framework: 'astro' });
+    expect(astroBg.ok).toBe(true);
+    if (astroBg.ok) {
+      expect(astroBg.text).toContain("from 'asciify-engine/astro'");
+      expect(astroBg.text).toContain('astroBackgroundAttrs');
+      expect(astroBg.text).toContain('initAsciifyAstro()');
     }
 
     // Native v5.5 Web Components (registerAsciifyElements + <ascii-background>)
@@ -559,7 +582,7 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
 
   it('generates verified code for all 25 components and emits exact non-404 shadcn commands', () => {
     for (const comp of MCP_COMPONENTS) {
-      for (const fw of ['react', 'nextjs', 'vanilla', 'shadcn', 'vue', 'svelte', 'angular', 'web-components'] as const) {
+      for (const fw of ['react', 'nextjs', 'vanilla', 'shadcn', 'vue', 'svelte', 'angular', 'astro', 'web-components'] as const) {
         const res = generateComponentCode({ component: comp.id, framework: fw });
         expect(res.ok, `${comp.id} (${fw})`).toBe(true);
         if (res.ok) {
@@ -568,6 +591,13 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
           if (fw === 'vue') expect(res.text).toContain('<script setup lang="ts">');
           if (fw === 'svelte') expect(res.text).toContain('<script lang="ts">');
           if (fw === 'angular') expect(res.text).toContain("from 'asciify-engine/angular'");
+          if (fw === 'astro') {
+            expect(res.text).toContain("from 'asciify-engine/astro'");
+            if (comp.id !== 'ascii-hero' && comp.id !== 'hero-background') {
+              expect(res.text).toContain('mountAsciifyAstro');
+              expect(res.text).toContain('onAstroPageLoad');
+            }
+          }
           if (fw === 'web-components') expect(res.text).toContain('registerAsciifyElements');
           if ((fw === 'react' || fw === 'nextjs' || fw === 'vanilla' || fw === 'shadcn') && MCP_SHADCN_REGISTRY[comp.id]) {
             expect(res.text).toContain(`npx shadcn@latest add https://asciify.org/r/${MCP_SHADCN_REGISTRY[comp.id]}.json`);
@@ -771,8 +801,9 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
     expect(ngRec.recommendations[0].entry).toBe('asciify-engine/angular');
 
     const astroRec = recommendAsciify({ goal: 'Astro web components ascii hero' });
-    expect(astroRec.recommendations[0].id).toBe('vue-svelte-angular-setup');
-    expect(astroRec.recommendations[0].entry).toBe('asciify-engine/angular');
+    expect(astroRec.recommendations[0].id).toBe('astro-setup');
+    expect(astroRec.recommendations[0].entry).toBe('asciify-engine/astro');
+    expect(astroRec.recommendations[0].nextToolCall).toEqual({ tool: 'asciify_recipe', arguments: { id: 'astro-setup' } });
 
     const wcRec = recommendAsciify({ goal: 'framework-agnostic custom element web component background' });
     expect(wcRec.recommendations[0].id).toBe('vue-svelte-angular-setup');
@@ -781,5 +812,82 @@ describe('asciify-engine/mcp pure v5.5.0 core', () => {
     const pyRec = recommendAsciify({ goal: 'Python Unicode 16.0 octants and OKLab dithering CLI' });
     expect(pyRec.recommendations[0].id).toBe('python-oklab-octants');
     expect(pyRec.recommendations[0].nextToolCall).toEqual({ tool: 'asciify_recipe', arguments: { id: 'python-oklab-octants' } });
+  });
+
+  it('supports first-class v5.6.0 Astro MCP tools (recommend, background_code, component_code, recipe)', async () => {
+    // 1. asciify_recommend across Astro / Starlight / View Transitions / ClientRouter / Astro island prompts
+    for (const goal of [
+      'Astro 5 hero background with zero client JS',
+      'Starlight documentation hero shader',
+      'Hero background with View Transitions and ClientRouter cleanup',
+      'Astro island interactive ASCII veil',
+    ]) {
+      const recRes = await handler.handleRequest({
+        jsonrpc: '2.0',
+        id: 60,
+        method: 'tools/call',
+        params: { name: 'asciify_recommend', arguments: { goal } },
+      }) as { result: { structuredContent?: { recommendations: { id: string; entry: string; nextToolCall: { tool: string; arguments: { id: string } } }[] } } };
+      const top = recRes.result.structuredContent?.recommendations[0];
+      expect(top?.id, goal).toBe('astro-setup');
+      expect(top?.entry, goal).toBe('asciify-engine/astro');
+      expect(top?.nextToolCall, goal).toEqual({ tool: 'asciify_recipe', arguments: { id: 'astro-setup' } });
+    }
+
+    // 2. asciify_background_code({ preset: 'shaderArcs', framework: 'astro' })
+    const bgRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 61,
+      method: 'tools/call',
+      params: { name: 'asciify_background_code', arguments: { preset: 'shaderArcs', framework: 'astro' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(bgRes.result.isError).toBeUndefined();
+    const bgText = bgRes.result.content[0].text;
+    expect(bgText).toContain("from 'asciify-engine/astro'");
+    expect(bgText).toContain('astroHeroAttrs');
+    expect(bgText).toContain('initAsciifyAstro');
+    expect(bgText).toContain('registerAsciifyElements');
+
+    // 3. asciify_component_code({ component: 'silk-veil', framework: 'astro' })
+    const compRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 62,
+      method: 'tools/call',
+      params: { name: 'asciify_component_code', arguments: { component: 'silk-veil', framework: 'astro' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(compRes.result.isError).toBeUndefined();
+    const compText = compRes.result.content[0].text;
+    expect(compText).toContain("from 'asciify-engine/astro'");
+    expect(compText).toContain('mountAsciifyAstro');
+    expect(compText).toContain('onAstroPageLoad');
+    expect(compText).toContain('silkVeil');
+
+    // 4. asciify_recipe({ id: 'astro-setup' }) & asciify://recipe/astro-setup resource
+    const recipeRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 63,
+      method: 'tools/call',
+      params: { name: 'asciify_recipe', arguments: { id: 'astro-setup' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(recipeRes.result.isError).toBeUndefined();
+    const recipeText = recipeRes.result.content[0].text;
+    expect(recipeText).toContain("from 'asciify-engine/astro'");
+    expect(recipeText).toContain('astroHeroAttrs');
+    expect(recipeText).toContain('initAsciifyAstro');
+    expect(recipeText).toContain('transition:persist');
+    expect(recipeText).toContain('onAstroPageLoad');
+    expect(recipeText).toContain('mountAstroHero');
+    expect(recipeText).toContain('mountAsciifyAstro');
+    expect(recipeText).toContain('registerAsciifyElements');
+    expect(recipeText).toContain('<ascii-hero');
+
+    const recipeUriRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 64,
+      method: 'resources/read',
+      params: { uri: 'asciify://recipe/astro-setup' },
+    }) as { result: { contents: { mimeType: string; text: string }[] } };
+    expect(recipeUriRes.result.contents[0].mimeType).toBe('text/markdown');
+    expect(recipeUriRes.result.contents[0].text).toContain('astroHeroAttrs');
   });
 });

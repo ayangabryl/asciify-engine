@@ -10,6 +10,7 @@ import {
   MCP_COMPONENTS,
   MCP_CURSORS,
   MCP_DITHER_ENGINES,
+  MCP_ENTRY_POINTS,
   MCP_FINISHES,
   MCP_KIT_STYLES,
   MCP_PROMPTS,
@@ -20,7 +21,7 @@ import { CHARACTER_SETS } from '../studio/characters';
 import { SHADER_PALETTES } from '../kit/shader-palettes';
 
 describe('asciify-engine stdio MCP server', () => {
-  const handler = createStdioMcpHandler('5.5.0');
+  const handler = createStdioMcpHandler();
 
   it('negotiates protocol versions including 2025-11-25 and advertises tools, resources, and prompts', async () => {
     const res = await handler.handleRequest({
@@ -30,7 +31,7 @@ describe('asciify-engine stdio MCP server', () => {
       params: { protocolVersion: '2025-11-25' },
     }) as { result: { protocolVersion: string; capabilities: Record<string, unknown>; serverInfo: { name: string; version: string }; instructions: string } };
     expect(res.result.protocolVersion).toBe('2025-11-25');
-    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.5.0' });
+    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.6.0' });
     expect(res.result.capabilities).toHaveProperty('tools');
     expect(res.result.capabilities).toHaveProperty('resources');
     expect(res.result.capabilities).toHaveProperty('prompts');
@@ -104,7 +105,7 @@ describe('asciify-engine stdio MCP server', () => {
     }
   });
 
-  it('returns the full v5.5.0 catalog with structuredContent', async () => {
+  it('returns the full v5.6.0 catalog with structuredContent', async () => {
     const res = await handler.handleRequest({
       jsonrpc: '2.0',
       id: 3,
@@ -113,6 +114,7 @@ describe('asciify-engine stdio MCP server', () => {
     }) as { result: { content: { text: string }[]; structuredContent?: Record<string, unknown> } };
     const data = JSON.parse(res.result.content[0].text);
     expect(res.result.structuredContent).toEqual(data);
+    expect(data.counts.entryPoints).toBe(23);
     expect(data.counts.backgrounds).toBe(25);
     expect(data.counts.finishes).toBe(11);
     expect(data.counts.hovers).toBe(12);
@@ -122,7 +124,9 @@ describe('asciify-engine stdio MCP server', () => {
     expect(data.counts.charsets).toBe(Object.keys(CHARACTER_SETS).length);
     expect(data.counts.components).toBe(25);
     expect(data.counts.shadcnItems).toBe(18);
-    expect(data.counts.recipes).toBe(20);
+    expect(data.counts.recipes).toBe(21);
+    expect(MCP_ENTRY_POINTS).toHaveLength(23);
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/astro');
     expect(MCP_BACKGROUNDS).toHaveLength(25);
     expect(MCP_COMPONENTS).toHaveLength(25);
     expect(MCP_KIT_STYLES).toHaveLength(56);
@@ -130,7 +134,7 @@ describe('asciify-engine stdio MCP server', () => {
     expect(MCP_FINISHES).toHaveLength(11);
     expect(MCP_CURSORS).toHaveLength(12);
     expect(MCP_CLICKS).toHaveLength(8);
-    expect(MCP_RECIPES).toHaveLength(20);
+    expect(MCP_RECIPES).toHaveLength(21);
   });
 
   it('renders deterministic background frames locally via asciify_background_frame (text, svg, json, png, file output)', async () => {
@@ -255,7 +259,7 @@ describe('asciify-engine stdio MCP server', () => {
       '{not-json\n',
       '{"jsonrpc":"2.0","id":7,"method":"ping"}\n',
     ]);
-    await serveMcp('5.5.0', { input, output: { write: chunk => outLines.push(chunk) } });
+    await serveMcp('5.6.0', { input, output: { write: chunk => outLines.push(chunk) } });
     const responses = outLines.map(l => JSON.parse(l) as { id: number | null; error?: { code: number; message: string }; result?: unknown });
     expect(responses).toHaveLength(5);
     expect(responses.filter(r => r.error?.code === -32600)).toHaveLength(3);
@@ -299,6 +303,49 @@ describe('asciify-engine stdio MCP server', () => {
       params: { name: 'asciify_recipe', arguments: { id: 'remotion-video' } },
     }) as { result: { content: { text: string }[] } };
     expect(remotion.result.content[0].text).toContain('enableVideoRenderMode');
+
+    const astro = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 45,
+      method: 'tools/call',
+      params: { name: 'asciify_recipe', arguments: { id: 'astro-setup' } },
+    }) as { result: { content: { text: string }[] } };
+    expect(astro.result.content[0].text).toContain("from 'asciify-engine/astro'");
+    expect(astro.result.content[0].text).toContain('astroHeroAttrs');
+    expect(astro.result.content[0].text).toContain('initAsciifyAstro');
+
+    const astroBg = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 46,
+      method: 'tools/call',
+      params: { name: 'asciify_background_code', arguments: { preset: 'shaderArcs', framework: 'astro' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(astroBg.result.isError).toBeUndefined();
+    expect(astroBg.result.content[0].text).toContain("from 'asciify-engine/astro'");
+    expect(astroBg.result.content[0].text).toContain('astroHeroAttrs');
+    expect(astroBg.result.content[0].text).toContain('initAsciifyAstro');
+
+    const astroComp = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 47,
+      method: 'tools/call',
+      params: { name: 'asciify_component_code', arguments: { component: 'silk-veil', framework: 'astro' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(astroComp.result.isError).toBeUndefined();
+    expect(astroComp.result.content[0].text).toContain("from 'asciify-engine/astro'");
+    expect(astroComp.result.content[0].text).toContain('mountAsciifyAstro');
+    expect(astroComp.result.content[0].text).toContain('onAstroPageLoad');
+
+    const astroRec = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 48,
+      method: 'tools/call',
+      params: { name: 'asciify_recommend', arguments: { goal: 'Starlight Astro 5 hero with View Transitions ClientRouter' } },
+    }) as { result: { structuredContent?: { recommendations: { id: string; entry: string }[] } } };
+    expect(astroRec.result.structuredContent?.recommendations[0]).toMatchObject({
+      id: 'astro-setup',
+      entry: 'asciify-engine/astro',
+    });
   });
 
   it('returns the background-respecting footer wordmark recipe with font-area hovers via id or free-text goal', async () => {

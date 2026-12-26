@@ -2,6 +2,20 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.6.0 (2026-12-26)
+
+### Added
+
+- **First-Class Astro & View Transitions Adapter (`asciify-engine/astro`, 23rd entry point):**
+  - Zero dependencies, zero Astro package imports, and 100% SSR-safe `.astro` server frontmatter attribute helpers (`astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`) with full TypeScript autocomplete and zero React/Vue/Svelte client framework JS.
+  - First-class Astro View Transitions (`<ClientRouter />` / `<ViewTransitions />`) auto-hydration via `initAsciifyAstro({ presets?, registerElements?, elementPrefix?, viewTransitions? })`, `hydrateAsciifyAstro(root?, options?)`, and `onAstroPageLoad(setup)` — idempotent per document, automatically destroying GPU instances on `astro:before-swap` while preserving `transition:persist` elements with zero flicker, and rehydrating on `astro:page-load`.
+  - View-Transitions-safe imperative mount helpers (`mountAstroBackground`, `mountAstroHero`, `mountAstroField`, and `mountAsciifyAstro` for all **25** kit components including `silkVeil`, `wordmark`, `ditherImage`, `globe`, and `decode`) with automatic cleanup on `astro:before-swap` unless `persist: true` or `transition:persist` is present.
+  - Direct re-exports of `registerAsciifyElements(prefix = 'ascii')` (`<ascii-background>`, `<ascii-hero>`, `<ascii-field>`) and `preloadBackground(preset)` straight from `asciify-engine/astro`.
+- **MCP (`21` Recipes), Agent Skills & 11-Task Blind Agent Eval:**
+  - Added the `astro-setup` MCP recipe (`20 → 21` verified recipes), updated `references/frameworks.md`, `SKILL.md`, and package/registry manifests (`README.md`, `AGENTS.md`, `STABILITY.md`, `server.json`, `context7.json`) for `v5.6.0`, and expanded the blind Agent Eval harness (`10 → 11` tasks).
+- **Synced Pure-Python PyPI `5.6.0` Release (`engine/python/`):**
+  - Bumped `engine/python/` (`pip install asciify-engine`) to `5.6.0` so npm and PyPI stay 100% version-synced.
+
 ## 5.5.0 (2026-12-26)
 
 ### Added

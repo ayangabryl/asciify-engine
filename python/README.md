@@ -6,7 +6,7 @@ vectorized SVG or HTML. Also text diagrams that line up: boxes, tables and trees
 edges have drifted.
 
 This is a pure-Python port of the headless converter, OKLab ditherer, `AsciiCanvas` and diagram tools in the
-[asciify-engine](https://www.npmjs.com/package/asciify-engine) npm package (`v5.5.0`). It gives the same characters and
+[asciify-engine](https://www.npmjs.com/package/asciify-engine) npm package (`v5.6.0`). It gives the same characters and
 colours as the JavaScript engine for the same pixels and options, and is tested against fixtures written by the engine itself.
 It needs Python 3.9 or newer and has zero runtime dependencies. [Pillow](https://pypi.org/project/Pillow/) is optional and
 only used to read image files.

@@ -46,9 +46,9 @@ export const MCP_BANNER_FONTS = [
   'Ogre', 'Bloody', 'Cyberlarge',
 ] as const;
 
-export const MCP_DEFAULT_VERSION = '5.5.0' as const;
+export const MCP_DEFAULT_VERSION = '5.6.0' as const;
 
-/** Exact 22 published tree-shaken entry points in `asciify-engine` v5.5.0 (`package.json` exports). */
+/** Exact 23 published tree-shaken entry points in `asciify-engine` v5.6.0 (`package.json` exports). */
 export const MCP_ENTRY_POINTS = [
   'asciify-engine',
   'asciify-engine/core',
@@ -69,6 +69,7 @@ export const MCP_ENTRY_POINTS = [
   'asciify-engine/vue',
   'asciify-engine/svelte',
   'asciify-engine/angular',
+  'asciify-engine/astro',
   'asciify-engine/video',
   'asciify-engine/terminal',
   'asciify-engine/live',
@@ -80,7 +81,7 @@ export const MCP_BACKGROUND_FRAMEWORKS = [
 export type McpBackgroundFramework = (typeof MCP_BACKGROUND_FRAMEWORKS)[number];
 
 export const MCP_COMPONENT_FRAMEWORKS = [
-  'vanilla', 'react', 'nextjs', 'shadcn', 'vue', 'svelte', 'angular', 'web-components',
+  'vanilla', 'react', 'nextjs', 'shadcn', 'vue', 'svelte', 'angular', 'astro', 'web-components',
 ] as const;
 export type McpComponentFramework = (typeof MCP_COMPONENT_FRAMEWORKS)[number];
 
@@ -687,7 +688,7 @@ const dz = dropzone(zoneEl, {
     notes: [
       'CLI (`npx asciify-engine`): exports plain text, ANSI, static/animated SVG (plays on GitHub READMEs!), HTML, JSON, PNG, GIF, MP4, WebM, and zero-dep CLI splash modules (`-o splash.mjs`).',
       'Supports Unicode 16.0 2×4 solid Block Octants (`mode: "octant"`) in `toBlockGrid()` and CLI `--mode octant` for ultra-crisp 8-subpixel terminal rendering.',
-      'Python (5.5.0): `pip install asciify-engine` provides pure-Python shape-matching ASCII (`to_ascii_grid`), sub-cell Braille/block/Unicode 16.0 octants (`to_block_grid(mode="octant")`), 19-engine OKLab dithering (`dither_pixels`), 3×5 Unicode Kanji/Katakana shape matching (`to_unicode_shape_grid`), multi-layer `create_ascii_canvas`, and box/table/tree diagrams (`fix_diagram`). For FIGlet text banners use the Node/CLI `--text` tool.',
+      'Python (5.6.0): `pip install asciify-engine` provides pure-Python shape-matching ASCII (`to_ascii_grid`), sub-cell Braille/block/Unicode 16.0 octants (`to_block_grid(mode="octant")`), 19-engine OKLab dithering (`dither_pixels`), 3×5 Unicode Kanji/Katakana shape matching (`to_unicode_shape_grid`), multi-layer `create_ascii_canvas`, and box/table/tree diagrams (`fix_diagram`). For FIGlet text banners use the Node/CLI `--text` tool.',
       `Edge/Node: \`${imp('{ toAsciiGrid, toBlockGrid }', 'asciify-engine/headless')}\` runs with zero DOM dependencies.`,
     ],
     code: `# 1. Animated SVG for GitHub READMEs or zero-dep CLI splash screen:
@@ -695,7 +696,7 @@ npx asciify-engine logo.png --relief --tone -c standard --ink '#1d4d2b,#3ccf7e,#
 npx asciify-engine loop.gif --color -o demo.svg
 npx asciify-engine photo.png --mode octant --color
 
-# 2. Python package (5.5.0 — pip install asciify-engine):
+# 2. Python package (5.6.0 — pip install asciify-engine):
 # from asciify_engine import to_ascii_grid, to_block_grid, dither_pixels, to_unicode_shape_grid, create_ascii_canvas
 # ascii_grid = to_ascii_grid(pixels, columns=80, mode="shape")
 # octant_grid = to_block_grid(pixels, columns=80, mode="octant", color=True)
@@ -1114,19 +1115,129 @@ export class AsciiHeroComponent {
   }
 }
 
-// ── 4. Web Components / Astro / HTML (asciify-engine/angular) ───────
+// ── 4. Web Components / HTML (asciify-engine/angular) ───────────────
 // ${imp('{ registerAsciifyElements }', 'asciify-engine/angular')}
 // registerAsciifyElements();
-// <ascii-background preset="halo" finish="hybrid" palette="thermal-violet" hover="lantern" click="ring"></ascii-background>`,
+// <ascii-background preset="halo" finish="hybrid" palette="thermal-violet" hover="lantern" click="ring"></ascii-background>
+// (For Astro 4/5 & Starlight with SSR frontmatter + View Transitions, use the dedicated \`astro-setup\` recipe / \`asciify-engine/astro\`.)`,
+  },
+  {
+    id: 'astro-setup',
+    title: 'Astro 4/5 & Starlight Zero-Framework Adapter (SSR Frontmatter, View Transitions & Web Components)',
+    tags: [
+      'astro', 'astro4', 'astro5', 'starlight', 'view-transitions', 'clientrouter', 'client-router',
+      'transition-persist', 'astro-island', 'island', 'islands', 'ssr', 'frontmatter',
+      'zero-js', 'zero-framework', 'web-components', 'custom-elements', 'hero', 'background', 'component',
+    ],
+    summary: 'First-class Astro 4/5 & Starlight adapter (`asciify-engine/astro`): zero-client-framework SSR frontmatter helpers (`astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`), automatic `<ClientRouter />` View Transitions hydration & teardown (`initAsciifyAstro`, `hydrateAsciifyAstro`, `onAstroPageLoad`), imperative View-Transitions-safe mounts for custom backgrounds and all 25 kit components (`mountAstroHero`, `mountAstroBackground`, `mountAstroField`, `mountAsciifyAstro`), and native Web Components (`registerAsciifyElements`).',
+    notes: [
+      'Call `astroHeroAttrs(...)`, `astroBackgroundAttrs(...)`, or `astroFieldAttrs(...)` directly inside `.astro` frontmatter (`--- ... ---`): pure SSR data attributes with zero DOM work at import time and zero React/Vue/Svelte island runtime.',
+      'Call `initAsciifyAstro()` once in a `<script>` tag (layout or component): it hydrates all `[data-ascii-hero]`, `[data-ascii-background]`, and `[data-ascii-field]` nodes on initial load and `astro:page-load`, destroys handles cleanly on `astro:before-swap`, and preserves `transition:persist` elements without tearing down their WebGL context.',
+      'For custom `defineBackground(...)` presets or any of the 25 kit components (`silkVeil`, `wordmark`, `voiceOrb`, `ditherImage`, etc.), pair `onAstroPageLoad(...)` with `mountAstroHero` / `mountAstroBackground` / `mountAsciifyAstro(el, componentFn, options)` so every View Transitions route swap cleans up cleanly.',
+      'Prefer declarative Custom Elements in `.astro` or Starlight MDX? Call `registerAsciifyElements()` from `asciify-engine/astro` and drop `<ascii-hero preset="shaderArcs" finish="hybrid" hover="fluid">` anywhere.',
+    ],
+    code: `// ── 1. Zero-client-framework .astro Hero (SSR frontmatter + View Transitions) ──
+// src/components/Hero.astro
+---
+${imp('{ astroHeroAttrs }', 'asciify-engine/astro')}
+
+const heroAttrs = astroHeroAttrs({
+  preset: 'shaderArcs',
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  hover: 'fluid',
+  click: 'ring',
+  autoClear: true,
+});
+---
+
+<section
+  {...heroAttrs}
+  transition:persist="asciify-hero"
+  style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate;display:grid;place-items:center"
+>
+  <div class="hero-copy" style="position:relative;z-index:2">
+    <slot><h1>Living type behind every pixel.</h1></slot>
+  </div>
+</section>
+
+<script>
+  // Idempotent: hydrates on astro:page-load, cleans up on astro:before-swap, preserves transition:persist
+  ${imp('{ initAsciifyAstro }', 'asciify-engine/astro')}
+  initAsciifyAstro();
+</script>
+
+// ── 2. Imperative custom defineBackground / kit component (View Transitions safe) ──
+// src/components/CreativeStage.astro
+/*
+<section data-custom-hero style="position:relative;min-height:70vh;overflow:hidden;isolation:isolate"></section>
+<div data-silk-card style="position:relative;width:100%;height:420px">
+  <img src="/portrait.webp" alt="Portrait" style="width:100%;height:100%;object-fit:cover" />
+</div>
+
+<script>
+  ${imp('{ mountAsciifyAstro, mountAstroHero, onAstroPageLoad }', 'asciify-engine/astro')}
+  ${imp('{ defineBackground }', 'asciify-engine/backgrounds')}
+  ${imp('{ silkVeil }', 'asciify-engine/components')}
+
+  const brandWaves = defineBackground({
+    id: 'astro-waves',
+    name: 'Astro Waves',
+    paint(ctx, { width, height, time }) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(width * 0.5, height * 0.5, 96 + Math.sin(time * 2) * 28, 0, Math.PI * 2);
+      ctx.stroke();
+    },
+  });
+
+  onAstroPageLoad(() => {
+    const heroEl = document.querySelector<HTMLElement>('[data-custom-hero]');
+    const cardEl = document.querySelector<HTMLElement>('[data-silk-card]');
+    const heroCtrl = heroEl
+      ? mountAstroHero(heroEl, { preset: brandWaves, finish: 'hybrid', palette: 'thermal-violet', hover: 'fluid', click: 'ring' })
+      : null;
+    const veilCtrl = cardEl
+      ? mountAsciifyAstro(cardEl, silkVeil, { mode: 'dots', contentAware: true, tint: 'auto', hover: 'wake', click: 'ripple', state: 'done' })
+      : null;
+    return () => {
+      heroCtrl?.destroy();
+      veilCtrl?.destroy();
+    };
+  });
+</script>
+*/
+
+// ── 3. Native Web Components in .astro or Starlight MDX ─────────────────────
+/*
+<ascii-hero
+  preset="shaderArcs"
+  finish="hybrid"
+  palette="thermal-violet"
+  hover="fluid"
+  click="ring"
+  style="position:relative;min-height:80vh;display:grid;place-items:center"
+>
+  <h1>Living type behind every pixel.</h1>
+</ascii-hero>
+
+<script>
+  ${imp('{ registerAsciifyElements }', 'asciify-engine/astro')}
+  registerAsciifyElements();
+</script>
+*/`,
   },
   {
     id: 'python-oklab-octants',
-    title: 'Pure-Python v5.5.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering, AsciiCanvas & asciify-py CLI',
+    title: 'Pure-Python v5.6.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering, AsciiCanvas & asciify-py CLI',
     tags: [
       'python', 'pypi', 'pip', 'octant', 'octants', 'unicode-16', 'oklab', 'dither', 'dithering',
       'palettes', 'shader-palettes', 'canvas', 'ascii-canvas', 'box-joining', 'cli', 'asciify-py', 'ansi', 'svg', 'cjk',
     ],
-    summary: 'Zero-dependency pure-Python port (`pip install asciify-engine` v5.5.0) matching the JS engine character for character: Unicode 16.0 2×4 Octants (`to_block_grid(mode="octant")`), 19 OKLab dither engines (`dither_pixels` + `PALETTES`/`SHADER_PALETTES`), multi-layer `create_ascii_canvas` with auto-joining box lines, and the `asciify-py` CLI.',
+    summary: 'Zero-dependency pure-Python port (`pip install asciify-engine` v5.6.0) matching the JS engine character for character: Unicode 16.0 2×4 Octants (`to_block_grid(mode="octant")`), 19 OKLab dither engines (`dither_pixels` + `PALETTES`/`SHADER_PALETTES`), multi-layer `create_ascii_canvas` with auto-joining box lines, and the `asciify-py` CLI.',
     notes: [
       'Install with `pip install asciify-engine` (zero runtime deps, Python 3.9+) or `pip install "asciify-engine[image]"` for Pillow image loading and the `asciify-py` CLI.',
       '`to_block_grid(pixels, cols=80, mode="octant", color=True)` emits Unicode 16.0 2×4 solid Block Octants (`U+1CD00..U+1CDE5`) with globally optimal OKLab DP 2-color partitioning, plus crisp vector `<path>` geometry via `grid_to_svg()`.',
@@ -1307,8 +1418,8 @@ const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, destructiveHint: fal
 export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_catalog',
-    title: 'Asciify complete v5.5.0 catalog',
-    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_ENTRY_POINTS.length} tree-shaken entry points (including asciify-engine/react, asciify-engine/vue, asciify-engine/svelte, asciify-engine/angular), ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
+    title: 'Asciify complete v5.6.0 catalog',
+    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_ENTRY_POINTS.length} tree-shaken entry points (including asciify-engine/react, asciify-engine/vue, asciify-engine/svelte, asciify-engine/angular, asciify-engine/astro), ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1318,14 +1429,14 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
           enum: ['all', 'backgrounds', 'components', 'palettes', 'charsets', 'finishes', 'styles', 'dither', 'recipes'],
           description: 'Catalog slice to return. Default "all" (summary) or name a specific section for full details.',
         },
-        query: { type: 'string', description: 'Optional keyword filter (e.g. "footer", "shader", "hybrid", "remotion", "vue", "svelte", "angular", "python", "ai", "braille").' },
+        query: { type: 'string', description: 'Optional keyword filter (e.g. "footer", "shader", "hybrid", "remotion", "vue", "svelte", "angular", "astro", "python", "ai", "braille").' },
       },
     },
   },
   {
     name: 'asciify_recipe',
     title: 'Production Asciify recipe & code generator',
-    description: `Returns complete, verified TypeScript/React/Vue/Svelte/Angular/CSS/Node/Python production code and design rules for ${MCP_RECIPES.length} real-world Asciify use cases: ${MCP_RECIPES.map(r => `\`${r.id}\``).join(', ')}. Accepts an exact \`id\` or a free-text \`goal\`.`,
+    description: `Returns complete, verified TypeScript/React/Vue/Svelte/Angular/Astro/CSS/Node/Python production code and design rules for ${MCP_RECIPES.length} real-world Asciify use cases: ${MCP_RECIPES.map(r => `\`${r.id}\``).join(', ')}. Accepts an exact \`id\` or a free-text \`goal\`.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1337,7 +1448,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
         },
         goal: {
           type: 'string',
-          description: 'Free-text description of what you are building (e.g. "vue 3 nuxt hero background", "svelte 5 action hero", "angular 19 zoneless background", "python octants and oklab dithering", "deterministic 60fps remotion ascii background", or "footer wordmark").',
+          description: 'Free-text description of what you are building (e.g. "astro view transitions hero", "vue 3 nuxt hero background", "svelte 5 action hero", "angular 19 zoneless background", "python octants and oklab dithering", "deterministic 60fps remotion ascii background", or "footer wordmark").',
         },
       },
     },
@@ -1345,7 +1456,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_background_code',
     title: 'Generate & validate Asciify background code',
-    description: `Validates any Asciify background configuration (all ${MCP_BACKGROUNDS.length} presets, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES + unified PALETTES/STUDIO_PALETTES or custom hex colors, ${CHARSET_COUNT} character sets, ${MCP_CURSORS.length} hovers, ${MCP_CLICKS.length} clicks, marks, GPU post passes, 3D depth, deterministic video frame/fps/time/seed, clear zone, and audio/BPM sync) and returns ready-to-paste code for React (<AsciiHero>/<AsciiBackground>), Next.js, Vue 3/Nuxt (asciify-engine/vue), Svelte 4/5 (asciify-engine/svelte), Angular 19 (asciify-engine/angular), Web Components (registerAsciifyElements + <ascii-background>), Remotion, Hyperframes, Vanilla TS, Astro, HTML, or shadcn.`,
+    description: `Validates any Asciify background configuration (all ${MCP_BACKGROUNDS.length} presets, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES + unified PALETTES/STUDIO_PALETTES or custom hex colors, ${CHARSET_COUNT} character sets, ${MCP_CURSORS.length} hovers, ${MCP_CLICKS.length} clicks, marks, GPU post passes, 3D depth, deterministic video frame/fps/time/seed, clear zone, and audio/BPM sync) and returns ready-to-paste code for React (<AsciiHero>/<AsciiBackground>), Next.js, Vue 3/Nuxt (asciify-engine/vue), Svelte 4/5 (asciify-engine/svelte), Angular 19 (asciify-engine/angular), Astro 4/5 & Starlight (asciify-engine/astro), Web Components (registerAsciifyElements + <ascii-background>), Remotion, Hyperframes, Vanilla TS, HTML, or shadcn.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1378,7 +1489,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_component_code',
     title: 'Generate copy-paste code for any Asciify component',
-    description: `Generates verified, copy-paste code for all ${MCP_COMPONENTS.length} flagship Asciify UI components in Vanilla TS, React, Next.js, shadcn, Vue 3, Svelte, Angular, or Web Components, and emits the exact \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` command wherever a shadcn registry item exists.`,
+    description: `Generates verified, copy-paste code for all ${MCP_COMPONENTS.length} flagship Asciify UI components in Vanilla TS, React, Next.js, shadcn, Vue 3, Svelte, Angular, Astro, or Web Components, and emits the exact \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` command wherever a shadcn registry item exists.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1508,7 +1619,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_options',
     title: 'What asciify-engine can do',
-    description: `Lists every valid option across asciify-engine: all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. true 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, live cell programming (asciify-engine/live), built-in 3D shapes, and documentation topics.`,
+    description: `Lists every valid option across asciify-engine: all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular, /astro), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. true 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, live cell programming (asciify-engine/live), built-in 3D shapes, and documentation topics.`,
     annotations: READ_ONLY,
     inputSchema: { type: 'object', properties: {} },
   },
@@ -2096,19 +2207,53 @@ export class ${componentName}Component {
 }`;
   } else if (framework === 'astro') {
     fence = 'astro';
+    const astroHelper = clear ? 'astroHeroAttrs' : 'astroBackgroundAttrs';
+    const astroOpts: string[] = [
+      `preset: ${JSON.stringify(bg.id)}`,
+      `finish: ${JSON.stringify(finish)}`,
+    ];
+    if (paletteVal !== undefined) astroOpts.push(`palette: ${JSON.stringify(paletteVal)}`);
+    if (charset) astroOpts.push(`charset: ${JSON.stringify(charset)}`);
+    astroOpts.push(`hover: ${JSON.stringify(hover)}`);
+    astroOpts.push(`click: ${JSON.stringify(click)}`);
+    if (hoverOptions) astroOpts.push(`hoverOptions: ${JSON.stringify(hoverOptions)}`);
+    if (clickOptions) astroOpts.push(`clickOptions: ${JSON.stringify(clickOptions)}`);
+    if (mark) astroOpts.push(`mark: ${JSON.stringify(mark)}`);
+    if (post) astroOpts.push(`post: ${JSON.stringify(post)}`);
+    if (depth !== undefined) astroOpts.push(`depth: ${depth}`);
+    if (frame !== undefined) astroOpts.push(`frame: ${frame}`);
+    if (fps !== undefined) astroOpts.push(`fps: ${fps}`);
+    if (time !== undefined) astroOpts.push(`time: ${time}`);
+    if (seed !== undefined) astroOpts.push(`seed: ${seed}`);
+    if (clear) astroOpts.push('autoClear: true');
+    if (bpm && !audio) astroOpts.push(`audio: { bpm: ${bpm} }`);
+
     snippet = `---
-// src/components/${componentName}.astro
+// src/components/${componentName}.astro (Astro 4/5 & Starlight — zero client framework)
+${imp(`{ ${astroHelper} }`, 'asciify-engine/astro')}
+
+const attrs = ${astroHelper}({
+  ${astroOpts.join(',\n  ')},
+});
 ---
-<section data-asciify-hero style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate;display:grid;place-items:center">
-  <ascii-background ${buildWebComponentAttrs()} style="position:absolute;inset:0;width:100%;height:100%"></ascii-background>
-  <div class="hero-copy" style="position:relative;z-index:2">
+
+<section
+  {...attrs}
+  style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate;display:grid;place-items:center"
+>
+  ${audio ? '<audio src="/track.mp3" crossorigin="anonymous"></audio>\n  ' : ''}<div class="hero-copy" style="position:relative;z-index:2">
     <slot><h1>Your headline</h1></slot>
   </div>
 </section>
 
 <script>
-  ${imp('{ registerAsciifyElements }', 'asciify-engine/angular')}
-  registerAsciifyElements();
+  // View Transitions (<ClientRouter />) safe: hydrates on astro:page-load & destroys on astro:before-swap
+  ${imp('{ initAsciifyAstro }', 'asciify-engine/astro')}
+  initAsciifyAstro();
+
+  // Alternative — Native Web Components (<ascii-hero> / <ascii-background>):
+  // ${imp('{ registerAsciifyElements }', 'asciify-engine/astro')}
+  // registerAsciifyElements();
 </script>`;
   } else if (framework === 'vanilla') {
     fence = 'ts';
@@ -3180,6 +3325,71 @@ export class ${className} {
         '```',
       );
     }
+  } else if (framework === 'astro') {
+    if (isHeroOrBg) {
+      parts.push(
+        '',
+        '```astro',
+        `---
+// src/components/${toPascal(spec.id)}.astro (Astro 4/5 & Starlight — zero client framework)
+${imp('{ astroHeroAttrs }', 'asciify-engine/astro')}
+
+const heroAttrs = astroHeroAttrs({
+  preset: 'shaderArcs',
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+  autoClear: true,
+});
+---
+
+<section
+  {...heroAttrs}
+  style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate;display:grid;place-items:center"
+>
+  <div class="hero-copy" style="position:relative;z-index:2">
+    <slot><h1>Living typography at 120fps.</h1></slot>
+  </div>
+</section>
+
+<script>
+  // View Transitions (<ClientRouter />) safe: hydrates on astro:page-load & destroys on astro:before-swap
+  ${imp('{ initAsciifyAstro }', 'asciify-engine/astro')}
+  initAsciifyAstro();
+</script>`,
+        '```',
+      );
+    } else {
+      parts.push(
+        '',
+        '```astro',
+        `---
+// src/components/${toPascal(spec.id)}.astro (Astro 4/5 & View Transitions safe)
+---
+
+<div data-asciify-component="${spec.id}" style="position:relative;width:100%;height:420px"></div>
+
+<script>
+  ${imp('{ mountAsciifyAstro, onAstroPageLoad }', 'asciify-engine/astro')}
+  ${imp(`{ ${spec.exportName} }`, spec.entry)}
+
+  // Re-mounts on astro:page-load and automatically destroys on astro:before-swap
+  onAstroPageLoad(() => {
+    const host = document.querySelector<HTMLElement>('[data-asciify-component="${spec.id}"]');
+    if (!host) return;
+    const ctrl = mountAsciifyAstro(host, ${spec.exportName} as never, {});
+    return () => ctrl.destroy();
+  });
+</script>`,
+        '```',
+        '',
+        'Full options reference (vanilla TS):',
+        '```ts',
+        spec.vanilla,
+        '```',
+      );
+    }
   } else if (framework === 'web-components') {
     if (isHeroOrBg) {
       parts.push(
@@ -3943,15 +4153,35 @@ const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
     keywords: [
       'vue', 'vue3', 'nuxt', 'nuxt3', 'svelte', 'svelte4', 'svelte5', 'sveltekit',
       'angular', 'angular19', 'zoneless', 'ngzone', 'destroyref', 'signals',
-      'astro', 'web', 'component', 'components', 'custom', 'element', 'elements', 'hero', 'background',
+      'web', 'component', 'components', 'custom', 'element', 'elements', 'hero', 'background',
     ],
-    why: 'First-class tree-shaken adapters for Vue 3/Nuxt (`asciify-engine/vue`), Svelte 3–5/SvelteKit (`asciify-engine/svelte`), Angular 16–20 Zoneless/Signals (`asciify-engine/angular`), and Web Components / Astro (`registerAsciifyElements()` -> `<ascii-background>`).',
+    why: 'First-class tree-shaken adapters for Vue 3/Nuxt (`asciify-engine/vue`), Svelte 3–5/SvelteKit (`asciify-engine/svelte`), Angular 16–20 Zoneless/Signals (`asciify-engine/angular`), and Web Components (`registerAsciifyElements()` -> `<ascii-background>`).',
     nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'vue-svelte-angular-setup' } }),
     snippet: () => `<AsciiHero preset="shaderArcs" finish="hybrid" palette="thermal-violet" autoClear><h1>Headline</h1></AsciiHero>`,
   },
   {
+    id: 'astro-setup',
+    title: 'Astro 4/5 & Starlight Zero-Framework Adapter (`asciify-engine/astro`)',
+    entry: 'asciify-engine/astro',
+    target: 'astroHeroAttrs() / astroBackgroundAttrs() + initAsciifyAstro() + onAstroPageLoad() + mountAsciifyAstro() + registerAsciifyElements()',
+    gzipCost: '~2.1 KB gz zero-client-framework Astro adapter (SSR + View Transitions safe)',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: [
+      'astro', 'astro4', 'astro5', 'starlight', 'view', 'transitions', 'view-transitions',
+      'clientrouter', 'client-router', 'island', 'islands', 'frontmatter', 'ssr',
+      'transition', 'persist', 'hero', 'background', 'web-components',
+    ],
+    why: 'First-class zero-client-framework Astro 4/5 & Starlight adapter: SSR-safe frontmatter attribute helpers (`astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`), leak-free `<ClientRouter />` View Transitions hydration (`initAsciifyAstro`, `onAstroPageLoad`, `transition:persist`), imperative mounts for all 25 kit components (`mountAsciifyAstro`), and native Web Components (`registerAsciifyElements`).',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'astro-setup' } }),
+    snippet: () => `const attrs = astroHeroAttrs({ preset: 'shaderArcs', finish: 'hybrid', hover: 'fluid', click: 'ring', autoClear: true });\n// <section {...attrs}><slot /></section> + <script>initAsciifyAstro();</script>`,
+  },
+  {
     id: 'python-oklab-octants',
-    title: 'Pure-Python v5.5.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering & AsciiCanvas',
+    title: 'Pure-Python v5.6.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering & AsciiCanvas',
     entry: 'asciify_engine (pip install asciify-engine)',
     target: 'to_block_grid(mode="octant") + dither_pixels(palette="sky-cobalt") + create_ascii_canvas() + asciify-py CLI',
     gzipCost: '0 runtime dependencies (Python 3.9+, optional Pillow)',
@@ -4016,11 +4246,13 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
   const wantsVue = fw === 'vue' || fw === 'nuxt' || /\b(vue|vue3|nuxt|nuxt3)\b/.test(goalLower);
   const wantsSvelte = fw === 'svelte' || fw === 'sveltekit' || /\b(svelte|svelte4|svelte5|sveltekit)\b/.test(goalLower);
   const wantsAngular = fw === 'angular' || /\b(angular|ngzone|destroyref|zoneless)\b/.test(goalLower);
-  const wantsAstro = fw === 'astro' || /\bastro\b/.test(goalLower);
+  const wantsAstro = fw === 'astro' || fw === 'starlight'
+    || /\b(astro|astro4|astro5|starlight|clientrouter|client[- ]?router|astro[- ]?islands?|astro:page-load|astro:before-swap)\b/.test(goalLower)
+    || /\bview[- ]?transitions?\b/.test(goalLower);
   const wantsWebComponents = fw === 'web-components' || fw === 'web-component'
     || /\b(web[- ]?components?|custom[- ]?elements?)\b/.test(goalLower)
     || /<ascii-(?:background|hero|field)\b/.test(goalLower);
-  const wantsNonReactAdapter = wantsVue || wantsSvelte || wantsAngular || wantsAstro || wantsWebComponents;
+  const wantsNonReactAdapter = wantsVue || wantsSvelte || wantsAngular || wantsWebComponents;
   const wantsPython = fw === 'python' || /\b(python|pypi|pip|asciify-py|to_block_grid|dither_pixels|create_ascii_canvas)\b/.test(goalLower);
 
   // Strict constraint filtering first
@@ -4050,7 +4282,8 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
     if (wantsCustomShader && cand.id === 'custom-hover-effect') score += 22;
     if (wantsCustomShader && cand.id === 'stateful-creative-paint') score += 18;
     if (wantsCustomShader && cand.id === 'live-cell-program') score += 14;
-    if (wantsNonReactAdapter && cand.id === 'vue-svelte-angular-setup') score += 32;
+    if (wantsAstro && cand.id === 'astro-setup') score += 42;
+    if (wantsNonReactAdapter && !wantsAstro && cand.id === 'vue-svelte-angular-setup') score += 32;
     if (wantsPython && cand.id === 'python-oklab-octants') score += 32;
 
     if (constraints.video) {
@@ -4098,12 +4331,10 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
         snippet: `createAsciiBackgroundController(this.host(), { preset: 'halo', finish: 'hybrid', hover: 'lantern', click: 'ring' }, { ngZone: this.ngZone, destroyRef: this.destroyRef });`,
       };
     }
-    if ((wantsWebComponents || wantsAstro) && !wantsVue && !wantsSvelte && !wantsAngular) {
+    if (wantsWebComponents && !wantsVue && !wantsSvelte && !wantsAngular) {
       return {
         entry: 'asciify-engine/angular',
-        title: wantsAstro
-          ? 'Astro & Web Components Custom Elements (`registerAsciifyElements()`)'
-          : 'Zero-Framework Web Components (`registerAsciifyElements()` + `<ascii-background>`)',
+        title: 'Zero-Framework Web Components (`registerAsciifyElements()` + `<ascii-background>`)',
         target: 'registerAsciifyElements() -> <ascii-background>, <ascii-hero>, <ascii-field> (`asciify-engine/angular`)',
         snippet: `registerAsciifyElements();\n// <ascii-background preset="halo" finish="hybrid" palette="thermal-violet" hover="lantern" click="ring"></ascii-background>`,
       };
@@ -4421,7 +4652,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         uriTemplate: 'asciify://recipe/{id}',
         name: 'recipe',
         title: 'Asciify Production & Creative Recipe',
-        description: `Read any of the ${MCP_RECIPES.length} verified Asciify production & creative authoring recipes as Markdown (e.g. vue-svelte-angular-setup, python-oklab-octants, stateful-creative-paint, live-cell-program, custom-hover-effect, footer-wordmark, shader-background, remotion-video, hyperframes-ffmpeg-pipeline, threejs-live-field).`,
+        description: `Read any of the ${MCP_RECIPES.length} verified Asciify production & creative authoring recipes as Markdown (e.g. astro-setup, vue-svelte-angular-setup, python-oklab-octants, stateful-creative-paint, live-cell-program, custom-hover-effect, footer-wordmark, shader-background, remotion-video, hyperframes-ffmpeg-pipeline, threejs-live-field).`,
         mimeType: 'text/markdown',
       },
       {
@@ -4438,7 +4669,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
     const docTopics = await options.docs.listTopics();
     return [
       { uri: 'asciify://skill', name: 'SKILL.md', title: 'Asciify Engine Agent Skill', description: 'Complete map of asciify-engine entries, design rules, backgrounds, components, video pipelines, and workflows.', mimeType: 'text/markdown' },
-      { uri: 'asciify://catalog', name: 'catalog.json', title: `Asciify v${serverVersion} Structured Catalog`, description: `JSON catalog of all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
+      { uri: 'asciify://catalog', name: 'catalog.json', title: `Asciify v${serverVersion} Structured Catalog`, description: `JSON catalog of all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular, /astro), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
       ...docTopics.filter(t => t !== 'skill').map(t => ({
         uri: `asciify://docs/${t}`,
         name: `${t}.md`,
@@ -4632,7 +4863,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
               version: serverVersion,
             },
             instructions:
-              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v${serverVersion} programmable creative server (${MCP_ENTRY_POINTS.length} published entry points incl. asciify-engine/react, asciify-engine/vue, asciify-engine/svelte, asciify-engine/angular + Web Components): ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), Vue 3/Nuxt, Svelte 4/5, Angular 16–20 & Web Components (registerAsciifyElements), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), Pure-Python v5.5.0 port (octants, 19 OKLab dithers, AsciiCanvas), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
+              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v${serverVersion} programmable creative server (${MCP_ENTRY_POINTS.length} published entry points incl. asciify-engine/react, asciify-engine/vue, asciify-engine/svelte, asciify-engine/angular, asciify-engine/astro + Web Components): ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), Vue 3/Nuxt, Svelte 4/5, Angular 16–20, Astro 4/5 & Starlight (asciify-engine/astro) & Web Components (registerAsciifyElements), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), Pure-Python v5.6.0 port (octants, 19 OKLab dithers, AsciiCanvas), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
           });
         }
         case 'ping':

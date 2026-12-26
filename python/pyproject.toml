@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "asciify-engine"
-version = "5.5.0"
+version = "5.6.0"
 description = "Pixels to ASCII, braille, Unicode 16.0 octants and block characters, 19-engine OKLab dithering, multi-layer AsciiCanvas, text/ANSI/SVG/HTML writers, and text diagrams that line up: a pure-Python port of asciify-engine, character for character."
 readme = "README.md"
 license = "MIT"

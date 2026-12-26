@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Reproducible Blind 10-Task AI Agent Eval Harness for `asciify-engine` v5.5.0.
+ * Reproducible Blind 11-Task AI Agent Eval Harness for `asciify-engine` v5.6.0.
  *
- * Evaluates 10 real-world end-to-end coding tasks against the built `dist/`,
+ * Evaluates 11 real-world end-to-end coding tasks against the built `dist/`,
  * `engine/python/`, and `skills/asciify-engine/SKILL.md` using zero extra
  * dependencies:
  *   1. Next.js / React Hero + Custom Hover & Click (`tsc --strict`)
@@ -14,9 +14,10 @@
  *   7. Vue 3 / Nuxt Hero (`asciify-engine/vue` + `dist/vue.d.ts`)
  *   8. Svelte 5 Action Hero (`asciify-engine/svelte` + `dist/svelte.d.ts` + lifecycle)
  *   9. Angular 19 Zoneless Controller + Web Components (`dist/angular.d.ts` + NgZone/DestroyRef)
- *  10. Pure-Python 5.5.0 Octants + OKLab Dither + `AsciiCanvas` (`engine/python`)
+ *  10. Pure-Python 5.6.0 Octants + OKLab Dither + `AsciiCanvas` (`engine/python`)
+ *  11. Astro View Transitions & Zero-JS Frontmatter (`asciify-engine/astro` + `dist/astro.d.ts` + Node SSR)
  *
- * Exits with code 0 iff 10/10 tasks PASS; non-zero otherwise.
+ * Exits with code 0 iff 11/11 tasks PASS; non-zero otherwise.
  */
 
 import { execFile } from 'node:child_process';
@@ -252,7 +253,7 @@ export function LandingHero() {
       autoClear
       style={{ minHeight: '80vh' }}
     >
-      <h1>Asciify v5.5</h1>
+      <h1>Asciify v5.6</h1>
     </AsciiHero>
   );
 }
@@ -588,7 +589,7 @@ export function bootAngularHero(
       },
       {
         id: 10,
-        name: 'Pure-Python 5.5.0 Octants + OKLab Dither + AsciiCanvas',
+        name: 'Pure-Python 5.6.0 Octants + OKLab Dither + AsciiCanvas',
         async run() {
           const pythonBin = existsSync(PYTHON_VENV) ? PYTHON_VENV : 'python3';
           const pyScript = `
@@ -650,6 +651,145 @@ print(json.dumps({
           return `v${parsed.version}, octant ${parsed.octant}, sky-cobalt ${parsed.skyCobaltStops}/5, CJK OK`;
         },
       },
+      {
+        id: 11,
+        name: 'Astro View Transitions & Zero-JS Frontmatter (`asciify-engine/astro`)',
+        async run() {
+          const rec = mcp.recommendAsciify({
+            goal: 'Astro 5 Starlight hero with View Transitions ClientRouter and zero client framework',
+            constraints: { framework: 'astro' },
+          });
+          assert(
+            rec.recommendations[0]?.id === 'astro-setup' && rec.recommendations[0]?.entry === 'asciify-engine/astro',
+            `Expected astro-setup / asciify-engine/astro #1, got ${rec.recommendations[0]?.id} (${rec.recommendations[0]?.entry})`,
+          );
+
+          const codegen = mcp.generateBackgroundCode({
+            preset: 'shaderArcs',
+            framework: 'astro',
+            finish: 'hybrid',
+            hover: 'fluid',
+            click: 'ripple',
+          });
+          assert(codegen.ok, `generateBackgroundCode(astro) failed: ${codegen.ok ? '' : codegen.error}`);
+          assert(codegen.text.includes("from 'asciify-engine/astro'"), 'Astro codegen missing asciify-engine/astro import');
+          assert(codegen.text.includes('astroHeroAttrs'), 'Astro codegen missing astroHeroAttrs');
+          assert(codegen.text.includes('initAsciifyAstro'), 'Astro codegen missing initAsciifyAstro');
+
+          const recipe = mcp.findRecipe('astro-setup');
+          assert(
+            recipe
+              && recipe.code.includes('astroHeroAttrs')
+              && recipe.code.includes('initAsciifyAstro')
+              && recipe.code.includes('onAstroPageLoad')
+              && recipe.code.includes('mountAstroHero')
+              && recipe.code.includes('mountAsciifyAstro')
+              && recipe.code.includes('registerAsciifyElements'),
+            'Missing or incomplete astro-setup recipe',
+          );
+
+          const astroDts = join(DIST_DIR, 'astro.d.ts');
+          assert(existsSync(astroDts), 'dist/astro.d.ts not built yet — run `npm run build` after Astro build completes');
+
+          const astroTs = `import {
+  astroBackgroundAttrs,
+  astroHeroAttrs,
+  initAsciifyAstro,
+  mountAstroHero,
+  onAstroPageLoad,
+  registerAsciifyElements,
+} from 'asciify-engine/astro';
+
+export function buildAstroFrontmatterAttrs() {
+  const heroAttrs = astroHeroAttrs({
+    preset: 'shaderArcs',
+    finish: 'hybrid',
+    palette: 'thermal-violet',
+    hover: 'fluid',
+    click: 'ring',
+    autoClear: true,
+  });
+  const bgAttrs = astroBackgroundAttrs({
+    preset: 'shaderPrism',
+    finish: 'grain',
+    palette: 'thermal-prism',
+    hover: 'ripple',
+    click: 'ring',
+  });
+  return { heroAttrs, bgAttrs };
+}
+
+export function bootAstroClient(host: HTMLElement) {
+  registerAsciifyElements();
+  const stopInit = initAsciifyAstro();
+  const stopPage = onAstroPageLoad(() => {
+    const hero = mountAstroHero(host, {
+      preset: 'shaderArcs',
+      finish: 'hybrid',
+      palette: 'thermal-violet',
+      hover: 'fluid',
+      click: 'ring',
+      autoClear: true,
+    });
+    return () => {
+      hero.destroy();
+    };
+  });
+  return { stopInit, stopPage };
+}
+`;
+          await compileStrictTs(tmpRoot, 'task11-astro', 'hero.ts', astroTs);
+
+          // Execute pure-Node SSR attr helpers with NO DOM
+          assert(typeof globalThis.document === 'undefined', 'Expected pure Node SSR environment with no DOM');
+          const astroMod = await importDist('astro.js');
+
+          const heroAttrs = astroMod.astroHeroAttrs({
+            preset: 'shaderArcs',
+            finish: 'hybrid',
+            palette: 'thermal-violet',
+            hover: 'fluid',
+            click: 'ring',
+            autoClear: true,
+          });
+          assert(
+            heroAttrs['data-ascii-hero'] === 'shaderArcs',
+            `Expected data-ascii-hero="shaderArcs", got ${JSON.stringify(heroAttrs['data-ascii-hero'])}`,
+          );
+          assert(
+            typeof heroAttrs['data-ascii-options'] === 'string' && heroAttrs['data-ascii-options'].length > 0,
+            `astroHeroAttrs missing data-ascii-options JSON: ${JSON.stringify(heroAttrs)}`,
+          );
+          const heroParsed = JSON.parse(heroAttrs['data-ascii-options']);
+          assert(
+            heroParsed.finish === 'hybrid' && heroParsed.palette === 'thermal-violet' && heroParsed.hover === 'fluid' && heroParsed.click === 'ring' && heroParsed.autoClear === true,
+            `Unexpected astroHeroAttrs options payload: ${JSON.stringify(heroParsed)}`,
+          );
+
+          const bgAttrs = astroMod.astroBackgroundAttrs({
+            preset: 'shaderPrism',
+            finish: 'grain',
+            palette: 'thermal-prism',
+            hover: 'ripple',
+            click: 'ring',
+          });
+          assert(
+            bgAttrs['data-ascii-background'] === 'shaderPrism',
+            `Expected data-ascii-background="shaderPrism", got ${JSON.stringify(bgAttrs['data-ascii-background'])}`,
+          );
+          assert(
+            typeof bgAttrs['data-ascii-options'] === 'string' && bgAttrs['data-ascii-options'].length > 0,
+            `astroBackgroundAttrs missing data-ascii-options JSON: ${JSON.stringify(bgAttrs)}`,
+          );
+          const bgParsed = JSON.parse(bgAttrs['data-ascii-options']);
+          assert(
+            bgParsed.finish === 'grain' && bgParsed.palette === 'thermal-prism' && bgParsed.hover === 'ripple' && bgParsed.click === 'ring',
+            `Unexpected astroBackgroundAttrs options payload: ${JSON.stringify(bgParsed)}`,
+          );
+
+          return 'recommend+codegen+recipe + tsc --strict + pure-Node SSR attrs PASS';
+        },
+      },
     ];
 
     const results = [];
@@ -679,7 +819,7 @@ print(json.dumps({
     const hr = `${'-'.repeat(idW + 2)}+${'-'.repeat(nameW + 2)}+${'-'.repeat(statusW + 2)}+${'-'.repeat(msW + 2)}+${'-'.repeat(42)}`;
 
     console.log('');
-    console.log('asciify-engine v5.5.0 — Blind 10-Task AI Agent Eval');
+    console.log('asciify-engine v5.6.0 — Blind 11-Task AI Agent Eval');
     console.log(hr);
     console.log(
       ` ${'#'.padStart(idW)} | ${'Task'.padEnd(nameW)} | ${'Stat'.padEnd(statusW)} | ${'Time'.padStart(msW)} | Detail`,
