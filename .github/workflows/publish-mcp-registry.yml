@@ -1,0 +1,33 @@
+name: Publish to Official MCP Registry
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish-mcp:
+    name: Publish server.json to Official MCP Registry
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download official mcp-publisher binary
+        run: |
+          URL="$(curl -fsSL https://api.github.com/repos/modelcontextprotocol/registry/releases/latest \
+            | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); const a=(d.assets||[]).find(x=>x.name==='mcp-publisher_linux_amd64.tar.gz'); if(!a) process.exit(1); console.log(a.browser_download_url);")"
+          curl -fsSL "$URL" | tar -xz -C /usr/local/bin mcp-publisher
+          mcp-publisher --version
+
+      - name: Validate server.json against live MCP Registry
+        run: mcp-publisher validate
+
+      - name: Authenticate via GitHub OIDC and publish
+        run: |
+          mcp-publisher login github-oidc
+          mcp-publisher publish
