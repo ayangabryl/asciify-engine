@@ -75,19 +75,19 @@ const CSS = `
 `;
 const NATIVE_CSS = `
 :where([data-ascii-ink]){transition:color 220ms ${EASE},opacity 160ms ease,filter 170ms ${EASE},text-shadow 220ms ease}
-:where([data-ascii-ink="3"]){opacity:.44;filter:blur(1.1px);color:var(--ascii-stream-head,#ffffff);text-shadow:0 0 12px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 56%,transparent)}
-:where([data-ascii-ink="2"]){opacity:1;filter:blur(0px);color:var(--ascii-stream-head,#ffffff);text-shadow:0 0 10px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 36%,transparent)}
-:where([data-ascii-ink="1"]){opacity:.97;color:color-mix(in srgb,var(--ascii-stream-head,#ffffff) 38%,currentColor);text-shadow:none}
+:where([data-ascii-ink="3"]){opacity:.44;filter:blur(1.1px);color:var(--ascii-stream-head,currentColor);text-shadow:0 0 12px color-mix(in srgb,var(--ascii-stream-head,currentColor) 56%,transparent)}
+:where([data-ascii-ink="2"]){opacity:1;filter:blur(0px);color:var(--ascii-stream-head,currentColor);text-shadow:0 0 10px color-mix(in srgb,var(--ascii-stream-head,currentColor) 36%,transparent)}
+:where([data-ascii-ink="1"]){opacity:.97;color:color-mix(in srgb,var(--ascii-stream-head,currentColor) 38%,currentColor);text-shadow:none}
 :where([data-ascii-shutter]){display:inline-block;transition:clip-path 135ms ${EASE},color 200ms ${EASE},opacity 120ms ease,text-shadow 200ms ease}
-:where([data-ascii-shutter="2"]){clip-path:inset(0 65% 0 0);opacity:.54;color:var(--ascii-stream-head,#ffffff)}
-:where([data-ascii-shutter="1"]){clip-path:inset(0 0 0 0);opacity:1;color:var(--ascii-stream-head,#ffffff);text-shadow:0 0 10px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 34%,transparent)}
+:where([data-ascii-shutter="2"]){clip-path:inset(0 65% 0 0);opacity:.54;color:var(--ascii-stream-head,currentColor)}
+:where([data-ascii-shutter="1"]){clip-path:inset(0 0 0 0);opacity:1;color:var(--ascii-stream-head,currentColor);text-shadow:0 0 10px color-mix(in srgb,var(--ascii-stream-head,currentColor) 34%,transparent)}
 :where([data-ascii-head]){transition:color 160ms ${EASE},opacity 140ms ease,text-shadow 160ms ease}
-:where([data-ascii-head="2"]){color:var(--ascii-stream-head,#ffffff);opacity:.92;text-shadow:0 0 9px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 38%,transparent)}
-:where([data-ascii-head="1"]){color:color-mix(in srgb,var(--ascii-stream-head,#ffffff) 44%,currentColor);opacity:.92}
+:where([data-ascii-head="2"]){color:var(--ascii-stream-head,currentColor);opacity:.92;text-shadow:0 0 9px color-mix(in srgb,var(--ascii-stream-head,currentColor) 38%,transparent)}
+:where([data-ascii-head="1"]){color:color-mix(in srgb,var(--ascii-stream-head,currentColor) 44%,currentColor);opacity:.92}
 :where(.ascii-stream-code){font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;font-size:.85em;padding:.08em .38em;border-radius:5px;background:color-mix(in srgb,currentColor 7%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 11%,transparent);letter-spacing:-.01em;white-space:nowrap}
 :where(.ascii-stream-caret){display:inline-block;user-select:none;pointer-events:none;transition:opacity 200ms ease}
-:where(.ascii-stream-caret[data-kind="beam"]){width:1.5px;height:1.06em;margin-left:.16em;vertical-align:-.14em;border-radius:999px;background:linear-gradient(180deg,color-mix(in srgb,var(--ascii-stream-head,#ffffff) 22%,transparent) 0%,var(--ascii-stream-head,#ffffff) 20%,var(--ascii-stream-head,#ffffff) 80%,color-mix(in srgb,var(--ascii-stream-head,#ffffff) 22%,transparent) 100%);box-shadow:0 0 9px color-mix(in srgb,var(--ascii-stream-head,#ffffff) 62%,transparent)}
-:where(.ascii-stream-caret[data-kind="glyph"]){margin-left:.2em;font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;font-size:.88em;color:var(--ascii-stream-head,#ffffff);line-height:1}
+:where(.ascii-stream-caret[data-kind="beam"]){width:1.5px;height:1.06em;margin-left:.16em;vertical-align:-.14em;border-radius:999px;background:linear-gradient(180deg,color-mix(in srgb,var(--ascii-stream-head,currentColor) 22%,transparent) 0%,var(--ascii-stream-head,currentColor) 20%,var(--ascii-stream-head,currentColor) 80%,color-mix(in srgb,var(--ascii-stream-head,currentColor) 22%,transparent) 100%);box-shadow:0 0 9px color-mix(in srgb,var(--ascii-stream-head,currentColor) 62%,transparent)}
+:where(.ascii-stream-caret[data-kind="glyph"]){margin-left:.2em;font-family:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;font-size:.88em;color:var(--ascii-stream-head,currentColor);line-height:1}
 :where(.ascii-stream-caret[data-idle]){opacity:.38;animation:ascii-stream-caret-idle 1.6s ease-in-out infinite}
 @keyframes ascii-stream-caret-idle{0%,100%{opacity:.12}50%{opacity:.52}}
 @media (prefers-reduced-motion: reduce){:where([data-ascii-ink],[data-ascii-shutter],[data-ascii-head]){transition:none;filter:none;clip-path:none}:where(.ascii-stream-caret[data-idle]){animation:none;opacity:.38}}
@@ -124,7 +124,16 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
   const rolling = state.current.transition === 'roll';
   const native = isNativeTransition(state.current.transition);
   let decodeRaf = 0;
+  let paused = false;
+  let pausedAt = 0;
   let caretEl: HTMLElement | null = null;
+  const reasoningRafs = new Set<number>();
+  const cancelReasoningRafs = () => {
+    if (typeof cancelAnimationFrame === 'function') {
+      for (const id of reasoningRafs) cancelAnimationFrame(id);
+    }
+    reasoningRafs.clear();
+  };
   const syncHeadColor = () => {
     if (!native) return;
     if (state.current.headColor) element.style.setProperty('--ascii-stream-head', state.current.headColor);
@@ -214,7 +223,13 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     else {
       // The new line's starting place has to be computed before the shift changes, or it would start where it ends.
       void getComputedStyle(item).translate;
-      requestAnimationFrame(() => { item.removeAttribute('data-new'); box.style.setProperty('--ascii-reasoning-shift', shift); });
+      const id = requestAnimationFrame(() => {
+        reasoningRafs.delete(id);
+        if (tail !== box) return;
+        item.removeAttribute('data-new');
+        box.style.setProperty('--ascii-reasoning-shift', shift);
+      });
+      reasoningRafs.add(id);
     }
   };
   const collapse = () => { tail?.setAttribute('data-collapsed', ''); tail?.setAttribute('aria-hidden', 'true'); };
@@ -242,9 +257,10 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     syncCaret(kitNow(state));
   };
   const kickDecode = () => {
-    if (!native || decodeRaf || typeof requestAnimationFrame !== 'function') return;
+    if (!native || paused || decodeRaf || typeof requestAnimationFrame !== 'function') return;
     const step = () => {
       decodeRaf = 0;
+      if (paused) return;
       const now = kitNow(state);
       const still = !!(state.current.reducedMotion ?? prefersReduced());
       if (still) {
@@ -276,7 +292,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
       }
       if (!pending.length && finish) settleAll();
       syncCaret(now);
-      if (pending.length > 0 || phase === 'streaming') {
+      if (!paused && (pending.length > 0 || phase === 'streaming')) {
         decodeRaf = requestAnimationFrame(step);
       }
     };
@@ -483,6 +499,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     },
     reasoning,
     reset() {
+      cancelReasoningRafs();
       if (decodeRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(decodeRaf); decodeRaf = 0; }
       pending = []; text = ''; last = null; tokens = 0; activeCode = null;
       tail?.remove(); tail = list = null;
@@ -496,6 +513,7 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     get state() { return phase; },
     get text() { return text; },
   }, () => {
+    cancelReasoningRafs();
     if (decodeRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(decodeRaf); decodeRaf = 0; }
     finish?.(); finish = null;
     tail?.remove(); tail = list = null;
@@ -508,6 +526,21 @@ export function streamText(element: HTMLElement, options: StreamTextOptions = {}
     let alive = true;
     const origDestroy = result.destroy;
     Object.defineProperty(result, 'supported', { get: () => alive, enumerable: true, configurable: true });
+    result.pause = () => {
+      if (!alive || paused) return;
+      paused = true;
+      pausedAt = kitNow(state);
+      if (decodeRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(decodeRaf); decodeRaf = 0; }
+    };
+    result.play = () => {
+      if (!alive || !paused) return;
+      paused = false;
+      const delta = kitNow(state) - pausedAt;
+      if (delta > 0) {
+        for (const char of pending) { char.from += delta; char.at += delta; }
+      }
+      if (pending.length > 0 || phase === 'streaming') kickDecode();
+    };
     result.destroy = () => { alive = false; origDestroy(); };
   }
   return result;

@@ -9,8 +9,9 @@
  *   - `'foil'`    : 24K Gold Foil Deboss (Recessed cotton-rag paper + Ward anisotropic hot-stamped gold)
  *   - `'silk'`    : Kinetic Silk (Grid-free GPU structure-tensor contour-flowing micro-typography)
  */
+import { watchMotionPreference, watchTheme } from '../field/field-gl';
 import { resolveCharset } from '../studio/characters';
-import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { isDark, prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import {
   coverUvTransform,
   createBeveledGlyphAtlasTexture,
@@ -54,9 +55,11 @@ export interface LuxuryFieldOptions extends KitOptions {
   image?: string | HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
   /** Physical optical material. Default `'mercury'`. */
   material?: LuxuryMaterial;
+  /** Alias for `material`. */
+  finish?: LuxuryMaterial;
   /** Logical glyph cell width in CSS px (`6..24`). Default `9`. */
   cellSize?: number;
-  /** Light ground (`'light'`) or obsidian gallery ground (`'dark'`). Default `'dark'`. */
+  /** Light ground (`'light'`) or obsidian gallery ground (`'dark'`). Defaults to the element's detected theme (`isDark(element)`). */
   theme?: 'dark' | 'light';
   /** Optional accent/foil tint hex (e.g. `'#d8b464'` for champagne gold or `'#d8dce6'` for platinum). */
   tint?: string;
@@ -64,6 +67,8 @@ export interface LuxuryFieldOptions extends KitOptions {
   intensity?: number;
   /** Enable interactive pointer / touch studio light tracking. Default `true`. */
   interactive?: boolean;
+  /** Alias for `interactive` (`false` or `'none'` disables pointer light tracking). */
+  hover?: boolean | string;
   /** Font family for the 3D beveled glyph atlas (alias: `font`). */
   fontFamily?: string;
   /** Alias for `fontFamily`. */
@@ -619,13 +624,17 @@ function linkProg(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): Web
  * (`mercury`, `prism`, `foil`, `silk`) inside `element`.
  */
 export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): LuxuryFieldHandle {
+  const resolveInteractive = (interactive?: boolean, hover?: boolean | string): boolean | undefined => (
+    interactive !== undefined ? interactive : hover === undefined ? undefined : (hover !== false && hover !== 'none')
+  );
+  let explicitTheme = options.theme !== undefined;
   const cfg = {
-    material: options.material ?? 'mercury' as LuxuryMaterial,
+    material: (options.material ?? options.finish ?? 'mercury') as LuxuryMaterial,
     cellSize: Math.max(6, Math.min(24, options.cellSize ?? 9)),
-    theme: options.theme ?? 'dark' as 'dark' | 'light',
+    theme: (options.theme ?? (isDark(element) ? 'dark' : 'light')) as 'dark' | 'light',
     tint: options.tint,
     intensity: options.intensity ?? 1.15,
-    interactive: options.interactive ?? true,
+    interactive: resolveInteractive(options.interactive, options.hover) ?? true,
     charset: options.charset,
     fontFamily: options.font ?? options.fontFamily,
     reducedMotion: options.reducedMotion,
@@ -642,7 +651,8 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
   if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
-  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;';
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;';
   element.appendChild(canvas);
 
   const rawGl = canvas.getContext('webgl2', {
@@ -659,6 +669,14 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
   let srcW = 1, srcH = 1;
   let photoReady = false;
   let activeVideo: HTMLVideoElement | null = null;
+  let ownedVideo: HTMLVideoElement | null = null;
+  const disposeOwnedVideo = () => {
+    if (!ownedVideo) return;
+    try { ownedVideo.pause?.(); } catch {}
+    try { ownedVideo.removeAttribute?.('src'); } catch {}
+    try { ownedVideo.load?.(); } catch {}
+    ownedVideo = null;
+  };
 
   // Cached uniform locations (zero per-frame lookup overhead)
   let uPhoto: WebGLUniformLocation | null = null;
@@ -719,7 +737,7 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     canvas.height = Math.round(cssH * dpr);
   }
 
-  function uploadSource(img: TexImageSource, w: number, h: number): void {
+  function uploadSource(img: TexImageSource, w: number, h: number, shouldKick = true): void {
     if (destroyed || !gl || !photoTex || w < 1 || h < 1) return;
     srcW = w;
     srcH = h;
@@ -730,14 +748,15 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
     photoReady = true;
-    kick();
+    if (shouldKick) kick();
   }
 
   let loadSeq = 0;
   function loadSource(src: LuxuryFieldOptions['source']): void {
+    disposeOwnedVideo();
+    activeVideo = null;
     if (!src) return;
     const seq = ++loadSeq;
-    activeVideo = null;
     if (typeof src === 'string') {
       if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(src) && typeof document !== 'undefined') {
         const vid = document.createElement('video');
@@ -747,12 +766,13 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
         vid.playsInline = true;
         vid.autoplay = true;
         vid.src = src;
+        ownedVideo = vid;
         activeVideo = vid;
         vid.addEventListener('loadeddata', () => {
           if (seq !== loadSeq || destroyed) return;
           uploadSource(vid, vid.videoWidth, vid.videoHeight);
         }, { once: true });
-        void vid.play().catch(() => {});
+        void vid.play?.()?.catch?.(() => {});
         return;
       }
       const im = new Image();
@@ -791,7 +811,7 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
   function draw(now: number): void {
     if (destroyed || !gl || !prog || !atlas || !photoTex) return;
     if (activeVideo && activeVideo.readyState >= 2) {
-      uploadSource(activeVideo, activeVideo.videoWidth, activeVideo.videoHeight);
+      uploadSource(activeVideo, activeVideo.videoWidth, activeVideo.videoHeight, false);
     }
     if (!photoReady) return;
 
@@ -835,33 +855,48 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  const isPlayingVideo = () => Boolean(activeVideo && !activeVideo.paused && !activeVideo.ended);
+  const shouldAnimate = () => !(cfg.reducedMotion ?? prefersReduced()) || isPlayingVideo();
+
   function frame(now: number): void {
-    if (destroyed) return;
-    if (!paused && visible) {
-      draw(now);
+    raf = 0;
+    if (destroyed || paused || !visible) return;
+    draw(now);
+    if (shouldAnimate() && typeof requestAnimationFrame === 'function') {
       raf = requestAnimationFrame(frame);
-    } else {
-      raf = 0;
     }
   }
 
   function kick(): void {
-    if (!destroyed && !paused && visible && !raf) raf = requestAnimationFrame(frame);
+    if (destroyed || paused || !visible) return;
+    if (!shouldAnimate()) {
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+      draw(typeof performance !== 'undefined' ? performance.now() : 0);
+      return;
+    }
+    if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(frame);
   }
 
   const onPointerMove = (e: PointerEvent) => {
     if (!cfg.interactive) return;
-    const r = canvas.getBoundingClientRect();
+    const r = element.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return;
     pointerEngaged = true;
     targetLx = Math.max(0.05, Math.min(0.95, (e.clientX - r.left) / r.width));
     targetLy = Math.max(0.05, Math.min(0.95, (e.clientY - r.top) / r.height));
+    if (!shouldAnimate()) {
+      lightX = targetLx;
+      lightY = targetLy;
+      draw(typeof performance !== 'undefined' ? performance.now() : 0);
+    } else {
+      kick();
+    }
   };
   const onPointerLeave = () => { pointerEngaged = false; };
 
-  canvas.addEventListener('pointermove', onPointerMove, { passive: true });
-  canvas.addEventListener('pointerdown', onPointerMove, { passive: true });
-  canvas.addEventListener('pointerleave', onPointerLeave, { passive: true });
+  element.addEventListener('pointermove', onPointerMove, { passive: true });
+  element.addEventListener('pointerdown', onPointerMove, { passive: true });
+  element.addEventListener('pointerleave', onPointerLeave, { passive: true });
 
   resize();
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { resize(); draw(performance.now()); }) : null;
@@ -870,6 +905,14 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     visible = v;
     if (v) kick();
     else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  });
+  const unwatchTheme = watchTheme(() => {
+    if (destroyed || explicitTheme) return;
+    cfg.theme = isDark(element) ? 'dark' : 'light';
+    draw(typeof performance !== 'undefined' ? performance.now() : 0);
+  });
+  const unwatchMotion = watchMotionPreference(() => {
+    if (!destroyed) kick();
   });
 
   loadSource(cfg.source);
@@ -882,13 +925,21 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     play() { paused = false; kick(); },
     update(patch) {
       if (destroyed) return;
-      if (patch.material !== undefined) cfg.material = patch.material;
+      const nextMat = patch.material ?? patch.finish;
+      if (nextMat !== undefined) cfg.material = nextMat;
       if (patch.cellSize !== undefined) cfg.cellSize = Math.max(6, Math.min(24, patch.cellSize));
-      if (patch.theme !== undefined) cfg.theme = patch.theme;
+      if ('theme' in patch) {
+        if (patch.theme !== undefined) { explicitTheme = true; cfg.theme = patch.theme; }
+        else { explicitTheme = false; cfg.theme = isDark(element) ? 'dark' : 'light'; }
+      }
       if (patch.tint !== undefined) cfg.tint = patch.tint;
       if (patch.intensity !== undefined) cfg.intensity = patch.intensity;
-      if (patch.interactive !== undefined) cfg.interactive = patch.interactive;
-      if (patch.reducedMotion !== undefined) cfg.reducedMotion = patch.reducedMotion;
+      const nextInteractive = resolveInteractive(patch.interactive, patch.hover);
+      if (nextInteractive !== undefined) cfg.interactive = nextInteractive;
+      if (patch.reducedMotion !== undefined) {
+        cfg.reducedMotion = patch.reducedMotion;
+        kick();
+      }
       let atlasDirty = false;
       if (patch.charset !== undefined && patch.charset !== cfg.charset) { cfg.charset = patch.charset; atlasDirty = true; }
       const nextFont = patch.font ?? patch.fontFamily;
@@ -922,16 +973,22 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
       if (destroyed) return;
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
+      disposeOwnedVideo();
+      activeVideo = null;
       ro?.disconnect();
       stopVis();
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerdown', onPointerMove);
-      canvas.removeEventListener('pointerleave', onPointerLeave);
+      unwatchTheme();
+      unwatchMotion();
+      element.removeEventListener('pointermove', onPointerMove);
+      element.removeEventListener('pointerdown', onPointerMove);
+      element.removeEventListener('pointerleave', onPointerLeave);
       if (gl) {
         if (photoTex) gl.deleteTexture(photoTex);
         if (atlas) gl.deleteTexture(atlas.texture);
         if (prog) gl.deleteProgram(prog);
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext();
       }
+      canvas.width = canvas.height = 1;
       canvas.remove();
       styles.restore();
     },

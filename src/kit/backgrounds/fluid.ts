@@ -35,7 +35,8 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
       const dark = mountedDark ? mountedDark() : isDark(host);
       const surface = s.finish ?? 'plain';
       const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
-      const baseMark = s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? s.mark : shaderChars ? 'glyph' : markOf(s, 'glyph');
+      const rawMark = markOf(s, 'glyph');
+      const baseMark = !s.mark && shaderChars && rawMark === 'dot' ? 'glyph' : rawMark;
       const mark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' : baseMark;
       const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
       let ramp: string[] | undefined = s.ramp;
@@ -188,7 +189,7 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
       return;
     }
     (surface.field as (GlyphField & { seek?(s: number): void }) | null)?.seek?.(lockedTime);
-    surface.kick();
+    if ('renderSync' in surface) surface.renderSync(lockedTime * 1000);
   };
 
   return {
@@ -209,8 +210,7 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
         (surface as CpuField).renderFrame!();
         return;
       }
-      surface.kick();
-      surface.field?.redraw();
+      if ('renderSync' in surface) surface.renderSync(lockedTime !== undefined ? lockedTime * 1000 : undefined);
     },
     destroy() {
       host.removeEventListener('pointermove', move);

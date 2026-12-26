@@ -49,11 +49,34 @@ export function wantsCpuField(context: BackgroundContext): boolean {
 
 // Scenes drift slowly, so a dozen frames a second reads as motion; a simulation steps at most a twentieth of a second at a
 // time, so it is drawn twenty times a second to keep its own pace.
-const SCENE_FPS = 12, SOURCE_FPS = 20, MAX_CELLS = 9000, LEVELS = 12, DOT_STEPS = 8;
+const SCENE_FPS = 12, SOURCE_FPS = 20, MAX_CELLS = 9000, MAX_SUBCELLS = 3000, LEVELS = 12, DOT_STEPS = 8;
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / Math.max(b - a, 1e-6), 0, 1); return t * t * (3 - 2 * t); };
 // The same pick for a cell on every frame, so scattered letters hold their place.
 const cellHash = (x: number, y: number) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const parseHexRgb = (hex: string): [number, number, number] => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [136, 136, 136];
+  const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const sampleRampHex = (stops: readonly [number, number, number][], t: number): string => {
+  const maxIdx = stops.length - 1;
+  if (maxIdx <= 0) {
+    const [r, g, b] = stops[0] ?? [136, 136, 136];
+    return `rgb(${r},${g},${b})`;
+  }
+  const x = clamp(t, 0, 1) * maxIdx;
+  const lo = Math.floor(x);
+  const hi = lo < maxIdx ? lo + 1 : maxIdx;
+  const f = x - lo;
+  const r = Math.round(stops[lo][0] + (stops[hi][0] - stops[lo][0]) * f);
+  const g = Math.round(stops[lo][1] + (stops[hi][1] - stops[lo][1]) * f);
+  const b = Math.round(stops[lo][2] + (stops[hi][2] - stops[lo][2]) * f);
+  return `rgb(${r},${g},${b})`;
+};
 
 type Order = 'tone' | 'scatter' | 'text' | 'dot';
 interface Atlas { key: string; canvas: HTMLCanvasElement; order: Order; glyphs: number; cw: number; ch: number }
@@ -89,7 +112,20 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
 
   let w = 1, h = 1, ratio = 1, cols = 1, rows = 1, cw = 8, ch = 12;
   // `lift` is what the pointer and clicks add; it shows inside a quiet zone as far as the zone's `pointer` share allows.
-  let tones = new Float32Array(1), keep = new Float32Array(1), lift = new Float32Array(1), atlas: Atlas | null = null;
+  let tones = new Float32Array(1), subTones = new Float32Array(8), keep = new Float32Array(1), lift = new Float32Array(1), atlas: Atlas | null = null;
+  let rampKeyCache = '', rampStopsCache: [number, number, number][] = [], rampLutCache: string[] = [];
+  const getRamp = (o: GlyphFieldOptions) => {
+    const ramp = Array.isArray(o.ramp) && o.ramp.length >= 2 ? o.ramp : null;
+    const key = ramp ? ramp.join(',') : '';
+    if (key !== rampKeyCache) {
+      rampKeyCache = key;
+      rampStopsCache = ramp ? ramp.map(parseHexRgb) : [];
+      rampLutCache = rampStopsCache.length >= 2
+        ? Array.from({ length: 16 }, (_, i) => sampleRampHex(rampStopsCache, i / 15))
+        : [];
+    }
+    return { stops: rampStopsCache, lut: rampLutCache, key };
+  };
   let timer: ReturnType<typeof setTimeout> | 0 = 0, raf = 0, visible = true, paused = false, destroyed = false;
   const settingsTime = () => {
     const s = context.settings();
@@ -100,34 +136,40 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   const still = () => lockedTime !== undefined || !!(context.reducedMotion() ?? prefersReduced());
   const look = () => withCharset({ ...config.look(dark) }, kitCharset(context.kit));
 
-  const layout = (o: GlyphFieldOptions) => {
+  const layout = (o: GlyphFieldOptions, subcell = false) => {
     ch = clamp(typeof o.cellSize === 'number' && Number.isFinite(o.cellSize) ? o.cellSize : 11, 3, 96);
     cw = ch * clamp(typeof o.cellAspect === 'number' ? o.cellAspect : 1, 0.3, 2);
     // A very fine grid costs the CPU more than a background is worth: coarsen it past the cap.
+    const cap = subcell ? MAX_SUBCELLS : MAX_CELLS;
     const cells = Math.ceil(w / cw) * Math.ceil(h / ch);
-    if (cells > MAX_CELLS) { const k = Math.sqrt(cells / MAX_CELLS); cw *= k; ch *= k; }
+    if (cells > cap) { const k = Math.sqrt(cells / cap); cw *= k; ch *= k; }
     cols = Math.max(1, Math.ceil(w / cw)); rows = Math.max(1, Math.ceil(h / ch));
     if (tones.length !== cols * rows) { tones = new Float32Array(cols * rows); keep = new Float32Array(cols * rows); lift = new Float32Array(cols * rows); }
+    if (subcell && subTones.length !== cols * 2 * rows * 4) { subTones = new Float32Array(cols * 2 * rows * 4); }
   };
 
-  /** Every glyph (at each brightness, for the looks that tone with opacity) drawn once in the ink, then stamped per cell. */
+  /** Every glyph (at each brightness, for the looks that tone with opacity) drawn once in the ink (or ramp), then stamped per cell. */
   const atlasFor = (o: GlyphFieldOptions): Atlas => {
     const chars = Array.from(typeof o.charset === 'string' && o.charset.length > 1 ? o.charset : ' .:-=+*#');
-    const dot = o.mark === 'dot' || (o.mark !== undefined && o.mark !== 'glyph' && !(typeof o.charset === 'string'));
+    const dot = o.mark === 'dot' || (o.mark !== undefined && o.mark !== 'glyph' && o.mark !== 'braille' && o.mark !== 'octant' && !(typeof o.charset === 'string'));
     const order: Order = dot ? 'dot' : o.glyphOrder === 'scatter' ? 'scatter' : o.glyphOrder === 'text' ? 'text' : 'tone';
     const pw = Math.max(1, Math.round(cw * ratio)), ph = Math.max(1, Math.round(ch * ratio));
     const font = `${o.fontWeight ?? 500} ${ph * clamp(o.glyphScale ?? 0.8, 0.2, 1.4)}px ${o.font ?? 'ui-monospace, "SF Mono", Menlo, Consolas, monospace'}`;
-    const key = [ink, font, pw, ph, order, dot ? o.dotScale ?? 0.68 : chars.join('')].join('|');
+    const { stops: rampStops, key: rampKey } = getRamp(o);
+    const key = [ink, rampKey, font, pw, ph, order, dot ? o.dotScale ?? 0.68 : chars.join('')].join('|');
     if (atlas?.key === key) return atlas;
     const glyphs = dot ? DOT_STEPS + 1 : chars.length, levels = order === 'scatter' || order === 'text' ? LEVELS : 1;
     const sheet = atlas?.canvas ?? document.createElement('canvas');
     sheet.width = pw * glyphs; sheet.height = ph * levels;
     const g = sheet.getContext('2d')!;
     g.clearRect(0, 0, sheet.width, sheet.height);
-    g.fillStyle = ink; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const hasRamp = rampStops.length >= 2;
     for (let level = 0; level < levels; level++) {
       g.globalAlpha = levels === 1 ? 1 : (level + 1) / levels;
+      if (levels > 1) g.fillStyle = hasRamp ? sampleRampHex(rampStops, (level + 1) / levels) : ink;
       for (let i = 1; i < glyphs; i++) {
+        if (levels === 1) g.fillStyle = hasRamp ? sampleRampHex(rampStops, i / Math.max(1, glyphs - 1)) : ink;
         const x = i * pw + pw / 2, y = level * ph + ph / 2;
         if (dot) { g.beginPath(); g.arc(x, y, Math.sqrt(i / DOT_STEPS) * Math.min(pw, ph) * 0.5 * (o.dotScale ?? 0.68), 0, Math.PI * 2); g.fill(); }
         else g.fillText(chars[i], x, y);
@@ -184,8 +226,9 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
 
   const paint = (now: number) => {
     const begin = performance.now(), o = look(), rest = still();
-    layout(o);
-    const sheet = atlasFor(o);
+    const subcell = o.mark === 'braille' || o.mark === 'octant';
+    layout(o, subcell);
+    const { stops: rampStops, lut: rampLut } = getRamp(o);
     const speed = typeof o.speed === 'number' ? clamp(o.speed, 0, 5) : 1;
     const dt = last ? Math.min(0.25, (now - last) / 1000) : 0;
     last = now;
@@ -202,12 +245,50 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
       sourcePen.fillRect(0, 0, sw, sh);
       moving = source.paint({ pen: sourcePen, width: sw, height: sh, w, h, scale: sw / w, now, still: rest, dark, box: element => boxIn(canvas, element) });
       const data = sourcePen.getImageData(0, 0, sw, sh).data;
-      for (let y = 0, k = 0; y < rows; y++) {
-        const sy = Math.min(sh - 1, Math.floor(((y + 0.5) / rows) * sh)) * sw;
-        for (let x = 0; x < cols; x++, k++) tones[k] = data[(sy + Math.min(sw - 1, Math.floor(((x + 0.5) / cols) * sw))) * 4] / 255;
+      if (subcell) {
+        const sc = cols * 2, sr = rows * 4;
+        for (let y = 0, k = 0; y < sr; y++) {
+          const sy = Math.min(sh - 1, Math.floor(((y + 0.5) / sr) * sh)) * sw;
+          for (let x = 0; x < sc; x++, k++) {
+            const p = (sy + Math.min(sw - 1, Math.floor(((x + 0.5) / sc) * sw))) * 4;
+            subTones[k] = (0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2]) / 255;
+          }
+        }
+        for (let y = 0; y < rows; y++) {
+          const sy0 = y * 4;
+          for (let x = 0; x < cols; x++) {
+            const sx0 = x * 2;
+            let sum = 0;
+            for (let dy = 0; dy < 4; dy++) sum += subTones[(sy0 + dy) * sc + sx0] + subTones[(sy0 + dy) * sc + sx0 + 1];
+            tones[y * cols + x] = sum * 0.125;
+          }
+        }
+      } else {
+        for (let y = 0, k = 0; y < rows; y++) {
+          const sy = Math.min(sh - 1, Math.floor(((y + 0.5) / rows) * sh)) * sw;
+          for (let x = 0; x < cols; x++, k++) {
+            const p = (sy + Math.min(sw - 1, Math.floor(((x + 0.5) / cols) * sw))) * 4;
+            tones[k] = (0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2]) / 255;
+          }
+        }
       }
     } else {
-      sceneTones((o.scene ?? 'none') as FieldScene, tones, { cols, rows, width: w, height: h, cellWidth: cw, cellHeight: ch, scale: typeof o.scale === 'number' ? clamp(o.scale, 0.2, 6) : 1 }, clock);
+      const scScale = typeof o.scale === 'number' ? clamp(o.scale, 0.2, 6) : 1;
+      if (subcell) {
+        const sc = cols * 2, sr = rows * 4;
+        sceneTones((o.scene ?? 'none') as FieldScene, subTones, { cols: sc, rows: sr, width: w, height: h, cellWidth: cw / 2, cellHeight: ch / 4, scale: scScale }, clock);
+        for (let y = 0; y < rows; y++) {
+          const sy0 = y * 4;
+          for (let x = 0; x < cols; x++) {
+            const sx0 = x * 2;
+            let sum = 0;
+            for (let dy = 0; dy < 4; dy++) sum += subTones[(sy0 + dy) * sc + sx0] + subTones[(sy0 + dy) * sc + sx0 + 1];
+            tones[y * cols + x] = sum * 0.125;
+          }
+        }
+      } else {
+        sceneTones((o.scene ?? 'none') as FieldScene, tones, { cols, rows, width: w, height: h, cellWidth: cw, cellHeight: ch, scale: scScale }, clock);
+      }
       answering = true;
       moving = answer(o, now, rest) || speed > 0;
     }
@@ -217,10 +298,78 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
     const share = clamp(typeof zone === 'number' ? zone : 0, 0, 1);
     const contrast = o.contrast ?? 1, brightness = o.brightness ?? 0, gamma = 1 / Math.max(0.05, o.gamma ?? 1), invert = !!o.invert;
     const plain = contrast === 1 && brightness === 0 && gamma === 1 && !invert;
-    const { order, glyphs, cw: pw, ch: ph } = sheet, top = glyphs - 1;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (o.surface && o.surface !== 'plain' && rampStops.length >= 2 && Array.isArray(o.ramp) && o.ramp[0]) {
+      ctx.fillStyle = o.ramp[0];
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    if (subcell) {
+      const pw = Math.max(2, cw * ratio), ph = Math.max(4, ch * ratio);
+      const sc = cols * 2;
+      const isBraille = o.mark === 'braille';
+      const dotR = Math.max(0.6, Math.min(pw * 0.25, ph * 0.125) * 0.76 * clamp(o.dotScale ?? 0.9, 0.4, 1.35));
+      const subW = pw * 0.5, subH = ph * 0.25;
+      ctx.fillStyle = ink;
+      for (let y = 0, k = 0; y < rows; y++) {
+        const dy = y * ch * ratio, sy0 = y * 4;
+        for (let x = 0; x < cols; x++, k++) {
+          const dx = x * cw * ratio, sx0 = x * 2;
+          const keepCell = keep[k];
+          const liftCell = answering ? lift[k] * (keepCell + (1 - keepCell) * share) : 0;
+          let mask = 0, litSum = 0, litCount = 0;
+          for (let sy = 0; sy < 4; sy++) {
+            const bRow = ((sy0 + sy) & 3) << 2;
+            const sOff = (sy0 + sy) * sc + sx0;
+            for (let sx = 0; sx < 2; sx++) {
+              let t = subTones[sOff + sx];
+              if (!plain) {
+                t = clamp((t - 0.5) * contrast + 0.5 + brightness, 0, 1);
+                if (gamma !== 1) t = t ** gamma;
+                if (invert) t = 1 - t;
+              }
+              t = Math.min(1, t * keepCell + liftCell);
+              const th = (BAYER4[bRow | ((sx0 + sx) & 3)] + 0.5) / 16;
+              if (t > th && t > 0.01) {
+                mask |= 1 << (sy * 2 + sx);
+                litSum += t;
+                litCount++;
+              }
+            }
+          }
+          if (!mask) continue;
+          if (rampLut.length) {
+            ctx.fillStyle = rampLut[Math.min(15, Math.max(0, Math.round((litSum / litCount) * 15)))];
+          }
+          if (isBraille) {
+            ctx.beginPath();
+            for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 2; sx++) {
+              if (!(mask & (1 << (sy * 2 + sx)))) continue;
+              const cx = dx + (sx + 0.5) * subW, cy = dy + (sy + 0.5) * subH;
+              ctx.moveTo(cx + dotR, cy);
+              ctx.arc(cx, cy, dotR, 0, Math.PI * 2);
+            }
+            ctx.fill();
+          } else {
+            for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 2; sx++) {
+              if (!(mask & (1 << (sy * 2 + sx)))) continue;
+              const rx0 = Math.floor(dx + sx * subW), ry0 = Math.floor(dy + sy * subH);
+              const rx1 = Math.ceil(dx + (sx + 1) * subW), ry1 = Math.ceil(dy + (sy + 1) * subH);
+              ctx.fillRect(rx0, ry0, Math.max(1, rx1 - rx0), Math.max(1, ry1 - ry0));
+            }
+          }
+        }
+      }
+      cost = cost * 0.8 + (performance.now() - begin) * 0.2;
+      canvas.dataset.painted = '';
+      return;
+    }
+
+    const sheet = atlasFor(o);
+    const { order, glyphs, cw: pw, ch: ph } = sheet, top = glyphs - 1;
     for (let y = 0, k = 0; y < rows; y++) {
       const dy = Math.round(y * ch * ratio);
       for (let x = 0; x < cols; x++, k++) {

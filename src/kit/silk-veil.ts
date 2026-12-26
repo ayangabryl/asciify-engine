@@ -1,8 +1,9 @@
-import { getRenderMode } from '../field/field-gl';
+import { getRenderMode, watchMotionPreference } from '../field/field-gl';
 import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
-import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { fieldSupported, isDark, pickInk, prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { attachMediaAnalyser } from './shader-palettes';
 import { inferSpatialField } from './spatial-field';
+import { observeVisible } from './wave2-gl';
 
 /** What the content-aware Silk Veil draws along its depth-relighting wave or 3D cloth folds. */
 export type SilkVeilMode = 'dots' | 'ascii' | 'braille' | 'blocks' | 'dither';
@@ -42,6 +43,8 @@ export interface SilkVeilOptions extends KitOptions {
   variant?: SilkVeilVariant;
   /** Rendering mark along the wavefront / folds: `'dots'` (optical micro-dots), `'ascii'`, `'braille'`, `'blocks'`, or `'dither'` (64-level Bayer). Default `'dots'`. */
   mode?: SilkVeilMode;
+  /** Alias for `mode`. */
+  mark?: SilkVeilMode;
   /** Named character set (any of `CHARACTER_SETS`) or custom string for `'ascii'` mode. Default `' .·:+*#'`. */
   charset?: keyof typeof CHARACTER_SETS | (string & {});
   /** Lifecycle phase: `'generating'` (dense luminous cloth folds), `'refining'` (sheer travelling organza waves over sharp image), `'done'` (clear until hover), or `'idle'`. Default `'refining'`. */
@@ -1207,7 +1210,9 @@ function mountLumenGl(host: HTMLElement, preserveDrawingBuffer: boolean): LumenG
         if (texAtlas) gl.deleteTexture(texAtlas);
         if (vao) gl.deleteVertexArray(vao);
         gl.deleteProgram(prog);
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext();
       }
+      c.width = c.height = 1;
       c.remove();
       gl = null;
     },
@@ -1233,6 +1238,8 @@ interface SilkVeilConfig {
   audio: SilkVeilAudio;
   onState?: (state: SilkVeilState) => void;
   reducedMotion?: boolean;
+  lazy?: boolean;
+  allowSoftware?: boolean;
 }
 
 /**
@@ -1247,14 +1254,14 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     image: options.image ?? options.source,
     depthMap: options.depthMap ?? null,
     variant: options.variant ?? 'lumen',
-    mode: options.mode ?? 'dots',
+    mode: options.mode ?? options.mark ?? 'dots',
     charset: options.charset,
     state: options.state ?? 'refining',
     contentAware: options.contentAware ?? true,
     ambientBleed: options.ambientBleed ?? true,
     feather: options.feather ?? true,
     float: options.float ?? true,
-    tint: options.tint ?? 'auto',
+    tint: options.tint ?? pickInk(options.ink, isDark(element)) ?? 'auto',
     density: options.density,
     speed: options.speed ?? 1,
     hover: options.hover ?? 'wake',
@@ -1262,15 +1269,21 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     audio: options.audio ?? false,
     onState: options.onState,
     reducedMotion: options.reducedMotion,
+    lazy: options.lazy,
+    allowSoftware: options.allowSoftware,
   };
 
   let destroyed = false;
   let paused = false;
+  let visible = true;
   let raf = 0;
   let time = 0.85;
   let externalEnergy = 0;
   let content: ContentField | null = null;
   let loadedDepthEl: HTMLImageElement | HTMLCanvasElement | ImageBitmap | null = null;
+  let boundDepthImg: HTMLImageElement | null = null;
+  let onDepthImgLoad: (() => void) | null = null;
+  let ownedDepthImg: HTMLImageElement | null = null;
   let depthToken = 0;
   let phaseIntensity = cfg.state === 'generating' ? 1.2 : cfg.state === 'refining' ? 1 : 0;
   let targetIntensity = phaseIntensity;
@@ -1306,7 +1319,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
   let lumenGl: LumenGl | null = null;
   const preserveBuffer = options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer;
   const syncLumenLayer = () => {
-    const want = cfg.variant === 'lumen';
+    const want = cfg.variant === 'lumen' && fieldSupported({ allowSoftware: cfg.allowSoftware });
     if (want && !lumenGl) {
       lumenGl = mountLumenGl(element, preserveBuffer);
       const img = getImg();
@@ -1392,32 +1405,33 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
   const applyPhotoPresentation = () => {
     const img = getImg();
     if (!img) return;
-    img.style.position = img.style.position || 'relative';
-    img.style.zIndex = '1';
-    img.style.willChange = 'transform';
+    const curPos = img.style.getPropertyValue('position') || img.style.position;
+    if (!curPos) styles.set(img, 'position', 'relative');
+    styles.set(img, 'z-index', '1');
+    styles.set(img, 'will-change', 'transform');
 
     // Adaptive 4-edge feathered mask: soft bokeh mist while generating/refining, crisp floating museum print once settled!
     if (cfg.feather && cfg.state !== 'done') {
       const hMask = 'linear-gradient(to right, transparent 0%, #000 13%, #000 87%, transparent 100%)';
       const vMask = 'linear-gradient(to bottom, transparent 0%, #000 13%, #000 87%, transparent 100%)';
-      img.style.webkitMaskImage = `${hMask}, ${vMask}`;
-      img.style.webkitMaskComposite = 'source-in';
-      img.style.maskImage = `${hMask}, ${vMask}`;
-      img.style.maskComposite = 'intersect';
+      styles.set(img, '-webkit-mask-image', `${hMask}, ${vMask}`);
+      styles.set(img, '-webkit-mask-composite', 'source-in');
+      styles.set(img, 'mask-image', `${hMask}, ${vMask}`);
+      styles.set(img, 'mask-composite', 'intersect');
     } else {
-      img.style.webkitMaskImage = '';
-      img.style.maskImage = '';
+      styles.set(img, '-webkit-mask-image', '');
+      styles.set(img, 'mask-image', '');
     }
 
     // Keep the underlying subject razor-sharp — never smear faces with cheap heavy blur!
     const still = !!(cfg.reducedMotion ?? prefersReduced());
-    img.style.transition = still ? 'none' : 'filter 420ms cubic-bezier(.16,1,.3,1)';
+    styles.set(img, 'transition', still ? 'none' : 'filter 420ms cubic-bezier(.16,1,.3,1)');
     if (cfg.state === 'generating') {
-      img.style.filter = 'blur(0.75px) contrast(1.04) saturate(1.06)';
+      styles.set(img, 'filter', 'blur(0.75px) contrast(1.04) saturate(1.06)');
     } else if (cfg.state === 'refining') {
-      img.style.filter = 'contrast(1.02) saturate(1.03)';
+      styles.set(img, 'filter', 'contrast(1.02) saturate(1.03)');
     } else {
-      img.style.filter = 'none';
+      styles.set(img, 'filter', 'none');
     }
 
     paintAmbientBackdrop();
@@ -1434,7 +1448,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     if (!img) return;
     const still = !!(cfg.reducedMotion ?? prefersReduced());
     if (!cfg.float || still) {
-      img.style.transform = '';
+      styles.set(img, 'transform', '');
       canvas.style.transform = '';
       if (lumenGl) lumenGl.canvas.style.transform = '';
       ambientCanvas.style.transform = 'scale(1.12)';
@@ -1458,7 +1472,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     const cy = img.offsetHeight > 4 ? img.offsetTop + fH * 0.5 : height * 0.5;
     canvas.style.transformOrigin = `${cx.toFixed(1)}px ${cy.toFixed(1)}px`;
     const tx = `perspective(1040px) translate3d(0, ${bobY.toFixed(2)}px, 0) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
-    img.style.transform = tx;
+    styles.set(img, 'transform', tx);
     canvas.style.transform = tx;
     if (lumenGl) {
       lumenGl.canvas.style.transformOrigin = 'center center';
@@ -1470,7 +1484,21 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     ambientCanvas.style.transform = `translate3d(${ambX}px, ${ambY}px, 0) scale(1.16)`;
   };
 
+  const cleanupDepthListeners = () => {
+    if (boundDepthImg && onDepthImgLoad) {
+      boundDepthImg.removeEventListener('load', onDepthImgLoad);
+    }
+    boundDepthImg = null;
+    onDepthImgLoad = null;
+    if (ownedDepthImg) {
+      ownedDepthImg.onload = null;
+      ownedDepthImg.onerror = null;
+      ownedDepthImg = null;
+    }
+  };
+
   const syncDepthSource = () => {
+    cleanupDepthListeners();
     const src = cfg.depthMap;
     const token = ++depthToken;
     loadedDepthEl = null;
@@ -1478,16 +1506,19 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     if (typeof src === 'string') {
       if (typeof Image === 'undefined') return;
       const dImg = new Image();
+      ownedDepthImg = dImg;
       dImg.crossOrigin = 'anonymous';
       dImg.decoding = 'async';
       dImg.onload = () => {
         if (destroyed || token !== depthToken) return;
+        dImg.onload = null;
         loadedDepthEl = dImg;
         refreshContent();
         draw(time);
       };
       dImg.src = src;
       if (dImg.complete && dImg.naturalWidth > 1) {
+        dImg.onload = null;
         loadedDepthEl = dImg;
       }
       return;
@@ -1496,12 +1527,16 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       if (src.complete && src.naturalWidth > 1) {
         loadedDepthEl = src;
       } else {
-        src.addEventListener('load', () => {
+        const onLoad = () => {
+          if (boundDepthImg === src) { boundDepthImg = null; onDepthImgLoad = null; }
           if (destroyed || token !== depthToken) return;
           loadedDepthEl = src;
           refreshContent();
           draw(time);
-        }, { once: true });
+        };
+        boundDepthImg = src;
+        onDepthImgLoad = onLoad;
+        src.addEventListener('load', onLoad, { once: true });
       }
       return;
     }
@@ -1910,8 +1945,9 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     pointer.y = clamp01((e.clientY - r.top) / r.height);
     pointer.active = true;
     if (cfg.reducedMotion ?? prefersReduced()) draw(time);
+    else kick();
   };
-  const onPointerLeave = () => { pointer.active = false; };
+  const onPointerLeave = () => { pointer.active = false; kick(); };
   const onClick = (e: MouseEvent) => {
     if (cfg.click === 'none') return;
     const r = element.getBoundingClientRect();
@@ -1938,15 +1974,79 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     replayTimers = [];
   };
 
+  const isStill = () => !!(cfg.reducedMotion ?? prefersReduced());
+  const shouldRun = () => !destroyed && !paused && !isStill() && (cfg.lazy === false || visible);
+  const stopLoop = () => {
+    if (raf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  };
+
+  let last = typeof performance !== 'undefined' ? performance.now() : 0;
+  const loop = (now: number) => {
+    raf = 0;
+    if (!shouldRun()) return;
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    time += dt * clamp(cfg.speed, 0, 5);
+    phaseIntensity += (targetIntensity - phaseIntensity) * Math.min(1, dt * 4.5);
+    const ptrTarget = pointer.active ? 1 : 0;
+    pointer.smooth += (ptrTarget - pointer.smooth) * Math.min(1, dt * 6);
+    pointer.smoothX += (pointer.x - pointer.smoothX) * Math.min(1, dt * 7);
+    pointer.smoothY += (pointer.y - pointer.smoothY) * Math.min(1, dt * 7);
+    if (rippleState.age < 3) rippleState.age += dt;
+    draw(time);
+    if (shouldRun() && typeof requestAnimationFrame === 'function') {
+      raf = requestAnimationFrame(loop);
+    }
+  };
+  const kick = () => {
+    if (!shouldRun()) {
+      stopLoop();
+      return;
+    }
+    if (!raf && typeof requestAnimationFrame === 'function') {
+      last = typeof performance !== 'undefined' ? performance.now() : 0;
+      raf = requestAnimationFrame(loop);
+    }
+  };
+
+  let stopVis: (() => void) | null = null;
+  const syncVisibility = () => {
+    if (cfg.lazy !== false) {
+      if (!stopVis) {
+        stopVis = observeVisible(element, (v) => {
+          visible = v;
+          if (v) kick();
+          else stopLoop();
+        });
+      }
+    } else if (stopVis) {
+      stopVis();
+      stopVis = null;
+      visible = true;
+    }
+  };
+  syncVisibility();
+  const unwatchMotion = watchMotionPreference(() => {
+    if (destroyed) return;
+    applyPhotoPresentation();
+    draw(time);
+    kick();
+  });
+
   const setState = (next: SilkVeilState) => {
     cfg.state = next;
     element.dataset.veilState = next;
     targetIntensity = next === 'generating' ? 1.25 : next === 'refining' ? 1 : 0;
     applyPhotoPresentation();
     cfg.onState?.(next);
-    if (cfg.reducedMotion ?? prefersReduced()) {
+    if (isStill()) {
       phaseIntensity = targetIntensity;
       draw(time);
+    } else {
+      kick();
     }
   };
 
@@ -1973,7 +2073,8 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     rippleState.x = clamp01(x);
     rippleState.y = clamp01(y);
     rippleState.age = 0;
-    if (cfg.reducedMotion ?? prefersReduced()) draw(time + 0.4);
+    if (isStill()) draw(time + 0.4);
+    else kick();
   };
 
   const replay = (durationMs = 2600): Promise<void> => {
@@ -2000,29 +2101,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
   element.dataset.veilState = cfg.state;
   applyPhotoPresentation();
   draw(time);
-
-  let last = typeof performance !== 'undefined' ? performance.now() : 0;
-  const loop = (now: number) => {
-    if (destroyed) return;
-    raf = requestAnimationFrame(loop);
-    if (paused) { last = now; return; }
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-    last = now;
-    const still = !!(cfg.reducedMotion ?? prefersReduced());
-    if (!still) {
-      time += dt * clamp(cfg.speed, 0, 5);
-      phaseIntensity += (targetIntensity - phaseIntensity) * Math.min(1, dt * 4.5);
-      const ptrTarget = pointer.active ? 1 : 0;
-      pointer.smooth += (ptrTarget - pointer.smooth) * Math.min(1, dt * 6);
-      pointer.smoothX += (pointer.x - pointer.smoothX) * Math.min(1, dt * 7);
-      pointer.smoothY += (pointer.y - pointer.smoothY) * Math.min(1, dt * 7);
-      if (rippleState.age < 3) rippleState.age += dt;
-      draw(time);
-    }
-  };
-  if (typeof requestAnimationFrame === 'function') {
-    raf = requestAnimationFrame(loop);
-  }
+  kick();
 
   return {
     get supported() { return !!ctx && !destroyed; },
@@ -2035,16 +2114,23 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
     ripple,
     replay,
     refreshContent,
-    setEnergy(level: number) { externalEnergy = clamp01(level); },
+    setEnergy(level: number) { externalEnergy = clamp01(level); kick(); },
     update(patch: Partial<SilkVeilOptions>) {
       if (destroyed) return;
       const audioChanged = patch.audio !== undefined && patch.audio !== cfg.audio;
       const stateChanged = patch.state !== undefined && patch.state !== cfg.state;
-      const variantChanged = patch.variant !== undefined && patch.variant !== cfg.variant;
+      const variantChanged = (patch.variant !== undefined && patch.variant !== cfg.variant)
+        || (patch.allowSoftware !== undefined && patch.allowSoftware !== cfg.allowSoftware);
       const depthChanged = patch.depthMap !== undefined && patch.depthMap !== cfg.depthMap;
       const imageChanged = 'image' in patch || 'source' in patch;
       Object.assign(cfg, patch);
+      if (patch.mark !== undefined && patch.mode === undefined) cfg.mode = patch.mark;
+      if (patch.ink !== undefined && patch.tint === undefined) {
+        const picked = pickInk(patch.ink, isDark(element));
+        if (picked !== undefined) cfg.tint = picked;
+      }
       if ('source' in patch && !('image' in patch)) cfg.image = patch.source;
+      if ('lazy' in patch) syncVisibility();
       if (variantChanged) syncLumenLayer();
       if (audioChanged) setupAudio();
       if (depthChanged) syncDepthSource();
@@ -2053,37 +2139,31 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       if (imageChanged) bindImg();
       else if (patch.contentAware !== undefined || depthChanged) refreshContent();
       draw(time);
+      kick();
     },
-    play() { paused = false; },
-    pause() { paused = true; },
+    play() { paused = false; kick(); },
+    pause() { paused = true; stopLoop(); },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       clearReplay();
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      stopLoop();
+      stopVis?.();
+      stopVis = null;
+      unwatchMotion();
       ro?.disconnect();
       element.removeEventListener('pointermove', onPointerMove);
       element.removeEventListener('pointerleave', onPointerLeave);
       element.removeEventListener('click', onClick);
       boundImg?.removeEventListener('load', onImgLoad);
       boundImg = null;
+      cleanupDepthListeners();
       lumenGl?.destroy();
       lumenGl = null;
       ambientCanvas.remove();
       canvas.remove();
       styles.restore();
       delete element.dataset.veilState;
-      const img = getImg();
-      if (img) {
-        img.style.webkitMaskImage = '';
-        img.style.webkitMaskComposite = '';
-        img.style.maskImage = '';
-        img.style.maskComposite = '';
-        img.style.filter = '';
-        img.style.transform = '';
-        img.style.transition = '';
-        img.style.willChange = '';
-      }
       if (audioCtx) void audioCtx.close().catch(() => {});
     },
   };

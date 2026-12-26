@@ -57,6 +57,9 @@ tree(['src/a.ts', 'src/b/c.ts', 'README.md']);
 | `box(text \| lines, options)` | `border` (`rounded` default, `single`, `double`, `heavy`, `ascii`, `none`), `title`, `titleAlign`, `align`, `padding` (`[vertical, horizontal]`, default `[0, 1]`), `width` (wraps) |
 | `table(rows, options)` | `header` (default true), `border` (as above, plus `markdown` for a GitHub table), `align` (one or one a column; default numbers right), `padding`, `rules` (between body rows), `maxColumnWidth` (wraps) |
 | `tree(input, options)` | `input`: a list of paths, a nested object (`{ src: { 'a.ts': null } }`) or `{ name, children }`; `style`: `unicode` or `ascii` |
+| `sparkline(values, options)` | Inline Unicode block sparkline (`▁▂▃▄▅▆▇█`) from numeric series |
+| `brailleChart(values, options)` | High-resolution 2×4 Braille line/area chart for terminals, logs & READMEs |
+| `barChart(items, options)` | Horizontal CJK/emoji-safe labelled bar chart with automatic value alignment |
 | `textWidth(text)`, `padTo(text, width, align)`, `wrap(text, width)`, `graphemes(text)` | The measuring underneath, for your own layouts |
 
 ## For agents

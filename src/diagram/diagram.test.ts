@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { box, fixDiagram, graphemes, table, textWidth, tree } from '../diagram';
+import { barChart, box, brailleChart, fixDiagram, graphemes, sparkline, table, textWidth, tree } from '../diagram';
 
 const widths = (text: string) => text.split('\n').map(textWidth);
 /** Each line's last column holding one of `char`'s characters. */
@@ -151,5 +151,69 @@ describe('fixDiagram', () => {
     const { text } = fixDiagram(broken);
     expect(new Set(widths(text)).size).toBe(1);
     expect(text.split('\n')[0]).toMatch(/^╭─ Plan ─+╮$/);
+  });
+});
+
+describe('charts (sparkline, brailleChart, barChart)', () => {
+  it('renders sparklines with scaling, resampling, NaN gaps, and ANSI color gradients', () => {
+    expect(sparkline([])).toBe('');
+    expect(sparkline([0, 2, 4, 6, 8])).toBe('▁▃▅▆█');
+    expect(sparkline([1, Number.NaN, 5])).toBe('▁ █');
+    expect(graphemes(sparkline([0, 10], { width: 5 }))).toHaveLength(5);
+    const colored = sparkline([1, 5, 9], { color: ['#2266ff', '#ff6622'] });
+    expect(colored).toContain('\x1b[38;2;');
+    expect(colored).toContain('\x1b[0m');
+  });
+
+  it('renders 2x4 Unicode Braille line and area charts with axes, title, legend, and multi-series ANSI color', () => {
+    const line = brailleChart([0, 2, 5, 3, 8, 6, 10], { width: 14, height: 4 });
+    const rows = line.split('\n');
+    expect(rows).toHaveLength(4);
+    for (const r of rows) {
+      expect(graphemes(r)).toHaveLength(14);
+      for (const ch of graphemes(r)) {
+        const cp = ch.codePointAt(0)!;
+        expect(cp).toBeGreaterThanOrEqual(0x2800);
+        expect(cp).toBeLessThanOrEqual(0x28ff);
+      }
+    }
+
+    const multi = brailleChart(
+      [
+        { label: 'CPU', values: [10, 30, 60, 40, 80], color: '#58c4ff', style: 'area' },
+        { label: 'MEM', values: [20, 25, 35, 50, 55], color: '#ff8a5b', style: 'line' },
+      ],
+      { width: 16, height: 5, axes: true, title: 'Telemetry', xLabels: ['0s', '5s'] },
+    );
+    expect(multi).toContain('Telemetry');
+    expect(multi).toContain('┤');
+    expect(multi).toContain('└' + '─'.repeat(16));
+    expect(multi).toContain('CPU');
+    expect(multi).toContain('MEM');
+    expect(multi).toContain('\x1b[38;2;');
+  });
+
+  it('renders width-aligned horizontal bar charts with eighth-block precision, CJK/emoji alignment, sorting, and colors', () => {
+    const out = barChart(
+      [
+        { label: 'Rust 🦀', value: 92, color: '#ff8844' },
+        { label: '日本語', value: 64 },
+        { label: 'TS', value: 88 },
+      ],
+      { width: 20, sort: 'desc', title: 'Benchmarks' },
+    );
+    const lines = out.split('\n');
+    expect(lines[0]).toBe('Benchmarks');
+    expect(lines[1]).toContain('Rust 🦀');
+    expect(lines[2]).toContain('TS');
+    expect(lines[3]).toContain('日本語');
+    // Every `│` divider aligns to the exact same visual column despite emoji & CJK labels!
+    const pipes = lines.slice(1).map(l => textWidth(l.split('│')[0]));
+    expect(new Set(pipes).size).toBe(1);
+    expect(lines[1]).toContain('\x1b[38;2;255;136;68m');
+
+    const fromRecord = barChart({ A: 10, B: 5 }, { width: 10, barChar: '#' });
+    expect(fromRecord).toContain('########## 10');
+    expect(fromRecord).toContain('##### 5');
   });
 });

@@ -14,6 +14,7 @@ import {
 import {
   getRenderMode,
   mountGlyphField,
+  preloadFieldShaders,
   resolveDeterministicTime,
   seedOffset,
   setRenderMode,
@@ -22,7 +23,7 @@ import {
   type RenderModeConfig,
 } from './field';
 
-export { getRenderMode, setRenderMode, type RenderModeConfig };
+export { getRenderMode, setRenderMode, preloadFieldShaders, type RenderModeConfig };
 
 /** Built-in background preset names supported by `preloadBackground()` and `<AsciiBackground preset="..." />`. */
 export type BackgroundPresetName =
@@ -471,4 +472,197 @@ export async function renderVideoFrameSequence(options: VideoFrameSequenceOption
   }
 
   return { framesRendered: total, fps, durationSeconds: total / fps, aborted: false };
+}
+
+export type ScrollEase =
+  | ((t: number) => number)
+  | 'linear'
+  | 'ease-in'
+  | 'ease-out'
+  | 'ease-in-out';
+
+export interface BindScrollTarget {
+  /** Seeks the target deterministically to `seconds`. */
+  seek(seconds: number): void;
+}
+
+export interface BindScrollOptions {
+  /** Element whose passage through the viewport drives progress `[0..1]`. Omit to bind to whole-page scroll. */
+  triggerEl?: Element | null;
+  /** Scroll container (`window` default, or an overflow-scroll `HTMLElement`). */
+  scroller?: Window | HTMLElement | null;
+  /**
+   * Where progress `0` begins: with `triggerEl`, fraction of viewport height where `triggerEl.top` enters
+   * (default `1` = bottom of viewport; `0` = top of viewport). Without `triggerEl`, document scroll fraction (default `0`).
+   */
+  start?: number;
+  /**
+   * Where progress `1` completes: with `triggerEl`, fraction of viewport height where `triggerEl.bottom` reaches
+   * (default `0` = top of viewport; `1` = bottom of viewport). Without `triggerEl`, document scroll fraction (default `1`).
+   */
+  end?: number;
+  /** Total timeline duration in seconds mapped across progress `[0..1]`. Default `4`. */
+  duration?: number;
+  /** Base timestamp offset in seconds added after easing. Default `0`. */
+  offsetSeconds?: number;
+  /** Easing function or curve name applied to normalized scroll progress. Default `'linear'`. */
+  ease?: ScrollEase;
+  /** Called whenever progress updates with `(easedProgress, timeSeconds)`. */
+  onProgress?: (progress: number, timeSeconds: number) => void;
+  /** Honor `prefers-reduced-motion: reduce` by holding a static frame instead of scrubbing. Default `true`. */
+  respectReducedMotion?: boolean;
+  /** Fixed progress `[0..1]` held when `prefers-reduced-motion: reduce` is active. Default `0`. */
+  reducedProgress?: number;
+}
+
+export interface ScrollScrubHandle {
+  /** Current eased normalized scroll progress in `[0..1]`. */
+  readonly progress: number;
+  /** Re-measures scroll position and seeks immediately. */
+  refresh(): void;
+  /** Removes scroll, resize, and reduced-motion listeners and cancels any pending frame. */
+  destroy(): void;
+}
+
+const clampUnit = (v: number) => (!Number.isFinite(v) || v < 0 ? 0 : v > 1 ? 1 : v);
+
+function resolveScrollEase(ease: ScrollEase | undefined): (t: number) => number {
+  if (typeof ease === 'function') {
+    return (t: number) => {
+      const v = ease(clampUnit(t));
+      return Number.isFinite(v) ? clampUnit(v) : clampUnit(t);
+    };
+  }
+  switch (ease) {
+    case 'ease-in':
+      return t => t * t * t;
+    case 'ease-out':
+      return t => 1 - (1 - t) ** 3;
+    case 'ease-in-out':
+      return t => (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2);
+    default:
+      return t => t;
+  }
+}
+
+/**
+ * Binds scroll position to any deterministic `{ seek(seconds): void }` target (`BackgroundHandle`,
+ * `VideoBackgroundHandle`, `VideoFieldHandle`, `GlyphField`, `LiveProgramHandle`, or custom controller).
+ * Coalesces updates with `requestAnimationFrame` and respects `prefers-reduced-motion`.
+ */
+export function bindScroll(target: BindScrollTarget, options: BindScrollOptions = {}): ScrollScrubHandle {
+  if (!target || typeof target.seek !== 'function') {
+    throw new TypeError('bindScroll() requires a target with a seek(seconds) method.');
+  }
+  const duration = typeof options.duration === 'number' && Number.isFinite(options.duration) && options.duration >= 0 ? options.duration : 4;
+  const offsetSeconds = typeof options.offsetSeconds === 'number' && Number.isFinite(options.offsetSeconds) ? options.offsetSeconds : 0;
+  const easeFn = resolveScrollEase(options.ease);
+  const respectReduced = options.respectReducedMotion !== false;
+  const reducedProgress = clampUnit(options.reducedProgress ?? 0);
+  const triggerEl = options.triggerEl ?? null;
+  const scroller = options.scroller ?? (typeof window !== 'undefined' ? window : null);
+  const isElementScroller = scroller != null && typeof HTMLElement !== 'undefined' && scroller instanceof HTMLElement;
+
+  const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let reduced = respectReduced && !!motionQuery?.matches;
+  let currentProgress = 0;
+  let lastSeekTime = NaN;
+  let raf = 0;
+  let destroyed = false;
+
+  const measureRawProgress = (): number => {
+    if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
+      const rect = triggerEl.getBoundingClientRect();
+      let vh = typeof window !== 'undefined' && typeof window.innerHeight === 'number' && window.innerHeight > 0 ? window.innerHeight : 800;
+      let relTop = rect.top;
+      if (isElementScroller) {
+        const el = scroller as HTMLElement;
+        const sRect = el.getBoundingClientRect();
+        vh = sRect.height || el.clientHeight || vh;
+        relTop = rect.top - sRect.top;
+      }
+      const startFrac = typeof options.start === 'number' && Number.isFinite(options.start) ? options.start : 1;
+      const endFrac = typeof options.end === 'number' && Number.isFinite(options.end) ? options.end : 0;
+      const span = Math.max(1, (startFrac - endFrac) * vh + rect.height);
+      return clampUnit((startFrac * vh - relTop) / span);
+    }
+    let scrollY = 0;
+    let maxScroll = 1;
+    if (isElementScroller) {
+      const el = scroller as HTMLElement;
+      scrollY = el.scrollTop || 0;
+      maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
+    } else if (typeof window !== 'undefined') {
+      scrollY = window.scrollY ?? (window as unknown as { pageYOffset?: number }).pageYOffset ?? 0;
+      const vh = typeof window.innerHeight === 'number' && window.innerHeight > 0 ? window.innerHeight : 800;
+      const docHeight = typeof document !== 'undefined' ? (document.documentElement?.scrollHeight ?? document.body?.scrollHeight ?? vh) : vh;
+      maxScroll = Math.max(1, docHeight - vh);
+    }
+    const docFrac = clampUnit(scrollY / maxScroll);
+    const startFrac = typeof options.start === 'number' && Number.isFinite(options.start) ? options.start : 0;
+    const endFrac = typeof options.end === 'number' && Number.isFinite(options.end) ? options.end : 1;
+    return clampUnit((docFrac - startFrac) / Math.max(1e-6, endFrac - startFrac));
+  };
+
+  const apply = (force = false) => {
+    if (destroyed) return;
+    const raw = reduced ? reducedProgress : measureRawProgress();
+    const eased = clampUnit(easeFn(raw));
+    const timeSeconds = offsetSeconds + eased * duration;
+    currentProgress = eased;
+    if (force || timeSeconds !== lastSeekTime) {
+      lastSeekTime = timeSeconds;
+      target.seek(timeSeconds);
+      options.onProgress?.(eased, timeSeconds);
+    }
+  };
+
+  const schedule = () => {
+    if (destroyed || reduced) return;
+    if (typeof requestAnimationFrame === 'function') {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        apply(false);
+      });
+    } else {
+      apply(false);
+    }
+  };
+
+  const onMotionChange = (event?: MediaQueryListEvent) => {
+    if (destroyed) return;
+    const isReduced = typeof event?.matches === 'boolean' ? event.matches : !!motionQuery?.matches;
+    reduced = respectReduced && isReduced;
+    apply(true);
+  };
+
+  const scrollTarget = scroller as { addEventListener?: EventTarget['addEventListener']; removeEventListener?: EventTarget['removeEventListener'] } | null;
+  scrollTarget?.addEventListener?.('scroll', schedule, { passive: true });
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', schedule, { passive: true });
+  }
+  motionQuery?.addEventListener?.('change', onMotionChange);
+
+  // Sync Frame 0 immediately with current scroll position.
+  apply(true);
+
+  return {
+    get progress() { return currentProgress; },
+    refresh() {
+      if (destroyed) return;
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+      apply(true);
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+      scrollTarget?.removeEventListener?.('scroll', schedule);
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('resize', schedule);
+      }
+      motionQuery?.removeEventListener?.('change', onMotionChange);
+    },
+  };
 }

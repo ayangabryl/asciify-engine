@@ -5,6 +5,7 @@ import {
   createAsciiCanvas,
   createAsciiTimeline,
   deserializeAsciiCanvas,
+  deserializeAsciiTimeline,
   diffAsciiGrids,
 } from './canvas';
 import { toAsciiGrid } from './grid';
@@ -295,5 +296,36 @@ describe('AsciiCanvas (ASCII editor & layer compositor)', () => {
     };
     const diffZeroAlpha = diffAsciiGrids(gPrev, gNext);
     expect(diffZeroAlpha.count).toBe(0);
+  });
+
+  it('round-trips AsciiTimeline losslessly through serialize() and deserializeAsciiTimeline()', () => {
+    const tl = createAsciiTimeline(10, 4, { fps: 15, background: 'light', cellAspect: 1.5 });
+    tl.current.canvas.drawText(0, 0, '日本1', { fg: '#ff3366', bg: '#112233' });
+    tl.setDuration(0, 120);
+    tl.addFrame(undefined, 250);
+    tl.current.canvas.addLayer({ name: 'Overlay', offsetX: 1, offsetY: 1, opacity: 0.5 });
+    tl.current.canvas.drawText(0, 0, 'F2', { fg: '#00ffaa' });
+    tl.addFrame(undefined, 90);
+    tl.current.canvas.setCell(4, 2, '@', { fg: '#ffffff', alpha: 0.5 });
+    // Remove frame 1 to create a non-contiguous frame ID sequence (frame-1, frame-3)
+    tl.removeFrame(1);
+
+    const serialized = tl.serialize();
+    const fromJson = deserializeAsciiTimeline(JSON.stringify(serialized));
+    const fromObj = deserializeAsciiTimeline(serialized);
+
+    expect(fromJson.serialize()).toEqual(serialized);
+    expect(fromObj.serialize()).toEqual(serialized);
+    expect(fromJson.fps).toBe(15);
+    expect(fromJson.length).toBe(2);
+    expect(fromJson.frames[0].durationMs).toBe(120);
+    expect(fromJson.frames[1].durationMs).toBe(90);
+    expect(fromJson.frames[0].canvas.toText()).toBe(tl.frames[0].canvas.toText());
+    expect(fromJson.frames[1].canvas.getCell(4, 2).alpha).toBeCloseTo(128 / 255, 2);
+
+    // Adding a new frame after deserialization never collides with existing IDs.
+    const added = fromJson.addFrame();
+    expect(new Set(fromJson.frames.map(f => f.id)).size).toBe(3);
+    expect(added.id).not.toBe(fromJson.frames[0].id);
   });
 });

@@ -23,6 +23,7 @@ vi.mock('./field', async importOriginal => {
 
 import {
   astroBackgroundAttrs,
+  astroComponentAttrs,
   astroFieldAttrs,
   astroHeroAttrs,
   createAsciifyBinding,
@@ -390,7 +391,6 @@ describe('asciify-engine/astro', () => {
       hover: 'fluid',
       click: 'ring',
       speed: 1.2,
-      density: 0.75,
       cellSize: 10,
       opacity: 0.9,
       dither: 0.4,
@@ -413,7 +413,6 @@ describe('asciify-engine/astro', () => {
       hover: 'fluid',
       click: 'ring',
       speed: 1.2,
-      density: 0.75,
       cellSize: 10,
       opacity: 0.9,
       dither: 0.4,
@@ -426,6 +425,12 @@ describe('asciify-engine/astro', () => {
       allowSoftware: true,
       preserveDrawingBuffer: true,
     });
+
+    // 4b. Component attrs helper for declarative kit hydration
+    expect(astroComponentAttrs('odometer')).toEqual({ 'data-ascii-component': 'odometer' });
+    const compAttrs = astroComponentAttrs('odometer', { value: 4200, duration: 600 });
+    expect(compAttrs['data-ascii-component']).toBe('odometer');
+    expect(JSON.parse(compAttrs['data-ascii-options'])).toEqual({ value: 4200, duration: 600 });
 
     // 5. Runtime helpers are 100% SSR-safe when document is undefined
     const emptySession = hydrateAsciifyAstro();
@@ -512,7 +517,14 @@ describe('asciify-engine/astro', () => {
     bgEl2.setAttribute('data-ascii-hover', 'liquid-glass');
     bgEl2.setAttribute('data-ascii-click', 'gold-bloom');
     bgEl2.setAttribute('data-ascii-speed', '1.8');
-    bgEl2.setAttribute('data-ascii-density', '0.6');
+    bgEl2.setAttribute('data-ascii-clear-padding', '14');
+    bgEl2.setAttribute('data-ascii-clear-softness', '32');
+    bgEl2.setAttribute('data-ascii-clear-strength', '0.85');
+    bgEl2.setAttribute('data-ascii-cpu-fallback', 'false');
+    bgEl2.setAttribute('data-ascii-global-look', 'true');
+    bgEl2.setAttribute('data-ascii-audio', '{"bpm":120}');
+    bgEl2.setAttribute('data-ascii-look', '{"backdrop":0.2}');
+    bgEl2.setAttribute('data-ascii-texture', 'letters');
     bgEl2.setAttribute('data-ascii-cell-size', '12');
     bgEl2.setAttribute('data-ascii-frame', '4');
     bgEl2.setAttribute('data-ascii-fps', '60');
@@ -522,10 +534,25 @@ describe('asciify-engine/astro', () => {
     bgEl2.setAttribute('data-ascii-preserve-drawing-buffer', 'true');
     doc.body.appendChild(bgEl2);
 
-    // 4. Direct <canvas data-ascii-field>
+    // 4. Direct <canvas data-ascii-field> with expanded convenience attributes
     const canvasFieldEl = doc.createElement('canvas').applyAttrs(
       astroFieldAttrs({ scene: 'swell', finish: 'hybrid', palette: 'aurora', hover: 'lantern' }),
     );
+    canvasFieldEl.setAttribute('data-ascii-dot-scale', '0.75');
+    canvasFieldEl.setAttribute('data-ascii-mark-angle', '45');
+    canvasFieldEl.setAttribute('data-ascii-cell-aspect', '0.6');
+    canvasFieldEl.setAttribute('data-ascii-font', 'Geist Mono');
+    canvasFieldEl.setAttribute('data-ascii-font-weight', '600');
+    canvasFieldEl.setAttribute('data-ascii-glyph-scale', '0.9');
+    canvasFieldEl.setAttribute('data-ascii-levels', 'auto');
+    canvasFieldEl.setAttribute('data-ascii-blend', 'on');
+    canvasFieldEl.setAttribute('data-ascii-shade', '0.3');
+    canvasFieldEl.setAttribute('data-ascii-backdrop', '0.15');
+    canvasFieldEl.setAttribute('data-ascii-background', '#000000');
+    canvasFieldEl.setAttribute('data-ascii-ramp', '["#000","#fff"]');
+    canvasFieldEl.setAttribute('data-ascii-calibrate-charset', 'true');
+    canvasFieldEl.setAttribute('data-ascii-respect-reduced-motion', 'false');
+    canvasFieldEl.setAttribute('data-ascii-max-pixel-ratio', '2');
     doc.body.appendChild(canvasFieldEl);
 
     // 5. Container <div data-ascii-field> (creates internal owned full-bleed <canvas>)
@@ -564,7 +591,7 @@ describe('asciify-engine/astro', () => {
       fps: 30,
     });
 
-    // Verify invalid JSON fell back to {} while convenience attrs still parsed cleanly
+    // Verify invalid JSON fell back to {} while expanded convenience attrs still parsed cleanly
     expect(bgMock.mock.calls[2][0]).toBe(bgEl2);
     expect(bgMock.mock.calls[2][1]).toMatchObject({
       finish: 'mercury',
@@ -574,7 +601,14 @@ describe('asciify-engine/astro', () => {
       hover: 'liquid-glass',
       click: 'gold-bloom',
       speed: 1.8,
-      density: 0.6,
+      clearPadding: 14,
+      clearSoftness: 32,
+      clearStrength: 0.85,
+      cpuFallback: false,
+      globalLook: true,
+      audio: { bpm: 120 },
+      look: { backdrop: 0.2 },
+      texture: 'letters',
       cellSize: 12,
       frame: 4,
       fps: 60,
@@ -584,11 +618,29 @@ describe('asciify-engine/astro', () => {
       preserveDrawingBuffer: true,
     });
 
-    // Verify direct <canvas> mounted without child canvas
+    // Verify direct <canvas> mounted without child canvas and parsed expanded field convenience attrs
     expect(fieldMock.mock.calls[0][0]).toBe(canvasFieldEl);
     expect(canvasFieldEl.childNodes).toHaveLength(0);
-    expect(fieldMock.mock.calls[0][1]).toMatchObject({ scene: 'swell', finish: 'hybrid', hover: 'lantern' });
-    expect(Array.isArray(fieldMock.mock.calls[0][1].ramp)).toBe(true);
+    expect(fieldMock.mock.calls[0][1]).toMatchObject({
+      scene: 'swell',
+      finish: 'hybrid',
+      hover: 'lantern',
+      dotScale: 0.75,
+      markAngle: 45,
+      cellAspect: 0.6,
+      font: 'Geist Mono',
+      fontWeight: 600,
+      glyphScale: 0.9,
+      levels: 'auto',
+      blend: 'on',
+      shade: 0.3,
+      backdrop: 0.15,
+      background: '#000000',
+      ramp: ['#000', '#fff'],
+      calibrateCharset: true,
+      respectReducedMotion: false,
+      maxPixelRatio: 2,
+    });
 
     // Verify container <div> created an internal full-bleed <canvas> and set position: relative
     expect(divFieldEl.style.position).toBe('relative');
@@ -866,5 +918,18 @@ describe('asciify-engine/astro', () => {
     expect(typeof registerAsciifyElements).toBe('function');
     expect(typeof preloadBackground).toBe('function');
     expect(typeof createAsciifyBinding).toBe('function');
+
+    // 5. Declarative [data-ascii-component] hydration via astroComponentAttrs + initAsciifyAstro({ components })
+    const odoHandle = { update: vi.fn(), destroy: vi.fn() };
+    const odometerMount = vi.fn((_el: HTMLElement, _opts: Record<string, unknown>) => odoHandle);
+    const odoEl = doc.createElement('span').applyAttrs(astroComponentAttrs('odometer', { value: 4200 }));
+    doc.body.appendChild(odoEl);
+    const stopComp = initAsciifyAstro({ root: doc as unknown as Document, components: { odometer: odometerMount } });
+    expect(odometerMount).toHaveBeenCalledTimes(1);
+    expect(odometerMount.mock.calls[0][0]).toBe(odoEl);
+    expect(odometerMount.mock.calls[0][1]).toEqual({ value: 4200 });
+    doc.dispatchEvent('astro:before-swap');
+    expect(odoHandle.destroy).toHaveBeenCalledTimes(1);
+    stopComp();
   });
 });

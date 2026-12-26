@@ -7,6 +7,15 @@ const smoothstep = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+const hash1 = (n: number) => {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** Period in seconds between deterministic pulses (matches headless `frame-render.ts`). */
+const PULSE_PERIOD = 2.8;
+const PULSE_START = 0.7;
+
 /** The light the vein halos fall away from: up and to the left, so each vein has a crisp lit edge and a soft shaded one. */
 const LX = 0.83, LY = -0.55;
 
@@ -23,7 +32,7 @@ export class Capillary implements Simulation {
   private spare = new Float32Array(0);
   /** 0 just shown, 1 fully faded in. Starts full, so a still frame (reduced motion) shows the whole network. */
   intro = 1;
-  private started = false; private lit = false; private walked = 0;
+  private started = false; private lit = false; private walked = 0; private nextPulseIdx = 0;
   constructor(public seed = 1) {}
 
   resize(cols: number, rows: number) {
@@ -31,6 +40,7 @@ export class Capillary implements Simulation {
     const n = cols * rows;
     this.vein = new Float32Array(n); this.core = new Float32Array(n); this.light = new Float32Array(n); this.spare = new Float32Array(n); this.waves = [];
     this.lit = false;
+    this.nextPulseIdx = 0;
     const S = Math.max(6, rows * 0.46), warp = S * 0.42, fw = 1.4 / S, s = this.seed * 13.7;
     const gx = Math.ceil(cols / S) + 2, gy = Math.ceil(rows / S) + 2;
     const px = new Float32Array(gx * gy), py = new Float32Array(gx * gy);
@@ -110,6 +120,48 @@ export class Capillary implements Simulation {
     }
     if (this.waves.length) this.waves = this.waves.filter(wave => wave.live);
     return this.lit || this.intro < 1 || this.waves.length > 0;
+  }
+
+  /**
+   * Advances deterministically for `seek()` / `time` / `frame`: keeps `intro = 1` monotonically (eliminating
+   * the t=0 -> t=0.05 brightness drop) and fires periodic deterministic vein pulses for `t >= 0.7` matching `frame-render.ts`.
+   */
+  seekStep(fromTime: number, toTime: number, speed: number) {
+    this.started = true;
+    this.intro = 1;
+    const target = Math.max(0, toTime);
+    let start = fromTime < 0 ? 0 : Math.max(0, fromTime);
+    if (fromTime < 0) {
+      this.nextPulseIdx = 0;
+      if (target > PULSE_START + PULSE_PERIOD * 2) {
+        const skipIdx = Math.max(0, Math.floor((target - PULSE_START) / PULSE_PERIOD) - 1);
+        this.nextPulseIdx = skipIdx;
+        start = PULSE_START + skipIdx * PULSE_PERIOD;
+      }
+    }
+    const triggerPulse = (idx: number) => {
+      if (this.cols <= 0 || this.rows <= 0) return;
+      const px = this.cols * (0.28 + 0.44 * hash1(this.seed + idx * 3.1));
+      const py = this.rows * (0.28 + 0.44 * hash1(this.seed * 1.7 + idx * 5.3 + 2));
+      this.press(px, py, 'surface');
+    };
+    const delta = Math.max(0, target - start);
+    if (delta <= 1e-9) {
+      while (PULSE_START + this.nextPulseIdx * PULSE_PERIOD <= target + 1e-9) {
+        triggerPulse(this.nextPulseIdx++);
+      }
+      return;
+    }
+    const steps = Math.min(1800, Math.max(1, Math.round(delta * 60)));
+    const stepDt = delta / steps;
+    for (let i = 0; i < steps; i++) {
+      const tNext = start + (i + 1) * stepDt;
+      while (PULSE_START + this.nextPulseIdx * PULSE_PERIOD <= tNext + 1e-9) {
+        triggerPulse(this.nextPulseIdx++);
+      }
+      this.step(stepDt, speed);
+      this.intro = 1;
+    }
   }
 
   render(out: Float32Array) {

@@ -2,6 +2,27 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.7.0 (2026-12-26)
+
+### Added
+
+- **First-Class SolidJS & SolidStart Adapter (`asciify-engine/solid`, 24th entry point):**
+  - Added fine-grained primitives (`createAsciify`, `createAsciiBackground`, `createAsciiField`), JSX directives (`asciiBackground`, `asciiHero`, `asciiField`, `asciify`), drop-in components (`<AsciiBackground>`, `<AsciiHero>`, `<AsciiField>`, `<Asciify>`, `createAsciifyComponent`), and `preloadBackground` — SSR-safe with automatic disposal.
+- **Standalone Web Components & Zero-JS CDN Entry Points (`asciify-engine/elements` & `asciify-engine/elements/auto`, 25th & 26th entry points):**
+  - Extracted standalone zero-dependency Custom Elements (`registerAsciifyElements`, `preloadBackground`, `AsciiBackgroundElement`, `AsciiHeroElement`, `AsciiFieldElement`) into `asciify-engine/elements` (while preserving backward-compatible re-exports on `/angular` and `/astro`), plus a zero-JS auto-define CDN module at `asciify-engine/elements/auto` (`https://esm.sh/asciify-engine/elements/auto`) for HTMX, Rails, Laravel, Lit, and plain HTML.
+- **Headless, Canvas, Video & Diagram Additions:**
+  - Added `renderBackgroundGif` & `renderBackgroundAnimatedSvg` (`asciify-engine/headless`), `deserializeAsciiTimeline` (`asciify-engine/canvas`), `preloadFieldShaders` & `bindScroll` (`asciify-engine/video`), and `sparkline`, `brailleChart`, and `barChart` (`asciify-engine/diagram`).
+- **100% shadcn Registry Coverage (`18 → 27` items via `@asciify/<slug>`):**
+  - Added all 9 remaining flagship catalog components (`dual-reality`, `variable-copy`, `morph-hero`, `image-accordion`, `ascii-video`, `ascii-dropzone`, `ascii-disintegrate`, `ascii-chart`, `ai-thinking`) alongside the 18 existing items for 100% coverage of all 25 catalog components + 2 dither utilities.
+- **MCP `2025-11-25` Compliance, `outputSchema`, `completion/complete` & 10 Prompts (`asciify-engine/mcp`):**
+  - Added `outputSchema` JSON Schemas on all 4 `structuredContent` tools (`asciify_catalog`, `asciify_validate`, `asciify_recommend`, `asciify_dither_svg`), `completion/complete` autocomplete across prompt & resource template arguments (`capabilities.completions`), and `description`, `websiteUrl`, and `icons` on `initialize.serverInfo`.
+  - Added 3 new built-in prompts (`7 → 10`: `add-framework-ascii`, `add-python-ascii`, `add-shadcn-component`), 22nd recipe `solid-elements-setup`, and SolidJS + standalone `/elements` recommendation routing.
+  - Fixed `shadcn` codegen across `generateBackgroundCode` & `generateComponentCode` to import installed components from `@/components/asciify/<slug>` (plus `@asciify/<slug>` namespace instructions) and fixed Vue/Svelte/Angular/Astro/Solid component codegen to emit strictly typed options with zero `as never` casts and zero empty `{}` stubs.
+- **Skills (`30 → 34` Guides), 13-Task Blind Agent Eval, CI/Release OIDC & Pure-Python `5.7.0` Parity:**
+  - Tightened `SKILL.md` frontmatter `description` to ~356 high-signal trigger characters with `license: MIT` and added 4 concise AEO references (`references/python.md`, `references/compare.md`, `references/agents-mcp.md`, `references/backgrounds-index.md`).
+  - Expanded the blind Agent Eval harness (`11 → 13` tasks, now enforced in CI) testing SolidJS + standalone `/elements` and real `generateComponentCode()` compilation across all frameworks.
+  - Updated GitHub Release workflow for npm OIDC Trusted Publishing (`--provenance`) + optional PyPI publishing on tag, and synced `engine/python/` (`pip install asciify-engine`) to `5.7.0`.
+
 ## 5.6.0 (2026-12-26)
 
 ### Added

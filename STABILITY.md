@@ -6,11 +6,11 @@ What asciify-engine promises a project that depends on it, and how releases keep
 
 Releases follow [semantic versioning](https://semver.org):
 
-- **Patch** (5.6.1): bug fixes, hardening, and performance only. No breaking changes, nothing removed, **and no change to how anything looks** (see below).
-- **Minor** (5.6.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
+- **Patch** (5.7.1): bug fixes, hardening, and performance only. No breaking changes, nothing removed, **and no change to how anything looks** (see below).
+- **Minor** (5.7.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
 - **Major** (6.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
 
-The public API is everything exported from the package's **23** entry points (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/vue`, `/svelte`, `/angular`, `/astro`, `/video`, `/canvas`, `/field`, `/core`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/hover`, `/studio`, `/kit`, `/mcp`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
+The public API is everything exported from the package's **26** entry points (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/vue`, `/svelte`, `/angular`, `/astro`, `/solid`, `/elements`, `/elements/auto`, `/video`, `/canvas`, `/field`, `/core`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/hover`, `/studio`, `/kit`, `/mcp`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
 
 ### Experimental APIs
 
@@ -40,6 +40,8 @@ New APIs may ship marked **experimental** in their doc comment and in the change
 | `asciify-engine/svelte` | 5.5.0 | `asciiBackground`, `asciiHero`, `asciiField`, `asciify`, and `createAsciifyAction` keep their zero-dependency Svelte Action `{ update, destroy }` contract across Svelte 3/4/5 and SvelteKit. |
 | `asciify-engine/angular` | 5.5.0 | `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` (`NgZone` + `DestroyRef`, zoneless & SSR safe) and `registerAsciifyElements()` (`<ascii-background>`, `<ascii-hero>`, `<ascii-field>`) keep their signatures and attribute/property bindings. |
 | `asciify-engine/astro` | 5.6.0 | Zero-dependency, SSR-safe Astro adapter: `astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`, `initAsciifyAstro`, `hydrateAsciifyAstro`, `onAstroPageLoad`, `mountAstroBackground`, `mountAstroHero`, `mountAstroField`, `mountAsciifyAstro`, `registerAsciifyElements`, and `preloadBackground` keep their signatures and View Transitions (`astro:before-swap` / `astro:page-load` + `transition:persist`) lifecycle contract. |
+| `asciify-engine/solid` | 5.7.0 | Fine-grained SolidJS & SolidStart adapter: `createAsciify`, `createAsciiBackground`, `createAsciiField`, directives `asciiBackground`/`asciiHero`/`asciiField`/`asciify`, components `<AsciiHero>`/`<AsciiBackground>`/`<AsciiField>`/`<Asciify>`, `createAsciifyComponent`, and `preloadBackground` keep their signatures and SSR-safe disposal contract. |
+| `asciify-engine/elements` & `asciify-engine/elements/auto` | 5.7.0 | Standalone zero-dependency Web Components (`registerAsciifyElements`, `preloadBackground`, `AsciiBackgroundElement`, `AsciiHeroElement`, `AsciiFieldElement`) and CDN auto-define (`/elements/auto`) keep their custom-element tag names and attribute/property bindings. |
 
 ## How things look is part of the API
 
@@ -49,9 +51,9 @@ A design team approves a look. A routine `npm update` must not change it.
 - **Visual changes ship in minor releases**, under a "Looks changed" heading in the changelog that names each component or preset and what changed.
 - **The headless renderer is deterministic.** The same pixels and options give the same characters on every platform and runtime. Improvements to its character choice are visual changes and follow the rule above.
 
-To pin a look exactly, pin the version (`"asciify-engine": "5.6.0"`) rather than a range.
+To pin a look exactly, pin the version (`"asciify-engine": "5.7.0"`) rather than a range.
 
-### Unit & taxonomy guarantees (v5.6.0)
+### Unit & taxonomy guarantees (v5.7.0)
 
 - **Unified `PALETTES` (`src/taxonomy.ts`)**: **21** canonical `PALETTES` are the single source of truth across `background()`, `ditherImage()`, Studio, and CLI (alongside **21** `SHADER_PALETTES` incl. `sky-cobalt` + 4 WCAG AAA, and **29** `STUDIO_PALETTES` preserving legacy Studio variants `asciify-gold`, `riso-duo`, `paper-dark`, and `pastel-dark`).
 - **`cellAspect` convention**: GPU `GlyphField` (`asciify-engine/field`) measures `cellAspect` as **`width / height`** (default `1`, monospace `~0.6`), while `asciify-engine/headless`, `asciify-engine/canvas`, and CLI `--cell-aspect` measure **`height / width`** (default `~1.93`–`2`, `1` for CJK).

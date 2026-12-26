@@ -9,7 +9,8 @@
  *         continuous variable-font weight (`wght 120..900`) & calibrated perceptual opacity sculpts
  *         any photograph at 120fps.
  */
-import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { watchMotionPreference, watchTheme } from '../field/field-gl';
+import { isDark, prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { drawImageCover, observeVisible } from './wave2-gl';
 import { DUAL_REALITY_CALIBRATION, VARFONT_CALIBRATION } from './wave3-weights';
 import { resolveCharset } from '../studio/characters';
@@ -290,6 +291,7 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
   //   1. Backdrop canvas (pure solid light/dark split behind)
   //   2. Single transparent foreground illusion canvas (NEVER changes when backdrop flips!)
   const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
   element.appendChild(canvas);
   const ctx2d = canvas.getContext('2d');
@@ -556,15 +558,32 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     }
   }
 
+  const shouldAnimate = () => {
+    if (destroyed || paused || !visible) return false;
+    if (cfg.reducedMotion ?? prefersReduced()) return false;
+    const autoSplit = !userMoved && cfg.backdropMode === 'split';
+    const easingSplit = Math.abs(targetSplit - splitPos) > 0.001;
+    const easingPol = Math.abs(targetPolarity - polarity) > 0.001;
+    return autoSplit || easingSplit || easingPol;
+  };
+
   function frame(now: number): void {
-    if (destroyed) return;
-    if (!paused && visible) paint(now);
-    if (!paused && visible) raf = requestAnimationFrame(frame);
-    else raf = 0;
+    raf = 0;
+    if (destroyed || paused || !visible) return;
+    paint(now);
+    if (shouldAnimate() && typeof requestAnimationFrame === 'function') {
+      raf = requestAnimationFrame(frame);
+    }
   }
 
   function kick(): void {
-    if (!destroyed && !paused && visible && !raf) raf = requestAnimationFrame(frame);
+    if (destroyed || paused || !visible) return;
+    if (!shouldAnimate()) {
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+      paint(typeof performance !== 'undefined' ? performance.now() : 0);
+      return;
+    }
+    if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(frame);
   }
 
   const updateFromClientX = (clientX: number) => {
@@ -599,6 +618,10 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
   const stopVis = observeVisible(element, (v) => {
     visible = v;
     if (v) kick();
+    else if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+  });
+  const unwatchMotion = watchMotionPreference(() => {
+    if (!destroyed) kick();
   });
 
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bakeIllusion(); paint(performance.now()); }) : null;
@@ -706,6 +729,7 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       stopVis();
+      unwatchMotion();
       ro?.disconnect();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
@@ -731,8 +755,10 @@ export interface VariableCopyFieldOptions extends KitOptions {
   cols?: number;
   /** Alias for `cols`. */
   columns?: number;
-  /** Surface polarity: `'dark'` (light ink on obsidian) or `'light'` (obsidian ink on pure paper). Default `'dark'`. */
-  theme?: 'dark' | 'light';
+  /** Surface polarity: `'dark'` (light ink on obsidian), `'light'` (obsidian ink on paper), or `'transparent'` (keeps the host's own ground). Defaults to `isDark(element)`. */
+  theme?: 'dark' | 'light' | 'transparent';
+  /** Optional explicit canvas ground (`'transparent'` keeps the host's own background). */
+  background?: 'transparent' | (string & {});
   /** Tint characters with the photograph's true RGB color (`true`) or crisp monochrome ink (`false`). Default `true`. */
   color?: boolean;
   /** Font family supporting variable weight (`wght` 100..900). Default `'Inter, "Geist", system-ui, sans-serif'`. Alias: `font`. */
@@ -764,11 +790,13 @@ const DEFAULT_MANIFESTO =
  */
 export function variableCopyField(element: HTMLElement, options: VariableCopyFieldOptions): VariableCopyFieldHandle {
   let hasExplicitCols = options.columns !== undefined || options.cols !== undefined;
+  let explicitTheme = options.theme !== undefined;
   const cfg = {
     source: options.source ?? options.image ?? '',
     text: (options.text?.trim() ? options.text.trim() + ' ' : DEFAULT_MANIFESTO),
     cols: Math.max(28, Math.min(120, Math.round(options.columns ?? options.cols ?? 68))),
-    theme: options.theme ?? ('dark' as 'dark' | 'light'),
+    theme: (options.theme ?? (isDark(element) ? 'dark' : 'light')) as 'dark' | 'light' | 'transparent',
+    background: options.background,
     color: options.color ?? true,
     fontFamily: options.font ?? options.fontFamily ?? 'Inter, "Geist", -apple-system, BlinkMacSystemFont, sans-serif',
     interactive: options.interactive ?? true,
@@ -791,6 +819,7 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
   if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
   element.appendChild(canvas);
   const ctx2d = canvas.getContext('2d');
@@ -857,15 +886,19 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     const invL = 1 / (maxL - minL);
 
     bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const isLight = cfg.theme === 'light';
-    bctx.fillStyle = isLight ? '#f7f5f0' : '#08080b';
-    bctx.fillRect(0, 0, cw, ch);
-
-    // Subtle photographic ambient bed (16% dark / 10% light) so portraits read instantly from afar while every letter stays crisp!
-    bctx.save();
-    bctx.globalAlpha = isLight ? 0.09 : 0.17;
-    drawImageCover(bctx, img, cw, ch);
-    bctx.restore();
+    const isTransparent = cfg.theme === 'transparent' || cfg.background === 'transparent';
+    const isLight = isTransparent ? !isDark(element) : cfg.theme === 'light';
+    if (isTransparent) {
+      bctx.clearRect(0, 0, cw, ch);
+    } else {
+      bctx.fillStyle = cfg.background || (isLight ? '#f7f5f0' : '#08080b');
+      bctx.fillRect(0, 0, cw, ch);
+      // Subtle photographic ambient bed (16% dark / 10% light) so portraits read instantly from afar while every letter stays crisp!
+      bctx.save();
+      bctx.globalAlpha = isLight ? 0.09 : 0.17;
+      drawImageCover(bctx, img, cw, ch);
+      bctx.restore();
+    }
 
     const fontPx = Math.max(7.2, cellH * 0.94);
     bctx.textAlign = 'center';
@@ -937,6 +970,7 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     }
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(baked, 0, 0);
 
     // Interactive optical reading magnifier / warm spotlight under cursor or finger (disabled under reduced motion)
@@ -969,17 +1003,21 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
   }
 
   function frame(): void {
-    if (destroyed) return;
-    if (!paused && visible) paint();
-    if (!paused && visible && (ptrOn > 0.01 || targetPtrOn > 0.01)) {
+    raf = 0;
+    if (destroyed || paused || !visible) return;
+    paint();
+    if (!(cfg.reducedMotion ?? prefersReduced()) && (ptrOn > 0.01 || targetPtrOn > 0.01)) {
       raf = requestAnimationFrame(frame);
-    } else {
-      raf = 0;
     }
   }
 
   function kick(): void {
-    if (!destroyed && !paused && visible && !raf) raf = requestAnimationFrame(frame);
+    if (destroyed || paused || !visible) return;
+    if (cfg.reducedMotion ?? prefersReduced()) {
+      paint();
+      return;
+    }
+    if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(frame);
   }
 
   const onPtr = (e: PointerEvent) => {
@@ -1000,6 +1038,17 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
   const stopVis = observeVisible(element, (v) => { visible = v; if (v) paint(); });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bake(); paint(); }) : null;
   ro?.observe(element);
+  const unwatchTheme = watchTheme(() => {
+    if (destroyed) return;
+    if (!explicitTheme) {
+      cfg.theme = isDark(element) ? 'dark' : 'light';
+      bake();
+      paint();
+    } else if (cfg.theme === 'transparent' || cfg.background === 'transparent') {
+      bake();
+      paint();
+    }
+  });
 
   const loadSource = () => {
     const gen = ++loadGen;
@@ -1026,7 +1075,8 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
       try { return baked.toDataURL('image/png'); } catch { return ''; }
     },
     exportHtml() {
-      const bg = cfg.theme === 'light' ? '#ffffff' : '#09090c';
+      const isTransparent = cfg.theme === 'transparent' || cfg.background === 'transparent';
+      const bg = isTransparent ? 'transparent' : cfg.background || (cfg.theme === 'light' ? '#ffffff' : '#09090c');
       const lines: string[] = [];
       let curRow = 0;
       let buf = '';
@@ -1050,7 +1100,12 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
       const nextCols = next.columns ?? next.cols;
       if (nextCols !== undefined) { hasExplicitCols = true; cfg.cols = Math.max(28, Math.min(120, Math.round(nextCols))); rebake = true; }
       else if (('cols' in next && next.cols === undefined) || ('columns' in next && next.columns === undefined)) { hasExplicitCols = false; cfg.cols = 68; rebake = true; }
-      if (next.theme !== undefined) { cfg.theme = next.theme; rebake = true; }
+      if ('theme' in next) {
+        if (next.theme !== undefined) { explicitTheme = true; cfg.theme = next.theme; }
+        else { explicitTheme = false; cfg.theme = isDark(element) ? 'dark' : 'light'; }
+        rebake = true;
+      }
+      if ('background' in next && next.background !== cfg.background) { cfg.background = next.background; rebake = true; }
       if (next.color !== undefined) { cfg.color = next.color; rebake = true; }
       const nextFont = next.font ?? next.fontFamily;
       if (nextFont !== undefined) { cfg.fontFamily = nextFont; rebake = true; }
@@ -1073,12 +1128,13 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
       paint();
     },
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
-    play() { paused = false; paint(); },
+    play() { paused = false; kick(); },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       stopVis();
+      unwatchTheme();
       ro?.disconnect();
       canvas.removeEventListener('pointerdown', onPtr);
       canvas.removeEventListener('pointermove', onPtr);

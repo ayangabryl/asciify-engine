@@ -46,9 +46,9 @@ export const MCP_BANNER_FONTS = [
   'Ogre', 'Bloody', 'Cyberlarge',
 ] as const;
 
-export const MCP_DEFAULT_VERSION = '5.6.0' as const;
+export const MCP_DEFAULT_VERSION = '5.7.0' as const;
 
-/** Exact 23 published tree-shaken entry points in `asciify-engine` v5.6.0 (`package.json` exports). */
+/** Exact 26 published tree-shaken entry points in `asciify-engine` v5.7.0 (`package.json` exports). */
 export const MCP_ENTRY_POINTS = [
   'asciify-engine',
   'asciify-engine/core',
@@ -70,22 +70,25 @@ export const MCP_ENTRY_POINTS = [
   'asciify-engine/svelte',
   'asciify-engine/angular',
   'asciify-engine/astro',
+  'asciify-engine/solid',
+  'asciify-engine/elements',
+  'asciify-engine/elements/auto',
   'asciify-engine/video',
   'asciify-engine/terminal',
   'asciify-engine/live',
 ] as const;
 
 export const MCP_BACKGROUND_FRAMEWORKS = [
-  'react', 'nextjs', 'remotion', 'hyperframes', 'vanilla', 'vue', 'svelte', 'angular', 'astro', 'html', 'web-component', 'web-components', 'shadcn',
+  'react', 'nextjs', 'remotion', 'hyperframes', 'vanilla', 'vue', 'svelte', 'angular', 'astro', 'solid', 'elements', 'html', 'web-component', 'web-components', 'shadcn',
 ] as const;
 export type McpBackgroundFramework = (typeof MCP_BACKGROUND_FRAMEWORKS)[number];
 
 export const MCP_COMPONENT_FRAMEWORKS = [
-  'vanilla', 'react', 'nextjs', 'shadcn', 'vue', 'svelte', 'angular', 'astro', 'web-components',
+  'vanilla', 'react', 'nextjs', 'shadcn', 'vue', 'svelte', 'angular', 'astro', 'solid', 'elements', 'web-components',
 ] as const;
 export type McpComponentFramework = (typeof MCP_COMPONENT_FRAMEWORKS)[number];
 
-/** Exact 18 shadcn registry items published in `https://asciify.org/r/registry.json`. */
+/** Exact 27 shadcn registry items published in `https://asciify.org/r/registry.json` (all 25 flagship components + 2 dither utilities). */
 export const MCP_SHADCN_ITEMS = [
   'ascii-hero',
   'asciify-background',
@@ -105,9 +108,18 @@ export const MCP_SHADCN_ITEMS = [
   'luxury-field',
   'glyph-odometer',
   'stream-text',
+  'dual-reality',
+  'variable-copy',
+  'morph-hero',
+  'image-accordion',
+  'ascii-video',
+  'ascii-dropzone',
+  'ascii-disintegrate',
+  'ascii-chart',
+  'ai-thinking',
 ] as const;
 
-/** Verified shadcn registry lookup slugs for component codegen (`https://asciify.org/r/<slug>.json`). */
+/** Verified shadcn registry lookup slugs for component codegen (`https://asciify.org/r/<slug>.json` / `@asciify/<slug>`). */
 export const MCP_SHADCN_REGISTRY: Readonly<Record<string, string>> = {
   'ascii-hero': 'ascii-hero',
   'hero-background': 'asciify-background',
@@ -133,6 +145,17 @@ export const MCP_SHADCN_REGISTRY: Readonly<Record<string, string>> = {
   'stream-text': 'stream-text',
   'spatial-relight': 'spatial-relight',
   'luxury-field': 'luxury-field',
+  'dual-reality': 'dual-reality',
+  'variable-copy': 'variable-copy',
+  'morph-hero': 'morph-hero',
+  'image-accordion': 'image-accordion',
+  video: 'ascii-video',
+  'ascii-video': 'ascii-video',
+  'ascii-dropzone': 'ascii-dropzone',
+  'ascii-disintegrate': 'ascii-disintegrate',
+  'ascii-chart': 'ascii-chart',
+  thinking: 'ai-thinking',
+  'ai-thinking': 'ai-thinking',
 };
 
 export interface McpBackgroundEntry {
@@ -688,7 +711,7 @@ const dz = dropzone(zoneEl, {
     notes: [
       'CLI (`npx asciify-engine`): exports plain text, ANSI, static/animated SVG (plays on GitHub READMEs!), HTML, JSON, PNG, GIF, MP4, WebM, and zero-dep CLI splash modules (`-o splash.mjs`).',
       'Supports Unicode 16.0 2×4 solid Block Octants (`mode: "octant"`) in `toBlockGrid()` and CLI `--mode octant` for ultra-crisp 8-subpixel terminal rendering.',
-      'Python (5.6.0): `pip install asciify-engine` provides pure-Python shape-matching ASCII (`to_ascii_grid`), sub-cell Braille/block/Unicode 16.0 octants (`to_block_grid(mode="octant")`), 19-engine OKLab dithering (`dither_pixels`), 3×5 Unicode Kanji/Katakana shape matching (`to_unicode_shape_grid`), multi-layer `create_ascii_canvas`, and box/table/tree diagrams (`fix_diagram`). For FIGlet text banners use the Node/CLI `--text` tool.',
+      'Python (5.7.0): `pip install asciify-engine` provides pure-Python shape-matching ASCII (`to_ascii_grid`), sub-cell Braille/block/Unicode 16.0 octants (`to_block_grid(mode="octant")`), 19-engine OKLab dithering (`dither_pixels`), `render_background_frame`, `dither_pattern_svg`, `encode_png`/`encode_gif`, 3×5 Unicode Kanji/Katakana shape matching (`to_unicode_shape_grid`), multi-layer `create_ascii_canvas`, terminal `.cast` export, and box/table/tree/sparkline/braille_chart diagrams (`fix_diagram`). For FIGlet text banners use the Node/CLI `--text` tool.',
       `Edge/Node: \`${imp('{ toAsciiGrid, toBlockGrid }', 'asciify-engine/headless')}\` runs with zero DOM dependencies.`,
     ],
     code: `# 1. Animated SVG for GitHub READMEs or zero-dep CLI splash screen:
@@ -696,7 +719,7 @@ npx asciify-engine logo.png --relief --tone -c standard --ink '#1d4d2b,#3ccf7e,#
 npx asciify-engine loop.gif --color -o demo.svg
 npx asciify-engine photo.png --mode octant --color
 
-# 2. Python package (5.6.0 — pip install asciify-engine):
+# 2. Python package (5.7.0 — pip install asciify-engine):
 # from asciify_engine import to_ascii_grid, to_block_grid, dither_pixels, to_unicode_shape_grid, create_ascii_canvas
 # ascii_grid = to_ascii_grid(pixels, columns=80, mode="shape")
 # octant_grid = to_block_grid(pixels, columns=80, mode="octant", color=True)
@@ -1029,7 +1052,7 @@ const bg = background(stageEl, creativePaint, {
       'Vue 3 / Nuxt 3 (`asciify-engine/vue`): drop-in `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, plus Composition API `useAsciiBackground` / `useAsciiField` / `useAsciify` and `vAsciiBackground` / `vAsciify` directives — SSR-safe out of the box.',
       'Svelte 4/5 & SvelteKit (`asciify-engine/svelte`): zero-dependency actions `use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`, and `createAsciifyAction` with reactive `.update()` diffing and automatic `destroy()` cleanup.',
       'Angular 16–20 (`asciify-engine/angular`): Zoneless & Signals-ready `createAsciiBackgroundController` runs WebGL loops outside `NgZone` (`ngZone.runOutsideAngular`) and registers teardown on `DestroyRef.onDestroy` automatically.',
-      'Web Components & Astro (`asciify-engine/angular`): call `registerAsciifyElements()` once to register `<ascii-background>`, `<ascii-hero>`, and `<ascii-field>` custom elements usable in Angular (`CUSTOM_ELEMENTS_SCHEMA`), Astro, HTML, or any CMS.',
+      'Web Components (`asciify-engine/elements` & zero-JS CDN `asciify-engine/elements/auto`): call `registerAsciifyElements()` once (also re-exported from `/angular` and `/astro`) to register `<ascii-background>`, `<ascii-hero>`, and `<ascii-field>` custom elements usable in Angular (`CUSTOM_ELEMENTS_SCHEMA`), Astro, HTMX, Rails, Laravel, Lit, or plain HTML.',
     ],
     code: `// ── 1. Vue 3 / Nuxt 3 (asciify-engine/vue) ──────────────────────────
 // Hero.vue
@@ -1115,11 +1138,12 @@ export class AsciiHeroComponent {
   }
 }
 
-// ── 4. Web Components / HTML (asciify-engine/angular) ───────────────
-// ${imp('{ registerAsciifyElements }', 'asciify-engine/angular')}
+// ── 4. Standalone Web Components / HTML (asciify-engine/elements) ──
+// ${imp('{ registerAsciifyElements }', 'asciify-engine/elements')}
 // registerAsciifyElements();
+// Or zero-JS CDN: <script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>
 // <ascii-background preset="halo" finish="hybrid" palette="thermal-violet" hover="lantern" click="ring"></ascii-background>
-// (For Astro 4/5 & Starlight with SSR frontmatter + View Transitions, use the dedicated \`astro-setup\` recipe / \`asciify-engine/astro\`.)`,
+// (For SolidJS & standalone Web Components see \`solid-elements-setup\`; for Astro 4/5 & View Transitions see \`astro-setup\`.)`,
   },
   {
     id: 'astro-setup',
@@ -1232,12 +1256,13 @@ const heroAttrs = astroHeroAttrs({
   },
   {
     id: 'python-oklab-octants',
-    title: 'Pure-Python v5.6.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering, AsciiCanvas & asciify-py CLI',
+    title: 'Pure-Python v5.7.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering, Backgrounds, AsciiCanvas & asciify-py CLI',
     tags: [
       'python', 'pypi', 'pip', 'octant', 'octants', 'unicode-16', 'oklab', 'dither', 'dithering',
       'palettes', 'shader-palettes', 'canvas', 'ascii-canvas', 'box-joining', 'cli', 'asciify-py', 'ansi', 'svg', 'cjk',
+      'background', 'sparkline', 'braille-chart', 'terminal', 'cast', 'png', 'gif',
     ],
-    summary: 'Zero-dependency pure-Python port (`pip install asciify-engine` v5.6.0) matching the JS engine character for character: Unicode 16.0 2×4 Octants (`to_block_grid(mode="octant")`), 19 OKLab dither engines (`dither_pixels` + `PALETTES`/`SHADER_PALETTES`), multi-layer `create_ascii_canvas` with auto-joining box lines, and the `asciify-py` CLI.',
+    summary: 'Zero-dependency pure-Python port (`pip install asciify-engine` v5.7.0) matching the JS engine character for character: Unicode 16.0 2×4 Octants (`to_block_grid(mode="octant")`), 19 OKLab dither engines (`dither_pixels` + `PALETTES`/`SHADER_PALETTES`), `render_background_frame`, `dither_pattern_svg`, `encode_png`/`encode_gif`, multi-layer `create_ascii_canvas` with auto-joining box lines, terminal `.cast`, sparklines/braille charts, and the `asciify-py` CLI.',
     notes: [
       'Install with `pip install asciify-engine` (zero runtime deps, Python 3.9+) or `pip install "asciify-engine[image]"` for Pillow image loading and the `asciify-py` CLI.',
       '`to_block_grid(pixels, cols=80, mode="octant", color=True)` emits Unicode 16.0 2×4 solid Block Octants (`U+1CD00..U+1CDE5`) with globally optimal OKLab DP 2-color partitioning, plus crisp vector `<path>` geometry via `grid_to_svg()`.',
@@ -1274,7 +1299,7 @@ dithered = dither_pixels(
 
 # 3. Multi-layer AsciiCanvas with auto-joining box lines & CJK-safe text
 canvas = create_ascii_canvas(48, 14)
-canvas.draw_rect(0, 0, 48, 14, border="rounded", title="ASCIIFY 5.5", fg="#38bdf8")
+canvas.draw_rect(0, 0, 48, 14, border="rounded", title="ASCIIFY 5.7", fg="#38bdf8")
 canvas.draw_line(2, 6, 45, 6, box_style="single", fg="#94a3b8")
 canvas.draw_line(24, 2, 24, 11, box_style="single", fg="#94a3b8")  # auto-joins to ┼
 canvas.draw_text(4, 3, "Hello 世界", fg="#f8fafc")
@@ -1284,6 +1309,79 @@ print(canvas.to_ansi())
 # 4. asciify-py CLI one-liners:
 # asciify-py photo.jpg -w 80 --mode octant --dither atkinson --palette sky-cobalt --color
 # asciify-py --fix diagram.txt`,
+  },
+  {
+    id: 'solid-elements-setup',
+    title: 'SolidJS / SolidStart & Standalone Web Components (`asciify-engine/solid`, `/elements` & CDN `/elements/auto`)',
+    tags: [
+      'solid', 'solidjs', 'solidstart', 'elements', 'web-components', 'web-component', 'custom-elements',
+      'cdn', 'esm', 'htmx', 'rails', 'laravel', 'lit', 'html', 'zero-build', 'hero', 'background', 'framework',
+    ],
+    summary: 'First-class SolidJS / SolidStart adapter (`asciify-engine/solid`: `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `createAsciiBackground`, `createAsciiField`, `createAsciify`, `use:asciiHero` directives) AND standalone framework-agnostic Web Components (`asciify-engine/elements` + zero-JS CDN `https://esm.sh/asciify-engine/elements/auto`).',
+    notes: [
+      'SolidJS / SolidStart (`asciify-engine/solid`): fine-grained primitives (`createAsciiBackground`, `createAsciiField`, `createAsciify`), directives (`use:asciiHero`, `use:asciiBackground`, `use:asciiField`, `use:asciify`), and drop-in components (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `createAsciifyComponent`, `preloadBackground`) — zero extra runtime deps and SSR-safe.',
+      'Standalone Web Components (`asciify-engine/elements`): call `registerAsciifyElements()` once (no Angular import needed!) to define `<ascii-hero>`, `<ascii-background>`, and `<ascii-field>` Custom Elements for HTMX, Rails, Laravel, Lit, WordPress, or plain HTML.',
+      'Zero-JS / No-Bundler CDN (`asciify-engine/elements/auto`): drop a single `<script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>` tag and author `<ascii-hero preset="shaderArcs" finish="hybrid" hover="fluid">` directly in HTML.',
+    ],
+    code: `// ── 1. SolidJS / SolidStart (asciify-engine/solid) ──────────────────
+${imp('{ AsciiHero, createAsciify }', 'asciify-engine/solid')}
+${imp('{ silkVeil }', 'asciify-engine/components')}
+
+export function SolidLandingHero() {
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ position: 'relative', 'min-height': '80vh', display: 'grid', 'place-items': 'center' }}
+    >
+      <h1>Living type behind every pixel.</h1>
+    </AsciiHero>
+  );
+}
+
+// Or mount any of the 25 kit components via createAsciify():
+export function SolidSilkCard() {
+  const { ref } = createAsciify(silkVeil, {
+    mode: 'dots',
+    contentAware: true,
+    tint: 'auto',
+    hover: 'wake',
+    click: 'ripple',
+    state: 'done',
+  });
+  return (
+    <div ref={ref} style={{ position: 'relative', width: '100%', height: '420px' }}>
+      <img src="/portrait.webp" alt="Portrait" style={{ width: '100%', height: '100%', 'object-fit': 'cover' }} />
+    </div>
+  );
+}
+
+// ── 2. Standalone Web Components (asciify-engine/elements) ──────────
+/*
+${imp('{ registerAsciifyElements }', 'asciify-engine/elements')}
+registerAsciifyElements(); // registers <ascii-hero>, <ascii-background>, <ascii-field>
+*/
+
+// ── 3. Zero-JS CDN Drop-In (HTMX / Rails / Laravel / Plain HTML) ────
+/*
+<script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>
+
+<ascii-hero
+  preset="shaderArcs"
+  finish="hybrid"
+  palette="thermal-violet"
+  hover="fluid"
+  click="ring"
+  auto-clear
+  style="display:grid;place-items:center;min-height:80vh"
+>
+  <h1>Living type behind every pixel.</h1>
+</ascii-hero>
+*/`,
   },
 ] as const;
 
@@ -1329,7 +1427,7 @@ export const MCP_PROMPTS: readonly McpPromptDef[] = [
     title: 'One-prompt Asciify MCP + Skill setup for coding agents',
     description: 'Generates the exact setup commands and JSON config to wire https://asciify.org/mcp (hosted) or npx -y asciify-engine mcp (local stdio) plus the Asciify skill.',
     arguments: [
-      { name: 'client', description: 'Target client: claude-code, cursor, codex, vscode, windsurf, zed, or all.' },
+      { name: 'client', description: 'Target client: claude-code, cursor, codex, vscode, claude-desktop, windsurf, zed, gemini-cli, or all.' },
     ],
   },
   {
@@ -1363,10 +1461,38 @@ export const MCP_PROMPTS: readonly McpPromptDef[] = [
       { name: 'finish', description: `Optional GPU finish (${MCP_FINISHES.join(', ')}) or GPU mark (glyph, braille, octant, ...).` },
     ],
   },
+  {
+    name: 'add-framework-ascii',
+    title: 'Add Asciify to Vue 3, Svelte 5, Angular 19, Astro, SolidJS, or Web Components',
+    description: 'Guides the agent to wire the native zero-boilerplate Asciify adapter for Vue 3/Nuxt, Svelte 5/SvelteKit, Angular 19, Astro View Transitions, SolidJS/SolidStart, or standalone Web Components (/elements & CDN /elements/auto).',
+    arguments: [
+      { name: 'framework', description: 'Target framework: vue, svelte, angular, astro, solid, elements, or web-components.', required: true },
+      { name: 'preset', description: `Optional background preset (default shaderArcs).` },
+      { name: 'finish', description: `Optional unified finish (default hybrid).` },
+    ],
+  },
+  {
+    name: 'add-python-ascii',
+    title: 'Use Pure-Python asciify-engine (Octants, OKLab Dither, Backgrounds, AsciiCanvas & CLI)',
+    description: 'Guides the agent through `pip install asciify-engine` (v5.7.0) for Unicode 16.0 octants, 19-engine OKLab dithering, pure-Python background frames, SVG dither patterns, AsciiCanvas, terminal `.cast`, sparklines, and the `asciify-py` CLI.',
+    arguments: [
+      { name: 'task', description: 'Focus: octant, dither, background, canvas, diagram, terminal, cli, or image (default octant).' },
+      { name: 'palette', description: 'Optional named palette (e.g. sky-cobalt, thermal-violet, dracula, nord).' },
+    ],
+  },
+  {
+    name: 'add-shadcn-component',
+    title: 'Discover & install any of the 27 @asciify shadcn/ui components',
+    description: `Guides the agent to install any of the ${MCP_SHADCN_ITEMS.length} Asciify shadcn/ui components via \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` (or \`@asciify/<slug>\` namespace) and import cleanly from \`@/components/asciify/<slug>\`.`,
+    arguments: [
+      { name: 'component', description: `One of the ${MCP_SHADCN_ITEMS.length} shadcn slugs or component IDs (e.g. ascii-hero, silk-veil, dual-reality, ai-thinking).`, required: true },
+      { name: 'preset', description: 'Optional preset or variant note.' },
+    ],
+  },
 ] as const;
 
 export const MCP_ONE_PROMPT_SETUP =
-  'Connect the Asciify MCP server to my workspace: add the hosted Streamable HTTP endpoint https://asciify.org/mcp (or local stdio command `npx -y asciify-engine mcp` when you also need local image, GIF, video, 3D, background frame, or FIGlet conversion), then install the Asciify skill with `npx skills add ayangabryl/asciify-engine`. Verify the setup by calling `asciify_catalog`.';
+  'Connect the Asciify MCP server to my workspace: add the hosted Streamable HTTP endpoint https://asciify.org/mcp (or local stdio command `npx -y asciify-engine mcp` when you also need local image, GIF, video, 3D, background frame, or FIGlet conversion), or run `npx asciify-engine init`, then install the Asciify skill with `npx skills add ayangabryl/asciify-engine`. Verify the setup by calling `asciify_catalog`.';
 
 export type Json = Record<string, unknown>;
 export interface McpTextContent { type: 'text'; text: string }
@@ -1390,6 +1516,7 @@ export interface McpToolDef {
   title: string;
   description: string;
   inputSchema: Json;
+  outputSchema?: Json;
   annotations?: McpToolAnnotations;
 }
 
@@ -1418,8 +1545,8 @@ const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, destructiveHint: fal
 export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_catalog',
-    title: 'Asciify complete v5.6.0 catalog',
-    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_ENTRY_POINTS.length} tree-shaken entry points (including asciify-engine/react, asciify-engine/vue, asciify-engine/svelte, asciify-engine/angular, asciify-engine/astro), ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
+    title: 'Asciify complete v5.7.0 catalog',
+    description: `Returns the structured catalog (with MCP structuredContent + outputSchema) of all ${MCP_ENTRY_POINTS.length} tree-shaken entry points (including asciify-engine/react, /vue, /svelte, /angular, /astro, /solid, /elements, /elements/auto), ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items (100% component coverage + 2 dither utilities), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, ${MCP_PROMPTS.length} prompts, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1429,14 +1556,37 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
           enum: ['all', 'backgrounds', 'components', 'palettes', 'charsets', 'finishes', 'styles', 'dither', 'recipes'],
           description: 'Catalog slice to return. Default "all" (summary) or name a specific section for full details.',
         },
-        query: { type: 'string', description: 'Optional keyword filter (e.g. "footer", "shader", "hybrid", "remotion", "vue", "svelte", "angular", "astro", "python", "ai", "braille").' },
+        query: { type: 'string', description: 'Optional keyword filter (e.g. "footer", "shader", "hybrid", "remotion", "vue", "svelte", "angular", "astro", "solid", "elements", "python", "ai", "braille").' },
       },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        version: { type: 'string' },
+        endpoint: { type: 'string' },
+        onePromptSetup: { type: 'string' },
+        creativeAuthoring: { type: 'object' },
+        counts: { type: 'object' },
+        entryPoints: { type: 'array', items: { type: 'string' } },
+        finishes: { type: ['array', 'object'] },
+        hovers: { type: 'array', items: { type: 'string' } },
+        clicks: { type: 'array', items: { type: 'string' } },
+        marks: { type: 'array', items: { type: 'string' } },
+        kitStyles: { type: 'array', items: { type: 'string' } },
+        shadcnItems: { type: 'array', items: { type: 'string' } },
+        backgrounds: { type: 'array' },
+        components: { type: 'array' },
+        palettes: { type: 'object' },
+        charsets: { type: ['array', 'object'] },
+        recipes: { type: 'array' },
+      },
+      additionalProperties: true,
     },
   },
   {
     name: 'asciify_recipe',
     title: 'Production Asciify recipe & code generator',
-    description: `Returns complete, verified TypeScript/React/Vue/Svelte/Angular/Astro/CSS/Node/Python production code and design rules for ${MCP_RECIPES.length} real-world Asciify use cases: ${MCP_RECIPES.map(r => `\`${r.id}\``).join(', ')}. Accepts an exact \`id\` or a free-text \`goal\`.`,
+    description: `Returns complete, verified TypeScript/React/Vue/Svelte/Angular/Astro/Solid/Web Components/CSS/Node/Python production code and design rules for ${MCP_RECIPES.length} real-world Asciify use cases: ${MCP_RECIPES.map(r => `\`${r.id}\``).join(', ')}. Accepts an exact \`id\` or a free-text \`goal\`.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1448,7 +1598,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
         },
         goal: {
           type: 'string',
-          description: 'Free-text description of what you are building (e.g. "astro view transitions hero", "vue 3 nuxt hero background", "svelte 5 action hero", "angular 19 zoneless background", "python octants and oklab dithering", "deterministic 60fps remotion ascii background", or "footer wordmark").',
+          description: 'Free-text description of what you are building (e.g. "solidjs hero background", "web components htmx cdn", "astro view transitions hero", "vue 3 nuxt hero background", "svelte 5 action hero", "angular 19 zoneless background", "python octants and oklab dithering", "deterministic 60fps remotion ascii background", or "footer wordmark").',
         },
       },
     },
@@ -1456,7 +1606,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_background_code',
     title: 'Generate & validate Asciify background code',
-    description: `Validates any Asciify background configuration (all ${MCP_BACKGROUNDS.length} presets, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES + unified PALETTES/STUDIO_PALETTES or custom hex colors, ${CHARSET_COUNT} character sets, ${MCP_CURSORS.length} hovers, ${MCP_CLICKS.length} clicks, marks, GPU post passes, 3D depth, deterministic video frame/fps/time/seed, clear zone, and audio/BPM sync) and returns ready-to-paste code for React (<AsciiHero>/<AsciiBackground>), Next.js, Vue 3/Nuxt (asciify-engine/vue), Svelte 4/5 (asciify-engine/svelte), Angular 19 (asciify-engine/angular), Astro 4/5 & Starlight (asciify-engine/astro), Web Components (registerAsciifyElements + <ascii-background>), Remotion, Hyperframes, Vanilla TS, HTML, or shadcn.`,
+    description: `Validates any Asciify background configuration (all ${MCP_BACKGROUNDS.length} presets, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES + unified PALETTES/STUDIO_PALETTES or custom hex colors, ${CHARSET_COUNT} character sets, ${MCP_CURSORS.length} hovers, ${MCP_CLICKS.length} clicks, marks, GPU post passes, 3D depth, deterministic video frame/fps/time/seed, clear zone, and audio/BPM sync) and returns ready-to-paste code for React (<AsciiHero>/<AsciiBackground>), Next.js, Vue 3/Nuxt (asciify-engine/vue), Svelte 4/5 (asciify-engine/svelte), Angular 19 (asciify-engine/angular), Astro 4/5 & Starlight (asciify-engine/astro), SolidJS/SolidStart (asciify-engine/solid), standalone Web Components (asciify-engine/elements + zero-JS CDN /elements/auto), Remotion, Hyperframes, Vanilla TS, HTML, or shadcn (@/components/asciify/<slug>).`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1489,7 +1639,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_component_code',
     title: 'Generate copy-paste code for any Asciify component',
-    description: `Generates verified, copy-paste code for all ${MCP_COMPONENTS.length} flagship Asciify UI components in Vanilla TS, React, Next.js, shadcn, Vue 3, Svelte, Angular, Astro, or Web Components, and emits the exact \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` command wherever a shadcn registry item exists.`,
+    description: `Generates verified, strictly-typed copy-paste code (zero \`as never\` casts, zero empty stubs) for all ${MCP_COMPONENTS.length} flagship Asciify UI components in Vanilla TS, React, Next.js, shadcn (\`@/components/asciify/<slug>\` + \`npx shadcn@latest add\`), Vue 3, Svelte 5, Angular 19, Astro, SolidJS, or Web Components (\`asciify-engine/elements\`). All ${MCP_SHADCN_ITEMS.length} shadcn registry items (100% component coverage + 2 dither utilities) are supported via \`https://asciify.org/r/<slug>.json\` or \`@asciify/<slug>\`.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1519,25 +1669,70 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
         code: { type: 'string', description: 'TypeScript/TSX/JS source snippet to audit for removed APIs, deprecations, or non-deterministic Remotion bugs.' },
       },
     },
+    outputSchema: {
+      type: 'object',
+      required: ['valid', 'errors', 'warnings', 'suggestions'],
+      properties: {
+        valid: { type: 'boolean' },
+        errors: { type: 'array', items: { type: 'string' } },
+        warnings: { type: 'array', items: { type: 'string' } },
+        suggestions: { type: 'array', items: { type: 'string' } },
+      },
+    },
   },
   {
     name: 'asciify_recommend',
     title: 'Recommend the best Asciify entry, preset, component or creative authoring hatch',
-    description: 'Deterministic weighted recommender that takes a goal (from turnkey presets to custom creative coding: custom hover/click physics, particle bursts, persistent trails, Game of Life, ASCII games, audio visualizers, custom shaders, 2×4 GPU braille/octant, dithering, or Remotion video) and optional constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`) and returns top-3 ranked Asciify choices with entry point, target API/preset/component, gzip cost note, WebGL vs zero-WebGL note, next MCP tool call, and starter snippet in both text and `structuredContent`.',
+    description: 'Deterministic weighted recommender that takes a goal (from turnkey presets to custom creative coding: custom hover/click physics, particle bursts, persistent trails, Game of Life, ASCII games, audio visualizers, custom shaders, 2×4 GPU braille/octant, dithering, SolidJS, standalone Web Components / HTMX / CDN, or Remotion video) and optional constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`) and returns top-3 ranked Asciify choices with entry point, target API/preset/component, gzip cost note, WebGL vs zero-WebGL note, next MCP tool call, and starter snippet in both text and `structuredContent`.',
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
       required: ['goal'],
       properties: {
-        goal: { type: 'string', description: 'What you are building (e.g. "zero-WebGL light-mode dithered photo card", "deterministic 60fps Remotion hero", "reactive footer brand wordmark").' },
+        goal: { type: 'string', description: 'What you are building (e.g. "zero-WebGL light-mode dithered photo card", "SolidJS interactive hero", "HTMX Web Components CDN hero", "deterministic 60fps Remotion hero", "reactive footer brand wordmark").' },
         constraints: {
           type: 'object',
           properties: {
             zeroWebgl: { type: 'boolean', description: 'Require zero WebGL contexts (CSS/SVG/Canvas2D/DOM/pure Node only).' },
             video: { type: 'boolean', description: 'Target deterministic video rendering (Remotion, Hyperframes, Motion Canvas, FFmpeg).' },
-            framework: { type: 'string', description: 'Target framework (react, nextjs, remotion, hyperframes, vue, nuxt, svelte, sveltekit, angular, astro, web-components, vanilla, node, python).' },
+            framework: { type: 'string', description: 'Target framework (react, nextjs, remotion, hyperframes, vue, nuxt, svelte, sveltekit, angular, astro, solid, elements, web-components, html, htmx, vanilla, node, python).' },
             lightMode: { type: 'boolean', description: 'Prioritize light-mode / paper editorial legibility.' },
             nodeOnly: { type: 'boolean', description: 'Must run purely in Node.js / Edge / Cloudflare Workers with zero DOM.' },
+          },
+        },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      required: ['goal', 'constraints', 'recommendations'],
+      properties: {
+        goal: { type: 'string' },
+        constraints: { type: 'object' },
+        recommendations: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['rank', 'id', 'title', 'score', 'entry', 'target', 'gzipCost', 'runtime', 'why', 'nextToolCall', 'snippet'],
+            properties: {
+              rank: { type: 'integer' },
+              id: { type: 'string' },
+              title: { type: 'string' },
+              score: { type: 'number' },
+              entry: { type: 'string' },
+              target: { type: 'string' },
+              gzipCost: { type: 'string' },
+              runtime: { type: 'string' },
+              why: { type: 'string' },
+              nextToolCall: {
+                type: 'object',
+                required: ['tool', 'arguments'],
+                properties: {
+                  tool: { type: 'string' },
+                  arguments: { type: 'object' },
+                },
+              },
+              snippet: { type: 'string' },
+            },
           },
         },
       },
@@ -1558,6 +1753,25 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
         scale: numSchema('Pixel size in CSS px, 1 to 16. Default 2.', 1, 16),
         opacity: numSchema('Ink opacity 0 to 1. Default 1.', 0, 1),
         dotScale: numSchema('Dot radius factor for halftone/dots, 0.2 to 1.1. Default 0.85.', 0.2, 1.1),
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      required: ['options', 'svg', 'dataUri', 'css'],
+      properties: {
+        options: { type: 'object' },
+        svg: { type: 'string' },
+        dataUri: { type: 'string' },
+        css: {
+          type: 'object',
+          properties: {
+            backgroundImage: { type: 'string' },
+            backgroundRepeat: { type: 'string' },
+            backgroundSize: { type: 'string' },
+            backgroundColor: { type: 'string' },
+          },
+          additionalProperties: true,
+        },
       },
     },
   },
@@ -1619,7 +1833,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_options',
     title: 'What asciify-engine can do',
-    description: `Lists every valid option across asciify-engine: all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular, /astro), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. true 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, live cell programming (asciify-engine/live), built-in 3D shapes, and documentation topics.`,
+    description: `Lists every valid option across asciify-engine: all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular, /astro, /solid, /elements, /elements/auto), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. true 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, live cell programming (asciify-engine/live), built-in 3D shapes, and documentation topics.`,
     annotations: READ_ONLY,
     inputSchema: { type: 'object', properties: {} },
   },
@@ -2059,27 +2273,50 @@ const pngBytes = renderBackgroundFrame(${JSON.stringify(bg.id)}, {
 // npx asciify-engine bg ${bg.id} --finish ${finish}${typeof paletteVal === 'string' ? ` --palette ${paletteVal}` : ''} --fps ${targetFps} --frames ${targetFps * 5} -o out.mp4`;
   } else if (framework === 'shadcn') {
     fence = 'tsx';
+    const slug = clear ? 'ascii-hero' : 'asciify-background';
+    const ShadcnComp = clear ? 'AsciiHero' : 'AsciifyBackground';
     const reactProps = buildJsxProps([
       ...(clear ? ['autoClear'] : []),
       "style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}",
     ]);
     snippet = `// 1. Install the shadcn registry component (use ascii-hero.json for hero sections, or asciify-background.json for arbitrary containers):
-// npx shadcn@latest add https://asciify.org/r/asciify-background.json
 // npx shadcn@latest add https://asciify.org/r/ascii-hero.json
+// npx shadcn@latest add https://asciify.org/r/asciify-background.json
+// Or with "@asciify": "https://asciify.org/r/{name}.json" configured in components.json:
+// npx shadcn@latest add @asciify/${slug}
 
 'use client';
-${imp('{ AsciiHero }', 'asciify-engine/react')}
+${imp(`{ ${ShadcnComp} }`, `@/components/asciify/${slug}`)}
 
 export function ${componentName}() {
   return (
-    <AsciiHero
+    <${ShadcnComp}
       ${reactProps.join('\n      ')}
     >
       <h1>Your headline</h1>
-    </AsciiHero>
+    </${ShadcnComp}>
   );
 }`;
-  } else if (framework === 'web-components' || framework === 'web-component') {
+  } else if (framework === 'solid') {
+    fence = 'tsx';
+    const SolidTag = clear ? 'AsciiHero' : 'AsciiBackground';
+    const solidProps = buildJsxProps([
+      ...(clear ? ['autoClear'] : []),
+      "style={{ position: 'relative', 'min-height': '80vh', display: 'grid', 'place-items': 'center' }}",
+    ]);
+    snippet = `// SolidJS / SolidStart (asciify-engine/solid) — also supports createAsciiBackground() and use:asciiHero directive
+${imp(`{ ${SolidTag} }`, 'asciify-engine/solid')}
+
+export function ${componentName}() {
+  return (
+    <${SolidTag}
+      ${solidProps.join('\n      ')}
+    >
+      <h1>Your headline</h1>
+    </${SolidTag}>
+  );
+}`;
+  } else if (framework === 'web-components' || framework === 'web-component' || framework === 'elements') {
     fence = 'html';
     const extraOptions: Record<string, unknown> = {
       ...(hoverOptions ? { hoverOptions } : {}),
@@ -2088,13 +2325,16 @@ export function ${componentName}() {
       ...(bpm && !audio ? { audio: { bpm } } : {}),
     };
     const hasExtraOptions = Object.keys(extraOptions).length > 0;
-    snippet = `<!-- Register <ascii-background>, <ascii-hero>, and <ascii-field> once at startup -->
+    snippet = `<!-- Option A — Bundler import via standalone asciify-engine/elements (zero framework deps) -->
 <script type="module">
-  ${imp('{ registerAsciifyElements }', 'asciify-engine/angular')}
+  ${imp('{ registerAsciifyElements }', 'asciify-engine/elements')}
   registerAsciifyElements();${hasExtraOptions ? `\n  const bgEl = document.querySelector('ascii-background');\n  if (bgEl) bgEl.options = ${JSON.stringify(extraOptions)};` : ''}
 </script>
+<!-- Option B — Zero-JS CDN auto-register (no bundler needed):
+<script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>
+-->
 
-<!-- Drop into HTML, Angular (CUSTOM_ELEMENTS_SCHEMA), Astro, Vue, Svelte, or any CMS -->
+<!-- Drop into HTML, HTMX, Rails, Laravel, Lit, Angular (CUSTOM_ELEMENTS_SCHEMA), Astro, Vue, Svelte, or any CMS -->
 <section style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate;display:grid;place-items:center">
   <ascii-background ${buildWebComponentAttrs()} style="position:absolute;inset:0;width:100%;height:100%"></ascii-background>
   <div class="hero-copy" style="position:relative;z-index:2">
@@ -2109,6 +2349,8 @@ export function ${componentName}() {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${bg.name} — Asciify</title>
+  <!-- Zero-JS CDN auto-defines <ascii-hero>, <ascii-background>, and <ascii-field> -->
+  <script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>
 </head>
 <body style="margin:0;background:#08090c;color:#f4f3ef;font-family:system-ui,sans-serif">
   <section style="position:relative;min-height:100vh;overflow:hidden;isolation:isolate;display:grid;place-items:center">
@@ -2117,10 +2359,6 @@ export function ${componentName}() {
       <h1>Your headline</h1>
     </div>
   </section>
-  <script type="module">
-    ${imp('{ registerAsciifyElements }', 'https://esm.sh/asciify-engine/angular')}
-    registerAsciifyElements();
-  </script>
 </body>
 </html>`;
   } else if (framework === 'vue') {
@@ -2331,6 +2569,12 @@ interface ComponentCodeSpec {
   exportName: string;
   entry: string;
   shadcnSlug?: string;
+  defaultOptionsExpr: string;
+  shadcnUsage: string;
+  hostTag?: string;
+  hostStyle?: string;
+  hostInnerHtml?: string;
+  isOneShotAction?: boolean;
   vanilla: string;
   react: string;
 }
@@ -2344,12 +2588,36 @@ function buildComponentCodeSpec(rawComponent: string): ComponentCodeSpec | null 
   if (!q) return null;
 
   if (q === 'ascii-hero' || q === 'asciihero') {
+    const slug = MCP_SHADCN_REGISTRY['ascii-hero'];
     return {
       id: 'ascii-hero',
       title: 'AsciiHero Drop-In Section',
       exportName: 'AsciiHero',
       entry: 'asciify-engine/react',
-      shadcnSlug: MCP_SHADCN_REGISTRY['ascii-hero'],
+      shadcnSlug: slug,
+      defaultOptionsExpr: `{
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+}`,
+      shadcnUsage: `${imp('{ AsciiHero }', `@/components/asciify/${slug}`)}
+
+export function AsciifyHeroSection() {
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}
+    >
+      <h1>Living typography at 120fps.</h1>
+    </AsciiHero>
+  );
+}`,
       vanilla: `${imp('{ background, shaderArcs }', 'asciify-engine/backgrounds')}
 
 const bg = background(heroEl, shaderArcs, {
@@ -2407,6 +2675,30 @@ ${optsBlock}
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  charset: 'braille',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+}`,
+        shadcnUsage: `${imp('{ AsciifyBackground }', `@/components/asciify/${shadcnSlug}`)}
+
+export function HeroBackgroundDemo() {
+  return (
+    <AsciifyBackground
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      charset="braille"
+      hover="liquid-glass"
+      click="gold-bloom"
+      style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}
+    >
+      <h1>Your headline</h1>
+    </AsciifyBackground>
+  );
+}`,
         vanilla: `${imp('{ background, shaderArcs }', 'asciify-engine/backgrounds')}
 
 const bg = background(heroEl, shaderArcs, {
@@ -2441,6 +2733,29 @@ export function HeroBackgroundDemo() {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  mode: 'dots',
+  contentAware: true,
+  tint: 'auto',
+  hover: 'wake',
+  click: 'ripple',
+  state: 'done',
+}`,
+        hostInnerHtml: '<img src="/portrait.webp" alt="Portrait" style="width:100%;height:100%;object-fit:cover" />',
+        shadcnUsage: `${imp('{ SilkVeil }', `@/components/asciify/${shadcnSlug}`)}
+
+export function SilkVeilDemo() {
+  return (
+    <SilkVeil
+      src="/portrait.webp"
+      alt="Portrait"
+      mode="dots"
+      state="done"
+      contentAware
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ silkVeil }', 'asciify-engine/components')}
 
 const veil = silkVeil(stageEl, {
@@ -2470,6 +2785,33 @@ const veil = silkVeil(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  direction: 'horizontal',
+  palette: 'thermal-violet',
+  mark: 'dot',
+  duration: 720,
+}`,
+        hostStyle: 'position:relative;width:100%;height:360px',
+        shadcnUsage: `${imp('{ useRef, useState }', 'react')}
+${imp('{ WaveTransition }', `@/components/asciify/${shadcnSlug}`)}
+${imp('type { WaveTransitionHandle }', 'asciify-engine/components')}
+
+export function WaveTransitionDemo() {
+  const [slide, setSlide] = useState(0);
+  const waveRef = useRef<WaveTransitionHandle | null>(null);
+
+  return (
+    <WaveTransition
+      ref={waveRef}
+      options={{ direction: 'horizontal', palette: 'thermal-violet', mark: 'dot', duration: 720 }}
+      style={{ height: 360 }}
+    >
+      <button onClick={() => waveRef.current?.swap(() => setSlide(s => (s + 1) % 3))}>
+        Slide {slide + 1} — Next
+      </button>
+    </WaveTransition>
+  );
+}`,
         vanilla: `${imp('{ waveTransition }', 'asciify-engine/components')}
 
 const wave = waveTransition(stageEl, {
@@ -2506,6 +2848,29 @@ export function WaveTransitionDemo() {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  style: 'topographic',
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  charset: 'braille',
+  bpm: 120,
+}`,
+        shadcnUsage: `${imp('{ WrappedField }', `@/components/asciify/${shadcnSlug}`)}
+
+export function WrappedFieldDemo() {
+  return (
+    <WrappedField
+      options={{
+        style: 'topographic',
+        finish: 'hybrid',
+        palette: 'thermal-violet',
+        charset: 'braille',
+        bpm: 120,
+      }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ wrappedField }', 'asciify-engine/backgrounds')}
 
 const field = wrappedField(stageEl, {
@@ -2530,6 +2895,24 @@ const field = wrappedField(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  image: '/photo.webp',
+  position: 50,
+  look: { charset: 'braille', cellSize: 6 },
+}`,
+        shadcnUsage: `${imp('{ AsciiCompare }', `@/components/asciify/${shadcnSlug}`)}
+
+export function AsciiCompareDemo() {
+  return (
+    <AsciiCompare
+      src="/photo.webp"
+      alt="Photo to ASCII comparison"
+      position={50}
+      options={{ look: { charset: 'braille', cellSize: 6 } }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ compare }', 'asciify-engine/components')}
 
 const lens = compare(stageEl, {
@@ -2550,6 +2933,34 @@ const lens = compare(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  src: '/photo.webp',
+  algorithm: 'atkinson',
+  palette: ['#0b0c10', '#f4f3ef'],
+  colorSpace: 'oklab',
+  linear: true,
+  serpentine: true,
+  scale: 2,
+  amount: 1,
+  threshold: 0.5,
+}`,
+        shadcnUsage: `${imp('{ DitherImage }', `@/components/asciify/${shadcnSlug}`)}
+
+export function DitherImageDemo() {
+  return (
+    <DitherImage
+      src="/photo.webp"
+      alt="OKLab dithered portrait"
+      algorithm="atkinson"
+      palette={['#0b0c10', '#f4f3ef']}
+      colorSpace="oklab"
+      linear
+      serpentine
+      scale={2}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ ditherImage }', 'asciify-engine/components')}
 
 // Zero-WebGL OKLab Canvas2D across all 19 dither engines (set \`algorithm\`):
@@ -2584,6 +2995,33 @@ const dithered = ditherImage(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  mode: 'dots',
+  speed: 6,
+  markers: [
+    { lat: 37.77, lon: -122.42, label: 'San Francisco' },
+    { lat: 35.68, lon: 139.65, label: 'Tokyo' },
+  ],
+  arcs: [{ from: { lat: 37.77, lon: -122.42 }, to: { lat: 35.68, lon: 139.65 } }],
+}`,
+        shadcnUsage: `${imp('{ AsciifyGlobe }', `@/components/asciify/${shadcnSlug}`)}
+
+export function AsciiGlobeDemo() {
+  return (
+    <AsciifyGlobe
+      options={{
+        mode: 'dots',
+        speed: 6,
+        markers: [
+          { lat: 37.77, lon: -122.42, label: 'San Francisco' },
+          { lat: 35.68, lon: 139.65, label: 'Tokyo' },
+        ],
+        arcs: [{ from: { lat: 37.77, lon: -122.42 }, to: { lat: 35.68, lon: 139.65 } }],
+      }}
+      style={{ maxWidth: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ globe }', 'asciify-engine/components')}
 
 const g = globe(stageEl, {
@@ -2612,6 +3050,25 @@ const g = globe(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  sources: ['/frame-1.webp', '/frame-2.webp'],
+  hold: 4200,
+  transition: 750,
+  look: { charset: 'braille', cellSize: 6 },
+}`,
+        shadcnUsage: `${imp('{ MorphHero }', `@/components/asciify/${shadcnSlug}`)}
+
+export function MorphHeroDemo() {
+  return (
+    <MorphHero
+      sources={['/frame-1.webp', '/frame-2.webp']}
+      hold={4200}
+      transition={750}
+      options={{ look: { charset: 'braille', cellSize: 6 } }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ morphField }', 'asciify-engine/components')}
 
 const morph = morphField(stageEl, {
@@ -2634,6 +3091,37 @@ const morph = morphField(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  lights: [{ x: 0.5, y: 1.04, radius: 0.55, strength: 1, aspect: 0.5 }],
+  colors: ['#3a0f04', '#9c2f0c', '#ee5f1c', '#ffa65a', '#fff8ec'],
+  base: 0.14,
+  motion: 0.35,
+  follow: 0.05,
+  pointer: 0.4,
+  layer: 'under',
+}`,
+        hostTag: 'section',
+        hostInnerHtml: '<h2>Printed ambient glow</h2>',
+        shadcnUsage: `${imp('{ DitherGradient }', `@/components/asciify/${shadcnSlug}`)}
+
+export function DitherGlowDemo() {
+  return (
+    <DitherGradient
+      options={{
+        lights: [{ x: 0.5, y: 1.04, radius: 0.55, strength: 1, aspect: 0.5 }],
+        colors: ['#3a0f04', '#9c2f0c', '#ee5f1c', '#ffa65a', '#fff8ec'],
+        base: 0.14,
+        motion: 0.35,
+        follow: 0.05,
+        pointer: 0.4,
+        layer: 'under',
+      }}
+      style={{ width: '100%', height: 420 }}
+    >
+      <h2>Printed ambient glow</h2>
+    </DitherGradient>
+  );
+}`,
         vanilla: `${imp('{ ditherGradient }', 'asciify-engine/components')}
 
 const glow = ditherGradient(stageEl, {
@@ -2664,6 +3152,31 @@ const glow = ditherGradient(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  images: [
+    { src: '/a.webp', alt: 'Studio A', title: 'Frame 01' },
+    { src: '/b.webp', alt: 'Studio B', title: 'Frame 02' },
+    { src: '/c.webp', alt: 'Studio C', title: 'Frame 03' },
+  ],
+  open: 0,
+  look: { charset: 'standard', cellSize: 6 },
+}`,
+        shadcnUsage: `${imp('{ ImageAccordion }', `@/components/asciify/${shadcnSlug}`)}
+
+export function ImageAccordionDemo() {
+  return (
+    <ImageAccordion
+      images={[
+        { src: '/a.webp', alt: 'Studio A', title: 'Frame 01' },
+        { src: '/b.webp', alt: 'Studio B', title: 'Frame 02' },
+        { src: '/c.webp', alt: 'Studio C', title: 'Frame 03' },
+      ]}
+      open={0}
+      options={{ look: { charset: 'standard', cellSize: 6 } }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ accordion }', 'asciify-engine/components')}
 
 const acc = accordion(stageEl, {
@@ -2692,6 +3205,29 @@ const acc = accordion(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  src: '/reel.mp4',
+  poster: '/poster.webp',
+  autoplay: true,
+  flowLock: true,
+  color: true,
+  look: { charset: 'braille', cellSize: 6 },
+}`,
+        shadcnUsage: `${imp('{ AsciiVideo }', `@/components/asciify/${shadcnSlug}`)}
+
+export function VideoDemo() {
+  return (
+    <AsciiVideo
+      src="/reel.mp4"
+      poster="/poster.webp"
+      autoplay
+      flowLock
+      color
+      options={{ look: { charset: 'braille', cellSize: 6 } }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ asciiVideo }', 'asciify-engine/components')}
 
 const vid = asciiVideo(stageEl, {
@@ -2718,6 +3254,22 @@ const vid = asciiVideo(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        isOneShotAction: true,
+        defaultOptionsExpr: `{
+  duration: 620,
+  collapse: true,
+  remove: false,
+  look: { charset: 'standard', cellSize: 6 },
+}`,
+        shadcnUsage: `${imp('{ AsciiDisintegrate }', `@/components/asciify/${shadcnSlug}`)}
+
+export function AsciiDisintegrateDemo() {
+  return (
+    <AsciiDisintegrate duration={620} collapse>
+      <span>Removable item</span>
+    </AsciiDisintegrate>
+  );
+}`,
         vanilla: `${imp('{ disintegrate }', 'asciify-engine/components')}
 
 deleteBtn.onclick = async () => {
@@ -2755,6 +3307,24 @@ export function AsciiDisintegrateDemo() {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  scramble: true,
+  duration: 850,
+  replayOnHover: true,
+  trigger: 'visible',
+}`,
+        hostTag: 'h2',
+        hostStyle: 'font-size:36px;margin:0',
+        hostInnerHtml: 'Living typography at 120fps',
+        shadcnUsage: `${imp('{ TextDecode }', `@/components/asciify/${shadcnSlug}`)}
+
+export function TextDecodeDemo() {
+  return (
+    <TextDecode duration={850} replayOnHover trigger="visible" style={{ fontSize: 36 }}>
+      Living typography at 120fps
+    </TextDecode>
+  );
+}`,
         vanilla: `${imp('{ decode }', 'asciify-engine/components')}
 
 const dec = decode(headlineEl, {
@@ -2780,6 +3350,27 @@ const dec = decode(headlineEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  text: 'asciify',
+  font: '"Fraunces", Georgia, serif',
+  fontWeight: 600,
+  ink: '#141413',
+  look: { cellSize: 6, hover: 'fluid' },
+}`,
+        hostStyle: 'position:relative;width:100%;aspect-ratio:1251/277;background:transparent',
+        shadcnUsage: `${imp('{ AsciiWordmark }', `@/components/asciify/${shadcnSlug}`)}
+
+export function WordmarkDemo() {
+  return (
+    <AsciiWordmark
+      text="asciify"
+      font='"Fraunces", Georgia, serif'
+      fontWeight={600}
+      options={{ ink: '#141413', look: { cellSize: 6, hover: 'fluid' } }}
+      style={{ width: '100%', aspectRatio: '1251 / 277', background: 'transparent' }}
+    />
+  );
+}`,
         vanilla: `${imp('{ wordmark }', 'asciify-engine/components')}
 
 await document.fonts?.load('600 100px "Fraunces", Georgia, serif', 'asciify').catch(() => {});
@@ -2808,6 +3399,22 @@ const wm = wordmark(footerEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  values: [34, 58, 82, 69, 94],
+  labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+}`,
+        hostStyle: 'position:relative;width:100%;height:220px',
+        shadcnUsage: `${imp('{ AsciiChart }', `@/components/asciify/${shadcnSlug}`)}
+
+export function AsciiChartDemo() {
+  return (
+    <AsciiChart
+      values={[34, 58, 82, 69, 94]}
+      labels={['Mon', 'Tue', 'Wed', 'Thu', 'Fri']}
+      style={{ width: '100%', height: 220 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ blockChart }', 'asciify-engine/components')}
 
 const chart = blockChart(stageEl, {
@@ -2830,6 +3437,19 @@ const chart = blockChart(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  value: 4820,
+  face: 'text',
+  duration: 380,
+  stagger: 55,
+}`,
+        hostTag: 'span',
+        hostStyle: 'font-size:44px;font-variant-numeric:tabular-nums',
+        shadcnUsage: `${imp('{ GlyphOdometer }', `@/components/asciify/${shadcnSlug}`)}
+
+export function GlyphOdometerDemo() {
+  return <GlyphOdometer value={4820} face="text" duration={380} stagger={55} style={{ fontSize: 44 }} />;
+}`,
         vanilla: `${imp('{ odometer }', 'asciify-engine/components')}
 
 const counter = odometer(statEl, {
@@ -2857,6 +3477,17 @@ const counter = odometer(statEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  style: 'moon',
+  mode: 'dots',
+  palette: 'thermal-violet',
+}`,
+        hostStyle: 'position:relative;width:280px;height:280px',
+        shadcnUsage: `${imp('{ VoiceOrb }', `@/components/asciify/${shadcnSlug}`)}
+
+export function VoiceFieldDemo() {
+  return <VoiceOrb styleVariant="moon" mode="dots" palette="thermal-violet" style={{ width: 280, height: 280 }} />;
+}`,
         vanilla: `${imp('{ voiceOrb }', 'asciify-engine/components')}
 
 const orb = voiceOrb(stageEl, {
@@ -2881,6 +3512,22 @@ const orb = voiceOrb(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  preview: 'ascii',
+  look: { charset: 'braille', cellSize: 6 },
+}`,
+        hostStyle: 'position:relative;width:100%;height:320px;border:1px dashed currentColor;border-radius:12px',
+        shadcnUsage: `${imp('{ AsciiDropzone }', `@/components/asciify/${shadcnSlug}`)}
+
+export function AsciiDropzoneDemo() {
+  return (
+    <AsciiDropzone
+      preview="ascii"
+      options={{ look: { charset: 'braille', cellSize: 6 } }}
+      style={{ width: '100%', height: 320 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ dropzone }', 'asciify-engine/components')}
 
 const dz = dropzone(zoneEl, {
@@ -2903,6 +3550,29 @@ const dz = dropzone(zoneEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  transition: 'ink',
+  inlineCode: true,
+  headColor: '#ffffff',
+  roll: 165,
+  stagger: 7,
+  caret: true,
+}`,
+        hostStyle: 'position:relative;width:100%;min-height:80px',
+        shadcnUsage: `${imp('{ useEffect, useRef }', 'react')}
+${imp('{ StreamText }', `@/components/asciify/${shadcnSlug}`)}
+${imp('type { StreamTextHandle }', 'asciify-engine/components')}
+
+export function StreamTextDemo({ text = 'Verified \`verify.rs\` with zero allocations.' }: { text?: string }) {
+  const streamRef = useRef<StreamTextHandle | null>(null);
+
+  useEffect(() => {
+    streamRef.current?.write(text);
+    void streamRef.current?.done();
+  }, [text]);
+
+  return <StreamText ref={streamRef} transition="ink" inlineCode headColor="#ffffff" caret />;
+}`,
         vanilla: `${imp('{ streamText }', 'asciify-engine/components')}
 
 const stream = streamText(bodyEl, {
@@ -2938,6 +3608,23 @@ export function StreamTextDemo({ text = 'Verified \`verify.rs\` with zero alloca
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  style: 'pulse',
+  shimmer: true,
+  labels: { thinking: 'Reasoning', done: (s: number) => \`Thought for \${s}s\` },
+}`,
+        hostStyle: 'position:relative;width:100%;min-height:80px',
+        shadcnUsage: `${imp('{ AiThinking }', `@/components/asciify/${shadcnSlug}`)}
+
+export function ThinkingDemo() {
+  return (
+    <AiThinking
+      styleVariant="pulse"
+      shimmer
+      labels={{ thinking: 'Reasoning', done: s => \`Thought for \${s}s\` }}
+    />
+  );
+}`,
         vanilla: `${imp('{ thinking }', 'asciify-engine/components')}
 
 const reasoning = thinking(answerEl, {
@@ -2986,6 +3673,32 @@ export function ThinkingDemo() {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  parallax: 0.55,
+  light: 0.9,
+  rim: 0.65,
+  mark: 'dots',
+  lightColor: '#fff5e6',
+  rimColor: '#7ec4ff',
+  breathe: true,
+}`,
+        hostInnerHtml: '<img src="/portrait.webp" alt="Subject" style="width:100%;height:100%;object-fit:cover" />',
+        shadcnUsage: `${imp('{ SpatialRelight }', `@/components/asciify/${shadcnSlug}`)}
+
+export function SpatialRelightDemo() {
+  return (
+    <SpatialRelight
+      src="/portrait.webp"
+      alt="Subject"
+      parallax={0.55}
+      light={0.9}
+      rim={0.65}
+      mark="dots"
+      options={{ lightColor: '#fff5e6', rimColor: '#7ec4ff', breathe: true }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ spatialRelight }', 'asciify-engine/components')}
 
 // Runs on-device int8 SpatialUNetV2 3D depth + surface normals (zero external ML deps)
@@ -3017,6 +3730,29 @@ const scene = spatialRelight(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  source: '/portrait.webp',
+  material: 'mercury',
+  cellSize: 9,
+  theme: 'dark',
+  intensity: 1.15,
+  interactive: true,
+}`,
+        shadcnUsage: `${imp('{ LuxuryField }', `@/components/asciify/${shadcnSlug}`)}
+
+export function LuxuryFieldDemo() {
+  return (
+    <LuxuryField
+      source="/portrait.webp"
+      material="mercury"
+      cellSize={9}
+      intensity={1.15}
+      interactive
+      options={{ theme: 'dark' }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ luxuryField }', 'asciify-engine/components')}
 
 const luxury = luxuryField(stageEl, {
@@ -3044,6 +3780,31 @@ const luxury = luxuryField(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  lightSource: '/light-subject.webp',
+  darkSource: '/dark-subject.webp',
+  style: 'optical',
+  backdropMode: 'split',
+  labels: true,
+  lightLabel: 'Light mode',
+  darkLabel: 'Dark mode',
+  interactive: true,
+}`,
+        shadcnUsage: `${imp('{ DualReality }', `@/components/asciify/${shadcnSlug}`)}
+
+export function DualRealityDemo() {
+  return (
+    <DualReality
+      lightSource="/light-subject.webp"
+      darkSource="/dark-subject.webp"
+      styleVariant="optical"
+      backdropMode="split"
+      interactive
+      options={{ labels: true, lightLabel: 'Light mode', darkLabel: 'Dark mode' }}
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ dualRealityField }', 'asciify-engine/components')}
 
 const illusion = dualRealityField(stageEl, {
@@ -3075,6 +3836,29 @@ const illusion = dualRealityField(stageEl, {
       return {
         ...entry,
         shadcnSlug,
+        defaultOptionsExpr: `{
+  source: '/portrait.webp',
+  text: 'ASCIIFY RENDERS LIGHT AS READABLE TYPOGRAPHY. ',
+  cols: 68,
+  theme: 'dark',
+  color: true,
+  interactive: true,
+}`,
+        shadcnUsage: `${imp('{ VariableCopy }', `@/components/asciify/${shadcnSlug}`)}
+
+export function VariableCopyDemo() {
+  return (
+    <VariableCopy
+      source="/portrait.webp"
+      text="ASCIIFY RENDERS LIGHT AS READABLE TYPOGRAPHY. "
+      cols={68}
+      theme="dark"
+      color
+      interactive
+      style={{ width: '100%', height: 420 }}
+    />
+  );
+}`,
         vanilla: `${imp('{ variableCopyField }', 'asciify-engine/components')}
 
 const manifesto = variableCopyField(stageEl, {
@@ -3103,6 +3887,11 @@ const manifesto = variableCopyField(stageEl, {
   }
 }
 
+function indentBlock(block: string, spaces: number): string {
+  const pad = ' '.repeat(spaces);
+  return block.split('\n').map((line, i) => (i === 0 ? line : `${pad}${line}`)).join('\n');
+}
+
 export function generateComponentCode(input: Json): { ok: true; text: string } | { ok: false; error: string } {
   const raw = typeof input.component === 'string' ? input.component.trim() : '';
   const spec = buildComponentCodeSpec(raw);
@@ -3119,29 +3908,30 @@ export function generateComponentCode(input: Json): { ok: true; text: string } |
     : 'react';
 
   const shadcnCmd = spec.shadcnSlug ? `npx shadcn@latest add https://asciify.org/r/${spec.shadcnSlug}.json` : null;
+  const shadcnNsCmd = spec.shadcnSlug ? `npx shadcn@latest add @asciify/${spec.shadcnSlug}` : null;
   const parts: string[] = [
     `# ${spec.title} (\`${spec.id}\` · export \`${spec.exportName}\` from \`${spec.entry}\`)`,
   ];
 
   const isHeroOrBg = spec.id === 'ascii-hero' || spec.id === 'hero-background';
   const className = `${toPascal(spec.id)}Component`;
+  const hostTag = spec.hostTag ?? 'div';
+  const hostStyle = spec.hostStyle ?? 'position:relative;width:100%;height:420px';
+  const hostInner = spec.hostInnerHtml ?? '';
 
   if (framework === 'shadcn') {
-    if (shadcnCmd) {
+    if (shadcnCmd && shadcnNsCmd) {
       parts.push(
         '',
         '## Install via shadcn registry',
         '```bash',
         shadcnCmd,
+        '# Or configure "@asciify": "https://asciify.org/r/{name}.json" in components.json:',
+        shadcnNsCmd,
         '```',
       );
-    } else {
-      parts.push(
-        '',
-        `> Note: No standalone shadcn registry JSON is published for \`${spec.id}\` yet — install \`npm install asciify-engine\` and drop this client component into \`components/asciify/${spec.id}.tsx\`.`,
-      );
     }
-    parts.push('', '## Component usage', '```tsx', `'use client';\n${spec.react}`, '```');
+    parts.push('', '## Component usage', '```tsx', `'use client';\n${spec.shadcnUsage}`, '```');
   } else if (framework === 'vue') {
     if (isHeroOrBg) {
       parts.push(
@@ -3166,37 +3956,45 @@ ${imp('{ AsciiHero }', 'asciify-engine/vue')}
 </template>`,
         '```',
       );
+    } else if (spec.isOneShotAction) {
+      parts.push(
+        '',
+        '```vue',
+        `<script setup lang="ts">
+${imp('{ ref }', 'vue')}
+${imp(`{ ${spec.exportName} }`, spec.entry)}
+
+const rowRef = ref<HTMLElement | null>(null);
+const gone = ref(false);
+
+async function removeRow() {
+  if (rowRef.value) await ${spec.exportName}(rowRef.value, ${indentBlock(spec.defaultOptionsExpr, 2)});
+  gone.value = true;
+}
+</script>
+
+<template>
+  <div v-if="!gone" ref="rowRef" style="padding:16px;border:1px solid #2a2c34;border-radius:10px">
+    <span>Removable item</span>
+    <button @click="removeRow">Remove</button>
+  </div>
+</template>`,
+        '```',
+      );
     } else {
       parts.push(
         '',
         '```vue',
         `<script setup lang="ts">
-${imp('{ onBeforeUnmount, onMounted, ref }', 'vue')}
+${imp('{ useAsciify }', 'asciify-engine/vue')}
 ${imp(`{ ${spec.exportName} }`, spec.entry)}
 
-const hostRef = ref<HTMLElement | null>(null);
-let handle: { destroy(): void } | null = null;
-
-onMounted(() => {
-  if (!hostRef.value) return;
-  // Mount \`${spec.exportName}\` from \`${spec.entry}\` (or use \`useAsciify(${spec.exportName}, options)\` from \`asciify-engine/vue\`):
-  handle = (${spec.exportName} as (el: HTMLElement, opts?: Record<string, unknown>) => { destroy(): void })(hostRef.value, {});
-});
-
-onBeforeUnmount(() => {
-  handle?.destroy();
-  handle = null;
-});
+const { target } = useAsciify(${spec.exportName}, ${spec.defaultOptionsExpr});
 </script>
 
 <template>
-  <div ref="hostRef" style="position:relative;width:100%;height:420px" />
+  <${hostTag} ref="target" style="${hostStyle}">${hostInner}</${hostTag}>
 </template>`,
-        '```',
-        '',
-        'Full options reference (vanilla TS):',
-        '```ts',
-        spec.vanilla,
         '```',
       );
     }
@@ -3227,6 +4025,30 @@ onBeforeUnmount(() => {
 </section>`,
         '```',
       );
+    } else if (spec.isOneShotAction) {
+      parts.push(
+        '',
+        '```svelte',
+        `<script lang="ts">
+  ${imp(`{ ${spec.exportName} }`, spec.entry)}
+
+  let rowEl: HTMLElement | undefined;
+  let gone = $state(false);
+
+  async function removeRow() {
+    if (rowEl) await ${spec.exportName}(rowEl, ${indentBlock(spec.defaultOptionsExpr, 4)});
+    gone = true;
+  }
+</script>
+
+{#if !gone}
+  <div bind:this={rowEl} style="padding:16px;border:1px solid #2a2c34;border-radius:10px">
+    <span>Removable item</span>
+    <button onclick={removeRow}>Remove</button>
+  </div>
+{/if}`,
+        '```',
+      );
     } else {
       parts.push(
         '',
@@ -3236,15 +4058,13 @@ onBeforeUnmount(() => {
   ${imp(`{ ${spec.exportName} }`, spec.entry)}
 </script>
 
-<div
-  use:asciify={{ mount: ${spec.exportName} as never, options: {} }}
-  style="position:relative;width:100%;height:420px"
-></div>`,
-        '```',
-        '',
-        'Full options reference (vanilla TS):',
-        '```ts',
-        spec.vanilla,
+<${hostTag}
+  use:asciify={{
+    mount: ${spec.exportName},
+    options: ${indentBlock(spec.defaultOptionsExpr, 4)},
+  }}
+  style="${hostStyle}"
+>${hostInner}</${hostTag}>`,
         '```',
       );
     }
@@ -3290,6 +4110,37 @@ export class ${className} {
 }`,
         '```',
       );
+    } else if (spec.isOneShotAction) {
+      parts.push(
+        '',
+        '```ts',
+        `${imp('{ Component, ElementRef, signal, viewChild }', '@angular/core')}
+${imp(`{ ${spec.exportName} }`, spec.entry)}
+
+@Component({
+  selector: 'app-${spec.id}',
+  standalone: true,
+  template: \`
+    @if (!gone()) {
+      <div #host style="padding:16px;border:1px solid #2a2c34;border-radius:10px">
+        <span>Removable item</span>
+        <button (click)="removeRow()">Remove</button>
+      </div>
+    }
+  \`,
+})
+export class ${className} {
+  private readonly host = viewChild<ElementRef<HTMLElement>>('host');
+  readonly gone = signal(false);
+
+  async removeRow() {
+    const el = this.host()?.nativeElement;
+    if (el) await ${spec.exportName}(el, ${indentBlock(spec.defaultOptionsExpr, 4)});
+    this.gone.set(true);
+  }
+}`,
+        '```',
+      );
     } else {
       parts.push(
         '',
@@ -3301,7 +4152,7 @@ ${imp(`{ ${spec.exportName} }`, spec.entry)}
 @Component({
   selector: 'app-${spec.id}',
   standalone: true,
-  template: \`<div #host style="position:relative;width:100%;height:420px"></div>\`,
+  template: \`<${hostTag} #host style="${hostStyle}">${hostInner}</${hostTag}>\`,
 })
 export class ${className} {
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
@@ -3310,18 +4161,15 @@ export class ${className} {
 
   constructor() {
     afterNextRender(() => {
-      createAsciifyController(${spec.exportName} as never, this.host(), {}, {
-        ngZone: this.ngZone,
-        destroyRef: this.destroyRef,
-      });
+      createAsciifyController(
+        ${spec.exportName},
+        this.host(),
+        ${indentBlock(spec.defaultOptionsExpr, 8)},
+        { ngZone: this.ngZone, destroyRef: this.destroyRef },
+      );
     });
   }
 }`,
-        '```',
-        '',
-        'Full options reference (vanilla TS):',
-        '```ts',
-        spec.vanilla,
         '```',
       );
     }
@@ -3360,6 +4208,37 @@ const heroAttrs = astroHeroAttrs({
 </script>`,
         '```',
       );
+    } else if (spec.isOneShotAction) {
+      parts.push(
+        '',
+        '```astro',
+        `---
+// src/components/${toPascal(spec.id)}.astro (Astro 4/5 & View Transitions safe)
+---
+
+<div data-asciify-component="${spec.id}" style="padding:16px;border:1px solid #2a2c34;border-radius:10px">
+  <span>Removable item</span>
+  <button data-asciify-remove type="button">Remove</button>
+</div>
+
+<script>
+  ${imp('{ onAstroPageLoad }', 'asciify-engine/astro')}
+  ${imp(`{ ${spec.exportName} }`, spec.entry)}
+
+  onAstroPageLoad(() => {
+    const row = document.querySelector<HTMLElement>('[data-asciify-component="${spec.id}"]');
+    const btn = row?.querySelector<HTMLButtonElement>('[data-asciify-remove]');
+    if (!row || !btn) return;
+    const onClick = async () => {
+      await ${spec.exportName}(row, ${indentBlock(spec.defaultOptionsExpr, 6)});
+      row.remove();
+    };
+    btn.addEventListener('click', onClick);
+    return () => btn.removeEventListener('click', onClick);
+  });
+</script>`,
+        '```',
+      );
     } else {
       parts.push(
         '',
@@ -3368,7 +4247,7 @@ const heroAttrs = astroHeroAttrs({
 // src/components/${toPascal(spec.id)}.astro (Astro 4/5 & View Transitions safe)
 ---
 
-<div data-asciify-component="${spec.id}" style="position:relative;width:100%;height:420px"></div>
+<${hostTag} data-asciify-component="${spec.id}" style="${hostStyle}">${hostInner}</${hostTag}>
 
 <script>
   ${imp('{ mountAsciifyAstro, onAstroPageLoad }', 'asciify-engine/astro')}
@@ -3378,27 +4257,95 @@ const heroAttrs = astroHeroAttrs({
   onAstroPageLoad(() => {
     const host = document.querySelector<HTMLElement>('[data-asciify-component="${spec.id}"]');
     if (!host) return;
-    const ctrl = mountAsciifyAstro(host, ${spec.exportName} as never, {});
+    const ctrl = mountAsciifyAstro(host, ${spec.exportName}, ${indentBlock(spec.defaultOptionsExpr, 4)});
     return () => ctrl.destroy();
   });
 </script>`,
         '```',
+      );
+    }
+  } else if (framework === 'solid') {
+    if (isHeroOrBg) {
+      parts.push(
         '',
-        'Full options reference (vanilla TS):',
-        '```ts',
-        spec.vanilla,
+        '```tsx',
+        `// SolidJS / SolidStart (asciify-engine/solid) — also supports createAsciiBackground() and use:asciiHero
+${imp('{ AsciiHero }', 'asciify-engine/solid')}
+
+export function ${toPascal(spec.id)}Solid() {
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ position: 'relative', 'min-height': '80vh', display: 'grid', 'place-items': 'center' }}
+    >
+      <h1>Living typography at 120fps.</h1>
+    </AsciiHero>
+  );
+}`,
+        '```',
+      );
+    } else if (spec.isOneShotAction) {
+      parts.push(
+        '',
+        '```tsx',
+        `${imp('{ createSignal, Show }', 'solid-js')}
+${imp(`{ ${spec.exportName} }`, spec.entry)}
+
+export function ${toPascal(spec.id)}Solid() {
+  const [gone, setGone] = createSignal(false);
+  let rowEl: HTMLDivElement | undefined;
+
+  async function removeRow() {
+    if (rowEl) await ${spec.exportName}(rowEl, ${indentBlock(spec.defaultOptionsExpr, 4)});
+    setGone(true);
+  }
+
+  return (
+    <Show when={!gone()}>
+      <div ref={rowEl} style="padding:16px;border:1px solid #2a2c34;border-radius:10px">
+        <span>Removable item</span>
+        <button onClick={removeRow}>Remove</button>
+      </div>
+    </Show>
+  );
+}`,
+        '```',
+      );
+    } else {
+      parts.push(
+        '',
+        '```tsx',
+        `${imp('{ createAsciify }', 'asciify-engine/solid')}
+${imp(`{ ${spec.exportName} }`, spec.entry)}
+
+export function ${toPascal(spec.id)}Solid() {
+  const { ref } = createAsciify(${spec.exportName}, ${indentBlock(spec.defaultOptionsExpr, 2)});
+
+  return (
+    <${hostTag} ref={ref} style="${hostStyle}">${hostInner}</${hostTag}>
+  );
+}`,
         '```',
       );
     }
-  } else if (framework === 'web-components') {
+  } else if (framework === 'web-components' || framework === 'elements') {
     if (isHeroOrBg) {
       parts.push(
         '',
         '```html',
-        `<script type="module">
-  ${imp('{ registerAsciifyElements }', 'asciify-engine/angular')}
+        `<!-- Option A — Standalone asciify-engine/elements (zero framework deps) -->
+<script type="module">
+  ${imp('{ registerAsciifyElements }', 'asciify-engine/elements')}
   registerAsciifyElements();
 </script>
+<!-- Option B — Zero-JS CDN auto-define:
+<script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>
+-->
 
 <section style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate;display:grid;place-items:center">
   <ascii-background preset="shaderArcs" finish="hybrid" palette="thermal-violet" hover="liquid-glass" click="gold-bloom" style="position:absolute;inset:0;width:100%;height:100%"></ascii-background>
@@ -3411,8 +4358,9 @@ const heroAttrs = astroHeroAttrs({
         '',
         '```ts',
         `// For backgrounds/heroes/fields, register built-in <ascii-background>, <ascii-hero>, <ascii-field>:
-// ${imp('{ registerAsciifyElements }', 'asciify-engine/angular')}
+// ${imp('{ registerAsciifyElements }', 'asciify-engine/elements')}
 // registerAsciifyElements();
+// Or zero-JS CDN: <script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>
 
 // Or wrap \`${spec.exportName}\` as a standard Custom Element:
 ${spec.vanilla}`,
@@ -3421,11 +4369,11 @@ ${spec.vanilla}`,
     }
   } else if (framework === 'vanilla') {
     parts.push('', '```ts', spec.vanilla, '```');
-    if (shadcnCmd) parts.push('', `shadcn CLI (for React/Next.js projects): \`${shadcnCmd}\``);
+    if (shadcnCmd) parts.push('', `shadcn CLI (for React/Next.js projects): \`${shadcnCmd}\` (or \`${shadcnNsCmd}\`)`);
   } else {
     const code = framework === 'nextjs' ? `'use client';\n${spec.react}` : spec.react;
     parts.push('', '```tsx', code, '```');
-    if (shadcnCmd) parts.push('', `Optional shadcn registry install: \`${shadcnCmd}\``);
+    if (shadcnCmd) parts.push('', `Optional shadcn registry install: \`${shadcnCmd}\` (or \`${shadcnNsCmd}\`)`);
   }
 
   return { ok: true, text: parts.join('\n') };
@@ -4180,10 +5128,48 @@ const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
     snippet: () => `const attrs = astroHeroAttrs({ preset: 'shaderArcs', finish: 'hybrid', hover: 'fluid', click: 'ring', autoClear: true });\n// <section {...attrs}><slot /></section> + <script>initAsciifyAstro();</script>`,
   },
   {
+    id: 'solid-setup',
+    title: 'SolidJS & SolidStart Fine-Grained Adapter (`asciify-engine/solid`)',
+    entry: 'asciify-engine/solid',
+    target: '<AsciiHero> / <AsciiBackground> / <AsciiField> + createAsciiBackground / createAsciiField / createAsciify + use:asciiHero directives',
+    gzipCost: '~1.8 KB gz fine-grained Solid adapter (SSR safe)',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: [
+      'solid', 'solidjs', 'solidstart', 'solid-js', 'directive', 'signals', 'fine-grained',
+      'hero', 'background', 'component', 'framework',
+    ],
+    why: 'First-class SolidJS / SolidStart adapter with fine-grained reactive primitives (`createAsciiBackground`, `createAsciiField`, `createAsciify`), directives (`use:asciiHero`, `use:asciiBackground`, `use:asciiField`, `use:asciify`), and drop-in `<AsciiHero>` / `<AsciiBackground>` / `<AsciiField>` components.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'solid-elements-setup' } }),
+    snippet: () => `<AsciiHero preset="shaderArcs" finish="hybrid" palette="thermal-violet" hover="liquid-glass" click="gold-bloom" autoClear><h1>Headline</h1></AsciiHero>`,
+  },
+  {
+    id: 'elements-setup',
+    title: 'Standalone Web Components & Zero-JS CDN (`asciify-engine/elements` & `/elements/auto`)',
+    entry: 'asciify-engine/elements',
+    target: 'registerAsciifyElements() -> <ascii-hero>, <ascii-background>, <ascii-field> (or zero-JS CDN https://esm.sh/asciify-engine/elements/auto)',
+    gzipCost: '~2.0 KB gz standalone Custom Elements (zero framework deps)',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: [
+      'elements', 'web-components', 'web-component', 'custom-elements', 'custom-element',
+      'htmx', 'rails', 'laravel', 'lit', 'wordpress', 'cdn', 'esm', 'html', 'zero-build', 'script', 'hero', 'background',
+    ],
+    why: 'Framework-agnostic Custom Elements (`<ascii-hero>`, `<ascii-background>`, `<ascii-field>`) in a dedicated `asciify-engine/elements` entry (plus one-tag CDN auto-define `https://esm.sh/asciify-engine/elements/auto`) for HTMX, Rails, Laravel, Lit, WordPress, or plain HTML.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'solid-elements-setup' } }),
+    snippet: () => `<!-- Zero-JS CDN: <script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script> -->\n<ascii-hero preset="shaderArcs" finish="hybrid" palette="thermal-violet" hover="fluid" click="ring"></ascii-hero>`,
+  },
+  {
     id: 'python-oklab-octants',
-    title: 'Pure-Python v5.6.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering & AsciiCanvas',
+    title: 'Pure-Python v5.7.0: Unicode 16.0 Octants, 19-Engine OKLab Dithering, Backgrounds & AsciiCanvas',
     entry: 'asciify_engine (pip install asciify-engine)',
-    target: 'to_block_grid(mode="octant") + dither_pixels(palette="sky-cobalt") + create_ascii_canvas() + asciify-py CLI',
+    target: 'to_block_grid(mode="octant") + dither_pixels(palette="sky-cobalt") + render_background_frame() + create_ascii_canvas() + asciify-py CLI',
     gzipCost: '0 runtime dependencies (Python 3.9+, optional Pillow)',
     runtime: 'node-and-edge',
     zeroWebgl: true,
@@ -4192,9 +5178,9 @@ const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
     lightFriendly: true,
     keywords: [
       'python', 'pypi', 'pip', 'asciify-py', 'octant', 'octants', 'oklab', 'dither',
-      'canvas', 'box', 'terminal', 'ansi', 'svg', 'cli', 'cjk', 'palette', 'palettes',
+      'canvas', 'box', 'terminal', 'ansi', 'svg', 'cli', 'cjk', 'palette', 'palettes', 'sparkline', 'braille-chart', 'cast',
     ],
-    why: 'Pure-Python port with character-for-character JS engine parity: Unicode 16.0 2×4 Octants, all 19 OKLab dither engines with PALETTES/SHADER_PALETTES, multi-layer AsciiCanvas with auto-joining box lines, and asciify-py CLI.',
+    why: 'Pure-Python port with character-for-character JS engine parity: Unicode 16.0 2×4 Octants, all 19 OKLab dither engines with PALETTES/SHADER_PALETTES, pure-Python background frames, SVG dither patterns, PNG/GIF encoding, multi-layer AsciiCanvas, terminal .cast, sparklines, and asciify-py CLI.',
     nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'python-oklab-octants' } }),
     snippet: () => `from asciify_engine import to_block_grid, dither_pixels, create_ascii_canvas\ngrid = to_block_grid(pixels, cols=64, mode="octant", color=True)`,
   },
@@ -4246,13 +5232,14 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
   const wantsVue = fw === 'vue' || fw === 'nuxt' || /\b(vue|vue3|nuxt|nuxt3)\b/.test(goalLower);
   const wantsSvelte = fw === 'svelte' || fw === 'sveltekit' || /\b(svelte|svelte4|svelte5|sveltekit)\b/.test(goalLower);
   const wantsAngular = fw === 'angular' || /\b(angular|ngzone|destroyref|zoneless)\b/.test(goalLower);
+  const wantsSolid = fw === 'solid' || fw === 'solidjs' || fw === 'solidstart' || /\b(solid|solidjs|solidstart|solid-js)\b/.test(goalLower);
   const wantsAstro = fw === 'astro' || fw === 'starlight'
     || /\b(astro|astro4|astro5|starlight|clientrouter|client[- ]?router|astro[- ]?islands?|astro:page-load|astro:before-swap)\b/.test(goalLower)
     || /\bview[- ]?transitions?\b/.test(goalLower);
-  const wantsWebComponents = fw === 'web-components' || fw === 'web-component'
-    || /\b(web[- ]?components?|custom[- ]?elements?)\b/.test(goalLower)
+  const wantsElements = fw === 'elements' || fw === 'web-components' || fw === 'web-component' || fw === 'html' || fw === 'htmx' || fw === 'lit' || fw === 'rails' || fw === 'laravel'
+    || /\b(web[- ]?components?|custom[- ]?elements?|htmx|rails|laravel|lit|cdn|esm\.sh|zero[- ]?build|no[- ]?bundler|script tag)\b/.test(goalLower)
     || /<ascii-(?:background|hero|field)\b/.test(goalLower);
-  const wantsNonReactAdapter = wantsVue || wantsSvelte || wantsAngular || wantsWebComponents;
+  const wantsNonReactAdapter = wantsVue || wantsSvelte || wantsAngular;
   const wantsPython = fw === 'python' || /\b(python|pypi|pip|asciify-py|to_block_grid|dither_pixels|create_ascii_canvas)\b/.test(goalLower);
 
   // Strict constraint filtering first
@@ -4283,7 +5270,9 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
     if (wantsCustomShader && cand.id === 'stateful-creative-paint') score += 18;
     if (wantsCustomShader && cand.id === 'live-cell-program') score += 14;
     if (wantsAstro && cand.id === 'astro-setup') score += 42;
-    if (wantsNonReactAdapter && !wantsAstro && cand.id === 'vue-svelte-angular-setup') score += 32;
+    if (wantsSolid && cand.id === 'solid-setup') score += 42;
+    if (wantsElements && !wantsAstro && !wantsNonReactAdapter && !wantsSolid && cand.id === 'elements-setup') score += 42;
+    if (wantsNonReactAdapter && !wantsAstro && !wantsSolid && cand.id === 'vue-svelte-angular-setup') score += 36;
     if (wantsPython && cand.id === 'python-oklab-octants') score += 32;
 
     if (constraints.video) {
@@ -4315,7 +5304,7 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
     if (cand.id !== 'vue-svelte-angular-setup') {
       return { entry: cand.entry, title: cand.title, target: cand.target, snippet: cand.snippet(constraints) };
     }
-    if (wantsSvelte && !wantsVue && !wantsAngular && !wantsWebComponents && !wantsAstro) {
+    if (wantsSvelte && !wantsVue && !wantsAngular && !wantsAstro) {
       return {
         entry: 'asciify-engine/svelte',
         title: 'Svelte 4/5 & SvelteKit Native Action Adapter (`use:asciiBackground`)',
@@ -4329,14 +5318,6 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
         title: 'Angular 16–20 Zoneless & Signals Controller (`createAsciiBackgroundController`)',
         target: 'createAsciiBackgroundController(host, options, { ngZone, destroyRef }) & registerAsciifyElements() (`asciify-engine/angular`)',
         snippet: `createAsciiBackgroundController(this.host(), { preset: 'halo', finish: 'hybrid', hover: 'lantern', click: 'ring' }, { ngZone: this.ngZone, destroyRef: this.destroyRef });`,
-      };
-    }
-    if (wantsWebComponents && !wantsVue && !wantsSvelte && !wantsAngular) {
-      return {
-        entry: 'asciify-engine/angular',
-        title: 'Zero-Framework Web Components (`registerAsciifyElements()` + `<ascii-background>`)',
-        target: 'registerAsciifyElements() -> <ascii-background>, <ascii-hero>, <ascii-field> (`asciify-engine/angular`)',
-        snippet: `registerAsciifyElements();\n// <ascii-background preset="halo" finish="hybrid" palette="thermal-violet" hover="lantern" click="ring"></ascii-background>`,
       };
     }
     return {
@@ -4645,14 +5626,14 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         uriTemplate: 'asciify://docs/{topic}',
         name: 'docs',
         title: 'Asciify Reference Guide',
-        description: 'Read any Asciify Engine Markdown reference topic by name (e.g. components, glyph-field, kit, hero-finish, cli, headless, performance).',
+        description: 'Read any Asciify Engine Markdown reference topic by name (e.g. components, frameworks, backgrounds-index, python, compare, agents-mcp, glyph-field, kit, hero-finish, cli, headless, performance).',
         mimeType: 'text/markdown',
       },
       {
         uriTemplate: 'asciify://recipe/{id}',
         name: 'recipe',
         title: 'Asciify Production & Creative Recipe',
-        description: `Read any of the ${MCP_RECIPES.length} verified Asciify production & creative authoring recipes as Markdown (e.g. astro-setup, vue-svelte-angular-setup, python-oklab-octants, stateful-creative-paint, live-cell-program, custom-hover-effect, footer-wordmark, shader-background, remotion-video, hyperframes-ffmpeg-pipeline, threejs-live-field).`,
+        description: `Read any of the ${MCP_RECIPES.length} verified Asciify production & creative authoring recipes as Markdown (e.g. solid-elements-setup, astro-setup, vue-svelte-angular-setup, python-oklab-octants, stateful-creative-paint, live-cell-program, custom-hover-effect, footer-wordmark, shader-background, remotion-video, hyperframes-ffmpeg-pipeline, threejs-live-field).`,
         mimeType: 'text/markdown',
       },
       {
@@ -4669,7 +5650,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
     const docTopics = await options.docs.listTopics();
     return [
       { uri: 'asciify://skill', name: 'SKILL.md', title: 'Asciify Engine Agent Skill', description: 'Complete map of asciify-engine entries, design rules, backgrounds, components, video pipelines, and workflows.', mimeType: 'text/markdown' },
-      { uri: 'asciify://catalog', name: 'catalog.json', title: `Asciify v${serverVersion} Structured Catalog`, description: `JSON catalog of all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular, /astro), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
+      { uri: 'asciify://catalog', name: 'catalog.json', title: `Asciify v${serverVersion} Structured Catalog`, description: `JSON catalog of all ${MCP_ENTRY_POINTS.length} published entry points (incl. /react, /vue, /svelte, /angular, /astro, /solid, /elements, /elements/auto), ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
       ...docTopics.filter(t => t !== 'skill').map(t => ({
         uri: `asciify://docs/${t}`,
         name: `${t}.md`,
@@ -4820,6 +5801,54 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         }],
       };
     }
+    if (name === 'add-framework-ascii') {
+      const framework = typeof args.framework === 'string' && args.framework.trim() ? args.framework.trim().toLowerCase() : 'vue';
+      const preset = typeof args.preset === 'string' && args.preset.trim() ? args.preset.trim() : 'shaderArcs';
+      const finish = typeof args.finish === 'string' && args.finish.trim() ? args.finish.trim() : 'hybrid';
+      const recipeId = framework === 'astro'
+        ? 'astro-setup'
+        : (framework === 'solid' || framework === 'elements' || framework === 'web-components' || framework === 'web-component')
+          ? 'solid-elements-setup'
+          : 'vue-svelte-angular-setup';
+      return {
+        description: def.description,
+        messages: [{
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call asciify_background_code with preset "${preset}", finish "${finish}", and framework "${framework}", plus asciify_recipe with id "${recipeId}" (or asciify_component_code for any of the 25 components in "${framework}"). Use the dedicated tree-shaken adapter (asciify-engine/vue, /svelte, /angular, /astro, /solid, or standalone /elements + zero-JS CDN /elements/auto), keep canonical hover/click props, and validate with asciify_validate.`,
+          },
+        }],
+      };
+    }
+    if (name === 'add-python-ascii') {
+      const task = typeof args.task === 'string' && args.task.trim() ? args.task.trim() : 'octant';
+      const palette = typeof args.palette === 'string' && args.palette.trim() ? args.palette.trim() : 'sky-cobalt';
+      return {
+        description: def.description,
+        messages: [{
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call asciify_recipe with id "python-oklab-octants" and asciify_docs with topic "python". Implement the "${task}" workflow with \`pip install asciify-engine\` (v5.7.0) using palette "${palette}" — covering Unicode 16.0 octants (\`to_block_grid(mode="octant")\`), 19-engine OKLab dithering (\`dither_pixels\`), pure-Python backgrounds (\`render_background_frame\`), zero-WebGL SVG dither patterns (\`dither_pattern_svg\`), PNG/GIF export (\`encode_png\`/\`encode_gif\`), multi-layer \`create_ascii_canvas\`, terminal \`.cast\`, sparklines/braille charts, or the \`asciify-py\` CLI.`,
+          },
+        }],
+      };
+    }
+    if (name === 'add-shadcn-component') {
+      const component = typeof args.component === 'string' && args.component.trim() ? args.component.trim() : 'ascii-hero';
+      const preset = typeof args.preset === 'string' && args.preset.trim() ? ` (preset/variant: "${args.preset.trim()}")` : '';
+      return {
+        description: def.description,
+        messages: [{
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call asciify_component_code with component "${component}" and framework "shadcn"${preset}. Install via \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` (or \`npx shadcn@latest add @asciify/<slug>\` using the \`@asciify\` namespace across all ${MCP_SHADCN_ITEMS.length} registry items), then import the generated component directly from \`@/components/asciify/<slug>\` (never raw \`useAsciify\`).`,
+          },
+        }],
+      };
+    }
     const client = typeof args.client === 'string' && args.client.trim() ? args.client.trim() : 'all';
     return {
       description: def.description,
@@ -4830,6 +5859,98 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           text: `Configure Asciify MCP for ${client}: ${MCP_ONE_PROMPT_SETUP}`,
         },
       }],
+    };
+  }
+
+  async function complete(params: Json) {
+    const ref = params.ref && typeof params.ref === 'object' && !Array.isArray(params.ref)
+      ? (params.ref as Record<string, unknown>)
+      : null;
+    const arg = params.argument && typeof params.argument === 'object' && !Array.isArray(params.argument)
+      ? (params.argument as Record<string, unknown>)
+      : null;
+    if (!ref || !arg || typeof arg.name !== 'string') {
+      throw Object.assign(new Error('Invalid completion/complete params: expected `ref` and `argument`.'), { code: -32602 });
+    }
+    const refType = typeof ref.type === 'string' ? ref.type : '';
+    const argName = arg.name.trim();
+    const rawValue = typeof arg.value === 'string' ? arg.value.trim().toLowerCase() : '';
+
+    let candidates: string[] = [];
+    if (refType === 'ref/prompt') {
+      switch (argName) {
+        case 'preset':
+          candidates = MCP_BACKGROUNDS.map(b => b.id);
+          break;
+        case 'finish':
+          candidates = [...MCP_FINISHES];
+          break;
+        case 'palette':
+          candidates = [...new Set([...Object.keys(SHADER_PALETTES), ...Object.keys(PALETTES), ...Object.keys(STUDIO_PALETTES)])];
+          break;
+        case 'charset':
+          candidates = Object.keys(CHARACTER_SETS);
+          break;
+        case 'algorithm':
+          candidates = [...MCP_DITHER_ENGINES];
+          break;
+        case 'framework':
+          candidates = [...MCP_BACKGROUND_FRAMEWORKS];
+          break;
+        case 'component':
+          candidates = [...new Set([...MCP_SHADCN_ITEMS, ...MCP_COMPONENTS.map(c => c.id)])];
+          break;
+        case 'client':
+          candidates = ['claude-code', 'cursor', 'codex', 'vscode', 'claude-desktop', 'windsurf', 'zed', 'gemini-cli', 'all'];
+          break;
+        case 'hover':
+          candidates = [...MCP_CURSORS];
+          break;
+        case 'surface':
+          candidates = ['stream', 'reasoning', 'voice-orb', 'silk-veil', 'all'];
+          break;
+        case 'target':
+          candidates = ['photo', 'background', 'card-texture', 'video'];
+          break;
+        case 'pipeline':
+          candidates = ['remotion', 'hyperframes'];
+          break;
+        case 'approach':
+          candidates = ['auto', 'paint', 'shader', 'live', 'canvas'];
+          break;
+        case 'task':
+          candidates = ['octant', 'dither', 'background', 'canvas', 'diagram', 'terminal', 'cli', 'image'];
+          break;
+        default:
+          candidates = [];
+      }
+    } else if (refType === 'ref/resource') {
+      const uri = typeof ref.uri === 'string' ? ref.uri : '';
+      if (uri === 'asciify://docs/{topic}' && argName === 'topic') {
+        candidates = await options.docs.listTopics();
+      } else if (uri === 'asciify://recipe/{id}' && argName === 'id') {
+        candidates = MCP_RECIPES.map(r => r.id);
+      } else if (uri === 'asciify://preset/{id}' && argName === 'id') {
+        candidates = MCP_BACKGROUNDS.map(b => b.id);
+      }
+    } else {
+      throw Object.assign(new Error(`Unsupported completion ref type: "${refType}".`), { code: -32602 });
+    }
+
+    const prefixMatches = rawValue
+      ? candidates.filter(c => c.toLowerCase().startsWith(rawValue))
+      : candidates;
+    const substringMatches = rawValue
+      ? candidates.filter(c => !c.toLowerCase().startsWith(rawValue) && c.toLowerCase().includes(rawValue))
+      : [];
+    const matched = [...prefixMatches, ...substringMatches];
+    const MAX_COMPLETIONS = 100;
+    return {
+      completion: {
+        values: matched.slice(0, MAX_COMPLETIONS),
+        total: matched.length,
+        hasMore: matched.length > MAX_COMPLETIONS,
+      },
     };
   }
 
@@ -4856,14 +5977,24 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
               tools: { listChanged: false },
               resources: { subscribe: false, listChanged: false },
               prompts: { listChanged: false },
+              completions: {},
             },
             serverInfo: {
               name: 'asciify-engine',
               title: 'Asciify Engine MCP',
               version: serverVersion,
+              description: `Programmable zero-dependency creative engine (${MCP_ENTRY_POINTS.length} entries): ASCII art, 19-engine OKLab dithering, 25 WebGL2 shader backgrounds, video, Python & multi-framework adapters.`,
+              websiteUrl: 'https://asciify.org',
+              icons: [
+                {
+                  src: 'https://asciify.org/brand/ascii-v1/icon-192.png',
+                  mimeType: 'image/png',
+                  sizes: ['192x192'],
+                },
+              ],
             },
             instructions:
-              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v${serverVersion} programmable creative server (${MCP_ENTRY_POINTS.length} published entry points incl. asciify-engine/react, asciify-engine/vue, asciify-engine/svelte, asciify-engine/angular, asciify-engine/astro + Web Components): ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), Vue 3/Nuxt, Svelte 4/5, Angular 16–20, Astro 4/5 & Starlight (asciify-engine/astro) & Web Components (registerAsciifyElements), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), Pure-Python v5.6.0 port (octants, 19 OKLab dithers, AsciiCanvas), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
+              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v${serverVersion} programmable creative server (${MCP_ENTRY_POINTS.length} published entry points incl. asciify-engine/react, asciify-engine/vue, asciify-engine/svelte, asciify-engine/angular, asciify-engine/astro, asciify-engine/solid, asciify-engine/elements, asciify-engine/elements/auto): ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), Vue 3/Nuxt, Svelte 4/5, Angular 16–20, Astro 4/5 & Starlight (asciify-engine/astro), SolidJS/SolidStart (asciify-engine/solid), and standalone Web Components (asciify-engine/elements + zero-JS CDN /elements/auto), ${MCP_SHADCN_ITEMS.length} shadcn registry items (100% coverage of all 25 flagship components + 2 dither utilities via @asciify/<slug>), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame/renderBackgroundGif/renderBackgroundAnimatedSvg), Pure-Python v5.7.0 port (octants, 19 OKLab dithers, backgrounds, AsciiCanvas, terminal .cast, sparklines), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, completion/complete autocomplete, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree/sparkline formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
           });
         }
         case 'ping':
@@ -4882,6 +6013,8 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           return ok({ prompts: MCP_PROMPTS });
         case 'prompts/get':
           return ok(getPrompt(String(params.name ?? ''), (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Json));
+        case 'completion/complete':
+          return ok(await complete(params));
         default:
           if (typeof method === 'string' && method.startsWith('notifications/')) return null;
           return err(-32601, `Method not found: ${String(method)}`);

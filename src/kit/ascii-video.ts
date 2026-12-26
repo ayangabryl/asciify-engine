@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { isDark, pickInk, prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { flowLockedAscii, type FlowLockedAsciiHandle, type FlowLockedAsciiOptions } from './flow-locked-ascii';
 import { mountPageField, pageHandle, type PageField } from './page-field';
 
@@ -46,9 +46,14 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
     let vid: HTMLVideoElement;
     let ownsVideo = false;
     let destroyed = false;
+    const disposeVideo = (el: HTMLVideoElement) => {
+      try { el.pause?.(); } catch {}
+      try { el.removeAttribute?.('src'); } catch {}
+      try { el.load?.(); } catch {}
+    };
     const bindVideo = (nextSrc: string | HTMLVideoElement): HTMLVideoElement => {
       if (isVideoEl(nextSrc)) {
-        if (ownsVideo && vid) { vid.pause?.(); vid.remove(); }
+        if (ownsVideo && vid) { disposeVideo(vid); vid.remove(); }
         ownsVideo = false;
         if (element.contains(nextSrc)) styles.set(nextSrc, 'opacity', '0');
         nextSrc.muted = true;
@@ -81,7 +86,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
       source: vid,
       color: state.current.color ?? true,
       charset: state.current.charset,
-      ink: state.current.ink,
+      ink: pickInk(state.current.ink, isDark(element)),
       reducedMotion: state.current.reducedMotion,
       flowLock: true,
     });
@@ -111,7 +116,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
         const patch: Partial<FlowLockedAsciiOptions> = {};
         if (next.color !== undefined) patch.color = next.color;
         if (next.charset !== undefined) patch.charset = next.charset;
-        if (next.ink !== undefined) patch.ink = next.ink;
+        if (next.ink !== undefined) patch.ink = pickInk(next.ink, isDark(element));
         if (next.flowLock !== undefined) patch.flowLock = next.flowLock;
         if (next.reducedMotion !== undefined) patch.reducedMotion = next.reducedMotion;
         if (Object.keys(patch).length) flowHandle.update(patch);
@@ -120,7 +125,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
         if (destroyed) return;
         destroyed = true;
         flowHandle.destroy();
-        if (ownsVideo) vid.pause?.();
+        if (ownsVideo) disposeVideo(vid);
         added.forEach(el => el.remove());
         styles.restore();
       },
@@ -128,7 +133,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
   }
   const look = (): GlyphFieldOptions => ({
     mark: 'glyph', scene: 'none', charset: ' .:-=+*#%@', font: '"Geist", Arial, sans-serif', fontWeight: 500, cellSize: 6, cellAspect: 0.8, glyphScale: 0.8,
-    color: 'ink', shade: 0, contrast: 1.25, levels: 'auto', fit: 'cover', focus: { x: 0.5, y: 0.5 }, hover: 'trail', trail: { strength: 0.9, radius: 0.35 },
+    color: state.current.color ? 'source' : 'ink', shade: 0, contrast: 1.25, levels: 'auto', fit: 'cover', focus: { x: 0.5, y: 0.5 }, hover: 'trail', trail: { strength: 0.9, radius: 0.35 },
     ...state.current.look,
   });
 
@@ -175,9 +180,11 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
 
   // Without the field the video itself plays in the element.
   let plain: HTMLVideoElement | null = null;
+  let ownsPlain = false;
+  let currentLabel = state.current.label;
   function fallback() {
     if (plain || !currentSrc) return;
-    if (isVideoEl(currentSrc)) plain = currentSrc;
+    if (isVideoEl(currentSrc)) { plain = currentSrc; ownsPlain = false; }
     else {
       plain = document.createElement('video');
       plain.src = currentSrc;
@@ -186,6 +193,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
       if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
       if (poster) element.insertBefore(plain, poster); else element.appendChild(plain);
       added.push(plain);
+      ownsPlain = true;
     }
     if (state.current.poster && !plain.poster) plain.poster = state.current.poster;
     plain.muted = true; plain.loop = true; plain.playsInline = true;
@@ -217,13 +225,41 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
         if (playing) void plain.play?.()?.catch?.(() => {});
       }
     }
+    if (next.label !== currentLabel) {
+      currentLabel = next.label;
+      if (page) {
+        const lbl = next.label ?? 'Video, drawn in characters';
+        page.field.update({ label: lbl });
+        if (lbl) {
+          page.canvas.removeAttribute?.('aria-hidden');
+          page.canvas.setAttribute?.('role', 'img');
+          page.canvas.setAttribute?.('aria-label', lbl);
+        } else {
+          page.canvas.removeAttribute?.('role');
+          page.canvas.removeAttribute?.('aria-label');
+          page.canvas.setAttribute?.('aria-hidden', 'true');
+        }
+      } else if (plain && ownsPlain) {
+        plain.setAttribute?.('aria-label', next.label ?? 'Video');
+      }
+    }
     // A new poster, such as the other theme's, swaps in place.
     if (poster && next.poster && poster.getAttribute('src') !== next.poster) poster.src = next.poster;
     if (plain && next.poster) plain.poster = next.poster;
   }, {
     toggle(): boolean { if (playing) h.pause(); else h.play(); return playing; },
     get playing() { return playing; },
-  }, () => { added.forEach(el => el.remove()); styles.restore(); });
+  }, () => {
+    if (plain) {
+      try { plain.pause?.(); } catch {}
+      if (ownsPlain) {
+        try { plain.removeAttribute?.('src'); } catch {}
+        try { plain.load?.(); } catch {}
+      }
+    }
+    added.forEach(el => el.remove());
+    styles.restore();
+  });
   const play = h.play, pause = h.pause;
   h.play = () => {
     if (page && !h.supported) return;

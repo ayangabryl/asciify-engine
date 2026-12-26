@@ -1,7 +1,7 @@
 # Smithery configuration file: https://smithery.ai/docs/config#smitheryyaml
 #
-# Dual-transport Asciify MCP Server (v5.4.1 — see also server.json):
-# - Zero-install remote Streamable HTTP (13 tools, 18 recipes, 7 prompts):
+# Dual-transport Asciify MCP Server (v5.7.0 — see also server.json):
+# - Zero-install remote Streamable HTTP (13 tools, 22 recipes, 10 prompts, outputSchema, completion/complete):
 #     https://asciify.org/mcp
 # - Local stdio via npx (16 tools, adds local media/3D/FIGlet/frame rendering):
 #     npx -y asciify-engine mcp

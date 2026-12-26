@@ -43,6 +43,9 @@ jobs:
       - name: Agent skill (every documented command, flag and link)
         run: npm run test:skill
 
+      - name: Blind 13-task AI Agent Eval
+        run: npm run test:agent-eval
+
   browser:
     name: Visual baselines and browser checks
     runs-on: ubuntu-latest

@@ -17,19 +17,21 @@ import {
   createAsciifyBinding,
   createAsciifyController,
   preloadBackground,
-  registerAsciifyElements,
   type AsciiBackgroundControllerOptions,
-  type AsciiBackgroundElement,
   type AsciiBackgroundPresetInput,
   type AsciiFieldControllerOptions,
-  type AsciiFieldElement,
   type AsciiHeroControllerOptions,
-  type AsciiHeroElement,
   type AsciifyController,
   type AsciifyHandle,
   type AsciifyMount,
   type BackgroundPresetName,
 } from './angular';
+import {
+  registerAsciifyElements,
+  type AsciiBackgroundElement,
+  type AsciiFieldElement,
+  type AsciiHeroElement,
+} from './elements';
 import {
   resolveShaderPalette,
   type BackgroundHandle,
@@ -67,8 +69,6 @@ export interface AstroBackgroundAttrsOptions
   extends Omit<AsciiBackgroundControllerOptions, 'preset' | 'onHandle' | 'onError'> {
   /** Built-in preset name (`'halo'`, `'shaderArcs'`, …) or custom preset key registered via `initAsciifyAstro({ presets })`. */
   preset: BackgroundPresetName | (string & {});
-  /** Optional shorthand density value preserved in serialized options. */
-  density?: number;
 }
 
 /**
@@ -81,8 +81,6 @@ export interface AstroHeroAttrsOptions
   preset?: BackgroundPresetName | (string & {});
   /** Optional media / image / video URL string for source-driven heroes. */
   source?: string;
-  /** Optional shorthand density value preserved in serialized options. */
-  density?: number;
 }
 
 /**
@@ -112,8 +110,6 @@ export interface AstroFieldAttrsOptions
   opacity?: number;
   /** Optional ordered dither amount (`0`–`1`). */
   dither?: number;
-  /** Optional shorthand density value preserved in serialized options. */
-  density?: number;
 }
 
 const HERO_BASE_STYLE = 'position:relative;isolation:isolate;overflow:hidden;';
@@ -215,6 +211,27 @@ export function astroFieldAttrs(options: AstroFieldAttrsOptions = {}): Record<st
   return attrs;
 }
 
+/**
+ * Generates SSR-safe HTML data attributes for declarative Astro hydration of any kit component
+ * (`odometer`, `decode`, `voiceOrb`, `wrappedField`, …) paired with `initAsciifyAstro({ components })`
+ * or `hydrateAsciifyAstro(root, { components })`.
+ * Spread directly in `.astro` templates: `<span {...astroComponentAttrs('odometer', { value: 4200 })} />`.
+ */
+export function astroComponentAttrs(
+  name: string,
+  options?: Record<string, unknown>,
+): Record<string, string> {
+  const componentName = typeof name === 'string' && name.trim() ? name.trim() : '';
+  const attrs: Record<string, string> = {
+    'data-ascii-component': componentName,
+  };
+  if (options) {
+    const serialized = serializeAstroOptions(options);
+    if (serialized) attrs['data-ascii-options'] = serialized;
+  }
+  return attrs;
+}
+
 // ─── View Transitions Persistence & Attribute Parsing ────────────────────────
 
 /**
@@ -242,27 +259,33 @@ export function isAstroPersisted(el: Element | null | undefined): boolean {
 }
 
 const ASTRO_NUMERIC_ATTRS = new Set([
-  'speed', 'density', 'cellSize', 'frame', 'fps', 'time', 'seed', 'opacity', 'dither',
-  'brightness', 'contrast', 'gamma', 'saturation', 'vignette', 'drift', 'scale',
+  'speed', 'cellSize', 'cellAspect', 'dotScale', 'markAngle', 'fontWeight', 'glyphScale',
+  'frame', 'fps', 'time', 'seed', 'opacity', 'dither', 'clearPadding', 'clearSoftness',
+  'clearStrength', 'brightness', 'contrast', 'gamma', 'saturation', 'vignette', 'drift',
+  'scale', 'shade', 'backdrop', 'maxPixelRatio',
 ]);
 
 const ASTRO_BOOLEAN_ATTRS = new Set([
   'autoClear', 'allowSoftware', 'preserveDrawingBuffer', 'depth', 'invert',
-  'reducedMotion', 'lazy', 'live', 'worker',
+  'reducedMotion', 'respectReducedMotion', 'lazy', 'live', 'worker',
+  'cpuFallback', 'globalLook', 'calibrateCharset',
 ]);
 
 const ASTRO_BOOL_OR_STRING_ATTRS = new Set(['hover', 'cursor', 'click', 'tap']);
 
-const ASTRO_JSON_ATTRS = new Set(['palette', 'post', 'hoverOptions', 'clickOptions']);
+const ASTRO_JSON_ATTRS = new Set(['palette', 'post', 'hoverOptions', 'clickOptions', 'look', 'ramp', 'levels']);
 
 const ASTRO_DATA_ATTRS = [
-  'finish', 'surface', 'palette', 'color', 'ink', 'accent', 'highlight', 'mark', 'charset',
-  'hover', 'cursor', 'click', 'tap', 'speed', 'density', 'cell-size', 'opacity', 'dither',
-  'depth', 'frame', 'fps', 'time', 'seed', 'allow-software', 'preserve-drawing-buffer',
-  'auto-clear', 'clear-selector', 'scene', 'source', 'src', 'reduced-motion', 'lazy',
-  'poster', 'text', 'scope', 'sample', 'glyph-order', 'brightness', 'contrast', 'gamma',
-  'invert', 'saturation', 'vignette', 'drift', 'scale', 'fit', 'label', 'live', 'worker',
-  'post', 'hover-options', 'click-options',
+  'finish', 'surface', 'palette', 'ramp', 'color', 'ink', 'accent', 'highlight', 'background',
+  'mark', 'texture', 'charset', 'hover', 'cursor', 'click', 'tap', 'speed', 'cell-size',
+  'cell-aspect', 'dot-scale', 'mark-angle', 'font', 'font-weight', 'glyph-scale', 'opacity',
+  'dither', 'depth', 'clear', 'clear-padding', 'clear-softness', 'clear-strength', 'cpu-fallback',
+  'global-look', 'audio', 'look', 'levels', 'blend', 'shade', 'backdrop', 'calibrate-charset',
+  'respect-reduced-motion', 'max-pixel-ratio', 'frame', 'fps', 'time', 'seed', 'allow-software',
+  'preserve-drawing-buffer', 'auto-clear', 'clear-selector', 'scene', 'source', 'src',
+  'reduced-motion', 'lazy', 'poster', 'text', 'scope', 'sample', 'glyph-order', 'brightness',
+  'contrast', 'gamma', 'invert', 'saturation', 'vignette', 'drift', 'scale', 'fit', 'label',
+  'live', 'worker', 'post', 'hover-options', 'click-options',
 ] as const;
 
 const camelCaseAttr = (name: string) => name.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
@@ -284,15 +307,38 @@ function parseConvenienceValue(key: string, raw: string): unknown {
     if (trimmed === 'false') return false;
     return raw;
   }
+  if (key === 'audio') {
+    if (trimmed === 'false') return false;
+    if (trimmed === '' || trimmed === 'true') return true;
+    if (/^\{/.test(trimmed)) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        return undefined;
+      }
+    }
+    return raw;
+  }
+  if (key === 'clear') {
+    if (trimmed === 'false') return false;
+    if (/^[\[{]/.test(trimmed)) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        return undefined;
+      }
+    }
+    return raw;
+  }
   if (ASTRO_JSON_ATTRS.has(key)) {
     if (/^[\[{]/.test(trimmed)) {
       try {
         return JSON.parse(trimmed);
       } catch {
-        return key === 'palette' ? raw : undefined;
+        return key === 'palette' || key === 'levels' ? raw : undefined;
       }
     }
-    return key === 'palette' ? raw : undefined;
+    return key === 'palette' || key === 'levels' ? raw : undefined;
   }
   return raw;
 }
@@ -300,6 +346,7 @@ function parseConvenienceValue(key: string, raw: string): unknown {
 function parseElementAstroOptions(
   el: HTMLElement,
   onError?: (error: Error, element: HTMLElement) => void,
+  skipBackgroundAttr = false,
 ): OptionsRecord {
   const out: OptionsRecord = {};
 
@@ -319,6 +366,7 @@ function parseElementAstroOptions(
     }
 
     for (const suffix of ASTRO_DATA_ATTRS) {
+      if (skipBackgroundAttr && suffix === 'background') continue;
       const attrName = `data-ascii-${suffix}`;
       const has = typeof el.hasAttribute === 'function'
         ? el.hasAttribute(attrName)
@@ -434,8 +482,10 @@ const ACTIVE_CONTROLLERS = new WeakMap<HTMLElement, AsciifyController<any, any>>
 export interface AsciifyAstroHydrateOptions {
   /** Custom `defineBackground(...)` presets referenced by string key from `.astro` frontmatter attributes. */
   presets?: Record<string, BackgroundPreset>;
+  /** Kit component mount functions (`odometer`, `decode`, `voiceOrb`, …) referenced by `astroComponentAttrs(name, options)`. */
+  components?: Record<string, AsciifyMount<any, any, any>>;
   /** Called once an element's controller mounts with its live handle. */
-  onMount?: (element: HTMLElement, handle: BackgroundHandle | GlyphField | null) => void;
+  onMount?: (element: HTMLElement, handle: BackgroundHandle | GlyphField | AsciifyHandle | null) => void;
   /** Called if `data-ascii-options` parsing, preset loading, or mounting reports an error. */
   onError?: (error: Error, element: HTMLElement) => void;
 }
@@ -547,11 +597,12 @@ export function hydrateAsciifyAstro(
     }
   }
 
-  // 2. [data-ascii-background]
+  // 2. [data-ascii-background] (skip elements explicitly marked as field or hero hosts, where data-ascii-background is a color option)
   for (const el of collectElements(target, '[data-ascii-background]', 'data-ascii-background')) {
     if (ACTIVE_CONTROLLERS.has(el)) continue;
+    if (typeof el.hasAttribute === 'function' && (el.hasAttribute('data-ascii-field') || el.hasAttribute('data-ascii-hero'))) continue;
     try {
-      const parsed = parseElementAstroOptions(el, options?.onError);
+      const parsed = parseElementAstroOptions(el, options?.onError, true);
       const rawAttr = (el.getAttribute?.('data-ascii-background') ?? '').trim();
       const presetName = rawAttr || (typeof parsed.preset === 'string' && parsed.preset.trim()) || 'halo';
       let tearingDown = false;
@@ -645,6 +696,34 @@ export function hydrateAsciifyAstro(
     }
   }
 
+  // 4. [data-ascii-component] (declarative kit components paired with `options.components`)
+  if (options?.components) {
+    for (const el of collectElements(target, '[data-ascii-component]', 'data-ascii-component')) {
+      if (ACTIVE_CONTROLLERS.has(el)) continue;
+      const compName = (el.getAttribute?.('data-ascii-component') ?? '').trim();
+      if (!compName || !Object.prototype.hasOwnProperty.call(options.components, compName)) continue;
+      const mountFn = options.components[compName];
+      if (typeof mountFn !== 'function') continue;
+      try {
+        const parsed = parseElementAstroOptions(el, options.onError);
+        let tearingDown = false;
+        let notified = false;
+        const ctrl = createAsciifyController(mountFn, el, parsed, {
+          onHandle: handle => {
+            if (tearingDown || notified) return;
+            notified = true;
+            options.onMount?.(el, handle);
+          },
+        });
+        registerMounted(el, ctrl, () => {
+          tearingDown = true;
+        });
+      } catch (err) {
+        options.onError?.(err instanceof Error ? err : new Error(String(err)), el);
+      }
+    }
+  }
+
   return {
     get count() {
       return sessionControllers.size;
@@ -665,7 +744,8 @@ interface AstroRegistration {
   root: Document | HTMLElement;
   viewTransitions: boolean;
   presets?: Record<string, BackgroundPreset>;
-  onMount?: (element: HTMLElement, handle: BackgroundHandle | GlyphField | null) => void;
+  components?: Record<string, AsciifyMount<any, any, any>>;
+  onMount?: (element: HTMLElement, handle: BackgroundHandle | GlyphField | AsciifyHandle | null) => void;
   onError?: (error: Error, element: HTMLElement) => void;
   controllers: Map<HTMLElement, AsciifyController<any, any>>;
   initialHydrated: boolean;
@@ -694,14 +774,26 @@ function mergeDocPresets(state: AstroDocState): Record<string, BackgroundPreset>
   return merged;
 }
 
+function mergeDocComponents(state: AstroDocState): Record<string, AsciifyMount<any, any, any>> | undefined {
+  let merged: Record<string, AsciifyMount<any, any, any>> | undefined;
+  for (const reg of state.registrations) {
+    if (!reg.components) continue;
+    if (!merged) merged = {};
+    Object.assign(merged, reg.components);
+  }
+  return merged;
+}
+
 function hydrateForRegistration(state: AstroDocState, reg: AstroRegistration): void {
   if (reg.stopped) return;
   if (reg.root !== state.doc && (reg.root as { isConnected?: boolean }).isConnected === false) {
     return;
   }
   const presets = mergeDocPresets(state);
+  const components = mergeDocComponents(state);
   const session = hydrateAsciifyAstro(reg.root, {
     presets,
+    components,
     onMount: reg.onMount,
     onError: reg.onError,
   });
@@ -818,6 +910,7 @@ export function initAsciifyAstro(options: AsciifyAstroInitOptions = {}): () => v
     root: rawRoot ?? doc,
     viewTransitions: options.viewTransitions !== false,
     presets: options.presets ? { ...options.presets } : undefined,
+    components: options.components ? { ...options.components } : undefined,
     onMount: options.onMount,
     onError: options.onError,
     controllers: new Map(),

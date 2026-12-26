@@ -14,8 +14,8 @@
  * depth shadows, and optional optical ASCII/micro-dot highlights — plus automatic 2D fallback on
  * low-end devices without WebGL2).
  */
-import { getRenderMode } from '../field/field-gl';
-import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { getRenderMode, watchMotionPreference } from '../field/field-gl';
+import { fieldSupported, prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { SPATIAL_NET_CHANNELS, SPATIAL_NET_LAYERS, SPATIAL_NET_WEIGHTS_B64 } from './spatial-weights';
 import { boxBlur1ch, runSpatialUNet, type SpatialUNetBundle } from './micro-net';
 import { coverUvTransform, drawImageCover, observeVisible } from './wave2-gl';
@@ -314,6 +314,9 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
   let photoH = 1;
   let spatial: SpatialField | null = null;
   let loadedDepthEl: HTMLImageElement | HTMLCanvasElement | null = null;
+  let boundDepthImg: HTMLImageElement | null = null;
+  let onDepthImgLoad: (() => void) | null = null;
+  let ownedDepthImg: HTMLImageElement | null = null;
   let depthToken = 0;
   const pointer = { tx: 0.5, ty: 0.45, x: 0.5, y: 0.45, active: false };
   const getImg = () => cfg.image ?? element.querySelector<HTMLImageElement>('img');
@@ -336,9 +339,11 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
   let texSpatial: WebGLTexture | null = null;
   let loc: Record<string, WebGLUniformLocation | null> = {};
 
-  try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer });
-  } catch { gl = null; }
+  if (fieldSupported({ allowSoftware: options.allowSoftware })) {
+    try {
+      gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer });
+    } catch { gl = null; }
+  }
 
   if (gl) {
     const compile = (type: number, src: string) => {
@@ -494,8 +499,22 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     }
   };
 
+  const cleanupDepthListeners = () => {
+    if (boundDepthImg && onDepthImgLoad) {
+      boundDepthImg.removeEventListener('load', onDepthImgLoad);
+    }
+    boundDepthImg = null;
+    onDepthImgLoad = null;
+    if (ownedDepthImg) {
+      ownedDepthImg.onload = null;
+      ownedDepthImg.onerror = null;
+      ownedDepthImg = null;
+    }
+  };
+
   /** Returns true when depth state is synchronously ready (cleared or loaded), false when waiting on async image load. */
   const syncDepthSource = (): boolean => {
+    cleanupDepthListeners();
     const src = cfg.depthMap;
     const token = ++depthToken;
     loadedDepthEl = null;
@@ -503,6 +522,7 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     if (typeof src === 'string') {
       if (typeof Image === 'undefined') return true;
       const dImg = new Image();
+      ownedDepthImg = dImg;
       dImg.crossOrigin = 'anonymous';
       dImg.decoding = 'async';
       dImg.onload = () => {
@@ -530,12 +550,16 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
         loadedDepthEl = src;
         return true;
       }
-      src.addEventListener('load', () => {
+      const onLoad = () => {
+        if (boundDepthImg === src) { boundDepthImg = null; onDepthImgLoad = null; }
         if (destroyed || token !== depthToken) return;
         loadedDepthEl = src;
         uploadSpatial();
         draw();
-      }, { once: true });
+      };
+      boundDepthImg = src;
+      onDepthImgLoad = onLoad;
+      src.addEventListener('load', onLoad, { once: true });
       return false;
     }
     loadedDepthEl = src;
@@ -555,8 +579,12 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     if (!gl || !prog || !photoReady) {
       // Low-end / non-WebGL2 graceful CSS 3D tilt fallback
       const img = getImg();
-      if (img && !still) {
-        img.style.transform = `perspective(900px) rotateY(${(tiltX * 6 * cfg.parallax).toFixed(2)}deg) rotateX(${(-tiltY * 4.5 * cfg.parallax).toFixed(2)}deg) scale(1.03)`;
+      if (img) {
+        if (!still) {
+          styles.set(img, 'transform', `perspective(900px) rotateY(${(tiltX * 6 * cfg.parallax).toFixed(2)}deg) rotateX(${(-tiltY * 4.5 * cfg.parallax).toFixed(2)}deg) scale(1.03)`);
+        } else {
+          styles.set(img, 'transform', '');
+        }
       }
       return;
     }
@@ -593,14 +621,26 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
 
+  const isStill = () => !!(cfg.reducedMotion ?? prefersReduced());
+
   const onMove = (e: PointerEvent) => {
     const r = element.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return;
     pointer.tx = clamp01((e.clientX - r.left) / r.width);
     pointer.ty = clamp01((e.clientY - r.top) / r.height);
     pointer.active = true;
+    if (isStill()) {
+      pointer.x = pointer.tx;
+      pointer.y = pointer.ty;
+      draw();
+    } else {
+      startLoop();
+    }
   };
-  const onLeave = () => { pointer.active = false; };
+  const onLeave = () => {
+    pointer.active = false;
+    if (isStill()) draw();
+  };
   element.addEventListener('pointermove', onMove, { passive: true });
   element.addEventListener('pointerleave', onLeave, { passive: true });
 
@@ -625,24 +665,38 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     raf = 0;
     if (destroyed || paused) return;
     if (!visible) { last = now; return; }
-    raf = requestAnimationFrame(loop);
+    if (isStill()) { draw(); return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;
     pointer.x += (pointer.tx - pointer.x) * Math.min(1, dt * 8);
     pointer.y += (pointer.ty - pointer.y) * Math.min(1, dt * 8);
     draw();
+    if (!destroyed && !paused && visible && !isStill() && typeof requestAnimationFrame === 'function') {
+      raf = requestAnimationFrame(loop);
+    }
   };
   const startLoop = () => {
-    if (!destroyed && !paused && visible && !raf && typeof requestAnimationFrame === 'function') {
+    if (destroyed || paused || !visible) return;
+    if (isStill()) {
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+      draw();
+      return;
+    }
+    if (!raf && typeof requestAnimationFrame === 'function') {
       last = typeof performance !== 'undefined' ? performance.now() : 0;
       raf = requestAnimationFrame(loop);
     }
   };
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (!destroyed) draw(); }) : null;
+  ro?.observe(element);
   const stopVisible = observeVisible(element, (v) => {
     visible = v;
     if (v) startLoop();
     else if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+  });
+  const unwatchMotion = watchMotionPreference(() => {
+    if (!destroyed) startLoop();
   });
   startLoop();
 
@@ -670,6 +724,7 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
       } else if (patch.resolution !== undefined || (depthChanged && depthReadyNow)) {
         uploadSpatial();
       }
+      if ('reducedMotion' in patch) startLoop();
       draw();
     },
     play() {
@@ -685,21 +740,24 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
       if (destroyed) return;
       destroyed = true;
       stopVisible();
+      ro?.disconnect();
+      unwatchMotion();
       if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);
       boundImg?.removeEventListener('load', onImgLoad);
       boundImg = null;
+      cleanupDepthListeners();
       if (gl) {
         if (texPhoto) gl.deleteTexture(texPhoto);
         if (texSpatial) gl.deleteTexture(texSpatial);
         if (vao) gl.deleteVertexArray(vao);
         if (prog) gl.deleteProgram(prog);
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext();
       }
+      canvas.width = canvas.height = 1;
       canvas.remove();
       styles.restore();
-      const img = getImg();
-      if (img) img.style.transform = '';
     },
   };
 }

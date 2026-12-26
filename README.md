@@ -8,7 +8,7 @@
   </a>
 </p>
 
-<p align="center">Build anything you imagine in ASCII, 19-engine OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic Remotion/Hyperframes video — never hand-roll <code>&lt;canvas&gt;</code> loops. Zero dependencies, 23 tree-shaken entries (React, Vue, Svelte, Angular, Astro &amp; Web Components).</p>
+<p align="center">Build anything you imagine in ASCII, 19-engine OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic Remotion/Hyperframes video — never hand-roll <code>&lt;canvas&gt;</code> loops. Zero dependencies, 26 tree-shaken entries (React, Vue, Svelte, Angular, Astro, Solid &amp; standalone Web Components).</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/asciify-engine"><img alt="npm version" src="https://img.shields.io/npm/v/asciify-engine?style=flat-square&labelColor=171716&color=3d3d3a"></a>
@@ -36,7 +36,7 @@
   </a>
 </p>
 
-**Asciify Engine (v5.6.0)** is the programmable creative engine where you can **build anything you imagine** in shape-matched **ASCII / Braille / Unicode 16.0 Octant / Kanji art**, **19 perceptual OKLab dithering engines** (Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, **128×128** Void-and-Cluster + Radial FFT Blue Noise, Bayer 2×2–16×16, Halftone, linear-light γ 2.2, serpentine, bit-aligned CPU↔GPU WebGL2 parity), **25 WebGL2 shader backgrounds** (11 Retina & luxury optical finishes, **23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`, 12 unified hovers, 8 clicks, **21** unified `PALETTES` / **21** `SHADER_PALETTES` / **29** `STUDIO_PALETTES`), **51 Studio styles** (**56 `KIT_STYLES`** for live `setGlobalLook`), **custom zero-GLSL or GLSL creative authoring** (`defineBackground({ scene | simulation | shader | paint | source })`, `defineHover` 11 modes + GLSL, `defineClick` 9 modes + GLSL, `mountCellProgram` in `asciify-engine/live`), **deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video**, **first-class adapters for React/Next.js (`/react`, 18 shadcn items), Vue 3/Nuxt (`/vue`), Svelte 3–5/SvelteKit (`/svelte`), Angular 16–20 & Web Components (`/angular`, `<ascii-hero>`, `<ascii-background>`, `<ascii-field>`), and Astro (`/astro`, View Transitions `<ClientRouter />` ready)**, **25 catalog components**, a **multi-layer ASCII canvas editor**, a **CLI**, a **live Pure-Python PyPI `5.6.0` port (`engine/python/`)**, and an **MCP server** (**13** hosted HTTP / **16** local stdio tools, **21** recipes, **7** prompts) — all with **zero runtime dependencies** and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
+**Asciify Engine (v5.7.0)** is the programmable creative engine where you can **build anything you imagine** in shape-matched **ASCII / Braille / Unicode 16.0 Octant / Kanji art**, **19 perceptual OKLab dithering engines** (Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, **128×128** Void-and-Cluster + Radial FFT Blue Noise, Bayer 2×2–16×16, Halftone, linear-light γ 2.2, serpentine, bit-aligned CPU↔GPU WebGL2 parity), **25 WebGL2 shader backgrounds** (11 Retina & luxury optical finishes, **23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`, 12 unified hovers, 8 clicks, **21** unified `PALETTES` / **21** `SHADER_PALETTES` / **29** `STUDIO_PALETTES`), **51 Studio styles** (**56 `KIT_STYLES`** for live `setGlobalLook`), **custom zero-GLSL or GLSL creative authoring** (`defineBackground({ scene | simulation | shader | paint | source })`, `defineHover` 11 modes + GLSL, `defineClick` 9 modes + GLSL, `mountCellProgram` in `asciify-engine/live`), **deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video & scroll scrubbing**, **first-class adapters for React/Next.js (`/react`, all 27 `@asciify` shadcn items), Vue 3/Nuxt (`/vue`), Svelte 3–5/SvelteKit (`/svelte`), Angular 16–20 (`/angular`), Astro (`/astro`, View Transitions `<ClientRouter />` ready), SolidJS/SolidStart (`/solid`), and standalone Web Components (`/elements` & zero-JS CDN `/elements/auto`)**, **25 catalog components**, a **multi-layer ASCII canvas editor**, **CJK-safe diagrams + sparklines/Braille charts**, a **CLI** (`npx asciify-engine init`), a **live Pure-Python PyPI `5.7.0` port (`engine/python/`)**, and an **MCP `2025-11-25` server** (**13** hosted HTTP / **16** local stdio tools, **22** recipes, **10** prompts, `outputSchema`, `completion/complete`) — all with **zero runtime dependencies** and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
 
 ## Install
 
@@ -44,15 +44,16 @@
 # JavaScript / TypeScript (Node 18+, Browser, Edge, Cloudflare Workers, Deno, Bun)
 npm i asciify-engine
 
-# shadcn/ui copy-paste React + Tailwind components (18 registry items, incl. ascii-hero)
+# shadcn/ui copy-paste React + Tailwind components (all 27 items via @asciify/<slug> or URL)
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 npx shadcn@latest add https://asciify.org/r/silk-veil.json
 
-# Pure-Python port on PyPI (synced to v5.6.0: 31 charsets, Unicode 16.0 octants, 19 OKLab dithers, AsciiCanvas)
+# Pure-Python port on PyPI (synced to v5.7.0: 31 charsets, Unicode 16.0 octants, 19 OKLab dithers, backgrounds, AsciiCanvas)
 pip install asciify-engine
 
-# Agent Skill (Claude Code, Codex, Cursor, Windsurf, skills.sh — 30 reference guides)
+# Agent Skill & MCP setup (Claude Code, Codex, Cursor, VS Code, Windsurf, Zed, Gemini CLI — 34 reference guides)
 npx skills add ayangabryl/asciify-engine --skill asciify-engine
+npx asciify-engine init
 ```
 
 Or try the CLI right now with nothing installed:
@@ -69,7 +70,7 @@ npx asciify-engine torus                                                        
 
 ## Quick start — one consistent API everywhere
 
-### 1. Drop-in React, Vue, Svelte, Angular, Astro & Web Components (`/react`, `/vue`, `/svelte`, `/angular`, `/astro`)
+### 1. Drop-in React, Vue, Svelte, Angular, Astro, Solid & Web Components (`/react`, `/vue`, `/svelte`, `/angular`, `/astro`, `/solid`, `/elements`)
 
 ```tsx
 // React / Next.js ('use client')
@@ -92,13 +93,13 @@ export function LandingHero() {
 }
 ```
 
-Native adapters also ship for **Vue 3 / Nuxt 3** (`asciify-engine/vue`: `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `vAsciiBackground`, `vAsciify`), **Svelte 3/4/5 / SvelteKit** (`asciify-engine/svelte`: zero-dep `use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`, `createAsciifyAction`), **Angular 16–20 & Web Components** (`asciify-engine/angular`: `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` + `registerAsciifyElements()` for `<ascii-hero>`, `<ascii-background>`, `<ascii-field>`), and **Astro** (`asciify-engine/astro`: zero-dep SSR-safe `.astro` frontmatter `astroHeroAttrs`/`astroBackgroundAttrs`/`astroFieldAttrs`, `<ClientRouter />` View Transitions `initAsciifyAstro`/`hydrateAsciifyAstro`/`onAstroPageLoad` preserving `transition:persist`, `mountAstroHero`/`mountAstroBackground`/`mountAstroField`/`mountAsciifyAstro`, `registerAsciifyElements`, `preloadBackground`). See [`skills/asciify-engine/references/frameworks.md`](skills/asciify-engine/references/frameworks.md).
+Native adapters also ship for **Vue 3 / Nuxt 3** (`asciify-engine/vue`: `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `vAsciiBackground`, `vAsciify`), **Svelte 3/4/5 / SvelteKit** (`asciify-engine/svelte`: zero-dep `use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`, `createAsciifyAction`), **Angular 16–20** (`asciify-engine/angular`: `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController`), **Astro** (`asciify-engine/astro`: zero-dep SSR-safe `.astro` frontmatter `astroHeroAttrs`/`astroBackgroundAttrs`/`astroFieldAttrs`, `<ClientRouter />` View Transitions `initAsciifyAstro`/`hydrateAsciifyAstro`/`onAstroPageLoad` preserving `transition:persist`, `mountAstro*`/`mountAsciifyAstro`), **SolidJS / SolidStart** (`asciify-engine/solid`: `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `createAsciiBackground`/`Field`/`Asciify`, `use:asciiHero`), and **standalone Web Components** (`asciify-engine/elements`: `registerAsciifyElements()` → `<ascii-hero>`, `<ascii-background>`, `<ascii-field>`, plus zero-JS CDN `<script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>`). See [`skills/asciify-engine/references/frameworks.md`](skills/asciify-engine/references/frameworks.md).
 
-Or install any of **18 Tailwind/React components** straight into your repo via shadcn CLI (`ascii-hero`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `asciify-background`, `wave-transition`, `wrapped-field`, `asciify-globe`, `silk-veil`, `voice-orb`, `text-decode`, `ascii-wordmark`, `ascii-compare`, `spatial-relight`, `luxury-field`, `glyph-odometer`, `stream-text`):
+Or install any of **27 Tailwind/React components** (100% of all 25 flagship components + 2 dither utilities) straight into `components/asciify/<slug>.tsx` via shadcn CLI (`@asciify/<slug>` namespace or direct URL):
 
 ```bash
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
-npx shadcn@latest add https://asciify.org/r/dither-studio.json
+npx shadcn@latest add https://asciify.org/r/dual-reality.json
 ```
 
 ### 2. Remotion, Hyperframes & FFmpeg deterministic video (`asciify-engine/video`)
@@ -229,9 +230,9 @@ const svg = gridToSvg(octants, { background: '#0b0b0a' }); // vector paths for b
 const banner = await textBanner('ASCIIFY', { font: 'ANSI Shadow' }); // 31 bundled FIGlet fonts
 ```
 
-## MCP Server (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf)
+## MCP Server (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf, Zed, Gemini CLI)
 
-Connect with zero install over **remote Streamable HTTP** (`https://asciify.org/mcp` — **13 tools**, **21 recipes**, **7 prompts**: catalog, creative & production recipes, background/component codegen, validator, recommender, SVG dither tiles, CJK/emoji diagram builders & repair, docs) OR run locally over **stdio** (`npx -y asciify-engine mcp` — adds local `asciify_image`, `asciify_text`, and `asciify_background_frame` for **16 tools** total).
+Connect with zero install over **remote Streamable HTTP** (`https://asciify.org/mcp` — **13 tools**, **22 recipes**, **10 prompts**, `outputSchema`, `completion/complete`: catalog, creative & production recipes, background/component codegen, validator, recommender, SVG dither tiles, CJK/emoji diagram builders & repair, docs) OR run locally over **stdio** (`npx -y asciify-engine mcp` — adds local `asciify_image`, `asciify_text`, and `asciify_background_frame` for **16 tools** total), or run `npx asciify-engine init` to auto-configure your client.
 
 **Claude Code:**
 ```bash
@@ -271,7 +272,7 @@ args = ["-y", "asciify-engine", "mcp"]
 }
 ```
 
-## All 23 tree-shaken entry points
+## All 26 tree-shaken entry points
 
 | Entry | Purpose |
 | --- | --- |
@@ -281,22 +282,25 @@ args = ["-y", "asciify-engine", "mcp"]
 | `asciify-engine/react` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `preloadBackground` (2.0 KB gz, SSR, StrictMode & Remotion safe) |
 | `asciify-engine/vue` | Vue 3 & Nuxt 3 components (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`), composables (`useAsciiBackground`, `useAsciiField`, `useAsciify`), and directives (`vAsciiBackground`, `vAsciify`) — SSR-safe, optional `vue` peer dep |
 | `asciify-engine/svelte` | Svelte 3/4/5 & SvelteKit actions (`use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`, `createAsciifyAction`) — zero runtime dependencies, Svelte 5 runes & SSR compatible |
-| `asciify-engine/angular` | Angular 16–20 controllers (`createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` with `NgZone` + `DestroyRef`, zoneless & SSR safe) plus `registerAsciifyElements()` Web Components (`<ascii-hero>`, `<ascii-background>`, `<ascii-field>`) for Angular, Astro, Lit, HTMX, Rails, Laravel & plain HTML |
+| `asciify-engine/angular` | Angular 16–20 controllers (`createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` with `NgZone` + `DestroyRef`, zoneless & SSR safe) + `registerAsciifyElements()` re-export |
 | `asciify-engine/astro` | Zero-dependency Astro & View Transitions (`<ClientRouter />` / `<ViewTransitions />`) adapter: SSR-safe `.astro` frontmatter `astroHeroAttrs` / `astroBackgroundAttrs` / `astroFieldAttrs`, `initAsciifyAstro` / `hydrateAsciifyAstro` / `onAstroPageLoad` (preserving `transition:persist`), `mountAstroHero` / `mountAstroBackground` / `mountAstroField` / `mountAsciifyAstro`, `registerAsciifyElements`, `preloadBackground` |
-| `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField` with `renderFrameIndex(frame)`, `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`) |
+| `asciify-engine/solid` | SolidJS & SolidStart fine-grained adapter (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `createAsciiBackground`, `createAsciiField`, `createAsciify`, `createAsciifyComponent`, directives `asciiBackground`/`asciiHero`/`asciiField`/`asciify`, `preloadBackground`) |
+| `asciify-engine/elements` | Dedicated standalone Web Components entry (`registerAsciifyElements`, `preloadBackground`, `AsciiBackgroundElement`, `AsciiHeroElement`, `AsciiFieldElement`) for HTMX, Rails, Laravel, Lit, Angular, Astro, and plain HTML |
+| `asciify-engine/elements/auto` | Zero-JS CDN auto-define module (`<script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>`) registering `<ascii-hero>`, `<ascii-background>`, and `<ascii-field>` on load |
+| `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / scroll / FFmpeg helpers (`enableVideoRenderMode`, `preloadBackground`, `preloadFieldShaders`, `bindScroll`, `createVideoBackground`, `createVideoField` with `renderFrameIndex(frame)`, `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`) |
 | `asciify-engine/field` | Low-level WebGL2 glyph field (`mountGlyphField`, `<asciify-field>`, **23 GPU marks** incl. true 2×4 GPU `braille` & `octant`, `worker: true` with shader hovers/clicks & all 11 finishes, `live: true` 3D sources, `seek(sec)`, `renderFrameAt(sec)` / `renderFrame(sec?)`, `calibrateCharset`, `defineFieldEffect`) |
-| `asciify-engine/canvas` | Multi-layer ASCII editor & animation engine (`createAsciiCanvas`, smart box-joining `drawLine`, `drawRect`, `drawEllipse`, `floodFill`, `undo`/`redo`, `diffAsciiGrids`, `createAsciiTimeline`, JSON serialize) |
-| `asciify-engine/headless` | Zero-DOM `toAsciiGrid`, `toBlockGrid` (braille, half, quad, sextant, Unicode 16.0 `octant`), `toUnicodeShapeGrid`, `gridToAnsi`/`Svg`/`Html`, `gridsToAnimatedSvg`, `measureGlyphs`, `createAsciiGpu`, plus pure-Node `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner` |
+| `asciify-engine/canvas` | Multi-layer ASCII editor & animation engine (`createAsciiCanvas`, smart box-joining `drawLine`, `drawRect`, `drawEllipse`, `floodFill`, `undo`/`redo`, `diffAsciiGrids`, `createAsciiTimeline`, `deserializeAsciiTimeline`, JSON serialize) |
+| `asciify-engine/headless` | Zero-DOM `toAsciiGrid`, `toBlockGrid` (braille, half, quad, sextant, Unicode 16.0 `octant`), `toUnicodeShapeGrid`, `gridToAnsi`/`Svg`/`Html`, `gridsToAnimatedSvg`, `measureGlyphs`, `createAsciiGpu`, plus pure-Node `renderBackgroundFrame`, `renderBackgroundGif`, `renderBackgroundAnimatedSvg`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner` |
 | `asciify-engine/studio` | **51** render styles (24 core + 27 extra), **19** OKLab dither engines (CPU + 11 GPU-accelerated with bit-aligned parity) + 128×128 blue noise, `font`/`fontWeight`, tonal curves, warps, layered projects, deterministic PNG/GIF/MP4/WebM (`exportStudio`) & text/ANSI/SVG/HTML (`exportStudioText`/`Ansi`/`Svg`/`Html`) export |
 | `asciify-engine/kit` | Full kit module re-exporting components, backgrounds, `fieldBackground`, `elementSource`, and `mountSurface` |
 | `asciify-engine/glyph-net` | Learned `autoTone()` and `glyphNet` character matcher (lazy-isolated weights) |
 | `asciify-engine/hover` | 19 interactive media hovers & 10 photo-aware still-image motions (`mountHover`) |
 | `asciify-engine/model` | glTF/GLB, OBJ, STL and PLY 3D models on CPU or live GPU (`modelSource`) |
 | `asciify-engine/decode` | Zero-dependency PNG, APNG, JPEG, GIF, BMP, PNM, QOI image decoder |
-| `asciify-engine/diagram` | CJK/emoji-aware `box()`, `table()`, `tree()`, and `fixDiagram()` for LLM diagrams |
+| `asciify-engine/diagram` | CJK/emoji-aware `box()`, `table()`, `tree()`, `fixDiagram()`, plus `sparkline()`, `brailleChart()`, and `barChart()` |
 | `asciify-engine/terminal` | DEC Mode 2026 flicker-free terminal animation + `.cast` → SVG/GIF |
 | `asciify-engine/live` | Per-cell live-coding engine (`mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, `liveFrameToText`/`Ansi`/`AsciiGrid` for Game of Life, audio visualizers, clocks, and interactive ASCII games) |
-| `asciify-engine/mcp` | Runtime-agnostic MCP server core (Node stdio & Cloudflare Workers Streamable HTTP) |
+| `asciify-engine/mcp` | Runtime-agnostic MCP `2025-11-25` server core (Node stdio & Cloudflare Workers Streamable HTTP, `outputSchema`, `completion/complete`) |
 | `asciify-engine/core` | Canvas 2D media converter (`asciify`, `asciifyVideo`, `asciifyGif`, 31 `CHARACTER_SETS`) |
 
 ## Measured performance & bundle weight

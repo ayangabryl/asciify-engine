@@ -1,7 +1,8 @@
 import type { GlyphFieldOptions } from '../field';
-import { getRenderMode } from '../field/field-gl';
-import { clamp, fieldSupported, handle, house, kitNow, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { getRenderMode, watchMotionPreference, watchTheme } from '../field/field-gl';
+import { clamp, fieldSupported, handle, house, isDark, kitNow, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { attachMediaAnalyser, resolveShaderPalette, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
+import { observeVisible } from './wave2-gl';
 
 export type VoicePalette = 'mono' | 'brand' | ShaderPaletteName | readonly string[];
 export type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'done' | 'error';
@@ -14,6 +15,8 @@ export interface VoiceOrbOptions extends KitOptions {
   palette?: VoicePalette;
   /** Surface mark: `'silk'` (liquid glass sphere), `'dots'` (3D floating micro-dots), `'braille'` (3D floating 2x4 Braille pins), or `'ascii'` (3D optical glyph sphere). Default `'silk'`. */
   mode?: VoiceMode;
+  /** Alias for `mode`. */
+  mark?: VoiceMode;
   /** Procedural 3D pattern or Fibonacci sculpture: `'silk'`, `'moon'` (3D Fibonacci crescent sphere), `'ripple'` (3D displaced standing-wave sphere), `'drape'` (3D pleated cloth dome), `'topographic'`, `'ribbon'`, or `'zine'`. Default `'silk'`. */
   style?: VoiceStyle;
   /** Optional Web Audio source (`HTMLMediaElement`, `MediaStream`, or `AnalyserNode`) synced live to the orb. */
@@ -87,6 +90,7 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uLevel;
 uniform float uMono;
+uniform float uLight;
 uniform float uMode;
 uniform int uStyle;
 uniform float uDpr;
@@ -230,8 +234,8 @@ void main() {
   float halo = exp(-outerDist * 4.8) * (0.26 + 0.24 * uLevel) * (1.0 - smoothstep(0.66, 0.90, r));
   if (uMono > 0.5) {
     float hl = dot(haloCol, vec3(0.2126, 0.7152, 0.0722));
-    haloCol = vec3(hl * 0.85);
-    halo *= 0.65;
+    haloCol = mix(vec3(hl * 0.85), vec3(0.16, 0.16, 0.19), uLight);
+    halo *= mix(0.65, 0.28, uLight);
   }
 
   float sphereMask = 1.0 - smoothstep(R - px * 1.6, R + px * 1.1, r);
@@ -252,7 +256,9 @@ void main() {
     col = clamp(col, 0.0, 1.0);
     if (uMono > 0.5) {
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = vec3(l * 0.98, l * 0.97, l * 0.94);
+      vec3 darkMono = vec3(l * 0.98, l * 0.97, l * 0.94);
+      vec3 lightMono = mix(vec3(0.11, 0.11, 0.13), vec3(0.62, 0.62, 0.65), l);
+      col = mix(darkMono, lightMono, uLight);
     }
     float outA = clamp(sphereMask + halo * (1.0 - sphereMask), 0.0, 1.0);
     vec3 premul = col * sphereMask + haloCol * halo * (1.0 - sphereMask);
@@ -348,7 +354,9 @@ void main() {
 
   if (uMono > 0.5) {
     float ml = dot(markCol, vec3(0.2126, 0.7152, 0.0722));
-    markCol = vec3(ml * 0.98, ml * 0.97, ml * 0.94);
+    vec3 darkMark = vec3(ml * 0.98, ml * 0.97, ml * 0.94);
+    vec3 lightMark = mix(vec3(0.54, 0.54, 0.58), vec3(0.08, 0.08, 0.10), ml);
+    markCol = mix(darkMark, lightMark, uLight);
   }
 
   // Subtle internal volumetric glow purely inside the halo (zero hard circle edge!)
@@ -568,6 +576,7 @@ precision highp float;
 precision highp int;
 
 uniform float uMono;
+uniform float uLight;
 uniform float uMode;  // 0/1 = dots, 2 = braille, 3 = ascii
 uniform float uState; // 5 = error
 uniform vec3 uC0;
@@ -626,9 +635,9 @@ void main() {
     vec3 errBright = vec3(0.94, 0.49, 0.48);
     col = mix(errDark, errBright, pow(vLit, 0.78));
   } else if (uMono > 0.5) {
-    // Matte charcoal shadow dots -> luminous alabaster lit dots
-    vec3 shadowInk = vec3(0.22, 0.22, 0.24);
-    vec3 litInk = vec3(0.95, 0.95, 0.96);
+    // Matte charcoal shadow dots -> luminous alabaster lit dots (inverted cleanly on light grounds)
+    vec3 shadowInk = mix(vec3(0.22, 0.22, 0.24), vec3(0.70, 0.70, 0.73), uLight);
+    vec3 litInk = mix(vec3(0.95, 0.95, 0.96), vec3(0.09, 0.09, 0.11), uLight);
     col = mix(shadowInk, litInk, pow(vLit, 0.76));
   } else {
     // Full 5-stop SHADER_PALETTES chromatic spectrum across the 3D Fibonacci sculpture
@@ -644,7 +653,7 @@ void main() {
 
 interface SilkGl {
   canvas: HTMLCanvasElement;
-  render(sec: number, lv: number, stops: string[], mono: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState): void;
+  render(sec: number, lv: number, stops: string[], mono: boolean, light: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState): void;
   destroy(): void;
 }
 
@@ -726,6 +735,7 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
   const uTime = gl.getUniformLocation(prog, 'uTime');
   const uLevel = gl.getUniformLocation(prog, 'uLevel');
   const uMono = gl.getUniformLocation(prog, 'uMono');
+  const uLight = gl.getUniformLocation(prog, 'uLight');
   const uMode = gl.getUniformLocation(prog, 'uMode');
   const uStyle = gl.getUniformLocation(prog, 'uStyle');
   const uDpr = gl.getUniformLocation(prog, 'uDpr');
@@ -746,6 +756,7 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
     uState: gl.getUniformLocation(fibProg, 'uState'),
     uDpr: gl.getUniformLocation(fibProg, 'uDpr'),
     uMono: gl.getUniformLocation(fibProg, 'uMono'),
+    uLight: gl.getUniformLocation(fibProg, 'uLight'),
     uMode: gl.getUniformLocation(fibProg, 'uMode'),
     uC0: gl.getUniformLocation(fibProg, 'uC0'),
     uC1: gl.getUniformLocation(fibProg, 'uC1'),
@@ -767,7 +778,7 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
 
   host.appendChild(canvas);
 
-  const render = (sec: number, lv: number, stops: string[], mono: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState) => {
+  const render = (sec: number, lv: number, stops: string[], mono: boolean, light: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState) => {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
     const w = Math.max(2, Math.round((rect.width || (host.offsetWidth || 160) * 1.88) * dpr));
@@ -804,6 +815,7 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
       gl!.uniform1f(fLoc.uState, STATE_INDEX[phase] ?? 0);
       gl!.uniform1f(fLoc.uDpr, dpr);
       gl!.uniform1f(fLoc.uMono, mono ? 1 : 0);
+      gl!.uniform1f(fLoc.uLight, light ? 1 : 0);
       gl!.uniform1f(fLoc.uMode, modeNum);
       gl!.uniform3f(fLoc.uC0, r0, g0, b0);
       gl!.uniform3f(fLoc.uC1, r1, g1, b1);
@@ -823,6 +835,7 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
     gl!.uniform1f(uTime, sec);
     gl!.uniform1f(uLevel, lv);
     gl!.uniform1f(uMono, mono ? 1 : 0);
+    gl!.uniform1f(uLight, light ? 1 : 0);
     gl!.uniform1f(uMode, modeNum);
     gl!.uniform1i(uStyle, STYLE_INDEX[style] ?? 0);
     gl!.uniform1f(uDpr, dpr);
@@ -843,7 +856,10 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
       if (fibVao) gl?.deleteVertexArray(fibVao);
       if (fibVbo) gl?.deleteBuffer(fibVbo);
       if (fibProg) gl?.deleteProgram(fibProg);
+      gl?.getExtension?.('WEBGL_lose_context')?.loseContext();
+      canvas.width = canvas.height = 1;
       canvas.remove();
+      gl = null;
     },
   };
 }
@@ -983,7 +999,8 @@ export function paintOrb(pen: CanvasRenderingContext2D, w: number, h: number, se
 
 /** A voice orb of characters that swells with the voice, hums while thinking and settles when done. */
 export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): VoiceOrbHandle {
-  const state = { current: { ...DEFAULTS, ...options } };
+  const initialMode = options.mode ?? options.mark;
+  const state = { current: { ...DEFAULTS, ...options, ...(initialMode !== undefined ? { mode: initialMode } : {}) } };
   const styles = styleKeeper();
   let phase: VoiceState = 'idle', at = 0, raw = clamp(state.current.level ?? 0), shown = raw, from = 0, then = 0;
   let stops = stopsOf(state.current.palette), surface: Surface | null = null;
@@ -1010,6 +1027,11 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   };
   let silkGl: SilkGl | null = null;
   let silkRaf = 0;
+  let silkVisible = true;
+  let silkRo: ResizeObserver | null = null;
+  let stopSilkVis: (() => void) | null = null;
+  let unwatchSilkTheme: (() => void) | null = null;
+  let unwatchSilkMotion: (() => void) | null = null;
   let paused = false;
   let orbDestroyed = false;
   let ownedAudioCtx: AudioContext | null = null;
@@ -1082,7 +1104,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   const wantsSilkGl = (o: VoiceOrbOptions): boolean => {
     if (o.charset !== undefined || o.ink !== undefined || o.draw !== undefined) return false;
     if (o.look && Object.keys(o.look).length > 0) return false;
-    return o.mode === undefined || o.mode === 'silk';
+    return true;
   };
   const isDeterministic = () =>
     (typeof state.current.time === 'number' && Number.isFinite(state.current.time))
@@ -1118,16 +1140,29 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       silkRaf = 0;
     }
   };
+  const teardownSilkWatchers = () => {
+    silkRo?.disconnect();
+    silkRo = null;
+    stopSilkVis?.();
+    stopSilkVis = null;
+    unwatchSilkTheme?.();
+    unwatchSilkTheme = null;
+    unwatchSilkMotion?.();
+    unwatchSilkMotion = null;
+    silkVisible = true;
+  };
   const drawSilkNow = (now: number) => {
     if (!silkGl || orbDestroyed) return;
     const still = !!(state.current.reducedMotion ?? prefersReduced());
     const det = isDeterministic();
     stepLevel(now, still || det);
-    silkGl.render(still && !det ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', state.current.mode ?? 'silk', state.current.style ?? 'silk', phase);
+    const mode = state.current.mode ?? state.current.mark ?? 'silk';
+    silkGl.render(still && !det ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', !isDark(element), mode, state.current.style ?? 'silk', phase);
   };
   const silkTick = (now: number) => {
     silkRaf = 0;
     if (orbDestroyed || paused || !silkGl) return;
+    if (state.current.lazy !== false && !silkVisible) return;
     const still = !!(state.current.reducedMotion ?? prefersReduced());
     const det = isDeterministic();
     const kt = kitNow(state);
@@ -1144,8 +1179,47 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       drawSilkNow(kitNow(state));
       return;
     }
+    if (state.current.lazy !== false && !silkVisible) {
+      stopSilkLoop();
+      return;
+    }
     if (!silkRaf && typeof requestAnimationFrame === 'function') {
       silkRaf = requestAnimationFrame(silkTick);
+    }
+  };
+  const syncSilkWatchers = () => {
+    if (!silkGl || orbDestroyed) {
+      teardownSilkWatchers();
+      return;
+    }
+    if (!silkRo && typeof ResizeObserver === 'function') {
+      silkRo = new ResizeObserver(() => {
+        if (silkGl && !orbDestroyed) drawSilkNow(kitNow(state));
+      });
+      silkRo.observe(element);
+    }
+    if (state.current.lazy !== false) {
+      if (!stopSilkVis) {
+        stopSilkVis = observeVisible(element, (v) => {
+          silkVisible = v;
+          if (v) kickSilk();
+          else stopSilkLoop();
+        });
+      }
+    } else if (stopSilkVis) {
+      stopSilkVis();
+      stopSilkVis = null;
+      silkVisible = true;
+    }
+    if (!unwatchSilkTheme) {
+      unwatchSilkTheme = watchTheme(() => {
+        if (silkGl && !orbDestroyed) drawSilkNow(kitNow(state));
+      });
+    }
+    if (!unwatchSilkMotion) {
+      unwatchSilkMotion = watchMotionPreference(() => {
+        if (silkGl && !orbDestroyed) kickSilk();
+      });
     }
   };
 
@@ -1188,15 +1262,18 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
             surface.destroy();
             surface = null;
           }
+          syncSilkWatchers();
           if (!paused) kickSilk();
           return;
         }
       } else {
+        syncSilkWatchers();
         if (!paused) kickSilk();
         return;
       }
     } else if (silkGl) {
       stopSilkLoop();
+      teardownSilkWatchers();
       silkGl.destroy();
       silkGl = null;
     }
@@ -1226,6 +1303,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     },
     destroy() {
       stopSilkLoop();
+      teardownSilkWatchers();
       silkGl?.destroy();
       silkGl = null;
       surface?.destroy();
@@ -1250,7 +1328,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     else if (!paused) surface?.kick();
   };
 
-  return handle(() => (surface || silkGl ? activeSurfaceShim : null), state, next => {
+  const orbHandle = handle(() => (surface || silkGl ? activeSurfaceShim : null), state, next => {
     stops = stopsOf(next.palette);
     if (next.level !== undefined) raw = clamp(next.level);
     syncAudio(next.audio);
@@ -1312,12 +1390,19 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     endMic();
     closeOwnedAudio();
     stopSilkLoop();
+    teardownSilkWatchers();
     silkGl?.destroy();
     silkGl = null;
     styles.restore();
     element.style.removeProperty('--ascii-level');
     delete element.dataset.state;
   });
+  const baseUpdate = orbHandle.update;
+  orbHandle.update = (next) => {
+    const patch = next.mark !== undefined && next.mode === undefined ? { ...next, mode: next.mark } : next;
+    baseUpdate(patch);
+  };
+  return orbHandle;
 }
 
 export const VOICE_ORB_DEFAULTS = DEFAULTS;

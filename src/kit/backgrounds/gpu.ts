@@ -138,7 +138,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     return cleanOverrides({
       ...mine,
       ...shaderTone,
-      ...(shaderChars && mine.mark === 'dot' ? { mark: 'glyph' as const, charset: s.charset ?? RAMP, ...glyphCells(s) } : {}),
+      ...(shaderChars && mine.mark === 'dot' && !s.mark ? { mark: 'glyph' as const, charset: s.charset ?? RAMP, ...glyphCells(s) } : {}),
       ...(asLetters(s, mine) ? lettersLook(s, letters) : {}),
       ramp: ramp ?? [],
       surface,
@@ -271,7 +271,7 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
         const mark = markOf(s, own);
         return {
           scene, color: 'ink', shade: 0, background: 'transparent', vignette: 0, speed: s.speed, maxPixelRatio: 2, levels: 'none', blend: 'on',
-          ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? charset, ...glyphCells(s) }),
+          ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark, charset: s.charset ?? charset, ...glyphCells(s) }),
           hover: hoverOf(s, builtin ? hover : 'lantern'), lantern: { radius: 0.16, strength: 0.75, trail: 0.9, follow: 9 }, trail: { strength: 1, radius: 0.42 },
           fluid: { radius: 0.09, refraction: 0.03, glow: 0.6 },
           clear: clearOf(s, { padding: 0, feather, shape: 'ellipse', pointer: 0.8 }, middle),

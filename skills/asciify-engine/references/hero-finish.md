@@ -1,6 +1,6 @@
 # Text cutouts, peripheral texture, and physical Trail
 
-These additions ship in the optional `asciify-engine/hover` entry (included in `asciify-engine` v5.4.0 alongside GPU field finishes in `asciify-engine/field` and `asciify-engine/backgrounds`). Existing media and hover APIs remain supported.
+These additions ship in the optional `asciify-engine/hover` entry (included in `asciify-engine` v5.7.0 alongside GPU field finishes in `asciify-engine/field` and `asciify-engine/backgrounds`). Existing media and hover APIs remain supported.
 
 ## Intended result
 

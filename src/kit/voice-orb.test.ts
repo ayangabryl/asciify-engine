@@ -159,7 +159,7 @@ describe('voiceOrb', () => {
     orb.destroy();
   });
 
-  it('avoids silkGl for non-silk modes even with 3D styles, preserves paused state across mode swaps, and cleans up AudioContext on MediaStream error', () => {
+  it('uses silkGl for 3D styles and dots/braille/ascii modes, routes charset/ink/look/draw to mountSurface, preserves paused state, and cleans up AudioContext on MediaStream error', () => {
     const webglRequests: string[] = [];
     const origCreate = document.createElement;
     vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
@@ -176,13 +176,26 @@ describe('voiceOrb', () => {
 
     const el = element('BUTTON');
     const orb = voiceOrb(as(el), { mode: 'dots', style: 'moon' });
-    expect(webglRequests).toHaveLength(0);
+    // silkGl is attempted for 3D moon/dots mode (falls back cleanly to mountSurface when fake DOM returns null webgl2)
+    expect(webglRequests.length).toBeGreaterThan(0);
     orb.pause();
     expect(env.field.pause).toHaveBeenCalled();
+    const beforeUpdate = webglRequests.length;
     orb.update({ mode: 'braille', style: 'topographic' });
-    expect(webglRequests).toHaveLength(0);
+    expect(webglRequests.length).toBeGreaterThan(beforeUpdate);
     expect(env.field.pause).toHaveBeenCalledTimes(2);
     orb.destroy();
+
+    // Custom charset / ink / look / draw still bypass silkGl and route straight to mountSurface
+    webglRequests.length = 0;
+    const customOrb = voiceOrb(as(element('BUTTON')), { style: 'moon', mode: 'dots', look: { cellSize: 5 } });
+    expect(webglRequests).toHaveLength(0);
+    customOrb.destroy();
+
+    webglRequests.length = 0;
+    const drawOrb = voiceOrb(as(element('BUTTON')), { style: 'ripple', draw: (_f, d) => d() });
+    expect(webglRequests).toHaveLength(0);
+    drawOrb.destroy();
 
     // MediaStream error closes newly created AudioContext instead of leaking it
     const close = vi.fn(async () => {});

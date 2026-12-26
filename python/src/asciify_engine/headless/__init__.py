@@ -1,4 +1,5 @@
-# Port of engine/src/headless.ts: pixels in, characters out, OKLab dithering, and multi-layer AsciiCanvas with no dependencies.
+# Port of engine/src/headless.ts: pixels in, characters out, OKLab dithering, multi-layer AsciiCanvas,
+# tileable SVG dither patterns, pure-Python PNG/GIF rasterizer, and 25-preset background frame rendering.
 from .blocks import BRAILLE_MAP, LAYOUT, OCTANT_MAP, SEXTANT, glyph_of, to_block_grid
 from .canvas import (
     AsciiCanvas,
@@ -14,6 +15,7 @@ from .canvas import (
     create_ascii_canvas,
     create_ascii_timeline,
     deserialize_ascii_canvas,
+    deserialize_ascii_timeline,
     diff_ascii_grids,
 )
 from .dither import (
@@ -34,6 +36,13 @@ from .dither import (
     resolve_shader_palette,
     single_color_to_five_stops,
 )
+from .dither_pattern import (
+    BLUE_NOISE_PATTERN_RANKS,
+    DITHER_PATTERN_KINDS,
+    dither_pattern_css,
+    dither_pattern_data_uri,
+    dither_pattern_svg,
+)
 from .format import (
     block_shape,
     box_drawing_shape,
@@ -43,6 +52,14 @@ from .format import (
     grid_to_text,
     grids_to_animated_svg,
     nearest_ansi256,
+)
+from .frame_render import (
+    BACKGROUND_FRAME_FINISHES,
+    BACKGROUND_FRAME_MARKS,
+    BACKGROUND_FRAME_PRESETS,
+    BACKGROUND_GROUPS,
+    BackgroundFrame,
+    render_background_frame,
 )
 from .grid import (
     ASCII_SYMBOLS,
@@ -55,7 +72,14 @@ from .grid import (
     resolve_charset,
     to_ascii_grid,
 )
-from .image import image_pixels, image_to_grid
+from .image import image_frames, image_pixels, image_to_grid
+from .raster import (
+    FONT_5X7,
+    encode_apng,
+    encode_gif,
+    encode_png,
+    rasterize_grid,
+)
 from .unicode_shapes import (
     UNICODE_SHAPE_PRESETS,
     UnicodeShapePreset,
@@ -71,7 +95,13 @@ __all__ = [
     'AsciiGridDiff',
     'AsciiTimeline',
     'AsciiTimelineFrame',
+    'BACKGROUND_FRAME_FINISHES',
+    'BACKGROUND_FRAME_MARKS',
+    'BACKGROUND_FRAME_PRESETS',
+    'BACKGROUND_GROUPS',
+    'BLUE_NOISE_PATTERN_RANKS',
     'BRAILLE_MAP',
+    'BackgroundFrame',
     'CHARACTER_SETS',
     'CHARACTER_SET_LABELS',
     'CanvasCell',
@@ -79,6 +109,8 @@ __all__ = [
     'CanvasRegion',
     'DITHER_ALGORITHMS',
     'DITHER_ALIASES',
+    'DITHER_PATTERN_KINDS',
+    'FONT_5X7',
     'LAYOUT',
     'OCTANT_MAP',
     'PALETTES',
@@ -99,8 +131,15 @@ __all__ = [
     'create_ascii_canvas',
     'create_ascii_timeline',
     'deserialize_ascii_canvas',
+    'deserialize_ascii_timeline',
     'diff_ascii_grids',
+    'dither_pattern_css',
+    'dither_pattern_data_uri',
+    'dither_pattern_svg',
     'dither_pixels',
+    'encode_apng',
+    'encode_gif',
+    'encode_png',
     'get_unicode_shape_preset',
     'glyph_ink',
     'glyph_of',
@@ -109,12 +148,15 @@ __all__ = [
     'grid_to_svg',
     'grid_to_text',
     'grids_to_animated_svg',
+    'image_frames',
     'image_pixels',
     'image_to_grid',
     'is_wide_charset',
     'is_wide_glyph',
     'nearest_ansi256',
     'noise',
+    'rasterize_grid',
+    'render_background_frame',
     'resolve_charset',
     'resolve_dither_algorithm',
     'resolve_palette',

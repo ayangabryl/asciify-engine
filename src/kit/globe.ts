@@ -46,8 +46,12 @@ export interface GlobeOptions extends KitOptions {
   accent?: string;
   /** Atmospheric Fresnel rim glow intensity, 0 to 1. Default 0.8. */
   atmosphere?: number;
-  /** High-level optical render mode: `'dots'` (crisp sphere dots), `'ascii'`, `'braille'`, or `'halftone'`. Default `'dots'`. */
+  /** High-level optical render mode: `'dots'` (crisp sphere dots), `'ascii'`, `'braille'`, `'halftone'`, `'mercury'`, `'prism'`, `'foil'`, or `'silk'`. Default `'dots'`. */
   mode?: GlobeMode;
+  /** Alias for `mode` (optical surface finish). */
+  finish?: GlobeMode;
+  /** Alias for `mode` (`'dot'` maps to `'dots'`, `'glyph'` maps to `'ascii'`). */
+  mark?: GlobeMode | 'dot' | 'glyph';
   /** How strongly the far side's land shows through the near side's ocean, 0 to 1. Default 0.22. */
   backside?: number;
   /** The globe's diameter as a share of the element's shorter side. Default 0.92. */
@@ -340,18 +344,25 @@ export function globeProject(point: GlobePoint, centre: number, tilt: number, w:
   return { x: w / 2 + wx * R, y: h / 2 - vy * R, front: vz > 0, depth: vz };
 }
 
+const normalizeGlobeMode = (raw: GlobeMode | 'dot' | 'glyph' | undefined): GlobeMode | undefined => {
+  if (raw === 'dot') return 'dots';
+  if (raw === 'glyph') return 'ascii';
+  return raw;
+};
+
 /**
  * A 3D interactive optical globe drawn on Asciify's GPU field: supports Dots, ASCII, Braille, and Halftone modes,
  * draggable momentum rotation, geographic `focus(lat, lon)` / `rotateTo(lon, lat)`, custom `markers`, `arcs`, and `accent` glow.
  */
 export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHandle {
-  const state = { current: { ...DEFAULTS, ...options } };
+  const initialMode = options.mode ?? normalizeGlobeMode(options.finish ?? options.mark) ?? DEFAULTS.mode;
+  const state = { current: { ...DEFAULTS, ...options, mode: initialMode } };
   const o = () => state.current;
   const styles = styleKeeper();
   let centre = o().lon, velocity = 0, dragging = false, lastX = 0, lastAt = 0, paintedAt = 0, image: ImageData | null = null;
   let turn: { from: number; to: number; tiltFrom: number; tiltTo: number; start: number } | null = null;
   let tilt = o().tilt;
-  const label = o().label ? srOnly(o().label) : null;
+  let label: HTMLSpanElement | null = o().label ? srOnly(o().label) : null;
   const land = (lat: number, lon: number) => {
     const own = o().land;
     if (!own) return isLand(lat, lon) ? 1 : 0;
@@ -493,9 +504,32 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     surface.kick();
   };
   const up = () => { if (!dragging) return; dragging = false; surface?.kick(); };
+  const syncDragStyles = (enabled: boolean) => {
+    if (!surface) return;
+    if (enabled) {
+      styles.set(element, 'touch-action', 'pan-y');
+      styles.set(element, 'cursor', 'grab');
+    } else {
+      dragging = false;
+      styles.set(element, 'touch-action', '');
+      styles.set(element, 'cursor', '');
+    }
+  };
+  const syncLabel = (text: string | undefined) => {
+    if (text) {
+      if (!label && surface) {
+        label = srOnly(text);
+        element.appendChild(label);
+      } else if (label) {
+        label.textContent = text;
+      }
+    } else if (label) {
+      label.textContent = '';
+    }
+  };
   if (surface) {
     if (label) element.appendChild(label);
-    if (o().drag) { styles.set(element, 'touch-action', 'pan-y'); styles.set(element, 'cursor', 'grab'); }
+    if (o().drag) syncDragStyles(true);
     element.addEventListener('pointerdown', down);
     element.addEventListener('pointermove', move);
     element.addEventListener('pointerup', up);
@@ -510,9 +544,9 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     surface.kick();
   };
 
-  return handle(() => surface, state, next => {
+  const h = handle(() => surface, state, next => {
     if (next.tilt !== undefined && !turn) tilt = next.tilt;
-    if (label) label.textContent = next.label ?? '';
+    syncLabel(next.label);
     surface?.refresh();
   }, {
     rotateTo,
@@ -535,4 +569,19 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     label?.remove();
     styles.restore();
   });
+  const baseUpdate = h.update;
+  h.update = (next) => {
+    const normalizedMode = next.mode ?? normalizeGlobeMode(next.finish ?? next.mark);
+    const patch = normalizedMode !== undefined && next.mode === undefined ? { ...next, mode: normalizedMode } : next;
+    if ('lon' in patch && patch.lon !== undefined && Number.isFinite(patch.lon)) {
+      centre = wrap(patch.lon);
+      turn = null;
+      velocity = 0;
+    }
+    if ('drag' in patch && patch.drag !== undefined) {
+      syncDragStyles(patch.drag);
+    }
+    baseUpdate(patch);
+  };
+  return h;
 }

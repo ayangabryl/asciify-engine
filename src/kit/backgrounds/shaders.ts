@@ -5,7 +5,7 @@ import { watchTheme } from '../../field/field-gl';
 import { SHADER_PALETTES, isShaderPaletteName, resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import { wrappedField, type WrappedFinish, type WrappedPalette, type WrappedStyle } from '../wrapped-field';
 import { wantsCpuField } from './cpu';
-import { glyphCells, hoverOf, mountField, ownsTap, SCENE_GRAPHITE } from './gpu';
+import { dotCells, glyphCells, hoverOf, mountField, ownsTap, SCENE_GRAPHITE } from './gpu';
 
 interface ShaderSpec {
   id: string;
@@ -25,8 +25,8 @@ function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
   let finish: WrappedFinish = s.finish ?? spec.finish;
   if (!s.finish) {
     if (s.mark === 'dot') finish = 'halftone';
-    else if (s.dither > 0.05 && !s.charset) finish = 'bayer';
-    else if (s.charset && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
+    else if (s.dither > 0.05 && !s.charset && !s.mark) finish = 'bayer';
+    else if ((s.charset || s.mark) && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
       finish = 'hybrid';
     }
   }
@@ -136,8 +136,8 @@ function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): Backg
     let finish = s.finish ?? spec.finish;
     if (!s.finish) {
       if (s.mark === 'dot') finish = 'halftone';
-      else if (s.dither > 0.05 && !s.charset) finish = 'bayer';
-      else if (s.charset && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
+      else if (s.dither > 0.05 && !s.charset && !s.mark) finish = 'bayer';
+      else if ((s.charset || s.mark) && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
         finish = 'hybrid';
       }
     }
@@ -174,7 +174,7 @@ function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): Backg
       surface: finish,
       ramp,
       charset: s.charset ?? ' .·:-=+*#%@',
-      ...glyphCells(s),
+      ...(mark === 'dot' ? dotCells(s) : glyphCells(s)),
       hover: hoverOf(s, 'fluid'),
       lantern: { radius: 0.16, strength: 0.75, trail: 0.9, follow: 9 },
       trail: { strength: 1, radius: 0.42 },

@@ -19,35 +19,64 @@ import type { PhotoCues } from '../surface/photo-cues';
 type LookEffectsMod = typeof import('./look-effects');
 let cachedLookEffects: LookEffectsMod | null = null;
 let loadingLookEffects: Promise<LookEffectsMod | null> | null = null;
+let lookEffectsSettled = false;
 const lookEffectsWaiters = new Set<() => void>();
 function loadLookEffects(onReady?: () => void): LookEffectsMod | null {
   if (cachedLookEffects) return cachedLookEffects;
+  if (lookEffectsSettled) return null;
   if (onReady) lookEffectsWaiters.add(onReady);
   if (!loadingLookEffects) {
     loadingLookEffects = import('./look-effects').then(m => {
       cachedLookEffects = m;
+      lookEffectsSettled = true;
       for (const cb of lookEffectsWaiters) cb();
       lookEffectsWaiters.clear();
       return m;
-    }, () => { lookEffectsWaiters.clear(); return null; });
+    }, () => {
+      lookEffectsSettled = true;
+      for (const cb of lookEffectsWaiters) cb();
+      lookEffectsWaiters.clear();
+      return null;
+    });
   }
   return null;
 }
 
 let loadingSurfaceShaders: Promise<boolean> | null = null;
+let surfaceShadersSettled = false;
 const surfaceShaderWaiters = new Set<() => void>();
 function ensureSurfaceShaders(onReady?: () => void): boolean {
   if (hasSurfaceShaders()) return true;
+  if (surfaceShadersSettled) return false;
   if (onReady) surfaceShaderWaiters.add(onReady);
   if (!loadingSurfaceShaders) {
     loadingSurfaceShaders = import('./field-surface-shaders').then(m => {
       registerSurfaceShaders(m.FIELD_SURFACE_DECLS, m.FIELD_SURFACE_BODY);
+      surfaceShadersSettled = true;
       for (const cb of surfaceShaderWaiters) cb();
       surfaceShaderWaiters.clear();
       return true;
-    }, () => { surfaceShaderWaiters.clear(); return false; });
+    }, () => {
+      surfaceShadersSettled = true;
+      for (const cb of surfaceShaderWaiters) cb();
+      surfaceShaderWaiters.clear();
+      return false;
+    });
   }
   return false;
+}
+
+/**
+ * Eagerly preloads both lazy GPU shader chunks (`field-surface-shaders` for surface finishes and `look-effects`
+ * for shader hovers/clicks) so Remotion, Playwright, and Frame-0 captures link and paint synchronously on Frame 0.
+ */
+export async function preloadFieldShaders(): Promise<void> {
+  loadLookEffects();
+  ensureSurfaceShaders();
+  await Promise.all([
+    loadingLookEffects ?? Promise.resolve(null),
+    loadingSurfaceShaders ?? Promise.resolve(true),
+  ]);
 }
 
 type BuildPhotoCuesFn = typeof import('../surface/photo-cues')['buildPhotoCues'];
@@ -594,7 +623,10 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   let clickOpts: ClickOptions | undefined = options.clickOptions;
   let onClickCb = options.onClick;
   let onHoverCb = options.onHover;
+  let pendingLookLoad = false;
+  let pendingSurfaceLoad = false;
   const onLooksReady = () => {
+    pendingLookLoad = false;
     if (destroyed || lost) return;
     const next = composeEffects();
     if (!sameEffects(next, effects)) {
@@ -602,12 +634,18 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       setEffects(next);
       if (recompile) { buildPrograms(); measureDepth(); }
       dirty = true;
-      wake();
+      if (isDeterministic()) renderSync();
+      else wake();
+    } else if (readyPending) {
+      dirty = true;
+      if (isDeterministic()) renderSync();
+      else wake();
     }
   };
   const composeEffects = () => {
     const needLook = (!customHover && isShaderHover(settings.hover)) || (!customClick && isShaderTap(settings.tap));
     const looks = needLook ? loadLookEffects(onLooksReady) : null;
+    pendingLookLoad = needLook && !looks && !lookEffectsSettled;
     return [
       ...(customHover ? [applyEffectOverrides(customHover, hoverOpts)] : looks && isShaderHover(settings.hover) ? [looks.hoverLook(settings.hover, hoverOpts)] : []),
       ...(customClick ? [applyEffectOverrides(customClick, clickOpts)] : looks && isShaderTap(settings.tap) ? [looks.tapLook(settings.tap, clickOpts)] : []),
@@ -982,13 +1020,20 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     pixelPost = postOn(settings);
     const wantedSurface = FIELD_SURFACES.indexOf(settings.surface);
     const readySurf = wantedSurface > 0 && ensureSurfaceShaders(() => {
+      pendingSurfaceLoad = false;
       if (destroyed || lost) return;
       if (FIELD_SURFACES.indexOf(settings.surface) > 0 && pixelSurface === 0) {
         linkPixelPass();
         dirty = true;
-        wake();
+        if (isDeterministic()) renderSync();
+        else wake();
+      } else if (readyPending) {
+        dirty = true;
+        if (isDeterministic()) renderSync();
+        else wake();
       }
     });
+    pendingSurfaceLoad = wantedSurface > 0 && !readySurf && !surfaceShadersSettled;
     pixelSurface = wantedSurface > 0 && readySurf ? wantedSurface : 0;
     pixelProgram = link(fieldCompositeShader(pixelMark, pixelPost, pixelSurface));
   };
@@ -1661,7 +1706,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         draw();
         drawnAt = now;
         dirty = false;
-        if (readyPending && (!sourceToken || source)) { readyPending = false; resolveReady(); }
+        if (readyPending && !pendingSurfaceLoad && !pendingLookLoad && (!sourceToken || source)) { readyPending = false; resolveReady(); }
       }
       if (moving || simulating || pending || !compiled || (live && source && !paused)) { raf = true; requestFieldFrame(frame); }
       if (ownFrames && !lost) ownFrames.end(now, performance.now() - frameBegan);
@@ -1670,7 +1715,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       report(error);
     }
   };
-  const renderSync = () => {
+  function renderSync() {
     if (destroyed || lost || failed) return;
     if (empty) measure();
     if (empty || !width) return;
@@ -1680,13 +1725,13 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         if (clearRects) pollClear();
         draw();
         dirty = false;
-        if (readyPending && (!sourceToken || source)) { readyPending = false; resolveReady(); }
+        if (readyPending && !pendingSurfaceLoad && !pendingLookLoad && (!sourceToken || source)) { readyPending = false; resolveReady(); }
       }
     } catch (error) {
       failed = true;
       report(error);
     }
-  };
+  }
   function wake() {
     if (isDeterministic()) {
       if (dirty) renderSync();

@@ -62,8 +62,8 @@ export function morphField(element: HTMLElement, options: MorphFieldOptions): Mo
   const state = { current: { ...DEFAULTS, ...options } };
   const o = () => state.current;
   let loaded: Loaded[] = [], sources = o().sources;
-  let index = 0, from = 0, start = -1, timer: ReturnType<typeof setTimeout> | undefined;
-  const label = o().label ? srOnly(o().label) : null;
+  let index = 0, from = 0, start = -1, paused = false, timer: ReturnType<typeof setTimeout> | undefined;
+  let label: HTMLSpanElement | null = o().label ? srOnly(o().label) : null;
   const load = () => {
     loaded = o().sources.map(source => {
       if (typeof source !== 'string') return source;
@@ -101,6 +101,7 @@ export function morphField(element: HTMLElement, options: MorphFieldOptions): Mo
     look,
     ink: () => o().ink ?? '--ascii-ink-strong',
     reducedMotion: () => o().reducedMotion,
+    onTheme: paintGrid,
     onFail: () => { surface = null; },
     paint: ({ pen, width, height, now, still }) => {
       const count = loaded.length;
@@ -141,7 +142,7 @@ export function morphField(element: HTMLElement, options: MorphFieldOptions): Mo
   };
   function schedule() {
     clearTimeout(timer);
-    if (!surface || !o().autoplay || surface.still() || loaded.length < 2) return;
+    if (!surface || paused || !o().autoplay || surface.still() || loaded.length < 2) return;
     timer = setTimeout(() => go(index + 1), o().hold);
   }
   if (surface) {
@@ -150,9 +151,21 @@ export function morphField(element: HTMLElement, options: MorphFieldOptions): Mo
     schedule();
   }
 
-  return handle(() => surface, state, next => {
-    if (next.sources !== sources) { sources = next.sources; load(); index = Math.min(index, Math.max(0, loaded.length - 1)); }
-    if (label) label.textContent = next.label ?? '';
+  const h = handle(() => surface, state, next => {
+    if (next.sources !== sources) {
+      sources = next.sources;
+      load();
+      const max = Math.max(0, loaded.length - 1);
+      index = Math.min(index, max);
+      from = Math.min(from, max);
+      start = -1;
+    }
+    if (next.label) {
+      if (!label && surface) { label = srOnly(next.label); element.appendChild(label); }
+      else if (label) label.textContent = next.label;
+    } else if (label) {
+      label.textContent = '';
+    }
     if (surface) paintGrid();
     schedule();
     surface?.refresh();
@@ -161,4 +174,17 @@ export function morphField(element: HTMLElement, options: MorphFieldOptions): Mo
     go,
     get index() { return index; },
   }, () => { clearTimeout(timer); label?.remove(); styles.restore(); });
+  const basePause = h.pause;
+  const basePlay = h.play;
+  h.pause = () => {
+    paused = true;
+    clearTimeout(timer);
+    basePause();
+  };
+  h.play = () => {
+    paused = false;
+    basePlay();
+    if (start < 0) schedule();
+  };
+  return h;
 }

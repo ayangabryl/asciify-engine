@@ -24,6 +24,8 @@ export interface Simulation {
   /** A click at a grid position; `tap` is the asked-for response (`'surface'` by default). */
   press?(x: number, y: number, tap?: TapStyle): void;
   leave?(): void;
+  /** Optional hook called during deterministic `seek()` / `time` / `frame` playback to advance from `fromTime` (`-1` on fresh reset) to `toTime`. */
+  seekStep?(fromTime: number, toTime: number, speed: number): void;
   /**
    * The page's content over the stage, cols × rows, 0 open ground to 1 content (the `clear` rects, grown by the clear map's
    * halo and softened), handed over on each press and then every few frames while `wantsSurface()` holds.
@@ -101,19 +103,43 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   };
   let lockedTime: number | undefined = fixedTime();
   let seekApplied = -1;
+  let simTime = -1;
+  let simSpeed = context.settings().speed;
   let mountedDark: (() => boolean) | null = null;
   const cleanOverrides = createOverrideCleaner();
 
   const advanceTo = (target: number) => {
-    sim = spec.create(activeSeed);
-    if (cols > 0 && rows > 0) sim.resize(cols, rows);
     const clamped = Math.max(0, target);
     const speed = context.settings().speed;
-    if (clamped > 0) {
-      const steps = Math.min(1800, Math.max(1, Math.round(clamped * 60)));
-      const stepDt = clamped / steps;
-      for (let i = 0; i < steps; i++) sim.step(stepDt, speed);
+    if (cols <= 0 || rows <= 0) {
+      simTime = -1;
+      seekApplied = -1;
+      return;
     }
+    if (simTime >= 0 && clamped >= simTime && speed === simSpeed) {
+      if (sim.seekStep) {
+        sim.seekStep(simTime, clamped, speed);
+      } else {
+        const delta = clamped - simTime;
+        if (delta > 1e-9) {
+          const steps = Math.min(1800, Math.max(1, Math.round(delta * 60)));
+          const stepDt = delta / steps;
+          for (let i = 0; i < steps; i++) sim.step(stepDt, speed);
+        }
+      }
+    } else {
+      sim = spec.create(activeSeed);
+      sim.resize(cols, rows);
+      if (sim.seekStep) {
+        sim.seekStep(-1, clamped, speed);
+      } else if (clamped > 0) {
+        const steps = Math.min(1800, Math.max(1, Math.round(clamped * 60)));
+        const stepDt = clamped / steps;
+        for (let i = 0; i < steps; i++) sim.step(stepDt, speed);
+      }
+    }
+    simTime = clamped;
+    simSpeed = speed;
     seekApplied = clamped;
     last = 0;
     settled = false;
@@ -143,7 +169,8 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       const dark = mountedDark ? mountedDark() : isDark(host);
       const surface = s.finish ?? 'plain';
       const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
-      const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph');
+      const rawMark = markOf(s, spec.mark ?? 'glyph');
+      const mark = !s.mark && shaderChars && rawMark === 'dot' ? 'glyph' : rawMark;
       const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
       let ramp: string[] | undefined = s.ramp;
       if (!ramp && surface !== 'plain') {
@@ -158,7 +185,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       const ditherMark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' as const : undefined;
       return cleanOverrides({
         color: 'ink', shade: 0, background: 'transparent', levels: 'none', blend: 'on', maxPixelRatio: 2, hover: 'none',
-        ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? spec.charset, ...glyphCells(s) }),
+        ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark, charset: s.charset ?? spec.charset, ...glyphCells(s) }),
         clear: clearOf(s, { padding: 0, feather: spec.feather ?? 0.3, shape: 'ellipse' }),
         ...spec.tune?.(s),
         ramp: ramp ?? [],
@@ -203,6 +230,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       if (seedChanged) {
         activeSeed = nextSeed;
         sim = spec.create(activeSeed);
+        simTime = -1;
         seekApplied = -1;
       }
       if (width !== cols || height !== rows || seedChanged) {
@@ -210,14 +238,16 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         tones = new Float32Array(cols * rows);
         pixels = pen.createImageData(cols, rows);
         sim.resize(cols, rows);
+        simTime = -1;
         seekApplied = -1;
         settled = false;
       }
       const fixed = lockedTime ?? fixedTime();
       let moving = false;
       if (fixed !== undefined) {
-        if (seekApplied !== fixed) advanceTo(fixed);
+        if (seekApplied !== fixed || simSpeed !== s.speed) advanceTo(fixed);
       } else {
+        simTime = -1;
         const dt = last ? Math.min(0.05, Math.max(0, now - last) / 1000) : 1 / 60;
         last = now;
         const speed = s.speed;
@@ -290,7 +320,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       return;
     }
     (surface.field as (GlyphField & { seek?(s: number): void }) | null)?.seek?.(lockedTime);
-    surface.kick();
+    if ('renderSync' in surface) surface.renderSync(lockedTime * 1000);
   };
 
   return {
@@ -311,8 +341,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         (surface as CpuField).renderFrame!();
         return;
       }
-      surface.kick();
-      surface.field?.redraw();
+      if ('renderSync' in surface) surface.renderSync(lockedTime !== undefined ? lockedTime * 1000 : undefined);
     },
     destroy() {
       host.removeEventListener('pointermove', move);

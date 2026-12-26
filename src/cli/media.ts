@@ -16,7 +16,8 @@ export interface Picture { data: Uint8Array; width: number; height: number; dela
 export type Source =
   | { kind: 'image'; name: string; width: number; height: number; frames: Picture[]; loop: number }
   | { kind: 'video'; name: string; input: string[]; width: number; height: number; fps: number; live: boolean }
-  | { kind: 'model'; name: string; model: AsciiModel };
+  | { kind: 'model'; name: string; model: AsciiModel }
+  | { kind: 'asciicast'; name: string; raw: string };
 
 const VIDEO = /\.(mp4|m4v|mov|webm|mkv|avi|wmv|flv|mpe?g|ogv|ts|m2ts|3gp|gifv)$/i;
 const SHAPE_NAMES: Record<string, ModelShape> = { donut: 'torus', ...Object.fromEntries(MODEL_SHAPES.map(name => [name, name])) };
@@ -31,10 +32,34 @@ export function hasFfmpeg() {
   return ffmpegKnown;
 }
 
-async function readStdin(): Promise<Uint8Array> {
+async function readStdin(stream: AsyncIterable<Buffer | Uint8Array | string> = process.stdin): Promise<Uint8Array> {
   const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  for await (const chunk of stream) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : Buffer.from(chunk));
+  }
   return new Uint8Array(Buffer.concat(chunks));
+}
+
+/** Peeks at leading bytes to detect an asciinema v2 (.cast) NDJSON header (`{"version":2,...}`). */
+export function looksLikeAsciicast(bytes: Uint8Array): boolean {
+  let start = 0;
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) start = 3;
+  while (start < bytes.length && (bytes[start] === 0x20 || bytes[start] === 0x09 || bytes[start] === 0x0d || bytes[start] === 0x0a)) start++;
+  if (start >= bytes.length || bytes[start] !== 0x7b) return false;
+  let end = start;
+  const limit = Math.min(bytes.length, start + 4096);
+  while (end < limit && bytes[end] !== 0x0a && bytes[end] !== 0x0d) end++;
+  const firstLine = Buffer.from(bytes.subarray(start, end)).toString('utf8').trim();
+  if (!/"version"\s*:\s*2\b/.test(firstLine)) return false;
+  try {
+    const header = JSON.parse(firstLine) as Record<string, unknown>;
+    return header !== null && typeof header === 'object'
+      && header.version === 2
+      && typeof header.width === 'number'
+      && typeof header.height === 'number';
+  } catch {
+    return false;
+  }
 }
 
 async function fetchBytes(url: string): Promise<Uint8Array> {
@@ -65,7 +90,10 @@ function asFile(bytes: Uint8Array, name: string): string {
 const HINT = 'Install sharp (npm i sharp; with npx: npx -p sharp -p asciify-engine asciify-engine <file>) or ffmpeg for other formats.';
 
 /** Reads the input named on the command line. */
-export async function openSource(input: string, options: { webcam: boolean; maxFrames: number }): Promise<Source> {
+export async function openSource(
+  input: string,
+  options: { webcam: boolean; maxFrames: number; stdin?: AsyncIterable<Buffer | Uint8Array | string> },
+): Promise<Source> {
   if (options.webcam) return camera();
   const remote = /^https?:\/\//i.test(input);
   if (!remote && input !== '-' && !existsSync(input)) {
@@ -76,9 +104,13 @@ export async function openSource(input: string, options: { webcam: boolean; maxF
   // Video is ffmpeg's: a file or a URL goes to it as it is.
   const path = remote ? new URL(input).pathname : input;
   if (input !== '-' && VIDEO.test(path)) return video(input);
-  const bytes = input === '-' ? await readStdin() : remote ? await fetchBytes(input) : new Uint8Array(await readFile(input));
+  const bytes = input === '-' ? await readStdin(options.stdin) : remote ? await fetchBytes(input) : new Uint8Array(await readFile(input));
   const name = input === '-' ? 'stdin' : input;
   if (!bytes.length) throw new CliError(`${name} is empty.`);
+
+  if ((input !== '-' && /\.cast$/i.test(path)) || looksLikeAsciicast(bytes)) {
+    return { kind: 'asciicast', name, raw: Buffer.from(bytes).toString('utf8') };
+  }
 
   const model = modelFormat(bytes, name === 'stdin' ? undefined : name);
   if (model) {

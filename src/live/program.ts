@@ -75,14 +75,16 @@ export interface MountCellProgramOptions {
   rows?: number;
   /** Target frames per second. Default: 30. */
   fps?: number;
-  /** Default text color when a cell does not return one. Default: '#e8e6df'. */
+  /** Default text color when a cell does not return one. Defaults to theme-aware ink (`#e8e6df` dark / `#1d1d1b` light). */
   color?: string;
-  /** Default canvas background color. Default: '#0c0d10'. */
+  /** Default canvas background color. Defaults to theme-aware ground (`#0c0d10` dark / `#f6f5f1` light). */
   background?: string;
   /** Font family. Alias: `font`. */
   fontFamily?: string;
   /** Alias for `fontFamily`. */
   font?: string;
+  /** Explicit starting deterministic timestamp in seconds (pauses rAF auto-advance at that frame). */
+  time?: number;
   /** Pause automatically under prefers-reduced-motion. Default: true. */
   respectReducedMotion?: boolean;
   /** Called if the user's program throws during evaluation. */
@@ -93,6 +95,10 @@ export interface LiveProgramHandle {
   play(): void;
   pause(): void;
   step(dtSeconds?: number): LiveFrame;
+  /** Jumps deterministically to `seconds`, pauses auto-advance rAF, and synchronously paints that frame. */
+  seek(seconds: number): LiveFrame;
+  /** Synchronously paints the exact frame at `seconds` (or the current simulation time when omitted). */
+  renderFrame(seconds?: number): LiveFrame;
   /** Hot-swap the per-cell function without resetting time or canvas state. */
   setProgram(main: CellMain): void;
   /** Update rendering options live. */
@@ -361,6 +367,36 @@ export function asciiGridToLiveFrame(grid: AsciiGrid): LiveFrame {
   };
 }
 
+const DARK_THEME_DEFAULTS = { color: '#e8e6df', background: '#0c0d10' } as const;
+const LIGHT_THEME_DEFAULTS = { color: '#1d1d1b', background: '#f6f5f1' } as const;
+
+function detectDarkTheme(canvas: HTMLCanvasElement): boolean {
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    const attr = root?.getAttribute?.('data-theme') ?? root?.getAttribute?.('data-mode') ?? '';
+    if (/light/i.test(attr)) return false;
+    if (/dark/i.test(attr)) return true;
+    if (root?.classList?.contains?.('light')) return false;
+    if (root?.classList?.contains?.('dark')) return true;
+  }
+  if (typeof getComputedStyle === 'function') {
+    const target = canvas.parentElement ?? canvas;
+    const style = getComputedStyle(target);
+    const bg = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?/i.exec(style?.backgroundColor ?? '');
+    if (bg) {
+      const alpha = bg[4] === undefined ? 1 : bg[4].endsWith('%') ? parseFloat(bg[4]) / 100 : parseFloat(bg[4]);
+      if (alpha >= 0.5) return 0.2126 * +bg[1] + 0.7152 * +bg[2] + 0.0722 * +bg[3] < 128;
+    }
+    const fg = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(style?.color ?? '');
+    if (fg) return 0.2126 * +fg[1] + 0.7152 * +fg[2] + 0.0722 * +fg[3] > 140;
+  }
+  if (typeof matchMedia === 'function') {
+    if (matchMedia('(prefers-color-scheme: light)').matches) return false;
+    if (matchMedia('(prefers-color-scheme: dark)').matches) return true;
+  }
+  return true;
+}
+
 /**
  * Mount a per-cell live-coding program onto an HTMLCanvasElement.
  */
@@ -373,26 +409,33 @@ export function mountCellProgram(
   if (!ctx2d) throw new Error('Could not obtain 2D canvas context');
 
   let main = initialMain;
-  let opts: Required<Omit<MountCellProgramOptions, 'cols' | 'columns' | 'rows' | 'font' | 'onError'>> & Pick<MountCellProgramOptions, 'cols' | 'rows' | 'onError'> = {
+  let explicitColor = initialOptions.color !== undefined;
+  let explicitBackground = initialOptions.background !== undefined;
+  const resolveTheme = () => (detectDarkTheme(canvas) ? DARK_THEME_DEFAULTS : LIGHT_THEME_DEFAULTS);
+  const initialTheme = resolveTheme();
+
+  let opts: Required<Omit<MountCellProgramOptions, 'cols' | 'columns' | 'rows' | 'font' | 'time' | 'onError'>> & Pick<MountCellProgramOptions, 'cols' | 'rows' | 'onError'> = {
     cellSize: initialOptions.cellSize ?? 14,
     cols: initialOptions.cols ?? initialOptions.columns,
     rows: initialOptions.rows,
     fps: initialOptions.fps ?? 30,
-    color: initialOptions.color ?? '#e8e6df',
-    background: initialOptions.background ?? '#0c0d10',
+    color: initialOptions.color ?? initialTheme.color,
+    background: initialOptions.background ?? initialTheme.background,
     fontFamily: initialOptions.fontFamily ?? initialOptions.font ?? 'SFMono-Regular, Menlo, Consolas, monospace',
     respectReducedMotion: initialOptions.respectReducedMotion ?? true,
     onError: initialOptions.onError,
   };
 
   let destroyed = false;
-  let paused = Boolean(
+  const hasInitialTime = typeof initialOptions.time === 'number' && Number.isFinite(initialOptions.time);
+  let paused = hasInitialTime || Boolean(
     opts.respectReducedMotion &&
     typeof matchMedia === 'function' &&
     matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
-  let time = 0;
-  let frame = 0;
+  let inView = true;
+  let time = hasInitialTime ? Math.max(0, initialOptions.time!) : 0;
+  let frame = hasInitialTime ? Math.round(time * Math.max(1, opts.fps)) : 0;
   let raf = 0;
   let lastTick = 0;
   const pointer: CellPointer = { x: -1, y: -1, pressed: false };
@@ -400,8 +443,8 @@ export function mountCellProgram(
 
   const computeGrid = () => {
     const rect = canvas.getBoundingClientRect();
-    const cssW = Math.max(120, Math.round(rect.width || canvas.width || 640));
-    const cssH = Math.max(80, Math.round(rect.height || canvas.height || 360));
+    const cssW = Math.max(120, Math.round(rect.width || canvas.clientWidth || canvas.width || 640));
+    const cssH = Math.max(80, Math.round(rect.height || canvas.clientHeight || canvas.height || 360));
     const cellH = Math.max(8, opts.cellSize);
     const cellW = cellH * 0.62;
     const cols = opts.cols ?? Math.max(8, Math.floor(cssW / cellW));
@@ -462,8 +505,23 @@ export function mountCellProgram(
     return next;
   };
 
+  const stopRaf = () => {
+    if (raf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  };
+  const canAnimate = () => !destroyed && !paused && inView && !(typeof document !== 'undefined' && document.hidden);
+  const startRaf = () => {
+    if (!raf && canAnimate() && typeof requestAnimationFrame === 'function') {
+      lastTick = 0;
+      raf = requestAnimationFrame(loop);
+    }
+  };
+
   const loop = (now: number) => {
-    if (destroyed || paused) return;
+    raf = 0;
+    if (!canAnimate()) return;
     const minInterval = 1000 / Math.max(1, opts.fps);
     if (!lastTick) lastTick = now;
     const delta = now - lastTick;
@@ -473,7 +531,7 @@ export function mountCellProgram(
       lastTick = now;
       paint();
     }
-    raf = requestAnimationFrame(loop);
+    if (canAnimate()) raf = requestAnimationFrame(loop);
   };
 
   const updatePointer = (e: PointerEvent) => {
@@ -493,26 +551,84 @@ export function mountCellProgram(
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointerleave', onLeave);
 
-  paint();
-  if (!paused && typeof requestAnimationFrame === 'function') {
-    raf = requestAnimationFrame(loop);
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => { if (!destroyed) paint(); })
+    : null;
+  resizeObserver?.observe(canvas);
+
+  const viewObserver = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(entries => {
+        const entry = entries[0];
+        if (!entry) return;
+        inView = entry.isIntersecting;
+        if (!inView) stopRaf();
+        else startRaf();
+      }, { rootMargin: '64px' })
+    : null;
+  viewObserver?.observe(canvas);
+
+  const onVisibility = () => {
+    if (typeof document !== 'undefined' && document.hidden) stopRaf();
+    else startRaf();
+  };
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibility);
   }
+
+  const refreshTheme = () => {
+    if (destroyed || (explicitColor && explicitBackground)) return;
+    const t = resolveTheme();
+    let changed = false;
+    if (!explicitColor && opts.color !== t.color) { opts.color = t.color; changed = true; }
+    if (!explicitBackground && opts.background !== t.background) { opts.background = t.background; changed = true; }
+    if (changed) paint();
+  };
+  const schemeQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+  schemeQuery?.addEventListener?.('change', refreshTheme);
+  const themeObserver = typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.documentElement
+    ? new MutationObserver(refreshTheme)
+    : null;
+  if (themeObserver && typeof document !== 'undefined' && document.documentElement) {
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-mode'] });
+  }
+
+  paint();
+  startRaf();
 
   return {
     get paused() { return paused; },
     play() {
       if (destroyed || !paused) return;
       paused = false;
-      lastTick = 0;
-      if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+      startRaf();
     },
     pause() {
       paused = true;
-      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+      stopRaf();
     },
     step(dtSeconds = 1 / Math.max(1, opts.fps)) {
       time += dtSeconds;
       frame += 1;
+      return paint();
+    },
+    seek(seconds: number) {
+      if (destroyed || typeof seconds !== 'number' || !Number.isFinite(seconds)) return lastFrame;
+      paused = true;
+      stopRaf();
+      time = Math.max(0, seconds);
+      frame = Math.round(time * Math.max(1, opts.fps));
+      lastTick = 0;
+      return paint();
+    },
+    renderFrame(seconds?: number) {
+      if (destroyed) return lastFrame;
+      if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+        paused = true;
+        stopRaf();
+        time = Math.max(0, seconds);
+        frame = Math.round(time * Math.max(1, opts.fps));
+        lastTick = 0;
+      }
       return paint();
     },
     setProgram(nextMain: CellMain) {
@@ -523,6 +639,14 @@ export function mountCellProgram(
       const normalized: Partial<typeof opts> = { ...nextOpts };
       if (nextOpts.columns !== undefined && nextOpts.cols === undefined) normalized.cols = nextOpts.columns;
       if (nextOpts.font !== undefined && nextOpts.fontFamily === undefined) normalized.fontFamily = nextOpts.font;
+      if ('color' in nextOpts) {
+        explicitColor = nextOpts.color !== undefined;
+        if (!explicitColor) normalized.color = resolveTheme().color;
+      }
+      if ('background' in nextOpts) {
+        explicitBackground = nextOpts.background !== undefined;
+        if (!explicitBackground) normalized.background = resolveTheme().background;
+      }
       opts = { ...opts, ...normalized };
       paint();
     },
@@ -532,7 +656,14 @@ export function mountCellProgram(
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+      stopRaf();
+      resizeObserver?.disconnect();
+      viewObserver?.disconnect();
+      themeObserver?.disconnect();
+      schemeQuery?.removeEventListener?.('change', refreshTheme);
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
       canvas.removeEventListener('pointermove', updatePointer);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointerup', onUp);

@@ -1441,12 +1441,22 @@ def deserialize_ascii_canvas(data: Union[dict, str]) -> AsciiCanvas:
         cell_aspect=obj.get('cellAspect', obj.get('cell_aspect', 2.0)),
         empty_char=obj.get('emptyChar', obj.get('empty_char', ' ')),
     )
-    first_default_id = canvas.active_layer_id
+    # Give the placeholder default layer a sentinel ID so restored layers keep their exact original IDs (e.g. 'layer-1').
+    sentinel_id = '__deserialize_placeholder__'
+    canvas._layers[0].id = sentinel_id
+    canvas._active_id = sentinel_id
+    canvas._seq = 1
     added = 0
+    max_seq = 0
     cols = canvas.columns
     for spec in obj.get('layers', []):
+        spec_id = spec.get('id')
+        if isinstance(spec_id, str):
+            m = re.fullmatch(r'layer-(\d+)', spec_id)
+            if m:
+                max_seq = max(max_seq, int(m.group(1)))
         info = canvas.add_layer(
-            id=spec.get('id'),
+            id=spec_id,
             name=spec.get('name'),
             visible=spec.get('visible', True),
             locked=False,
@@ -1476,7 +1486,12 @@ def deserialize_ascii_canvas(data: Union[dict, str]) -> AsciiCanvas:
             canvas.update_layer(info.id, locked=True)
         added += 1
     if added > 0:
-        canvas.remove_layer(first_default_id)
+        canvas.remove_layer(sentinel_id)
+        canvas._seq = max(canvas._seq, max_seq + 1)
+    else:
+        canvas._layers[0].id = 'layer-1'
+        canvas._active_id = 'layer-1'
+        canvas._seq = 2
     active = obj.get('activeLayerId', obj.get('active_layer_id'))
     if active:
         canvas.set_active_layer(active)
@@ -1679,6 +1694,56 @@ def create_ascii_timeline(columns: int, rows: int, *, fps: int = 12, **options) 
     return AsciiTimeline(columns, rows, fps=fps, **options)
 
 
+def deserialize_ascii_timeline(raw: Union[dict, str]) -> AsciiTimeline:
+    """Restores an `AsciiTimeline` from a dict or JSON string produced by `timeline.serialize()`."""
+    obj = json.loads(raw) if isinstance(raw, str) else raw
+    if not isinstance(obj, dict):
+        raise ValueError('deserialize_ascii_timeline expects a dict or JSON string')
+    columns = obj.get('columns')
+    rows = obj.get('rows')
+    if not isinstance(columns, (int, float)) or not isinstance(rows, (int, float)):
+        raise ValueError('Serialized timeline missing valid columns/rows')
+    fps = obj.get('fps', 12)
+    frames_raw = obj.get('frames', [])
+    canvas_opts: dict = {}
+    if isinstance(frames_raw, list) and frames_raw:
+        first_canvas = frames_raw[0].get('canvas') if isinstance(frames_raw[0], dict) else None
+        if isinstance(first_canvas, dict):
+            if 'background' in first_canvas:
+                canvas_opts['background'] = first_canvas['background']
+            if 'cellAspect' in first_canvas or 'cell_aspect' in first_canvas:
+                canvas_opts['cell_aspect'] = first_canvas.get('cellAspect', first_canvas.get('cell_aspect'))
+            if 'emptyChar' in first_canvas or 'empty_char' in first_canvas:
+                canvas_opts['empty_char'] = first_canvas.get('emptyChar', first_canvas.get('empty_char'))
+
+    tl = AsciiTimeline(columns, rows, fps=fps, **canvas_opts)
+    if not isinstance(frames_raw, list) or not frames_raw:
+        return tl
+
+    restored: List[AsciiTimelineFrame] = []
+    max_seq = 0
+    for idx, entry in enumerate(frames_raw):
+        if not isinstance(entry, dict) or 'canvas' not in entry:
+            raise ValueError(f'Invalid serialized timeline frame at index {idx}')
+        fid = str(entry.get('id') or f'frame-{idx + 1}')
+        m = re.fullmatch(r'frame-(\d+)', fid)
+        if m:
+            max_seq = max(max_seq, int(m.group(1)))
+        dur = entry.get('durationMs', entry.get('duration_ms', tl._default_duration))
+        canvas = deserialize_ascii_canvas(entry['canvas'])
+        restored.append(AsciiTimelineFrame(
+            id=fid,
+            canvas=canvas,
+            duration_ms=max(16, js_round(float(dur))),
+        ))
+
+    tl._frames = restored
+    tl._seq = max(len(restored), max_seq) + 1
+    cursor = obj.get('index', 0)
+    tl._cursor = max(0, min(len(restored) - 1, js_round(cursor))) if isinstance(cursor, (int, float)) else 0
+    return tl
+
+
 __all__ = (
     'AsciiCanvas',
     'AsciiCellPatch',
@@ -1693,5 +1758,6 @@ __all__ = (
     'create_ascii_canvas',
     'create_ascii_timeline',
     'deserialize_ascii_canvas',
+    'deserialize_ascii_timeline',
     'diff_ascii_grids',
 )

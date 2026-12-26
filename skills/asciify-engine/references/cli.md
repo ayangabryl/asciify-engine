@@ -173,7 +173,7 @@ in Node, workers and edge runtimes: [headless.md](headless.md).
 
 ## As an MCP server (4.38)
 
-Connect with zero install over **remote Streamable HTTP** (`https://asciify.org/mcp` — **13 tools**, **20 recipes**, **7 prompts**) or run locally over **stdio** via `asciify-engine mcp` (adds local `asciify_image`, `asciify_text`, and `asciify_background_frame` — **16 tools** total):
+Connect with zero install over **remote Streamable HTTP** (`https://asciify.org/mcp` — **13 tools**, **22 recipes**, **10 prompts**, `outputSchema`, `completion/complete`) or run locally over **stdio** via `asciify-engine mcp` (adds local `asciify_image`, `asciify_text`, and `asciify_background_frame` — **16 tools** total). See [agents-mcp.md](agents-mcp.md) for all 8 client configs and `npx asciify-engine init`:
 
 ```bash
 claude mcp add --transport http asciify https://asciify.org/mcp
@@ -189,17 +189,17 @@ claude mcp add asciify -- npx -y asciify-engine mcp
 | `asciify_image` | stdio | Convert a local/URL image, GIF, video, 3D model, built-in shape (`torus`, `knot`, `sphere`, `cube`, `icosahedron`), or base64 attachment to ASCII/Braille/Octant text, SVG, HTML, JSON, PNG, or splash module — including all 19 OKLab dither engines and 3D camera/shading options (`yaw`, `pitch`, `zoom`, `fov`, `up`, `shade`, `paint`, `outline`, `spin`). |
 | `asciify_text` | stdio | Render a FIGlet banner in any of the 31 built-in fonts (`Standard`, `Slant`, `ANSI Shadow`, …). |
 | `asciify_background_frame` | stdio | Deterministically render a single frame of any of the 25 curated backgrounds in pure Node (zero DOM/WebGL) to text, SVG, ANSI, JSON, or PNG across all 11 finishes and 19 OKLab dither engines. |
-| `asciify_catalog` | HTTP & stdio | Browse all 25 backgrounds, 11 finishes, 23 GPU marks (incl. 2×4 `braille`/`octant`), 12 hovers, 8 clicks, 25 components, 18 shadcn items, 51 Studio styles, 56 `KIT_STYLES`, 19 dither engines, 31 charsets, 21 `PALETTES` / 21 `SHADER_PALETTES` / 29 `STUDIO_PALETTES`, and creative authoring hatches. |
-| `asciify_recipe` | HTTP & stdio | Copy-ready React, Next.js, Vue/Nuxt, Svelte/SvelteKit, Angular/Web Components, Remotion, custom hover/click, stateful paint, live cell-program, and ASCII canvas editor recipes (**20** total). |
-| `asciify_background_code` | HTTP & stdio | Generate and validate ready-to-paste code for any background preset, finish, palette, charset, hover, click, mark, post, depth, and deterministic video frame/fps across React, Next.js, Vue, Nuxt, Svelte, Angular, Web Components, Astro, Remotion, Vanilla TS, and HTML. |
-| `asciify_component_code` | HTTP & stdio | Generate copy-paste React, Next.js, Vue, Svelte, Angular, Vanilla TS, or shadcn code (with exact `npx shadcn@latest add` command across all 18 registry slugs) for all 25 catalog components. |
-| `asciify_validate` | HTTP & stdio | Validate Asciify configs and audit TS/TSX/JS snippets for removed/deprecated APIs, retired preset/hover IDs, or non-deterministic Remotion bugs. |
-| `asciify_recommend` | HTTP & stdio | Deterministic weighted recommender returning top-3 ranked entries, presets, components, or creative authoring hatches for any goal and constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`). |
-| `asciify_dither_svg` | HTTP & stdio | Generate zero-WebGL tileable SVG/CSS dither patterns (`bayer4`, `bayer8`, `blue-noise`, `halftone`, `lines`, `dots`). |
+| `asciify_catalog` | HTTP & stdio | Browse all 26 entries, 25 backgrounds, 11 finishes, 23 GPU marks (incl. 2×4 `braille`/`octant`), 12 hovers, 8 clicks, 25 components, 27 shadcn items, 51 Studio styles, 56 `KIT_STYLES`, 19 dither engines, 31 charsets, 21 `PALETTES` / 21 `SHADER_PALETTES` / 29 `STUDIO_PALETTES`, and creative authoring hatches (`outputSchema` + `structuredContent`). |
+| `asciify_recipe` | HTTP & stdio | Copy-ready React, Next.js, Vue/Nuxt, Svelte/SvelteKit, Angular, Astro, SolidJS, standalone Web Components (`/elements` + CDN `/elements/auto`), Remotion, custom hover/click, stateful paint, live cell-program, Python, and ASCII canvas editor recipes (**22** total). |
+| `asciify_background_code` | HTTP & stdio | Generate and validate ready-to-paste code for any background preset, finish, palette, charset, hover, click, mark, post, depth, and deterministic video frame/fps across React, Next.js, Vue, Nuxt, Svelte, Angular, Astro, SolidJS, standalone Web Components (`/elements`), Remotion, Hyperframes, Vanilla TS, HTML, and shadcn (`@/components/asciify/<slug>`). |
+| `asciify_component_code` | HTTP & stdio | Generate strictly-typed copy-paste React, Next.js, Vue, Svelte, Angular, Astro, SolidJS, Web Components, Vanilla TS, or shadcn code (importing `@/components/asciify/<slug>` + exact `npx shadcn@latest add` / `@asciify/<slug>` across all 27 registry items) for all 25 catalog components. |
+| `asciify_validate` | HTTP & stdio | Validate Asciify configs and audit TS/TSX/JS snippets for removed/deprecated APIs, retired preset/hover IDs, or non-deterministic Remotion bugs (`outputSchema` + `structuredContent`). |
+| `asciify_recommend` | HTTP & stdio | Deterministic weighted recommender returning top-3 ranked entries, presets, components, or creative authoring hatches for any goal and constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`) (`outputSchema` + `structuredContent`). |
+| `asciify_dither_svg` | HTTP & stdio | Generate zero-WebGL tileable SVG/CSS dither patterns (`bayer4`, `bayer8`, `blue-noise`, `halftone`, `lines`, `dots`) (`outputSchema` + `structuredContent`). |
 | `asciify_fix_diagram` | HTTP & stdio | Line up a box-drawing diagram whose edges wander ([diagram.md](diagram.md)). |
 | `asciify_table`, `asciify_box`, `asciify_tree` | HTTP & stdio | Build a table, box, or file tree aligned for CJK and emoji. |
 | `asciify_options` | HTTP & stdio | List modes, named character sets, fonts, formats, shapes, and docs topics. |
-| `asciify_docs` | HTTP & stdio | Return any of the **30** skill reference pages (plus `skill` = 31 topics) by topic (`skill`, `frameworks`, `kit`, `components`, `canvas`, `live`, `video-frameworks`, `dither`, `headless`, `cli` …). |
+| `asciify_docs` | HTTP & stdio | Return any of the **34** skill reference pages (plus `skill` = 35 topics) by topic (`skill`, `frameworks`, `backgrounds-index`, `agents-mcp`, `python`, `compare`, `kit`, `components`, `canvas`, `live`, `video-frameworks`, `dither`, `headless`, `cli` …). |
 
 Each local conversion tool runs the CLI engine directly, so it behaves identically to the flags above. Video requires `ffmpeg` on the machine.
 

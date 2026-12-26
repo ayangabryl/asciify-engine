@@ -1,8 +1,8 @@
-import { getRenderMode } from '../field/field-gl';
+import { getRenderMode, watchMotionPreference, watchTheme, watchVisibility } from '../field/field-gl';
 import { resolveDeterministicTime, seedOffset } from '../field/field-model';
 import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
-import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
-import { attachMediaAnalyser, resolveShaderPalette, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
+import { handle, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { attachMediaAnalyser, resolveShaderPalette, SHADER_PALETTES, singleColorToFiveStops, type ShaderPaletteName } from './shader-palettes';
 
 export type WrappedStyle = 'topographic' | 'ribbon' | 'zine' | 'arcs' | 'thermal' | 'prism';
 export type WrappedFinish =
@@ -40,6 +40,10 @@ export interface WrappedFieldOptions extends KitOptions {
   reactivity?: number;
   /** Interactive pointer ripple & click shockwaves. Default `true`. */
   interactive?: boolean;
+  /** Alias for pointer hover reactivity (`false` or `'none'` disables hover; any other value enables it). */
+  hover?: boolean | string;
+  /** Alias for click/tap shockwave reactivity (`false` or `'none'` disables clicks; any other value enables it). */
+  click?: boolean | string;
   /** Optional safe quiet zone behind an overlay headline (`HTMLElement` or `true` for center vignette). Default `false`. */
   clear?: HTMLElement | boolean;
   /** Pause automatically while scrolled off screen. Default `true`. */
@@ -145,6 +149,8 @@ uniform float uPointerOn;   // 0..1 smooth presence
 uniform vec3 uPulse;        // xy = normalized origin, z = age in seconds (< 0 inactive)
 uniform vec4 uClear;        // xy = center, zw = half-size (w <= 0 inactive)
 uniform vec3 uPal[5];
+uniform vec3 uInk;
+uniform float uHasInk;
 
 // Cryptographic-grade PCG3D integer hash: zero periodicity, zero scanlines, zero diagonal weave at any resolution.
 uint pcg(uint v) {
@@ -639,7 +645,9 @@ void main() {
     }
     float gIdx = density * (uGlyphCount - 1.0);
     float gAlpha = sampleGlyph(gIdx, cellUv);
-    vec3 inkCol = samplePalette(clamp(pVal * 0.75 + pContour * 0.25 + pAccent * 0.15, 0.15, 0.96));
+    vec3 inkCol = uHasInk > 0.5
+      ? uInk
+      : samplePalette(clamp(pVal * 0.75 + pContour * 0.25 + pAccent * 0.15, 0.15, 0.96));
     float alpha = clamp(gAlpha * (0.34 + 0.66 * density) * mix(0.28, 1.0, pCalm), 0.0, 1.0);
     outColor = vec4(inkCol, alpha);
     return;
@@ -804,7 +812,9 @@ export function wrappedField(
   element: HTMLElement,
   options: WrappedFieldOptions = {},
 ): WrappedFieldHandle {
+  let explicitPalette = options.palette !== undefined;
   const state = { current: { ...DEFAULTS, ...options } as WrappedFieldOptions & typeof DEFAULTS };
+  const styles = styleKeeper();
   let destroyed = false;
   let paused = false;
   let visible = true;
@@ -848,8 +858,17 @@ export function wrappedField(
 
   let ro: ResizeObserver | null = null;
   let io: IntersectionObserver | null = null;
+  let unwatchTheme: (() => void) | null = null;
+  let unwatchMotion: (() => void) | null = null;
+  let unwatchVisibility: (() => void) | null = null;
 
   const reduced = () => !!(state.current.reducedMotion ?? prefersReduced());
+  const hoverEnabled = () => (state.current.hover !== undefined
+    ? state.current.hover !== false && state.current.hover !== 'none'
+    : state.current.interactive);
+  const clickEnabled = () => (state.current.click !== undefined
+    ? state.current.click !== false && state.current.click !== 'none'
+    : state.current.interactive);
 
   const uploadAtlas = (charset: string) => {
     if (!gl || !texAtlas) return;
@@ -990,7 +1009,9 @@ export function wrappedField(
       if (pulseAge > 2.3) pulseAge = -1;
     }
 
-    const stops = resolveFiveStops(o.palette, element);
+    const resolvedInkHex = o.ink ? resolveColor(o.ink, element) : null;
+    const inkPalette = !explicitPalette && resolvedInkHex ? singleColorToFiveStops(resolvedInkHex) : null;
+    const stops = resolveFiveStops(inkPalette ?? o.palette, element);
     const clr = readClearRect();
 
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1014,9 +1035,12 @@ export function wrappedField(
     gl.uniform1f(loc.uMid, mid);
     gl.uniform1f(loc.uTreble, treble);
     gl.uniform2f(loc.uPointer, ptrX, ptrY);
-    gl.uniform1f(loc.uPointerOn, o.interactive ? ptrOn : 0);
+    gl.uniform1f(loc.uPointerOn, hoverEnabled() ? ptrOn : 0);
     gl.uniform3f(loc.uPulse, pulseX, pulseY, pulseAge);
     gl.uniform4f(loc.uClear, clr[0], clr[1], clr[2], clr[3]);
+    const inkRgb = resolvedInkHex ? parseCssColor(resolvedInkHex, [0.9, 0.9, 0.9]) : [0.9, 0.9, 0.9];
+    gl.uniform3f(loc.uInk, inkRgb[0], inkRgb[1], inkRgb[2]);
+    gl.uniform1f(loc.uHasInk, resolvedInkHex ? 1 : 0);
     const flat = new Float32Array(15);
     for (let i = 0; i < 5; i++) {
       flat[i * 3] = stops[i][0];
@@ -1028,7 +1052,7 @@ export function wrappedField(
   };
 
   const loop = (now: number) => {
-    if (destroyed || paused || !visible || isDeterministic()) {
+    if (destroyed || paused || !visible || isDeterministic() || (typeof document !== 'undefined' && document.hidden)) {
       rafId = 0;
       return;
     }
@@ -1051,7 +1075,7 @@ export function wrappedField(
       renderFrame(0);
       return;
     }
-    if (!visible) return;
+    if (!visible || (typeof document !== 'undefined' && document.hidden)) return;
     if (reduced()) {
       renderFrame(0);
       return;
@@ -1063,7 +1087,7 @@ export function wrappedField(
   };
 
   const onPointerMove = (e: PointerEvent) => {
-    if (!state.current.interactive) return;
+    if (!hoverEnabled()) return;
     const r = element.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return;
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
@@ -1081,7 +1105,7 @@ export function wrappedField(
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    if (!state.current.interactive) return;
+    if (!clickEnabled()) return;
     const r = element.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return;
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
@@ -1176,7 +1200,7 @@ export function wrappedField(
 
     const names = [
       'uAtlas', 'uRes', 'uDpr', 'uTime', 'uStyle', 'uFinish', 'uCellPx', 'uGlyphCount', 'uWide',
-      'uBass', 'uMid', 'uTreble', 'uPointer', 'uPointerOn', 'uPulse', 'uClear', 'uPal',
+      'uBass', 'uMid', 'uTreble', 'uPointer', 'uPointerOn', 'uPulse', 'uClear', 'uPal', 'uInk', 'uHasInk',
     ];
     for (const n of names) loc[n] = ctx.getUniformLocation(p, n);
 
@@ -1188,7 +1212,7 @@ export function wrappedField(
 
     if (typeof getComputedStyle === 'function') {
       const pos = getComputedStyle(element).position;
-      if (!pos || pos === 'static') element.style.position = 'relative';
+      if (!pos || pos === 'static') styles.set(element, 'position', 'relative');
     }
     element.insertBefore(c, element.firstChild);
     syncSize();
@@ -1216,6 +1240,27 @@ export function wrappedField(
       );
       io.observe(element);
     }
+
+    unwatchTheme = watchTheme(() => {
+      if (!destroyed && gl) renderFrame(0);
+    });
+    unwatchMotion = watchMotionPreference(() => {
+      if (destroyed || !gl) return;
+      if (reduced()) {
+        if (rafId && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(rafId); rafId = 0; }
+        renderFrame(0);
+      } else {
+        kickLoop();
+      }
+    });
+    unwatchVisibility = watchVisibility(() => {
+      if (destroyed || !gl) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        if (rafId && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(rafId); rafId = 0; }
+      } else {
+        kickLoop();
+      }
+    });
 
     if (typeof window !== 'undefined') {
       window.addEventListener('pointermove', onPointerMove, { passive: true });
@@ -1252,7 +1297,7 @@ export function wrappedField(
     destroy() {},
   } as unknown as Parameters<typeof handle>[0] extends () => infer R ? NonNullable<R> : never;
 
-  return handle(
+  const h = handle(
     () => (gl && !destroyed ? surfaceShim : null),
     state,
     () => {
@@ -1340,6 +1385,12 @@ export function wrappedField(
       }
       ro?.disconnect();
       io?.disconnect();
+      unwatchTheme?.();
+      unwatchTheme = null;
+      unwatchMotion?.();
+      unwatchMotion = null;
+      unwatchVisibility?.();
+      unwatchVisibility = null;
       if (typeof window !== 'undefined') {
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerdown', onPointerDown);
@@ -1353,12 +1404,23 @@ export function wrappedField(
         if (texAtlas) gl.deleteTexture(texAtlas);
         if (vao) gl.deleteVertexArray(vao);
         if (prog) gl.deleteProgram(prog);
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext();
       }
-      canvas?.remove();
+      if (canvas) {
+        canvas.width = canvas.height = 1;
+        canvas.remove();
+      }
       canvas = null;
       gl = null;
+      styles.restore();
     },
   );
+  const baseUpdate = h.update;
+  h.update = (next) => {
+    if ('palette' in next) explicitPalette = next.palette !== undefined;
+    baseUpdate(next);
+  };
+  return h;
 }
 
 export const WRAPPED_FIELD_DEFAULTS = DEFAULTS;

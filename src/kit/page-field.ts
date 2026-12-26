@@ -1,5 +1,5 @@
 import { isGlyphFieldSupported, type FieldSource, type GlyphField, type GlyphFieldOptions } from '../field';
-import { BASE_LOOK, isDark, mergeOptions, prefersReduced, resolveColor, styleKeeper, type KitOptions } from './core';
+import { BASE_LOOK, isDark, mergeOptions, pickInk, prefersReduced, resolveColor, styleKeeper, type KitInk, type KitOptions } from './core';
 import { disposeKit, liveField, poster, setPosterSource, withCharset, kitCharset } from './core-live';
 import { cancelFieldFrame, requestFieldFrame, watchTheme } from '../field/field-gl';
 
@@ -20,7 +20,7 @@ export interface PageFieldConfig {
   /** After the field is released off screen or past the context budget. */
   onRelease?: () => void;
   look: (dark: boolean) => GlyphFieldOptions;
-  ink: (dark: boolean) => string | undefined;
+  ink: (dark: boolean) => KitInk | undefined;
   /** `under` sits above the element's background but below its content; `over` above everything. Default `under`. */
   layer?: 'under' | 'over';
   source?: FieldSource | null;
@@ -85,7 +85,7 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
     const forced = config.reducedMotion();
     return forced === true ? { speed: 0, drift: 0, respectReducedMotion: true } : { respectReducedMotion: forced !== false };
   };
-  const ink = () => resolveColor(config.ink(dark), host, dark ? '#d8d6cf' : '#1d1d1b') ?? '#888888';
+  const ink = () => resolveColor(pickInk(config.ink(dark), dark), host, dark ? '#d8d6cf' : '#1d1d1b') ?? '#888888';
   const live = liveField({
     host, canvas, kit, place, ownPoster: config.ownPoster, glyphs: config.glyphs, source: config.source ?? null,
     options: () => ({ ...paced(withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), kit?.current.timing?.speed), ...motion(), ...renderOpts(), ink: ink(), interactionTarget: host, label: config.label ?? '' }),

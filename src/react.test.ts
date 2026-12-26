@@ -11,6 +11,7 @@ import {
   FIELD_OPTION_KEYS,
   createAsciifyBinding,
   createAsciifyComponent,
+  invokeRenderFrame,
   preloadBackground,
   useAsciiBackground,
   useAsciiField,
@@ -289,5 +290,27 @@ describe('asciify-engine/react exports', () => {
       (globalThis as Record<string, unknown>).document = prevDoc;
       (globalThis as Record<string, unknown>).matchMedia = prevMm;
     }
+  });
+
+  it('invokeRenderFrame delegates cleanly and AsciiHero strips clearSelector in SSR', () => {
+    const renderFrame = vi.fn();
+    const seek = vi.fn();
+    expect(invokeRenderFrame({ renderFrame }, 1.25)).toBe(true);
+    expect(renderFrame).toHaveBeenCalledWith(1.25);
+    expect(invokeRenderFrame({ field: { renderFrame } }, 2.5)).toBe(true);
+    expect(renderFrame).toHaveBeenCalledWith(2.5);
+    expect(invokeRenderFrame({ seek }, 0.75)).toBe(true);
+    expect(seek).toHaveBeenCalledWith(0.75);
+    expect(invokeRenderFrame({ seekable: false, renderFrame }, 1)).toBe(false);
+    expect(invokeRenderFrame({ seekPhase: () => {}, renderFrame }, 1)).toBe(false);
+
+    const html = renderToStaticMarkup(
+      createElement(AsciiHero, {
+        preset: 'halo',
+        clearSelector: '.headline',
+      }, createElement('h1', { className: 'headline' }, 'Clear Target')),
+    );
+    expect(html).toContain('Clear Target');
+    expect(html).not.toContain('clearSelector');
   });
 });

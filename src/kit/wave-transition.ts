@@ -1,7 +1,7 @@
 import { getRenderMode } from '../field/field-gl';
 import { isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
 import { PALETTES } from '../taxonomy';
-import { handle, isDark, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { fieldSupported, handle, isDark, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { resolveShaderPalette, SHADER_PALETTES } from './shader-palettes';
 
 export type WaveDirection = 'horizontal' | 'vertical' | 'radial';
@@ -967,6 +967,8 @@ function createWaveGl(initialCharset: string, preserveDrawingBuffer: boolean): W
       gl.deleteTexture(texAtlas);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(prog);
+      gl.getExtension?.('WEBGL_lose_context')?.loseContext();
+      canvas.width = canvas.height = 1;
       canvas.remove();
     },
   };
@@ -1028,6 +1030,7 @@ export function waveTransition(
 ): WaveTransitionHandle {
   const state = { current: { ...DEFAULTS, ...options } };
   const styles = styleKeeper();
+  let activeSwapStyles: ReturnType<typeof styleKeeper> | null = null;
   let engine: WaveGl | null = null;
   let fromCanvas: HTMLCanvasElement | null = null;
   let toCanvas: HTMLCanvasElement | null = null;
@@ -1049,6 +1052,7 @@ export function waveTransition(
 
   const ensureGl = (): WaveGl | null => {
     if (destroyed) return null;
+    if (!fieldSupported({ allowSoftware: state.current.allowSoftware })) return null;
     if (engine && !engine.gl.isContextLost()) return engine;
     if (engine) {
       engine.destroy();
@@ -1114,8 +1118,10 @@ export function waveTransition(
       charset?: string;
     },
   ) => {
+    const rawSpeed = state.current.timing?.speed;
+    const speed = typeof rawSpeed === 'number' && Number.isFinite(rawSpeed) ? Math.min(8, Math.max(0, rawSpeed)) : 1;
     const g = ensureGl();
-    if (!g || !fromCanvas || !toCanvas || reduced() || g.gl.isContextLost()) {
+    if (!g || !fromCanvas || !toCanvas || reduced() || speed === 0 || g.gl.isContextLost()) {
       await render();
       return;
     }
@@ -1157,7 +1163,7 @@ export function waveTransition(
     const mark = override?.mark ?? o.mark;
     const [ox, oy] = originNorm(override?.origin ?? o.origin);
     const [tA, tB, tC] = resolveTints(palette, isDark(element));
-    const duration = Math.max(240, o.duration);
+    const duration = Math.max(16, Math.max(240, o.duration) / speed);
     const cellPx = clamp(o.cellSize, 7, 18) * dpr;
 
     const drawFrame = (progress: number, elapsedSec: number) => {
@@ -1197,8 +1203,9 @@ export function waveTransition(
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
-    const prevMinHeight = element.style.minHeight;
-    element.style.minHeight = `${lockH}px`;
+    const swapStyles = styleKeeper();
+    activeSwapStyles = swapStyles;
+    swapStyles.set(element, 'min-height', `${lockH}px`);
 
     if (!canvas.isConnected || canvas.parentElement !== element) {
       element.appendChild(canvas);
@@ -1211,16 +1218,29 @@ export function waveTransition(
       await render();
     } catch (err) {
       canvas.style.display = 'none';
-      element.style.minHeight = prevMinHeight;
+      swapStyles.restore();
+      if (activeSwapStyles === swapStyles) activeSwapStyles = null;
       delete element.dataset.wave;
       throw err;
     }
 
-    if (destroyed) return;
+    if (destroyed) {
+      swapStyles.restore();
+      if (activeSwapStyles === swapStyles) activeSwapStyles = null;
+      return;
+    }
     await nextPaint();
-    if (destroyed) return;
+    if (destroyed) {
+      swapStyles.restore();
+      if (activeSwapStyles === swapStyles) activeSwapStyles = null;
+      return;
+    }
     await waitImages(element, 260);
-    if (destroyed) return;
+    if (destroyed) {
+      swapStyles.restore();
+      if (activeSwapStyles === swapStyles) activeSwapStyles = null;
+      return;
+    }
 
     captureElementToCanvas(element, toCanvas, dpr, lockW, lockH);
     gl.activeTexture(gl.TEXTURE1);
@@ -1272,7 +1292,8 @@ export function waveTransition(
 
     if (!destroyed) {
       canvas.style.display = 'none';
-      element.style.minHeight = prevMinHeight;
+      swapStyles.restore();
+      if (activeSwapStyles === swapStyles) activeSwapStyles = null;
       delete element.dataset.wave;
     }
   };
@@ -1293,10 +1314,10 @@ export function waveTransition(
     },
     destroy() {},
   } as unknown as Parameters<typeof handle>[0] extends () => infer R ? NonNullable<R> : never;
-  const canGl = typeof document !== 'undefined' && typeof WebGL2RenderingContext !== 'undefined';
+  const canGl = () => typeof document !== 'undefined' && fieldSupported({ allowSoftware: state.current.allowSoftware });
 
   return handle(
-    () => (canGl && !destroyed ? surfaceShim : null),
+    () => (canGl() && !destroyed ? surfaceShim : null),
     state,
     () => {},
     {
@@ -1335,6 +1356,8 @@ export function waveTransition(
       if (fromCanvas) fromCanvas.width = fromCanvas.height = 1;
       if (toCanvas) toCanvas.width = toCanvas.height = 1;
       fromCanvas = toCanvas = null;
+      activeSwapStyles?.restore();
+      activeSwapStyles = null;
       styles.restore();
       delete element.dataset.wave;
     },

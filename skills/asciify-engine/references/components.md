@@ -1,6 +1,6 @@
 # Asciify components
 
-Ready-made optical, photographic, shader, typography, and AI components drawn in characters on the GPU (`asciify-engine` v5.4.1). Each entry below includes the exact prompt a person pastes into Claude, Cursor, or Codex alongside the canonical v5 implementation. See every component running live at https://asciify.org/components.
+Ready-made optical, photographic, shader, typography, and AI components drawn in characters on the GPU (`asciify-engine` v5.7.0). Each entry below includes the exact prompt a person pastes into Claude, Cursor, or Codex alongside the canonical v5 implementation. See every component running live at https://asciify.org/components.
 
 Every component imports from `asciify-engine/components` or `asciify-engine/backgrounds` (with full backward-compatible re-exports on `asciify-engine/kit`) and shares canonical `hover:` / `click:` interaction options and unified `PALETTES`. See [the kit reference](kit.md) for every option and method. Each component:
 
@@ -11,16 +11,18 @@ Every component imports from `asciify-engine/components` or `asciify-engine/back
 
 Build components in the host project's own framework, tokens, and lifecycle. In React, prefer drop-in `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, or `useAsciify()` from `asciify-engine/react`, or mount inside `useEffect` and return `() => handle.destroy()`. For custom hovers, click physics, or bespoke shaders beyond these presets, see [Advanced: raw field](#advanced-raw-field) at the end of this file.
 
-## Install via shadcn Registry (React + Tailwind)
+## Install via shadcn Registry (React + Tailwind — All 27 Items)
 
-Eighteen ready-to-customize React components are hosted as a standard shadcn registry (`https://asciify.org/r/registry.json`):
+All **27** ready-to-customize React components (100% coverage of all **25** flagship catalog components + **2** dither utilities) are hosted as a standard shadcn registry (`https://asciify.org/r/registry.json`, namespace `@asciify`):
 
 ```sh
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 npx shadcn@latest add https://asciify.org/r/silk-veil.json
+# Or after adding "@asciify": "https://asciify.org/r/{name}.json" to components.json:
+npx shadcn@latest add @asciify/dual-reality
 ```
 
-Available registry items (`https://asciify.org/r/<name>.json`, **18** total):
+Available registry items (`https://asciify.org/r/<name>.json` or `@asciify/<name>`, **27** total):
 
 | Registry item | Install command | Purpose |
 | --- | --- | --- |
@@ -42,6 +44,15 @@ Available registry items (`https://asciify.org/r/<name>.json`, **18** total):
 | `luxury-field` | `npx shadcn@latest add https://asciify.org/r/luxury-field.json` | Single-pass physically-based Liquid Mercury, Prismatic Glass, 24K Gold Foil & Kinetic Silk surface |
 | `glyph-odometer` | `npx shadcn@latest add https://asciify.org/r/glyph-odometer.json` | Live metric counter rolling changed digits through optical character frames into tabular numerals |
 | `stream-text` | `npx shadcn@latest add https://asciify.org/r/stream-text.json` | Streaming AI token renderer with phototypeset ink/shutter/decode wavefronts & zero layout shift |
+| `dual-reality` | `npx shadcn@latest add https://asciify.org/r/dual-reality.json` | Single dual-polarity optical artwork revealing different images on Light vs Dark surfaces |
+| `variable-copy` | `npx shadcn@latest add https://asciify.org/r/variable-copy.json` | Selectable variable-font manifesto prose whose per-letter weight sculpts any photograph |
+| `morph-hero` | `npx shadcn@latest add https://asciify.org/r/morph-hero.json` | Live GPU glyph morph transitions across images, portraits, or 3D renders |
+| `image-accordion` | `npx shadcn@latest add https://asciify.org/r/image-accordion.json` | Editorial multi-panel accordion with live ASCII closed strips and sharp photography open panels |
+| `ascii-video` | `npx shadcn@latest add https://asciify.org/r/ascii-video.json` | 60fps GPU video-to-ASCII player with optical flowLock stability and transport controls |
+| `ascii-dropzone` | `npx shadcn@latest add https://asciify.org/r/ascii-dropzone.json` | Interactive PNG/JPEG/WebP/HEIC photo dropzone with ASCII/Photo preview toggle |
+| `ascii-disintegrate` | `npx shadcn@latest add https://asciify.org/r/ascii-disintegrate.json` | Shatters a card, row, or photo into drifting GPU glyphs and collapses cleanly |
+| `ascii-chart` | `npx shadcn@latest add https://asciify.org/r/ascii-chart.json` | Interactive whole-cell character bar chart with pointer & keyboard scrubbing |
+| `ai-thinking` | `npx shadcn@latest add https://asciify.org/r/ai-thinking.json` | Desktop Agent-IDE reasoning surface with edge-feathered optical field, shimmer & thought whispers |
 
 ## ascii-hero: ASCII & Shader Hero (React + shadcn)
 Category: Shaders

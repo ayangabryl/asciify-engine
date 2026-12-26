@@ -50,8 +50,9 @@ type OptionsRecord = Record<string, unknown>;
 
 type SeekableHandle = {
   seek?: (seconds: number) => void;
+  renderFrame?: (seconds?: number) => void;
   seekable?: boolean;
-  field?: { seek?: (seconds: number) => void } | null;
+  field?: { seek?: (seconds: number) => void; renderFrame?: (seconds?: number) => void } | null;
 };
 
 function syncSeekable(handle: unknown, seconds: number): boolean {
@@ -69,6 +70,50 @@ function syncSeekable(handle: unknown, seconds: number): boolean {
   }
   return false;
 }
+
+/**
+ * Synchronously renders a deterministic frame on any `BackgroundHandle` or `GlyphField`
+ * (optionally seeking to `seconds` first). Returns `true` if a frame render/seek was invoked.
+ */
+export function invokeRenderFrame(handle: unknown, seconds?: number): boolean {
+  if (!handle || typeof handle !== 'object') return false;
+  const h = handle as SeekableHandle;
+  if (h.seekable === false) return false;
+  if ('seekPhase' in h) return false;
+  if (typeof h.renderFrame === 'function') {
+    h.renderFrame(seconds);
+    return true;
+  }
+  if (h.field && typeof h.field.renderFrame === 'function') {
+    h.field.renderFrame(seconds);
+    return true;
+  }
+  if (seconds !== undefined) return syncSeekable(handle, seconds);
+  return false;
+}
+
+// ─── Option Key Sets (parity with react / vue / solid) ───────────────────────
+
+export const BG_OPTION_KEYS = new Set<string>([
+  'preset', 'palette', 'color', 'accent', 'speed', 'cellSize', 'charset', 'hover', 'cursor', 'hoverOptions',
+  'click', 'tap', 'clickOptions', 'effects', 'post', 'mark', 'texture', 'clear', 'clearPadding', 'clearSoftness',
+  'clearStrength', 'opacity', 'dither', 'text', 'cpuFallback', 'finish', 'surface', 'audio', 'depth', 'scope',
+  'sample', 'glyphOrder', 'brightness', 'contrast', 'gamma', 'invert', 'saturation', 'vignette', 'onClick',
+  'onHover', 'onError', 'ink', 'look', 'reducedMotion', 'lazy', 'poster', 'globalLook', 'timing', 'draw',
+  'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer',
+]);
+
+export const FIELD_OPTION_KEYS = new Set<string>([
+  'source', 'scene', 'charset', 'cellSize', 'cellAspect', 'cellFit', 'font', 'fontWeight', 'glyphScale',
+  'mark', 'surface', 'finish', 'dotScale', 'markAngle', 'accents', 'shuffle', 'sample', 'linePitch',
+  'lineWeight', 'sparkle', 'textRepeat', 'glyphOrder', 'color', 'ink', 'highlight', 'ramp', 'background',
+  'brightness', 'contrast', 'gamma', 'invert', 'levels', 'blend', 'saturation', 'shade', 'backdrop',
+  'fit', 'focus', 'vignette', 'drift', 'scale', 'clear', 'speed', 'hover', 'click', 'tap', 'hoverOptions',
+  'clickOptions', 'fluid', 'lantern', 'trail', 'post', 'scope', 'depth', 'maxPixelRatio',
+  'respectReducedMotion', 'interactionTarget', 'label', 'onError', 'onClick', 'onHover', 'effects',
+  'live', 'context', 'worker', 'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer',
+  'calibrateCharset',
+]);
 
 const isDevEnv = () => {
   const proc = (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process;
@@ -338,8 +383,22 @@ function translateHeroToFieldOptions(
         ...(params.clearStrength !== undefined ? { strength: params.clearStrength } : {}),
       };
     }
-    if (clearTarget && typeof clearTarget === 'object' && params.clearPadding !== undefined) {
-      return { element: clearTarget as HTMLElement, padding: params.clearPadding };
+    if (clearTarget && typeof clearTarget === 'object') {
+      const el = clearTarget as HTMLElement;
+      if ((params.clearSoftness !== undefined || params.clearStrength !== undefined) && typeof el.getBoundingClientRect === 'function') {
+        return {
+          rects: () => {
+            const r = el.getBoundingClientRect();
+            return [{ left: r.left, top: r.top, width: r.width, height: r.height }];
+          },
+          ...(params.clearPadding !== undefined ? { padding: params.clearPadding } : {}),
+          ...(params.clearSoftness !== undefined ? { softness: params.clearSoftness } : {}),
+          ...(params.clearStrength !== undefined ? { strength: params.clearStrength } : {}),
+        };
+      }
+      if (params.clearPadding !== undefined) {
+        return { element: el, padding: params.clearPadding };
+      }
     }
     return clearTarget;
   })();

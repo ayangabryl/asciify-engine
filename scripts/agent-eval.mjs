@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Reproducible Blind 11-Task AI Agent Eval Harness for `asciify-engine` v5.6.0.
+ * Reproducible Blind 13-Task AI Agent Eval Harness for `asciify-engine` v5.7.0.
  *
- * Evaluates 11 real-world end-to-end coding tasks against the built `dist/`,
+ * Evaluates 13 real-world end-to-end coding tasks against the built `dist/`,
  * `engine/python/`, and `skills/asciify-engine/SKILL.md` using zero extra
  * dependencies:
  *   1. Next.js / React Hero + Custom Hover & Click (`tsc --strict`)
@@ -14,10 +14,12 @@
  *   7. Vue 3 / Nuxt Hero (`asciify-engine/vue` + `dist/vue.d.ts`)
  *   8. Svelte 5 Action Hero (`asciify-engine/svelte` + `dist/svelte.d.ts` + lifecycle)
  *   9. Angular 19 Zoneless Controller + Web Components (`dist/angular.d.ts` + NgZone/DestroyRef)
- *  10. Pure-Python 5.6.0 Octants + OKLab Dither + `AsciiCanvas` (`engine/python`)
+ *  10. Pure-Python 5.7.0 Octants + OKLab Dither + `AsciiCanvas` (`engine/python`)
  *  11. Astro View Transitions & Zero-JS Frontmatter (`asciify-engine/astro` + `dist/astro.d.ts` + Node SSR)
+ *  12. SolidJS (`asciify-engine/solid`) + Standalone Web Components (`asciify-engine/elements` & `/elements/auto`)
+ *  13. Real `generateComponentCode()` Compilation Across `shadcn`, `react`, `vue`, `svelte`, `angular`, `astro`, `solid`
  *
- * Exits with code 0 iff 11/11 tasks PASS; non-zero otherwise.
+ * Exits with code 0 iff 13/13 tasks PASS; non-zero otherwise.
  */
 
 import { execFile } from 'node:child_process';
@@ -46,7 +48,7 @@ function execFileAsync(cmd, args, options = {}) {
     execFile(cmd, args, { maxBuffer: 16 * 1024 * 1024, timeout: 60_000, ...options }, (err, stdout, stderr) => {
       if (err) {
         const out = [stdout, stderr].filter(Boolean).join('\n').trim();
-        rejectPromise(new Error(`${cmd} ${args.join(' ')} failed (${err.code ?? 'err'}): ${out || err.message}`));
+        rejectPromise(new Error(out || `${cmd} failed (${err.code ?? 'err'}): ${err.message}`));
         return;
       }
       resolvePromise({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
@@ -60,15 +62,18 @@ async function importDist(relPath) {
   return import(pathToFileURL(fullPath).href);
 }
 
-async function compileStrictTs(tmpRoot, taskKey, fileName, sourceCode, extraFiles = {}) {
+async function compileStrictTs(tmpRoot, taskKey, fileName, sourceCode, extraFiles = {}, extraCompilerOptions = {}) {
   assert(existsSync(TSC_BIN), `TypeScript compiler not found at ${TSC_BIN}`);
   const taskDir = join(tmpRoot, taskKey);
   await mkdir(taskDir, { recursive: true });
   await writeFile(join(taskDir, fileName), sourceCode, 'utf8');
   for (const [name, content] of Object.entries(extraFiles)) {
-    await writeFile(join(taskDir, name), content, 'utf8');
+    const dest = join(taskDir, name);
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, content, 'utf8');
   }
 
+  const { paths: extraPaths, ...restCompilerOptions } = extraCompilerOptions;
   const tsconfig = {
     compilerOptions: {
       target: 'ES2022',
@@ -80,9 +85,12 @@ async function compileStrictTs(tmpRoot, taskKey, fileName, sourceCode, extraFile
       skipLibCheck: true,
       lib: ['ES2022', 'DOM', 'DOM.Iterable'],
       baseUrl: '.',
+      ...restCompilerOptions,
       paths: {
         'asciify-engine': [join(DIST_DIR, 'index.d.ts')],
+        'asciify-engine/elements/auto': [join(DIST_DIR, 'elements-auto.d.ts')],
         'asciify-engine/*': [join(DIST_DIR, '*.d.ts')],
+        ...(extraPaths ?? {}),
       },
     },
     include: [fileName, ...Object.keys(extraFiles)],
@@ -589,7 +597,7 @@ export function bootAngularHero(
       },
       {
         id: 10,
-        name: 'Pure-Python 5.6.0 Octants + OKLab Dither + AsciiCanvas',
+        name: 'Pure-Python 5.7.0 Octants + OKLab Dither + AsciiCanvas',
         async run() {
           const pythonBin = existsSync(PYTHON_VENV) ? PYTHON_VENV : 'python3';
           const pyScript = `
@@ -790,6 +798,258 @@ export function bootAstroClient(host: HTMLElement) {
           return 'recommend+codegen+recipe + tsc --strict + pure-Node SSR attrs PASS';
         },
       },
+      {
+        id: 12,
+        name: 'SolidJS (`asciify-engine/solid`) + Standalone Web Components (`/elements`)',
+        async run() {
+          const solidRec = mcp.recommendAsciify({
+            goal: 'SolidStart interactive shader hero background',
+            constraints: { framework: 'solid' },
+          });
+          assert(
+            solidRec.recommendations[0]?.id === 'solid-setup' && solidRec.recommendations[0]?.entry === 'asciify-engine/solid',
+            `Expected solid-setup / asciify-engine/solid #1, got ${solidRec.recommendations[0]?.id} (${solidRec.recommendations[0]?.entry})`,
+          );
+
+          const elemRec = mcp.recommendAsciify({
+            goal: 'HTMX zero-build CDN Web Components custom element hero',
+            constraints: { framework: 'elements' },
+          });
+          assert(
+            elemRec.recommendations[0]?.id === 'elements-setup' && elemRec.recommendations[0]?.entry === 'asciify-engine/elements',
+            `Expected elements-setup / asciify-engine/elements #1, got ${elemRec.recommendations[0]?.id} (${elemRec.recommendations[0]?.entry})`,
+          );
+
+          const solidBg = mcp.generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'solid' });
+          assert(solidBg.ok && solidBg.text.includes("from 'asciify-engine/solid'") && solidBg.text.includes('<AsciiHero'), 'Solid background codegen invalid');
+
+          const elemBg = mcp.generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'elements' });
+          assert(
+            elemBg.ok
+              && elemBg.text.includes("from 'asciify-engine/elements'")
+              && elemBg.text.includes('https://esm.sh/asciify-engine/elements/auto'),
+            'Elements background codegen invalid',
+          );
+
+          for (const dts of ['solid.d.ts', 'elements.d.ts', 'elements-auto.d.ts']) {
+            assert(existsSync(join(DIST_DIR, dts)), `Missing dist/${dts} — run \`npm run build\` first`);
+          }
+
+          const solidTs = `import {
+  AsciiBackground,
+  AsciiHero,
+  AsciiField,
+  Asciify,
+  asciiBackground,
+  asciiHero,
+  asciiField,
+  asciify,
+  createAsciiBackground,
+  createAsciiField,
+  createAsciify,
+  createAsciifyComponent,
+  preloadBackground,
+} from 'asciify-engine/solid';
+import {
+  registerAsciifyElements,
+  preloadBackground as preloadElementsBg,
+  type AsciiBackgroundElement,
+  type AsciiHeroElement,
+  type AsciiFieldElement,
+} from 'asciify-engine/elements';
+import 'asciify-engine/elements/auto';
+import { silkVeil } from 'asciify-engine/components';
+
+export function verifySolidAndElements(el: HTMLElement) {
+  registerAsciifyElements();
+  void preloadBackground('shaderArcs');
+  void preloadElementsBg('halo');
+  const bg = createAsciiBackground({ preset: 'shaderArcs', finish: 'hybrid', hover: 'fluid', click: 'ring' });
+  const field = createAsciiField({ scene: 'halo', mark: 'octant', cellSize: 8 });
+  const veil = createAsciify(silkVeil, { mode: 'dots', contentAware: true, hover: 'wake', click: 'ripple', state: 'done' });
+  const SilkComp = createAsciifyComponent(silkVeil);
+  return {
+    bg,
+    field,
+    veil,
+    SilkComp,
+    directives: [asciiBackground, asciiHero, asciiField, asciify],
+    components: [AsciiBackground, AsciiHero, AsciiField, Asciify],
+    typedEl: el as unknown as AsciiHeroElement | AsciiBackgroundElement | AsciiFieldElement,
+  };
+}
+`;
+          await compileStrictTs(tmpRoot, 'task12-solid-elements', 'solid-elements.ts', solidTs);
+
+          // Runtime checks on dist/elements.js and dist/solid.js in pure Node (SSR safety + binding lifecycle)
+          const elementsMod = await importDist('elements.js');
+          assert(elementsMod.registerAsciifyElements() === false, 'registerAsciifyElements() should return false safely under Node SSR');
+          assert(Array.isArray(elementsMod.BG_OBSERVED_ATTRIBUTES) && elementsMod.BG_OBSERVED_ATTRIBUTES.includes('preset'), 'Missing BG_OBSERVED_ATTRIBUTES');
+
+          const solidMod = await importDist('solid.js');
+          const host = makeMockHostElement();
+          const events = { mounts: 0, updates: 0, destroys: 0 };
+          const binding = solidMod.createAsciifyBinding(() => {
+            events.mounts++;
+            return {
+              update() {
+                events.updates++;
+              },
+              destroy() {
+                events.destroys++;
+              },
+            };
+          });
+          binding.set({ finish: 'hybrid' });
+          binding.attach(host);
+          assert(events.mounts === 1, `Expected 1 Solid binding mount, got ${events.mounts}`);
+          binding.set({ finish: 'silk' });
+          assert(events.updates === 1, `Expected 1 Solid binding update, got ${events.updates}`);
+          binding.detach();
+          assert(events.destroys === 1, `Expected 1 Solid binding destroy, got ${events.destroys}`);
+
+          return 'recommend+codegen + tsc --strict + SSR & binding lifecycle PASS';
+        },
+      },
+      {
+        id: 13,
+        name: 'Real `generateComponentCode()` Compilation Across All Frameworks',
+        async run() {
+          const extractFence = (markdown, lang) => {
+            const re = new RegExp('```' + lang + '\\n([\\s\\S]*?)\\n```');
+            const m = re.exec(markdown);
+            assert(m, `Missing \`\`\`${lang} code block`);
+            return m[1];
+          };
+
+          const frameworks = ['shadcn', 'react', 'vue', 'svelte', 'angular', 'astro', 'solid'];
+          const requiredOptionIds = ['morph-hero', 'image-accordion', 'dual-reality', 'ascii-compare', 'variable-copy', 'silk-veil', 'thinking', 'ascii-disintegrate'];
+
+          // 1. Audit ALL 25 components x ALL 7 frameworks: ZERO `as never`, ZERO `{}` stubs, real `@/components/asciify/<slug>` shadcn imports
+          for (const comp of mcp.MCP_COMPONENTS) {
+            const slug = mcp.MCP_SHADCN_REGISTRY[comp.id];
+            assert(slug, `Missing MCP_SHADCN_REGISTRY slug for ${comp.id}`);
+
+            for (const fw of frameworks) {
+              const res = mcp.generateComponentCode({ component: comp.id, framework: fw });
+              assert(res.ok, `generateComponentCode(${comp.id}, ${fw}) failed: ${res.ok ? '' : res.error}`);
+              assert(!res.text.includes('as never'), `Found forbidden \`as never\` cast in ${comp.id} (${fw})`);
+              assert(!/options:\s*\{\s*\}/.test(res.text), `Found empty \`options: {}\` stub in ${comp.id} (${fw})`);
+
+              if (fw === 'shadcn') {
+                assert(res.text.includes(`https://asciify.org/r/${slug}.json`), `Missing shadcn URL for ${comp.id}`);
+                assert(res.text.includes(`@/components/asciify/${slug}`), `Missing @/components/asciify/${slug} import for ${comp.id}`);
+                assert(!res.text.includes("from 'asciify-engine/react'"), `shadcn codegen for ${comp.id} must not import raw asciify-engine/react`);
+                assert(!res.text.includes('useAsciify('), `shadcn codegen for ${comp.id} must not emit raw useAsciify`);
+              }
+            }
+          }
+
+          // 2. Compile extracted code across React, Vue, Svelte, Angular, Astro, Solid, and shadcn with `tsc --strict`!
+          const extraFiles = {
+            'angular-stub.d.ts': `declare module '@angular/core' {
+  export function Component(meta: Record<string, unknown>): ClassDecorator;
+  export class ElementRef<T = HTMLElement> { nativeElement!: T; }
+  export class NgZone { runOutsideAngular<T>(fn: () => T): T; }
+  export class DestroyRef { onDestroy(cb: () => void): () => void; }
+  export function afterNextRender(fn: () => void): void;
+  export function inject<T>(token: new (...args: unknown[]) => T): T;
+  export function signal<T>(v: T): (() => T) & { set(next: T): void };
+  export function viewChild<T>(locator: string): () => T | undefined;
+  export namespace viewChild { export function required<T>(locator: string): () => T; }
+}
+`,
+          };
+
+          const extraPaths = {};
+          const siteRegistryDir = resolve(ENGINE_ROOT, '..', 'site', 'public', 'r');
+          const shadcnSnippets = [];
+          const reactSnippets = [];
+          const vueScripts = [];
+          const svelteScripts = [];
+          const angularClasses = [];
+          const astroScripts = [];
+          const solidSnippets = [];
+
+          for (const id of requiredOptionIds) {
+            const slug = mcp.MCP_SHADCN_REGISTRY[id];
+
+            // React
+            const reactRes = mcp.generateComponentCode({ component: id, framework: 'react' });
+            reactSnippets.push({ name: `react-${id}.tsx`, code: extractFence(reactRes.text, 'tsx') });
+
+            // Vue (<script setup lang="ts">)
+            const vueRes = mcp.generateComponentCode({ component: id, framework: 'vue' });
+            const vueCode = extractFence(vueRes.text, 'vue');
+            const vueScriptMatch = /<script setup lang="ts">\n([\s\S]*?)\n<\/script>/.exec(vueCode);
+            assert(vueScriptMatch, `Vue codegen for ${id} missing <script setup lang="ts">`);
+            vueScripts.push({ name: `vue-${id}.ts`, code: vueScriptMatch[1] });
+
+            // Svelte (<script lang="ts"> + inline use:asciify={{ ... }} action call)
+            const svelteRes = mcp.generateComponentCode({ component: id, framework: 'svelte' });
+            const svelteCode = extractFence(svelteRes.text, 'svelte');
+            const svelteScriptMatch = /<script lang="ts">\n([\s\S]*?)\n<\/script>/.exec(svelteCode);
+            assert(svelteScriptMatch, `Svelte codegen for ${id} missing <script lang="ts">`);
+            if (id !== 'ascii-disintegrate') {
+              const useMatch = /use:asciify=\{\{([\s\S]*?)\}\}/.exec(svelteCode);
+              assert(useMatch, `Svelte codegen for ${id} missing use:asciify={{ ... }}`);
+              svelteScripts.push({
+                name: `svelte-${id}.ts`,
+                code: `${svelteScriptMatch[1]}\nexport function mountCheck(node: HTMLElement) { return asciify(node, {${useMatch[1]}}); }\n`,
+              });
+            }
+
+            // Angular
+            const ngRes = mcp.generateComponentCode({ component: id, framework: 'angular' });
+            angularClasses.push({ name: `angular-${id}.ts`, code: extractFence(ngRes.text, 'ts') });
+
+            // Astro (<script>)
+            const astroRes = mcp.generateComponentCode({ component: id, framework: 'astro' });
+            const astroCode = extractFence(astroRes.text, 'astro');
+            const astroScriptMatch = /<script>\n([\s\S]*?)\n<\/script>/.exec(astroCode);
+            assert(astroScriptMatch, `Astro codegen for ${id} missing <script>`);
+            astroScripts.push({ name: `astro-${id}.ts`, code: astroScriptMatch[1] });
+
+            // Solid (non-JSX primitive check for createAsciify)
+            const solidRes = mcp.generateComponentCode({ component: id, framework: 'solid' });
+            const solidCode = extractFence(solidRes.text, 'tsx');
+            if (id !== 'ascii-disintegrate') {
+              const callMatch = solidCode.match(/(import[\s\S]*?)\n\nexport function[\s\S]*?(const \{ ref \} = createAsciify\([\s\S]*?\);)/);
+              assert(callMatch, `Solid codegen for ${id} missing createAsciify`);
+              solidSnippets.push({
+                name: `solid-${id}.ts`,
+                code: `${callMatch[1]}\nexport function solidCheck() {\n  ${callMatch[2]}\n  return ref;\n}\n`,
+              });
+            }
+
+            // shadcn: compile against the real built `site/public/r/<slug>.json` component file when present!
+            const regFile = join(siteRegistryDir, `${slug}.json`);
+            if (existsSync(regFile)) {
+              const regJson = JSON.parse(await readFile(regFile, 'utf8'));
+              const targetRel = `shadcn/${slug}.tsx`;
+              extraFiles[targetRel] = regJson.files[0].content;
+              extraPaths[`@/components/asciify/${slug}`] = [`./${targetRel}`];
+              const shadcnRes = mcp.generateComponentCode({ component: id, framework: 'shadcn' });
+              shadcnSnippets.push({ name: `shadcn-usage-${id}.tsx`, code: extractFence(shadcnRes.text, 'tsx') });
+            }
+          }
+
+          for (const item of [...reactSnippets, ...vueScripts, ...svelteScripts, ...angularClasses, ...astroScripts, ...solidSnippets, ...shadcnSnippets]) {
+            extraFiles[item.name] = item.code;
+          }
+
+          await compileStrictTs(
+            tmpRoot,
+            'task13-codegen',
+            'index.ts',
+            'export const ok = true;\n',
+            extraFiles,
+            { experimentalDecorators: true, paths: extraPaths },
+          );
+
+          return `25×7 zero as-never, ${requiredOptionIds.length} comps × 7 frameworks (incl. ${shadcnSnippets.length} real shadcn) tsc --strict PASS`;
+        },
+      },
     ];
 
     const results = [];
@@ -819,7 +1079,7 @@ export function bootAstroClient(host: HTMLElement) {
     const hr = `${'-'.repeat(idW + 2)}+${'-'.repeat(nameW + 2)}+${'-'.repeat(statusW + 2)}+${'-'.repeat(msW + 2)}+${'-'.repeat(42)}`;
 
     console.log('');
-    console.log('asciify-engine v5.6.0 — Blind 11-Task AI Agent Eval');
+    console.log('asciify-engine v5.7.0 — Blind 13-Task AI Agent Eval');
     console.log(hr);
     console.log(
       ` ${'#'.padStart(idW)} | ${'Task'.padEnd(nameW)} | ${'Stat'.padEnd(statusW)} | ${'Time'.padStart(msW)} | Detail`,

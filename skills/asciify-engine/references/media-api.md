@@ -1,6 +1,6 @@
 # Media API notes
 
-Use installed package types (`asciify-engine` v5.4.0) as the authority for exact signatures. Import from `asciify-engine` or `asciify-engine/core`.
+Use installed package types (`asciify-engine` v5.7.0) as the authority for exact signatures. Import from `asciify-engine` or `asciify-engine/core`.
 
 ## Crop and layout
 

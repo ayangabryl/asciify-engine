@@ -11,6 +11,8 @@ export interface DisintegrateOptions extends KitOptions {
   remove?: boolean;
   /** The element the field is drawn over. Default the row's parent, so the characters can drift past the row's own box. */
   host?: HTMLElement;
+  /** Optional `AbortSignal` to cancel mid-animation and restore the row cleanly without collapsing or removing it. */
+  signal?: AbortSignal;
 }
 
 const DEFAULTS = { duration: 620, collapse: true, remove: false };
@@ -24,6 +26,7 @@ const running = new WeakMap<HTMLElement, Promise<void>>();
 export function disintegrate(row: HTMLElement, options: DisintegrateOptions = {}): Promise<void> {
   const ongoing = running.get(row);
   if (ongoing) return ongoing;
+  if (options.signal?.aborted) return Promise.resolve();
   const o = { ...DEFAULTS, ...options };
   const view: { current: KitOptions } = {
     current: {
@@ -42,6 +45,7 @@ export function disintegrate(row: HTMLElement, options: DisintegrateOptions = {}
     },
   };
   const styles = styleKeeper();
+  const prevAriaHidden = row.getAttribute('aria-hidden');
   const height = row.offsetHeight;
   const hide = () => {
     for (const child of row.children) styles.set(child as HTMLElement, 'opacity', '0');
@@ -104,14 +108,27 @@ export function disintegrate(row: HTMLElement, options: DisintegrateOptions = {}
 
   const promise = new Promise<void>(resolve => {
     let over = false;
+    const onAbort = () => {
+      if (over) return;
+      over = true;
+      o.signal?.removeEventListener('abort', onAbort);
+      surface?.destroy();
+      styles.restore();
+      if (prevAriaHidden === null) row.removeAttribute('aria-hidden');
+      else row.setAttribute('aria-hidden', prevAriaHidden);
+      running.delete(row);
+      resolve();
+    };
     finish = () => {
       if (over) return;
       over = true;
+      o.signal?.removeEventListener('abort', onAbort);
       surface?.destroy();
       end();
       running.delete(row);
       resolve();
     };
+    o.signal?.addEventListener('abort', onAbort, { once: true });
     if (!surface || surface.still()) { hide(); finish(); return; }
     from = surface.box(row);
     snap = snapshot(row, surface.canvas.clientWidth || from.w + OUTSET * 2, surface.canvas.clientHeight || from.h + OUTSET * 2, surface.box).canvas;

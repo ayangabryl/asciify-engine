@@ -1,16 +1,15 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MODEL_GAMMA, modelPixelSize } from './model/ascii';
 import { renderModel, type ModelRenderOptions } from './model/render';
 import type { AsciiModel } from './model/types';
 import type { AsciiGrid } from './headless/grid';
 import { CliError, formatOf, parseArgs, type CliFormat, type CliOptions } from './cli/args';
-import { helpText } from './cli/help';
+import { bannerHelpText, bgHelpText, helpText, mcpHelpText } from './cli/help';
 import { splash } from './cli/splash';
-import { styleFor } from './cli/style';
 import { openSource, videoFrames, type Picture, type Source } from './cli/media';
 import { formatGrids, inkGrid, pixelsPerCell, shapePicture, toGrid, trimRows, type GridSettings, type Rgb, type WriteSettings } from './cli/render';
 import { gridsToModule, moduleKind } from './cli/module';
@@ -24,34 +23,26 @@ import { Player, terminalBackground, terminalColors, terminalIsLight, terminalSi
 import { BANNER_FONTS, figletBanner } from './cli/banner';
 import { serveMcp } from './cli/mcp';
 import { fixDiagram } from './diagram/fix';
-import { parseAsciicast, replayAsciicast, terminalFrameToAsciiGrid, terminalFrameToText } from './terminal/asciicast';
-import { framesToAnimatedSvg } from './terminal/svg';
 import { encodeProceduralField } from './headless/procedural-codec';
+import { renderAsciicast } from './cli/asciicast';
+import { runDitherCommand } from './cli/dither-cmd';
+import { runDiagramCommand } from './cli/diagram-cmd';
+import { runDoctorCommand, runInitCommand, runListCommand, runValidateCommand } from './cli/diagnostics';
+import { readStreamText, resolveIo, writeNote, writeWrote, type CliIo, type ResolvedCliIo } from './cli/io';
 
 /* asciify-engine on the command line: see `asciify-engine --help`. */
 
-const out = process.stdout, err = process.stderr;
-const say = styleFor(err);
 /** The terminal's own background where it reported it; otherwise COLORFGBG decides. */
 let terminalLight: boolean | null = null;
 
-/** A remark on standard error: quiet in a terminal, plain elsewhere. */
-function note(text: string) { err.write(`${say.dim(text)}\n`); }
-
-/** What was written, with its size on disk. */
-function wrote(file: string, details: string) {
-  const bytes = statSync(file).size;
-  const size = bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
-  err.write(say.on ? `${say.bold('Wrote')} ${file}  ${say.dim(`${details} · ${size}`)}\n` : `Wrote ${file} (${details}).\n`);
-}
 const isBlock = (mode: string) => mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant' || mode === 'octant';
 
 const RASTER = new Set<CliFormat>(['png', 'gif', 'mp4', 'webm']);
 const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
 
 /** This run's command, quoted for a shell. */
-function commandLine() {
-  return ['asciify-engine', ...process.argv.slice(2).map(arg => (/^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`))].join(' ');
+function commandLine(argv: readonly string[] = process.argv.slice(2)) {
+  return ['asciify-engine', ...argv.map(arg => (/^[\w@%+=:,./{}-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`))].join(' ');
 }
 
 interface Plan {
@@ -71,19 +62,25 @@ interface Plan {
   ramp: Rgb[] | null;
   /** --ink for a writer with no ink of its own: ANSI where colour shows, and a module. */
   ink: Rgb | null;
+  io: ResolvedCliIo;
+  argv: readonly string[];
 }
 
 const MAX_GRID_DIM = 2000;
 const capGridDim = (n: number | null) => (n !== null ? Math.max(1, Math.min(MAX_GRID_DIM, Math.round(n))) : null);
 
-function plan(o: CliOptions, output: string | null, several = false): Plan {
+function resolvePath(cwd: string, target: string): string {
+  return target === '-' || /^https?:\/\//i.test(target) ? target : resolve(cwd, target);
+}
+
+function plan(o: CliOptions, output: string | null, io: ResolvedCliIo, argv: readonly string[], several = false): Plan {
   if (output && !o.format && !formatOf(output)) throw new CliError(`Cannot tell what to write from ${basename(output)}: use .txt, .ans, .svg, .html, .json, .png, .gif, .mp4, .webm or .mjs, or --format.`);
-  const tty = !!out.isTTY && !output;
-  const format = o.format ?? (output ? formatOf(output)! : out.isTTY ? 'ansi' : 'text');
+  const tty = !!io.stdout.isTTY && !output;
+  const format = o.format ?? (output ? formatOf(output)! : io.stdout.isTTY ? 'ansi' : 'text');
   if (format === 'raw-rgba') {
     throw new CliError('--format raw-rgba is only supported with `asciify-engine bg <preset>`.');
   }
-  const terminal = terminalColors();
+  const terminal = terminalColors(io.stdout as NodeJS.WriteStream);
   // --ink and --dark-ink ask for one colour: the picture's own are off unless --color says otherwise.
   const oneInk = !!(o.ink || o.darkInk);
   const shows = format === 'ansi' ? (output ? true : terminal !== false) : format !== 'text';
@@ -96,7 +93,7 @@ function plan(o: CliOptions, output: string | null, several = false): Plan {
   const markup = format === 'svg' || format === 'html' || format === 'json';
   const cellAspect = o.cellAspect ?? (markup && !isBlock(o.mode) ? 1.93 : 2);
   // Playing in place is for a plain run in a terminal: a named format prints once and exits.
-  return { o, output, format, live: tty && !o.format && !o.still && !several, tty, color, depth, light, cellAspect, ramp, ink };
+  return { o, output, format, live: tty && !o.format && !o.still && !several, tty, color, depth, light, cellAspect, ramp, ink, io, argv };
 }
 
 /** The grid's size for a picture of `width` × `height`: as asked, or filling the terminal, or 80 / 100 columns. */
@@ -112,7 +109,7 @@ function gridSize(p: Plan, width: number, height: number, reserve = 0): { column
     const columns = p.format === 'text' || p.format === 'ansi' ? 80 : 100;
     return { columns, rows: Math.max(1, Math.round((columns * aspect) / cellAspect)) };
   }
-  const term = terminalSize();
+  const term = terminalSize(p.io.stdout as NodeJS.WriteStream);
   let columns = term.columns, rows = Math.max(1, Math.round((columns * aspect) / cellAspect));
   const room = Math.max(4, term.rows - 1 - reserve);
   if (rows > room) { rows = room; columns = Math.max(1, Math.min(term.columns, Math.round((rows * cellAspect) / aspect))); }
@@ -142,45 +139,47 @@ function writeSettings(p: Plan, fps: number, loop: boolean): WriteSettings {
 }
 
 /** Lines moved to the middle of the terminal. */
-function centred(text: string, columns: number) {
-  const pad = Math.max(0, Math.floor((terminalSize().columns - columns) / 2));
+function centred(text: string, columns: number, stream: NodeJS.WriteStream = process.stdout) {
+  const pad = Math.max(0, Math.floor((terminalSize(stream).columns - columns) / 2));
   return pad ? text.split('\n').map(line => ' '.repeat(pad) + line).join('\n') : text;
 }
 
 async function emit(p: Plan, grids: AsciiGrid[], delays: number[], fps: number, loop: boolean) {
   // A module is a splash: the empty rows above and below are left out.
   if (p.format === 'module') grids = trimRows(grids);
-  const { o, output } = p, size = `${grids[0].columns}×${grids[0].rows}${grids.length > 1 ? `, ${grids.length} frames` : ''}`;
-  if (output) await mkdir(dirname(output), { recursive: true });
+  const { o, output, io } = p;
+  const resolvedOut = output ? resolve(io.cwd, output) : null;
+  const size = `${grids[0].columns}×${grids[0].rows}${grids.length > 1 ? `, ${grids.length} frames` : ''}`;
+  if (resolvedOut) await mkdir(dirname(resolvedOut), { recursive: true });
   if (RASTER.has(p.format)) {
     // A picture: the cells drawn in DejaVu Sans Mono's shapes and exact blocks, over a ground.
     const ground = o.background === 'transparent' ? null : rgbOf(o.background ?? (p.light ? '#ffffff' : '#000000'));
     const frames = grids.map(grid => rasterize(grid, { size: o.fontSize ?? 20, ink: rgbOf(o.ink ?? (p.light ? '#111111' : '#eeeeee')), background: ground, color: p.color }));
     const pixels = `${frames[0].width}×${frames[0].height} px`;
     if (p.format === 'mp4' || p.format === 'webm') {
-      if (!output) throw new CliError(`Video needs a file: -o art.${p.format}.`);
-      await encodeVideo(frames, Math.max(1, Math.min(60, fps)), output, p.format);
+      if (!resolvedOut) throw new CliError(`Video needs a file: -o art.${p.format}.`);
+      await encodeVideo(frames, Math.max(1, Math.min(60, fps)), resolvedOut, p.format);
     } else {
       const bytes = p.format === 'png' ? encodePng(frames, delays, loop) : await encodeGif(frames, delays, loop);
-      if (output) await writeFile(output, bytes);
-      else if (out.isTTY) throw new CliError(`A ${p.format.toUpperCase()} is not for the terminal: write it to a file with -o art.${p.format}, or pipe it.`);
-      else out.write(bytes);
+      if (resolvedOut) await writeFile(resolvedOut, bytes);
+      else if (io.stdout.isTTY) throw new CliError(`A ${p.format.toUpperCase()} is not for the terminal: write it to a file with -o art.${p.format}, or pipe it.`);
+      else io.stdout.write(bytes);
     }
-    if (output) wrote(output, `${size}, ${pixels}`);
+    if (resolvedOut && output) writeWrote(io, resolvedOut, `${size}, ${pixels}`);
     return;
   }
   const text = p.format === 'module'
-    ? gridsToModule(grids, delays, moduleKind(output), { version: VERSION, command: commandLine() })
+    ? gridsToModule(grids, delays, moduleKind(output), { version: VERSION, command: commandLine(p.argv) })
     : formatGrids(grids, delays, p.format, writeSettings(p, fps, loop));
-  if (output) {
-    await writeFile(output, text);
-    wrote(output, size);
-  } else out.write(text);
+  if (resolvedOut && output) {
+    await writeFile(resolvedOut, text);
+    writeWrote(io, resolvedOut, size);
+  } else io.stdout.write(text);
 }
 
 // Pictures: one frame, or an animation (GIF, APNG, WebP through sharp).
 async function pictures(p: Plan, all: Picture[], loopCount: number) {
-  const { o } = p;
+  const { o, io } = p;
   if (o.frame !== null && o.frame >= all.length) throw new CliError(`--frame ${o.frame}: there ${all.length === 1 ? 'is one frame' : `are ${all.length} frames`} (0 to ${all.length - 1}).`);
   const picked = o.frame !== null ? [all[o.frame]] : all;
   const frames = picked.map(frame => shapePicture(frame, o.crop, o.flip)).map(frame => (o.relief ? relief(frame, p.light) : frame));
@@ -191,7 +190,7 @@ async function pictures(p: Plan, all: Picture[], loopCount: number) {
   const steady = settings(p, columns, rows, { dither: o.dither ?? 'ordered' });
   if (!p.live) {
     if (!p.output && !o.frames && !RASTER.has(p.format)) {
-      note('An animation: writing its first frame. Use -o file.svg (or .gif, .json) for every frame, --frame N for another one, or --frames N.');
+      writeNote(io, 'An animation: writing its first frame. Use -o file.svg (or .gif, .json) for every frame, --frame N for another one, or --frames N.');
       await emit(p, [toGrid(frames[0], settings(p, columns, rows))], [0], 12, true);
       return;
     }
@@ -277,12 +276,12 @@ async function movie(p: Plan, source: Extract<Source, { kind: 'video' }>) {
 
 // 3D models: a still view, a turn written to a file, or a live view to turn with the mouse.
 async function model(p: Plan, model: AsciiModel, name: string) {
-  const { o } = p;
+  const { o, io } = p;
   // A model with no colours of its own draws in grey: colour output would only repeat the shading, at many times the size.
   const grey = (c: readonly number[]) => Math.abs(c[0] - c[1]) < 0.02 && Math.abs(c[1] - c[2]) < 0.02;
   const colourful = !!o.paint || !!model.colors || model.materials.some(m => !!m.texture?.image || !grey(m.color));
   if (o.color === null && !colourful && !p.ramp) p = { ...p, color: false };
-  if (o.crop || o.flip) note('--crop and --flip are for pictures and video; a model turns with --yaw and --pitch instead.');
+  if (o.crop || o.flip) writeNote(io, '--crop and --flip are for pictures and video; a model turns with --yaw and --pitch instead.');
   const view = (): ModelRenderOptions => ({
     width: 1, height: 1, yaw: o.yaw ?? 30, pitch: o.pitch ?? 20, zoom: o.zoom ?? 1, ...(o.fov !== null ? { fov: o.fov } : {}),
     ...(o.up ? { up: o.up } : {}), ...(o.shade ? { shading: o.shade } : {}), ...(o.paint ? { paint: o.paint } : {}),
@@ -298,7 +297,7 @@ async function model(p: Plan, model: AsciiModel, name: string) {
     const { columns, rows } = square();
     const spin = o.spin;
     if (!spin || o.still || (!p.output && !RASTER.has(p.format))) {
-      if (spin && !p.output && !o.still) note('A turning model needs a file to go to (-o turn.svg) or a terminal.');
+      if (spin && !p.output && !o.still) writeNote(io, 'A turning model needs a file to go to (-o turn.svg) or a terminal.');
       await emit(p, trimRows([gridFor(columns, rows, view(), null)]), [0], 12, true);
       return;
     }
@@ -341,7 +340,7 @@ async function model(p: Plan, model: AsciiModel, name: string) {
 
 // A banner in a figlet font, as text or any of the other formats.
 async function banner(p: Plan, text: string) {
-  const art = await figletBanner(text, p.o.font ?? 'Standard', capGridDim(p.o.cols ?? p.o.width) ?? (p.tty ? terminalSize().columns : 100));
+  const art = await figletBanner(text, p.o.font ?? 'Standard', capGridDim(p.o.cols ?? p.o.width) ?? (p.tty ? terminalSize(p.io.stdout as NodeJS.WriteStream).columns : 100));
   if (art === null) throw new CliError(`No figlet font called "${p.o.font}" comes with the engine. It has ${BANNER_FONTS.join(', ')}. For any other figlet font, install figlet beside it (npm i figlet).`);
   const lines = art.replace(/\s+$/, '').split('\n');
   const columns = Math.max(1, ...lines.map(line => line.length));
@@ -352,59 +351,57 @@ async function banner(p: Plan, text: string) {
   await emit({ ...p, color: !!p.ramp }, [grid], [0], 12, true);
 }
 
+/** `asciify-engine banner <text|-> [options]`: FIGlet banner subcommand wrapping the banner pipeline. */
+async function runBannerCommand(args: string[], io: ResolvedCliIo, fullArgv: readonly string[]) {
+  const o = parseArgs(args);
+  if (o.help) {
+    const width = io.stdout.isTTY ? Math.max(60, Math.min(terminalSize(io.stdout as NodeJS.WriteStream).columns, 100)) : 80;
+    io.stdout.write(bannerHelpText(width, io.outStyle));
+    return;
+  }
+  let text = o.text;
+  if (text === null) {
+    if (o.inputs.length === 1 && o.inputs[0] === '-') {
+      text = (await readStreamText(io.stdin)).replace(/\r?\n$/, '');
+    } else if (o.inputs.length > 0) {
+      text = o.inputs.join(' ');
+    } else if (!io.stdin.isTTY) {
+      text = (await readStreamText(io.stdin)).replace(/\r?\n$/, '');
+    }
+  }
+  if (!text || !text.trim()) {
+    throw new CliError('Usage: asciify-engine banner <text|-> [--font Standard] [--ink #hex] [-o out.svg]');
+  }
+  await banner(plan({ ...o, text }, o.output, io, fullArgv), text);
+}
+
 /** Where one of several inputs goes: the pattern with {name} filled in, or a file in the folder named. */
-function outputFor(pattern: string, input: string, format: CliFormat): string {
+function outputFor(pattern: string, input: string, format: CliFormat, cwd: string): string {
   const name = input === '-' ? 'stdin' : basename(input).replace(/\.[^.]+$/, '') || 'art';
   if (pattern.includes('{name}')) return pattern.split('{name}').join(name);
-  if (pattern.endsWith('/') || (existsSync(pattern) && statSync(pattern).isDirectory())) return join(pattern, `${name}.${format === 'text' ? 'txt' : format === 'ansi' ? 'ans' : format === 'module' ? 'mjs' : format}`);
+  const full = resolve(cwd, pattern);
+  if (pattern.endsWith('/') || (existsSync(full) && statSync(full).isDirectory())) return join(pattern, `${name}.${format === 'text' ? 'txt' : format === 'ansi' ? 'ans' : format === 'module' ? 'mjs' : format}`);
   throw new CliError(`With several inputs, -o needs {name} in it or a folder: -o 'ascii/{name}.svg' or -o ascii/.`);
 }
 
-/** An asciinema v2 (.cast) recording → animated SVG, GIF/APNG/video, plain text or live terminal replay. */
-async function asciicast(p: Plan, input: string) {
-  if (!existsSync(input)) throw new CliError(`No such file: ${input}`);
-  const raw = await readFile(input, 'utf8');
-  const cast = parseAsciicast(raw);
-  const theme = p.light ? 'light' : 'dark';
-  const frames = replayAsciicast(cast, { theme, cols: capGridDim(p.o.cols ?? p.o.width) ?? undefined, rows: capGridDim(p.o.rows ?? p.o.height) ?? undefined });
-
-  if (p.format === 'svg') {
-    const svg = framesToAnimatedSvg(frames, { theme, title: cast.header.title });
-    if (p.output) {
-      await mkdir(dirname(p.output), { recursive: true });
-      await writeFile(p.output, svg);
-      wrote(p.output, `${frames.length} frame${frames.length === 1 ? '' : 's'} animated SVG`);
-    } else {
-      out.write(`${svg}\n`);
-    }
+async function one(o: CliOptions, input: string, output: string | null, several: boolean, io: ResolvedCliIo, argv: readonly string[]) {
+  const p = plan(o, output, io, argv, several);
+  const candidate = resolvePath(io.cwd, input);
+  const resolvedInput = input === '-' || /^https?:\/\//i.test(input) || !existsSync(candidate) ? input : candidate;
+  const source = await openSource(resolvedInput, { webcam: o.webcam, maxFrames: Math.max(o.frames ?? 0, (o.frame ?? 0) + 1, 500), stdin: io.stdin });
+  if (source.kind === 'asciicast') {
+    await renderAsciicast(source.raw, {
+      o,
+      output: output ? resolve(io.cwd, output) : null,
+      format: p.format,
+      live: p.live,
+      light: p.light,
+      io,
+      emitGrids: (grids, delays, fps, loop) => emit({ ...p, color: true }, grids, delays, fps, loop),
+    });
     return;
   }
-
-  if (p.format === 'text' && !p.live) {
-    const text = terminalFrameToText(frames[frames.length - 1]);
-    if (p.output) {
-      await mkdir(dirname(p.output), { recursive: true });
-      await writeFile(p.output, `${text}\n`);
-      wrote(p.output, `${frames[frames.length - 1].cols}×${frames[frames.length - 1].rows} final frame`);
-    } else {
-      out.write(`${text}\n`);
-    }
-    return;
-  }
-
-  const grids = frames.map(f => terminalFrameToAsciiGrid(f, theme));
-  const delays = frames.map(f => f.durationMs);
-  await emit({ ...p, color: true }, grids, delays, 15, true);
-}
-
-async function one(o: CliOptions, input: string, output: string | null, several: boolean) {
-  const p = plan(o, output, several);
-  if (input !== '-' && extname(input).toLowerCase() === '.cast') {
-    await asciicast(p, input);
-    return;
-  }
-  if (isBlock(o.mode) && o.charset) note(`--charset is for shape and tone modes; ${o.mode} draws its own characters.`);
-  const source = await openSource(input, { webcam: o.webcam, maxFrames: Math.max(o.frames ?? 0, (o.frame ?? 0) + 1, 500) });
+  if (isBlock(o.mode) && o.charset) writeNote(io, `--charset is for shape and tone modes; ${o.mode} draws its own characters.`);
   if (source.kind === 'image') await pictures(p, source.frames, source.loop);
   else if (source.kind === 'video') await movie(p, source);
   else await model(p, source.model, source.name);
@@ -419,23 +416,31 @@ async function skill() {
 }
 
 /** --fix: a box-drawing diagram from a file or standard input, lined up, to standard output or -o. */
-async function fix(o: CliOptions) {
+async function fix(o: CliOptions, io: ResolvedCliIo) {
   const input = o.inputs[0] ?? '-';
-  if (input === '-' && process.stdin.isTTY) throw new CliError('--fix reads a diagram from a file or standard input: asciify-engine --fix diagram.txt, or pbpaste | asciify-engine --fix.');
+  if (input === '-' && io.stdin.isTTY) throw new CliError('--fix reads a diagram from a file or standard input: asciify-engine --fix diagram.txt, or pbpaste | asciify-engine --fix.');
   let source: string;
-  if (input === '-') { const chunks: Buffer[] = []; for await (const chunk of process.stdin) chunks.push(chunk as Buffer); source = Buffer.concat(chunks).toString('utf8'); }
-  else { if (!existsSync(input)) throw new CliError(`No such file: ${input}`); source = await readFile(input, 'utf8'); }
+  if (input === '-') source = await readStreamText(io.stdin);
+  else {
+    const full = resolve(io.cwd, input);
+    if (!existsSync(full)) throw new CliError(`No such file: ${input}`);
+    source = await readFile(full, 'utf8');
+  }
   const { text, changed, boxes } = fixDiagram(source.replace(/\n$/, ''));
-  if (o.output) { await mkdir(dirname(o.output), { recursive: true }); await writeFile(o.output, `${text}\n`); wrote(o.output, `${changed} line${changed === 1 ? '' : 's'} lined up`); }
-  else out.write(`${text}\n`);
-  if (!o.output) note(boxes ? `${changed} line${changed === 1 ? '' : 's'} lined up in ${boxes} box${boxes === 1 ? '' : 'es'}.` : 'No boxes or tables found; the text is unchanged.');
+  if (o.output) {
+    const fullOut = resolve(io.cwd, o.output);
+    await mkdir(dirname(fullOut), { recursive: true });
+    await writeFile(fullOut, `${text}\n`);
+    writeWrote(io, fullOut, `${changed} line${changed === 1 ? '' : 's'} lined up`);
+  } else io.stdout.write(`${text}\n`);
+  if (!o.output) writeNote(io, boxes ? `${changed} line${changed === 1 ? '' : 's'} lined up in ${boxes} box${boxes === 1 ? '' : 'es'}.` : 'No boxes or tables found; the text is unchanged.');
 }
 
 /** Run on its own in a terminal: the mark, and how to start. */
-async function welcome() {
-  const style = styleFor(out), { columns, rows } = terminalSize();
+async function welcome(io: ResolvedCliIo) {
+  const style = io.outStyle, { columns, rows } = terminalSize(io.stdout as NodeJS.WriteStream);
   const ground = process.env.COLORFGBG ? (terminalIsLight() ? 'light' : 'dark') : await terminalBackground();
-  await splash(out, { columns, rows, style, depth: style.on ? terminalColors() : false, light: ground && ground === 'light', motion: style.on });
+  await splash(io.stdout as NodeJS.WriteStream, { columns, rows, style, depth: style.on ? terminalColors(io.stdout as NodeJS.WriteStream) : false, light: ground && ground === 'light', motion: style.on });
 }
 
 const BG_PRESET_MAP = new Map<string, string>();
@@ -470,7 +475,7 @@ const COMPRESS_USAGE = [
 ].join('\n');
 
 /** `asciify-engine compress <video-or-gif> [-o out.apf.json]`: compresses a looping hero video into a ~20 KB APF1 procedural field. */
-async function compressHero(rawArgs: string[]) {
+async function compressHero(rawArgs: string[], io: ResolvedCliIo) {
   const args = [...rawArgs];
   let input = '';
   let output = '';
@@ -503,7 +508,7 @@ async function compressHero(rawArgs: string[]) {
     const eq = /^(--[a-z0-9-]+)=(.*)$/s.exec(a);
     if (eq) { a = eq[1]; args.unshift(eq[2]); }
     switch (a) {
-      case '-h': case '--help': out.write(COMPRESS_USAGE); return;
+      case '-h': case '--help': io.stdout.write(COMPRESS_USAGE); return;
       case '-o': case '--output': output = needVal(a); break;
       case '--rank': rank = Math.round(needNum(a, 1, 32)); break;
       case '--harmonics': harmonics = Math.round(needNum(a, 1, 32)); break;
@@ -524,7 +529,7 @@ async function compressHero(rawArgs: string[]) {
   }
   if (!input) throw new CliError('Usage: asciify-engine compress <video-or-gif> [-o hero.apf.json] [--rank 5] [--harmonics 5]');
   const maxFrames = framesOpt ?? 60;
-  const src = await openSource(input, { webcam: false, maxFrames });
+  const src = await openSource(resolvePath(io.cwd, input), { webcam: false, maxFrames, stdin: io.stdin });
   const frames: { data: Uint8ClampedArray; width: number; height: number }[] = [];
   let durationSec = 6;
   if (src.kind === 'video') {
@@ -551,59 +556,68 @@ async function compressHero(rawArgs: string[]) {
   const payload = encodeProceduralField(frames, { width, height, rank, harmonics, durationSec });
   const json = JSON.stringify(payload);
   if (output) {
-    await mkdir(dirname(output), { recursive: true });
-    await writeFile(output, json);
-    wrote(output, `APF1 ${width}x${height} rank=${payload.rank} harmonics=${payload.harmonics} (${frames.length} frames)`);
+    const fullOut = resolve(io.cwd, output);
+    await mkdir(dirname(fullOut), { recursive: true });
+    await writeFile(fullOut, json);
+    writeWrote(io, fullOut, `APF1 ${width}x${height} rank=${payload.rank} harmonics=${payload.harmonics} (${frames.length} frames)`);
   } else {
-    out.write(json + '\n');
+    io.stdout.write(json + '\n');
   }
 }
 
 /** Writes a binary chunk to stdout without hanging on EPIPE / broken pipe closure. */
-function writeStdoutChunk(chunk: Uint8Array): Promise<boolean> {
-  return new Promise((resolve, reject) => {
-    if (out.destroyed || out.writableEnded) { resolve(false); return; }
+function writeStdoutChunk(stream: ResolvedCliIo['stdout'], chunk: Uint8Array): Promise<boolean> {
+  return new Promise((resolvePromise, reject) => {
+    if (stream.destroyed || stream.writableEnded) { resolvePromise(false); return; }
     let settled = false;
     const done = (ok: boolean, error?: Error) => {
       if (settled) return;
       settled = true;
-      out.off('drain', onDrain);
-      out.off('close', onClose);
-      out.off('error', onError);
-      if (error) reject(error); else resolve(ok);
+      stream.off?.('drain', onDrain);
+      stream.off?.('close', onClose);
+      stream.off?.('error', onError);
+      if (error) reject(error); else resolvePromise(ok);
     };
     const onDrain = () => done(true);
     const onClose = () => done(false);
-    const onError = (e: NodeJS.ErrnoException) => {
-      if (e?.code === 'EPIPE' || e?.code === 'ERR_STREAM_DESTROYED') done(false);
-      else done(false, e);
+    const onError = (e: unknown) => {
+      const err = e as NodeJS.ErrnoException;
+      if (err?.code === 'EPIPE' || err?.code === 'ERR_STREAM_DESTROYED') done(false);
+      else done(false, err);
     };
-    out.once('close', onClose);
-    out.once('error', onError);
-    if (out.write(chunk)) done(true);
-    else out.once('drain', onDrain);
+    stream.once?.('close', onClose);
+    stream.once?.('error', onError);
+    if (stream.write(chunk)) done(true);
+    else if (stream.once) stream.once('drain', onDrain);
+    else done(true);
   });
 }
 
 /** `asciify-engine bg <preset> [options]`: deterministic generative background rendering for Remotion, Hyperframes, FFmpeg & web assets. */
-async function renderBgCommand(args: string[]) {
+async function renderBgCommand(args: string[], io: ResolvedCliIo, fullArgv: readonly string[]) {
   const o = parseArgs(args);
-  if (o.help) { out.write(helpText(out.isTTY ? Math.max(60, Math.min(terminalSize().columns, 100)) : 80, styleFor(out))); return; }
+  if (o.help) {
+    const width = io.stdout.isTTY ? Math.max(60, Math.min(terminalSize(io.stdout as NodeJS.WriteStream).columns, 100)) : 80;
+    io.stdout.write(bgHelpText(width, io.outStyle));
+    return;
+  }
   const presetInput = o.inputs[0];
   if (!presetInput) {
-    throw new CliError(`Usage: asciify-engine bg <preset> [options]. Presets (${BACKGROUND_FRAME_PRESETS.length}): ${BACKGROUND_FRAME_PRESETS.join(', ')}.`);
+    throw new CliError(`Usage: asciify-engine bg <preset> [options]. Presets (${BACKGROUND_FRAME_PRESETS.length}): ${BACKGROUND_FRAME_PRESETS.join(', ')}. Run asciify-engine bg --help.`);
   }
   const preset = resolveBgPresetId(presetInput);
   if (!preset) {
     throw new CliError(`Unknown background preset "${presetInput}". Valid presets (${BACKGROUND_FRAME_PRESETS.length}): ${BACKGROUND_FRAME_PRESETS.join(', ')}.`);
   }
   const output = o.output;
+  const resolvedOut = output ? resolve(io.cwd, output) : null;
   const seqPattern = output && /%0?\d*d/.test(output) ? output : null;
+  const resolvedSeqPattern = seqPattern ? resolve(io.cwd, seqPattern) : null;
   const inferred = output ? formatOf(output.replace(/%0?\d*d/, '0001')) : null;
-  const format: CliFormat = o.format ?? inferred ?? (seqPattern ? 'png' : (out.isTTY ? 'ansi' : 'text'));
+  const format: CliFormat = o.format ?? inferred ?? (seqPattern ? 'png' : (io.stdout.isTTY ? 'ansi' : 'text'));
   const fps = o.fps ?? 30;
-  // Respect explicit `--frame N` or `--still` as a single frame unless `--frames N` is also given.
-  const isSequence = !o.still && o.frame === null && (!!seqPattern || format === 'mp4' || format === 'webm' || format === 'gif' || format === 'raw-rgba' || (o.frames !== null && o.frames > 1));
+  // Respect explicit `--frame N`, `--time T`, or `--still` as a single frame unless `--frames N` is also given.
+  const isSequence = !o.still && o.frame === null && o.time === null && (!!seqPattern || format === 'mp4' || format === 'webm' || format === 'gif' || format === 'raw-rgba' || (o.frames !== null && o.frames > 1));
   const frameCount = o.frames ?? (isSequence ? 60 : 1);
   const startFrame = o.frame ?? 0;
   const seed = o.seed ?? 1;
@@ -616,7 +630,7 @@ async function renderBgCommand(args: string[]) {
   const height = o.height ?? (isPixelOut ? 360 : 30);
   const cols = isPixelOut ? (capGridDim(o.cols) ?? undefined) : (capGridDim(o.cols ?? o.width) ?? 80);
   const rows = isPixelOut ? (capGridDim(o.rows) ?? undefined) : (capGridDim(o.rows ?? o.height) ?? 30);
-  const mark = o.mode === 'braille' || o.mode === 'octant' ? o.mode : undefined;
+  const mark = o.mark ?? (o.mode === 'braille' || o.mode === 'octant' ? o.mode : undefined);
   const common = {
     ...(isPixelOut ? { width, height, ...(cols !== undefined ? { cols } : {}), ...(rows !== undefined ? { rows } : {}) } : { cols, rows }),
     fps,
@@ -625,6 +639,10 @@ async function renderBgCommand(args: string[]) {
     ...(palette !== undefined ? { palette } : {}),
     ...(finish ? { finish } : {}),
     ...(mark ? { mark } : {}),
+    ...(o.glyphOrder ? { glyphOrder: o.glyphOrder } : {}),
+    ...(o.texture ? { texture: o.texture } : {}),
+    ...(o.ditherColorSpace ? { ditherColorSpace: o.ditherColorSpace } : {}),
+    ...(o.cellSize !== null ? { cellSize: o.cellSize } : {}),
     ...(o.charset ? { charset: o.charset } : {}),
     ...(o.text !== null ? { text: o.text } : {}),
     ...(o.contrast !== null ? { contrast: o.contrast } : {}),
@@ -635,10 +653,39 @@ async function renderBgCommand(args: string[]) {
     ...(o.background && o.background !== 'transparent' ? { background: o.background } : {}),
   };
 
+  // Live TTY preview: stream animated frames via Player with clean Ctrl+C / q exit.
+  if (io.stdout.isTTY && !output && !o.format && !o.still && o.frame === null && o.time === null && o.frames === null) {
+    const liveFps = Math.min(o.fps ?? 24, 60);
+    const step = 1000 / liveFps;
+    const livePlan = plan(o, null, io, fullArgv);
+    const player = new Player({});
+    let start = performance.now();
+    while (!player.isClosed) {
+      if (player.isPaused) {
+        const held = performance.now();
+        while (player.isPaused && !player.isClosed) await wait(player, 50);
+        start += performance.now() - held;
+        if (player.isClosed) break;
+      }
+      const frameStart = performance.now();
+      const term = terminalSize(io.stdout as NodeJS.WriteStream);
+      const liveCols = capGridDim(o.cols ?? o.width) ?? term.columns;
+      const liveRows = capGridDim(o.rows ?? o.height) ?? Math.max(4, term.rows - 1);
+      const t = (frameStart - start) / 1000;
+      const grid = renderBackgroundFrame(preset, { ...common, cols: liveCols, rows: liveRows, time: t, format: 'grid' }) as AsciiGrid;
+      const frame = formatGrids([grid], [0], 'ansi', writeSettings(livePlan, liveFps, true)).replace(/\n$/, '');
+      const status = `\x1b[2m${`${preset}${finish ? ` · ${finish}` : ''} · space pause, q / Ctrl+C quit`.slice(0, term.columns - 1)}\x1b[22m`;
+      player.draw(`${centred(frame, liveCols, io.stdout as NodeJS.WriteStream)}\n${status}`);
+      await wait(player, Math.max(1, step - (performance.now() - frameStart)));
+    }
+    player.close();
+    return;
+  }
+
   if (format === 'raw-rgba' && !seqPattern) {
-    if (output) {
-      await mkdir(dirname(output), { recursive: true });
-      const fh = await open(output, 'w');
+    if (resolvedOut && output) {
+      await mkdir(dirname(resolvedOut), { recursive: true });
+      const fh = await open(resolvedOut, 'w');
       try {
         for (let i = 0; i < frameCount; i++) {
           const fIdx = startFrame + i;
@@ -649,31 +696,31 @@ async function renderBgCommand(args: string[]) {
       } finally {
         await fh.close();
       }
-      wrote(output, `${preset} ${width}×${height} raw-rgba, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
+      writeWrote(io, resolvedOut, `${preset} ${width}×${height} raw-rgba, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
     } else {
       for (let i = 0; i < frameCount; i++) {
-        if (out.destroyed || out.writableEnded) break;
+        if (io.stdout.destroyed || io.stdout.writableEnded) break;
         const fIdx = startFrame + i;
         const t = o.time !== null ? o.time + i / fps : undefined;
         const rgba = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'rgba' }) as Uint8Array;
-        const ok = await writeStdoutChunk(rgba);
+        const ok = await writeStdoutChunk(io.stdout, rgba);
         if (!ok) break;
       }
     }
     return;
   }
 
-  if (seqPattern) {
+  if (resolvedSeqPattern && seqPattern) {
     if (format === 'mp4' || format === 'webm' || format === 'module') {
       throw new CliError(`Numbered sequence output "${seqPattern}" does not support format "${format}". Use .png, .svg, .txt, .ans, .html, .json, .gif or --format raw-rgba.`);
     }
-    await mkdir(dirname(seqPattern), { recursive: true });
+    await mkdir(dirname(resolvedSeqPattern), { recursive: true });
     const delayMs = Math.max(16, Math.round(1000 / fps));
     for (let i = 0; i < frameCount; i++) {
       const fIdx = startFrame + i;
       const t = o.time !== null ? o.time + i / fps : undefined;
       const frameTiming = t !== undefined ? { time: t } : { frame: fIdx };
-      const file = seqPattern.replace(/%0?(\d*)d/, (_, pad: string) => String(fIdx).padStart(Number(pad) || 1, '0'));
+      const file = resolvedSeqPattern.replace(/%0?(\d*)d/, (_, pad: string) => String(fIdx).padStart(Number(pad) || 1, '0'));
       if (format === 'png') {
         const bytes = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'png' }) as Uint8Array;
         await writeFile(file, bytes);
@@ -695,12 +742,12 @@ async function renderBgCommand(args: string[]) {
         await writeFile(file, `${ansi}\n`);
       } else {
         const g = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'grid' }) as AsciiGrid;
-        const formatted = formatGrids([g], [delayMs], format, writeSettings(plan({ ...o, format }, file), fps, false));
+        const formatted = formatGrids([g], [delayMs], format, writeSettings(plan({ ...o, format }, file, io, fullArgv), fps, false));
         await writeFile(file, formatted);
       }
     }
     const dimLabel = isPixelOut ? `${width}×${height}` : `${cols}×${rows}`;
-    note(`Wrote ${frameCount} ${format} frame${frameCount === 1 ? '' : 's'} for ${preset} (${dimLabel} @ ${fps}fps) to ${seqPattern}.`);
+    writeNote(io, `Wrote ${frameCount} ${format} frame${frameCount === 1 ? '' : 's'} for ${preset} (${dimLabel} @ ${fps}fps) to ${seqPattern}.`);
     return;
   }
 
@@ -715,17 +762,17 @@ async function renderBgCommand(args: string[]) {
       rasters.push({ data, width, height });
       delays.push(delayMs);
     }
-    if (output) await mkdir(dirname(output), { recursive: true });
+    if (resolvedOut) await mkdir(dirname(resolvedOut), { recursive: true });
     if (format === 'mp4' || format === 'webm') {
-      if (!output) throw new CliError(`Video needs a file: -o ${preset}.${format}.`);
-      await encodeVideo(rasters, Math.max(1, Math.min(60, fps)), output, format);
+      if (!resolvedOut) throw new CliError(`Video needs a file: -o ${preset}.${format}.`);
+      await encodeVideo(rasters, Math.max(1, Math.min(60, fps)), resolvedOut, format);
     } else {
       const bytes = format === 'png' ? encodePng(rasters, delays, o.loop ?? true) : await encodeGif(rasters, delays, o.loop ?? true);
-      if (output) await writeFile(output, bytes);
-      else if (out.isTTY) throw new CliError(`A ${format.toUpperCase()} is not for the terminal: write it to a file with -o ${preset}.${format}.`);
-      else out.write(bytes);
+      if (resolvedOut) await writeFile(resolvedOut, bytes);
+      else if (io.stdout.isTTY) throw new CliError(`A ${format.toUpperCase()} is not for the terminal: write it to a file with -o ${preset}.${format}.`);
+      else io.stdout.write(bytes);
     }
-    if (output) wrote(output, `${preset} ${width}×${height}, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
+    if (resolvedOut && output) writeWrote(io, resolvedOut, `${preset} ${width}×${height}, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
     return;
   }
 
@@ -738,43 +785,29 @@ async function renderBgCommand(args: string[]) {
     grids.push(renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'grid' }) as AsciiGrid);
     delays.push(delayMs);
   }
-  await emit(plan(o, output), grids, delays, fps, o.loop ?? true);
+  await emit(plan(o, output, io, fullArgv), grids, delays, fps, o.loop ?? true);
 }
 
-async function main(argv: string[]) {
-  // `asciify-engine mcp`: a Model Context Protocol server on stdio (a file called mcp in this folder is still a picture).
-  if (argv.length === 1 && (argv[0] === '--mcp' || (argv[0] === 'mcp' && !(existsSync('mcp') && statSync('mcp').isFile())))) { await serveMcp(VERSION); return; }
-  // `asciify-engine bg <preset>`: deterministic generative background rendering (video/frames/PNG/SVG/text).
-  if (argv[0] === 'bg' && !(existsSync('bg') && statSync('bg').isFile())) { await renderBgCommand(argv.slice(1)); return; }
-  // `asciify-engine compress <video-or-gif>`: zero-bandwidth APF1 procedural hero encoder.
-  if (argv[0] === 'compress' && !(existsSync('compress') && statSync('compress').isFile())) { await compressHero(argv.slice(1)); return; }
-  const o = parseArgs(argv);
-  if (o.help) { out.write(helpText(out.isTTY ? Math.max(60, Math.min(terminalSize().columns, 100)) : 80, styleFor(out))); return; }
-  if (o.version) { out.write(`${VERSION}\n`); return; }
-  if (o.skill) { out.write(await skill()); return; }
-  if (o.fix) { await fix(o); return; }
-  if (!o.inputs.length && !o.text && !o.webcam) {
-    if (!process.stdin.isTTY) o.inputs.push('-');
-    else if (out.isTTY) { await welcome(); return; }
-    else { err.write('Usage: asciify-engine <image, video, 3D model or URL> [options]. Try asciify-engine torus, or --help.\n'); process.exitCode = 1; return; }
+/** `asciify-engine mcp [--stdio|--help]`: Model Context Protocol server over stdio. */
+async function runMcpCommand(args: string[], io: ResolvedCliIo) {
+  for (const a of args) {
+    if (a === '-h' || a === '--help') {
+      const width = io.stdout.isTTY ? Math.max(60, Math.min(terminalSize(io.stdout as NodeJS.WriteStream).columns, 100)) : 80;
+      io.stdout.write(mcpHelpText(width, io.outStyle));
+      return;
+    }
+    if (a === '--stdio') continue;
+    throw new CliError(`Unknown option ${a} for mcp. Run asciify-engine mcp --help.`);
   }
-  // Art for this terminal follows its background, where the terminal says what it is.
-  if (out.isTTY && !o.output && o.light === null && o.text === null && !process.env.COLORFGBG) {
-    const ground = await terminalBackground();
-    if (ground) terminalLight = ground === 'light';
-  }
-  if (o.text !== null) { await banner(plan(o, o.output), o.text); return; }
-  if (o.webcam || o.inputs.length === 1) { await one(o, o.inputs[0] ?? '-', o.output, false); return; }
-  // Several inputs: one after another, each to its own file (or printed with its name), carrying on past a failure.
-  const format = o.format ?? (o.output ? formatOf(o.output.replace('{name}', 'x')) ?? (o.output.endsWith('/') ? 'text' : null) : null) ?? (out.isTTY ? 'ansi' : 'text');
-  let failed = 0;
-  for (const [i, input] of o.inputs.entries()) {
-    const output = o.output ? outputFor(o.output, input, format) : null;
-    if (!output) out.write(`${i ? '\n' : ''}==> ${input} <==\n`);
-    try { await one({ ...o, input, format: o.format ?? (output ? null : format) }, input, output, true); }
-    catch (error) { failed++; fail(`${input}: ${messageOf(error)}`); }
-  }
-  if (failed) process.exitCode = 1;
+  await serveMcp(VERSION, {
+    input: io.stdin as unknown as NodeJS.ReadableStream,
+    output: io.stdout as { write(chunk: string): unknown },
+  });
+}
+
+function isLocalFile(cwd: string, name: string): boolean {
+  const full = resolve(cwd, name);
+  return existsSync(full) && statSync(full).isFile();
 }
 
 /** An error as one line: the stack only with ASCIIFY_DEBUG set, since a stack says nothing to someone running a command. */
@@ -785,13 +818,110 @@ function messageOf(error: unknown) {
 }
 
 /** A failure on standard error: marked in a terminal, `asciify-engine: …` elsewhere, for scripts and logs. */
-function fail(message: string) {
-  err.write(say.on ? `${say.alert('Error')}  ${message}\n` : `asciify-engine: ${message}\n`);
+function fail(message: string, io: ResolvedCliIo) {
+  io.stderr.write(io.say.on ? `${io.say.alert('Error')}  ${message}\n` : `asciify-engine: ${message}\n`);
 }
 
-main(process.argv.slice(2)).catch(error => {
-  // A closed pipe (asciify-engine big.mp4 | head) is not an error.
-  if ((error as NodeJS.ErrnoException)?.code === 'EPIPE') return;
-  fail(messageOf(error));
-  process.exitCode = 1;
-});
+async function dispatch(argv: string[], io: ResolvedCliIo, rawIo?: CliIo): Promise<number> {
+  const cmd = argv[0];
+
+  // Subcommands (skipped only if a literal file of that name sits in cwd).
+  if (cmd === '--mcp' || (cmd === 'mcp' && !isLocalFile(io.cwd, 'mcp'))) {
+    await runMcpCommand(argv.slice(1), io);
+    return 0;
+  }
+  if (cmd === 'bg' && !isLocalFile(io.cwd, 'bg')) {
+    await renderBgCommand(argv.slice(1), io, argv);
+    return 0;
+  }
+  if (cmd === 'dither' && !isLocalFile(io.cwd, 'dither')) {
+    await runDitherCommand(argv.slice(1), rawIo);
+    return 0;
+  }
+  if (cmd === 'diagram' && !isLocalFile(io.cwd, 'diagram')) {
+    await runDiagramCommand(argv.slice(1), rawIo);
+    return 0;
+  }
+  if (cmd === 'banner' && !isLocalFile(io.cwd, 'banner')) {
+    await runBannerCommand(argv.slice(1), io, argv);
+    return 0;
+  }
+  if (cmd === 'list' && !isLocalFile(io.cwd, 'list')) {
+    await runListCommand(argv.slice(1), rawIo);
+    return 0;
+  }
+  if (cmd === 'doctor' && !isLocalFile(io.cwd, 'doctor')) {
+    return runDoctorCommand(argv.slice(1), VERSION, rawIo);
+  }
+  if (cmd === 'validate' && !isLocalFile(io.cwd, 'validate')) {
+    return runValidateCommand(argv.slice(1), rawIo);
+  }
+  if (cmd === 'init' && !isLocalFile(io.cwd, 'init')) {
+    await runInitCommand(argv.slice(1), rawIo);
+    return 0;
+  }
+  if (cmd === 'compress' && !isLocalFile(io.cwd, 'compress')) {
+    await compressHero(argv.slice(1), io);
+    return 0;
+  }
+
+  const o = parseArgs(argv);
+  if (o.help) {
+    io.stdout.write(helpText(io.stdout.isTTY ? Math.max(60, Math.min(terminalSize(io.stdout as NodeJS.WriteStream).columns, 100)) : 80, io.outStyle));
+    return 0;
+  }
+  if (o.version) { io.stdout.write(`${VERSION}\n`); return 0; }
+  if (o.skill) { io.stdout.write(await skill()); return 0; }
+  if (o.fix) { await fix(o, io); return 0; }
+  if (!o.inputs.length && !o.text && !o.webcam) {
+    if (!io.stdin.isTTY) o.inputs.push('-');
+    else if (io.stdout.isTTY) { await welcome(io); return 0; }
+    else { io.stderr.write('Usage: asciify-engine <image, video, 3D model or URL> [options]. Try asciify-engine torus, or --help.\n'); return 1; }
+  }
+  // Art for this terminal follows its background, where the terminal says what it is.
+  if (io.stdout.isTTY && !o.output && o.light === null && o.text === null && !process.env.COLORFGBG && !rawIo?.stdout) {
+    const ground = await terminalBackground();
+    if (ground) terminalLight = ground === 'light';
+  }
+  if (o.text !== null) { await banner(plan(o, o.output, io, argv), o.text); return 0; }
+  if (o.webcam || o.inputs.length === 1) { await one(o, o.inputs[0] ?? '-', o.output, false, io, argv); return 0; }
+  // Several inputs: one after another, each to its own file (or printed with its name), carrying on past a failure.
+  const format = o.format ?? (o.output ? formatOf(o.output.replace('{name}', 'x')) ?? (o.output.endsWith('/') ? 'text' : null) : null) ?? (io.stdout.isTTY ? 'ansi' : 'text');
+  let failed = 0;
+  for (const [i, input] of o.inputs.entries()) {
+    const output = o.output ? outputFor(o.output, input, format, io.cwd) : null;
+    if (!output) io.stdout.write(`${i ? '\n' : ''}==> ${input} <==\n`);
+    try { await one({ ...o, input, format: o.format ?? (output ? null : format) }, input, output, true, io, argv); }
+    catch (error) { failed++; fail(`${input}: ${messageOf(error)}`, io); }
+  }
+  return failed ? 1 : 0;
+}
+
+/** Runs the CLI with the given arguments and optional I/O overrides, returning the exit code. */
+export async function runCli(argv: string[], rawIo?: CliIo): Promise<number> {
+  const io = resolveIo(rawIo);
+  try {
+    return await dispatch(argv, io, rawIo);
+  } catch (error) {
+    // A closed pipe (asciify-engine big.mp4 | head) is not an error.
+    if ((error as NodeJS.ErrnoException)?.code === 'EPIPE') return 0;
+    fail(messageOf(error), io);
+    return 1;
+  }
+}
+
+function isMainEntry(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(entry));
+  } catch {
+    return fileURLToPath(import.meta.url) === resolve(entry);
+  }
+}
+
+if (isMainEntry()) {
+  void runCli(process.argv.slice(2)).then(code => {
+    if (code) process.exitCode = code;
+  });
+}

@@ -29,12 +29,14 @@ describe('asciify-engine stdio MCP server', () => {
       id: 1,
       method: 'initialize',
       params: { protocolVersion: '2025-11-25' },
-    }) as { result: { protocolVersion: string; capabilities: Record<string, unknown>; serverInfo: { name: string; version: string }; instructions: string } };
+    }) as { result: { protocolVersion: string; capabilities: Record<string, unknown>; serverInfo: { name: string; version: string; websiteUrl?: string; icons?: unknown[] }; instructions: string } };
     expect(res.result.protocolVersion).toBe('2025-11-25');
-    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.6.0' });
+    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.7.0', websiteUrl: 'https://asciify.org' });
+    expect(res.result.serverInfo.icons?.length).toBeGreaterThan(0);
     expect(res.result.capabilities).toHaveProperty('tools');
     expect(res.result.capabilities).toHaveProperty('resources');
     expect(res.result.capabilities).toHaveProperty('prompts');
+    expect(res.result.capabilities).toHaveProperty('completions');
     expect(res.result.instructions).toContain('footer wordmarks');
   });
 
@@ -105,7 +107,7 @@ describe('asciify-engine stdio MCP server', () => {
     }
   });
 
-  it('returns the full v5.6.0 catalog with structuredContent', async () => {
+  it('returns the full v5.7.0 catalog with structuredContent', async () => {
     const res = await handler.handleRequest({
       jsonrpc: '2.0',
       id: 3,
@@ -114,7 +116,7 @@ describe('asciify-engine stdio MCP server', () => {
     }) as { result: { content: { text: string }[]; structuredContent?: Record<string, unknown> } };
     const data = JSON.parse(res.result.content[0].text);
     expect(res.result.structuredContent).toEqual(data);
-    expect(data.counts.entryPoints).toBe(23);
+    expect(data.counts.entryPoints).toBe(26);
     expect(data.counts.backgrounds).toBe(25);
     expect(data.counts.finishes).toBe(11);
     expect(data.counts.hovers).toBe(12);
@@ -123,18 +125,23 @@ describe('asciify-engine stdio MCP server', () => {
     expect(data.counts.shaderPalettes).toBe(Object.keys(SHADER_PALETTES).length);
     expect(data.counts.charsets).toBe(Object.keys(CHARACTER_SETS).length);
     expect(data.counts.components).toBe(25);
-    expect(data.counts.shadcnItems).toBe(18);
-    expect(data.counts.recipes).toBe(21);
-    expect(MCP_ENTRY_POINTS).toHaveLength(23);
+    expect(data.counts.shadcnItems).toBe(27);
+    expect(data.counts.recipes).toBe(22);
+    expect(data.counts.prompts).toBe(10);
+    expect(MCP_ENTRY_POINTS).toHaveLength(26);
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/astro');
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/solid');
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/elements');
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/elements/auto');
     expect(MCP_BACKGROUNDS).toHaveLength(25);
     expect(MCP_COMPONENTS).toHaveLength(25);
     expect(MCP_KIT_STYLES).toHaveLength(56);
-    expect(MCP_SHADCN_ITEMS).toHaveLength(18);
+    expect(MCP_SHADCN_ITEMS).toHaveLength(27);
     expect(MCP_FINISHES).toHaveLength(11);
     expect(MCP_CURSORS).toHaveLength(12);
     expect(MCP_CLICKS).toHaveLength(8);
-    expect(MCP_RECIPES).toHaveLength(21);
+    expect(MCP_RECIPES).toHaveLength(22);
+    expect(MCP_PROMPTS).toHaveLength(10);
   });
 
   it('renders deterministic background frames locally via asciify_background_frame (text, svg, json, png, file output)', async () => {
@@ -259,7 +266,7 @@ describe('asciify-engine stdio MCP server', () => {
       '{not-json\n',
       '{"jsonrpc":"2.0","id":7,"method":"ping"}\n',
     ]);
-    await serveMcp('5.6.0', { input, output: { write: chunk => outLines.push(chunk) } });
+    await serveMcp('5.7.0', { input, output: { write: chunk => outLines.push(chunk) } });
     const responses = outLines.map(l => JSON.parse(l) as { id: number | null; error?: { code: number; message: string }; result?: unknown });
     expect(responses).toHaveLength(5);
     expect(responses.filter(r => r.error?.code === -32600)).toHaveLength(3);
@@ -438,6 +445,15 @@ describe('asciify-engine stdio MCP server', () => {
   it('lists and resolves built-in MCP prompts including setup-asciify-mcp, add-footer-wordmark, add-dither-effect, and add-remotion-ascii', async () => {
     const listed = await handler.handleRequest({ jsonrpc: '2.0', id: 12, method: 'prompts/list' }) as { result: { prompts: { name: string }[] } };
     expect(listed.result.prompts.map(p => p.name)).toEqual(MCP_PROMPTS.map(p => p.name));
+    expect(listed.result.prompts).toHaveLength(10);
+
+    const completed = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 121,
+      method: 'completion/complete',
+      params: { ref: { type: 'ref/resource', uri: 'asciify://docs/{topic}' }, argument: { name: 'topic', value: 'py' } },
+    }) as { result: { completion: { values: string[] } } };
+    expect(completed.result.completion.values).toContain('python');
 
     const got = await handler.handleRequest({
       jsonrpc: '2.0',

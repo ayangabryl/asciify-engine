@@ -1,6 +1,6 @@
 # Programmatic Video & Motion Graphics (Remotion, Hyperframes, Motion Canvas, FFmpeg, Three.js)
 
-`asciify-engine` v5.4.1 makes every WebGL2 background, glyph field, React component, custom shader, and pure-Node renderer **100% frame-deterministic** with zero `requestAnimationFrame` drift, zero Frame-0 blank flashes, and native headless Chrome / SwiftShader / Remotion Lambda support.
+`asciify-engine` v5.7.0 makes every WebGL2 background, glyph field, React/Vue/Svelte/Angular/Astro/Solid component, custom shader, and pure-Node renderer **100% frame-deterministic** with zero `requestAnimationFrame` drift, zero Frame-0 blank flashes (`preloadBackground`, `preloadFieldShaders`), scroll-linked scrubbing (`bindScroll`), and native headless Chrome / SwiftShader / Remotion Lambda support.
 
 Use `asciify-engine/video` for browser/headless video drivers, `asciify-engine/react` for Remotion JSX, `asciify-engine/headless` for zero-browser Node/Edge rendering, and `asciify-engine bg` for direct CLI MP4/PNG/FFmpeg output.
 

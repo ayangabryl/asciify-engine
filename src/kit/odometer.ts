@@ -1,4 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
+import { resolveCharset } from '../studio/characters';
 import { clamp, handle, hash, house, kitNow, mountSurface, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export interface OdometerOptions extends KitOptions {
@@ -22,6 +23,14 @@ export interface OdometerHandle extends KitHandle<OdometerOptions> {
 }
 
 const DEFAULTS = { value: 0, duration: 360, stagger: 60, glyphs: '#%*+=-:', format: (n: number) => n.toLocaleString(), face: 'text' as 'text' | 'glyph' };
+const rolled = new Map<string, string[]>();
+const rollGlyphs = (o: { glyphs: string; charset?: string }) => {
+  const resolved = o.charset ? resolveCharset(o.charset) : undefined;
+  const key = resolved ? resolved.replace(/\s/g, '') || o.glyphs : o.glyphs;
+  let list = rolled.get(key);
+  if (!list) rolled.set(key, (list = [...key]));
+  return list;
+};
 
 /** The rightmost-indexed column where `to` first differs from `from` among digits, or -1. Columns count from the right. */
 export function firstChanged(from: string, to: string) {
@@ -89,7 +98,8 @@ export function odometer(element: HTMLElement, options: OdometerOptions = {}): O
         moving = true;
         pen.globalAlpha = glyph ? 1 : 1 - smoothstep(0.72, 1, p);
         const prev = at(from, r), count = 5 + order * 2;
-        const line = [prev, ...Array.from({ length: count }, (_, j) => o.glyphs[Math.floor(hash(j + r * 7, t0) * o.glyphs.length)] ?? ''), next];
+        const pool = rollGlyphs(o);
+        const line = [prev, ...Array.from({ length: count }, (_, j) => pool[Math.floor(hash(j + r * 7, t0) * pool.length)] ?? ''), next];
         if (!up) line.reverse();
         const travel = (line.length - 1) * slot, offset = up ? spin * travel : travel - spin * travel;
         pen.save();

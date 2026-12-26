@@ -1,8 +1,8 @@
-# Framework Adapters & Web Components (React, Vue, Svelte, Angular, Astro & HTML)
+# Framework Adapters & Web Components (React, Vue, Svelte, Angular, Astro, Solid & Elements)
 
-`asciify-engine` v5.6.0 ships **23** tree-shaken entry points including five dedicated, SSR-safe framework adapters — **`asciify-engine/react`**, **`asciify-engine/vue`**, **`asciify-engine/svelte`**, **`asciify-engine/angular`**, and **`asciify-engine/astro`** (plus standard **Web Components** via `registerAsciifyElements()` for Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, and plain HTML).
+`asciify-engine` v5.7.0 ships **26** tree-shaken entry points including six dedicated, SSR-safe framework adapters — **`asciify-engine/react`**, **`asciify-engine/vue`**, **`asciify-engine/svelte`**, **`asciify-engine/angular`**, **`asciify-engine/astro`**, and **`asciify-engine/solid`** — plus standalone **Web Components** in **`asciify-engine/elements`** (and zero-JS CDN auto-define **`asciify-engine/elements/auto`**) for Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, and plain HTML.
 
-Every adapter shares the exact same unified v5.6.0 engine options across all **25 curated backgrounds** (or custom `defineBackground()`), **11 optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`), **12 built-in hovers** (`defineHover()`), **8 built-in clicks** (`defineClick()`), **21 unified `PALETTES`** / **21 `SHADER_PALETTES`** (incl. 4 WCAG AAA), **31 `CHARACTER_SETS`**, `post`, 3D `depth`, `audio`, `clear`, and deterministic `frame`/`fps`/`time`/`seed` video clocks.
+Every adapter shares the exact same unified v5.7.0 engine options across all **25 curated backgrounds** (or custom `defineBackground()`), **11 optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`), **12 built-in hovers** (`defineHover()`), **8 built-in clicks** (`defineClick()`), **21 unified `PALETTES`** / **21 `SHADER_PALETTES`** (incl. 4 WCAG AAA), **31 `CHARACTER_SETS`**, `post`, 3D `depth`, `audio`, `clear`, and deterministic `frame`/`fps`/`time`/`seed` video clocks.
 
 > **Canonical conventions across every framework:**
 > - Always use canonical `hover:` and `click:` (never legacy `cursor:` or `tap:`).
@@ -14,12 +14,13 @@ Every adapter shares the exact same unified v5.6.0 engine options across all **2
 
 | Framework | Entry Point | Primitives | Runtime / Peer Deps |
 | --- | --- | --- | --- |
-| **React 17–19 & Next.js** | `asciify-engine/react` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `preloadBackground` + **18 shadcn CLI items** | Optional `react >= 17` peer dep (~2.0 KB gz) |
+| **React 17–19 & Next.js** | `asciify-engine/react` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `preloadBackground` + **27 shadcn CLI items** | Optional `react >= 17` peer dep (~2.0 KB gz) |
 | **Vue 3.3+ & Nuxt 3** | `asciify-engine/vue` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `vAsciiBackground`, `vAsciify`, `vAsciiField`, `preloadBackground` | Optional `vue >= 3.3` peer dep |
 | **Svelte 3/4/5 & SvelteKit** | `asciify-engine/svelte` | `use:asciiBackground`, `use:asciiHero`, `use:asciiField`, `use:asciify`, `createAsciifyAction` | **Zero** runtime dependencies (native Svelte 5 runes ready) |
 | **Angular 16–20 (Standalone, Signals, Zoneless, SSR)** | `asciify-engine/angular` | `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` (`NgZone` + `DestroyRef`) | **Zero** `@angular/core` runtime coupling |
 | **Astro (`.astro` Zero-JS & View Transitions `<ClientRouter />`)** | `asciify-engine/astro` | `astroHeroAttrs`, `astroBackgroundAttrs`, `astroFieldAttrs`, `initAsciifyAstro`, `hydrateAsciifyAstro`, `onAstroPageLoad`, `mountAstroHero`, `mountAstroBackground`, `mountAstroField`, `mountAsciifyAstro`, `registerAsciifyElements`, `preloadBackground` | **Zero** runtime dependencies (zero Astro package imports, 100% SSR safe) |
-| **Web Components (Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, HTML)** | `asciify-engine/angular` or `asciify-engine/astro` | `registerAsciifyElements()` → `<ascii-background>`, `<ascii-hero>`, `<ascii-field>` (plus existing `<asciify-background>` in `/backgrounds` and `<asciify-field>` in `/field`) | **Zero** runtime dependencies |
+| **SolidJS & SolidStart** | `asciify-engine/solid` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `createAsciiBackground`, `createAsciiField`, `createAsciify`, `createAsciifyComponent`, directives `asciiHero`/`asciiBackground`/`asciiField`/`asciify`, `preloadBackground` | Fine-grained signals, SSR safe |
+| **Standalone Web Components & Zero-JS CDN (HTMX, Rails, Laravel, Lit, HTML)** | `asciify-engine/elements` & `asciify-engine/elements/auto` | `registerAsciifyElements()`, `AsciiHeroElement`, `AsciiBackgroundElement`, `AsciiFieldElement`, `preloadBackground` → `<ascii-background>`, `<ascii-hero>`, `<ascii-field>` (auto-defined via CDN `https://esm.sh/asciify-engine/elements/auto`) | **Zero** runtime dependencies |
 | **Remotion, Hyperframes, Motion Canvas & FFmpeg** | `asciify-engine/video` + `/react` | `enableVideoRenderMode()`, `preloadBackground()`, `createVideoBackground()`, `createVideoField()`, `renderVideoFrameSequence()` | **Zero** React deps on `/video`; see [video-frameworks.md](video-frameworks.md) |
 
 ---
@@ -158,16 +159,18 @@ export function CustomHero() {
 }
 ```
 
-### 18 shadcn CLI Registry Items (React + Tailwind)
+### 27 shadcn CLI Registry Items (React + Tailwind — 100% Coverage)
 
-Copy any of the **18** production-tested React + Tailwind components directly into your codebase via the shadcn CLI (`https://asciify.org/r/registry.json`):
+Copy any of the **27** production-tested React + Tailwind components (all **25** flagship catalog components + **2** dither utilities) directly into `components/asciify/<slug>.tsx` via the shadcn CLI (`https://asciify.org/r/registry.json`, namespace `@asciify`):
 
 ```sh
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 npx shadcn@latest add https://asciify.org/r/silk-veil.json
+# Or with "@asciify": "https://asciify.org/r/{name}.json" in components.json:
+npx shadcn@latest add @asciify/dual-reality
 ```
 
-All **18** published slugs (`https://asciify.org/r/<name>.json`): `ascii-hero`, `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `wave-transition`, `wrapped-field`, `silk-veil`, `voice-orb`, `text-decode`, `ascii-wordmark`, `ascii-compare`, `spatial-relight`, `luxury-field`, `glyph-odometer`, and `stream-text`. See [components.md](components.md) for every item's options and methods.
+All **27** published slugs (`https://asciify.org/r/<name>.json`): `ascii-hero`, `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `wave-transition`, `wrapped-field`, `silk-veil`, `voice-orb`, `text-decode`, `ascii-wordmark`, `ascii-compare`, `spatial-relight`, `luxury-field`, `glyph-odometer`, `stream-text`, `dual-reality`, `variable-copy`, `morph-hero`, `image-accordion`, `ascii-video`, `ascii-dropzone`, `ascii-disintegrate`, `ascii-chart`, and `ai-thinking`. See [components.md](components.md) and [agents-mcp.md](agents-mcp.md).
 
 ---
 
@@ -508,22 +511,28 @@ export class LandingHeroComponent {
 
 > **Angular 16 (`@ViewChild` / `AfterViewInit`):** Call `this.bgCtrl = createAsciiBackgroundController(this.hostRef, { preset: 'shaderArcs', finish: 'hybrid', hover: 'liquid-glass', click: 'gold-bloom' }, { ngZone: this.ngZone, destroyRef: this.destroyRef })` inside `ngAfterViewInit()` guarded by `isPlatformBrowser(this.platformId)`, and call `this.bgCtrl?.update(nextOptions)` on `@Input()` changes.
 
-### Standard Web Components (`registerAsciifyElements(prefix = 'ascii')`)
+### Standard Web Components (`asciify-engine/elements` & CDN `asciify-engine/elements/auto`)
 
-Call `registerAsciifyElements()` once on the client (idempotent, SSR-safe, returns `boolean`) to define `<ascii-background>`, `<ascii-hero>`, and `<ascii-field>` (or pass a custom prefix like `registerAsciifyElements('brand')`):
+Call `registerAsciifyElements()` from the standalone **`asciify-engine/elements`** entry point once on the client (idempotent, SSR-safe, zero framework deps; also re-exported from `/angular` and `/astro`) to define `<ascii-background>`, `<ascii-hero>`, and `<ascii-field>` (or pass a custom prefix like `registerAsciifyElements('brand')`):
 
 ```ts
-// main.ts (Angular, Astro, Lit, HTMX, Rails, Laravel, or plain HTML)
-import { registerAsciifyElements } from 'asciify-engine/angular';
+// main.ts (HTMX, Rails, Laravel, Lit, Angular, Astro, or plain HTML)
+import { registerAsciifyElements } from 'asciify-engine/elements';
 
 registerAsciifyElements();
+```
+
+**Zero-JS / No-Bundler CDN Auto-Define (`asciify-engine/elements/auto`):**
+
+```html
+<script type="module" src="https://esm.sh/asciify-engine/elements/auto"></script>
 ```
 
 **In Angular with `CUSTOM_ELEMENTS_SCHEMA`:**
 
 ```ts
 import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { registerAsciifyElements } from 'asciify-engine/angular';
+import { registerAsciifyElements } from 'asciify-engine/elements';
 
 registerAsciifyElements();
 
@@ -582,7 +591,7 @@ export class WebComponentHeroComponent {}
 ></ascii-field>
 
 <script type="module">
-  import { registerAsciifyElements } from 'asciify-engine/angular';
+  import { registerAsciifyElements } from 'asciify-engine/elements';
   registerAsciifyElements();
 </script>
 ```
@@ -873,15 +882,87 @@ Prefer declarative Custom Elements (`<ascii-hero>`, `<ascii-background>`, `<asci
 
 ---
 
-## 6. Remotion, Hyperframes & Related Guides
+## 6. SolidJS & SolidStart (`asciify-engine/solid`)
+
+`asciify-engine/solid` ships fine-grained reactive primitives (`createAsciiBackground`, `createAsciiField`, `createAsciify`), SolidJS JSX directives (`use:asciiHero`, `use:asciiBackground`, `use:asciiField`, `use:asciify`), drop-in components (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `createAsciifyComponent`), and `preloadBackground` — SSR-safe for SolidStart with zero extra dependencies.
+
+### Drop-in `<AsciiHero>`, `<AsciiBackground>` & `<AsciiField>`
+
+```tsx
+import { createSignal } from 'solid-js';
+import { AsciiHero, AsciiBackground, AsciiField } from 'asciify-engine/solid';
+
+export function SolidLandingHero() {
+  const [finish, setFinish] = createSignal<'hybrid' | 'mercury' | 'grain'>('hybrid');
+
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish={finish()}
+      palette="thermal-violet"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ position: 'relative', 'min-height': '80vh', display: 'grid', 'place-items': 'center' }}
+    >
+      <h1>Living type behind every pixel.</h1>
+      <button onClick={() => setFinish(f => (f === 'hybrid' ? 'mercury' : 'hybrid'))}>
+        Toggle finish
+      </button>
+    </AsciiHero>
+  );
+}
+```
+
+### Fine-Grained Primitives (`createAsciiBackground`, `createAsciiField`, `createAsciify`) & Directives (`use:asciiHero`)
+
+```tsx
+import { createAsciify, asciiHero } from 'asciify-engine/solid';
+import { silkVeil } from 'asciify-engine/components';
+
+export function SolidSilkCard() {
+  const { ref } = createAsciify(silkVeil, {
+    mode: 'dots',
+    contentAware: true,
+    tint: 'auto',
+    hover: 'wake',
+    click: 'ripple',
+    state: 'done',
+  });
+
+  return (
+    <div ref={ref} style={{ position: 'relative', width: '100%', height: '420px' }}>
+      <img src="/portrait.webp" alt="Portrait" style={{ width: '100%', height: '100%', 'object-fit': 'cover' }} />
+    </div>
+  );
+}
+
+// Or attach directly via SolidJS directive:
+void asciiHero;
+export function DirectiveHero() {
+  return (
+    <section
+      use:asciiHero={{ preset: 'topographic', finish: 'hybrid', palette: 'thermal-violet', hover: 'fluid', click: 'ring' }}
+      style={{ position: 'relative', 'min-height': '70vh', display: 'grid', 'place-items': 'center' }}
+    >
+      <h1>Fine-grained SolidJS directive</h1>
+    </section>
+  );
+}
+```
+
+---
+
+## 7. Remotion, Hyperframes & Related Guides
 
 ### Remotion, Hyperframes, Motion Canvas & FFmpeg
 
-Every framework adapter (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `use:asciiBackground`, `createAsciiBackgroundController`, `astroHeroAttrs` / `mountAstroHero`, and `<ascii-background>`) accepts deterministic `frame`, `fps`, `time`, `seed`, `allowSoftware`, and `preserveDrawingBuffer`. Pair `enableVideoRenderMode()` + `preloadBackground()` from `asciify-engine/video` for Remotion Lambda, SwiftShader, Hyperframes, Motion Canvas, or pure-Node `renderBackgroundFrame()` pipelines.
+Every framework adapter (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `use:asciiBackground`, `createAsciiBackgroundController`, `astroHeroAttrs` / `mountAstroHero`, `createAsciiBackground`, and `<ascii-background>`) accepts deterministic `frame`, `fps`, `time`, `seed`, `allowSoftware`, and `preserveDrawingBuffer`. Pair `enableVideoRenderMode()` + `preloadBackground()` from `asciify-engine/video` for Remotion Lambda, SwiftShader, Hyperframes, Motion Canvas, or pure-Node `renderBackgroundFrame()` pipelines.
 
 - Full video guide: [video-frameworks.md](video-frameworks.md)
 - Custom shaders, stateful 2D paint, `defineHover`/`defineClick`: [make-your-own.md](make-your-own.md)
 - Per-cell live coding (Game of Life, audio visualizers, ASCII games): [live.md](live.md)
 - Multi-layer ASCII canvas editor & timelines: [canvas.md](canvas.md)
-- All 25 catalog components & 18 shadcn items: [components.md](components.md) and [kit.md](kit.md)
+- All 25 catalog components & 27 shadcn items: [components.md](components.md) and [kit.md](kit.md)
+- All 25 curated backgrounds index: [backgrounds-index.md](backgrounds-index.md)
 - Project integration & lifecycle checklist: [project-integration.md](project-integration.md) and [applying-asciify.md](applying-asciify.md#10-checklist-before-you-finish)

@@ -8,3 +8,12 @@ export type { BorderStyle, Align, BoxOptions, TableOptions, TreeInput, TreeOptio
 export { fixDiagram } from './diagram/fix';
 export type { FixResult } from './diagram/fix';
 export { textWidth, graphemes, graphemeWidth, padTo, wrap } from './diagram/width';
+export { sparkline, brailleChart, barChart } from './diagram/charts';
+export type {
+  ChartColor,
+  SparklineOptions,
+  BrailleSeries,
+  BrailleChartOptions,
+  BarChartItem,
+  BarChartOptions,
+} from './diagram/charts';

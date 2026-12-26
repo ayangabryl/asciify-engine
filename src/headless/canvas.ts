@@ -1630,6 +1630,9 @@ export function deserializeAsciiCanvas(input: SerializedAsciiCanvas | string): A
     emptyChar: data.emptyChar,
   });
   const firstDefaultId = canvas.activeLayerId;
+  // Swap out the initial default layer ("layer-1") before restoring so serialized "layer-1" keeps its exact id.
+  const placeholder = canvas.addLayer({ id: '__deserialize_placeholder__' });
+  canvas.removeLayer(firstDefaultId);
   let added = 0;
   for (const spec of data.layers ?? []) {
     const info = canvas.addLayer({
@@ -1657,7 +1660,7 @@ export function deserializeAsciiCanvas(input: SerializedAsciiCanvas | string): A
     if (spec.locked) canvas.updateLayer(info.id, { locked: true });
     added++;
   }
-  if (added > 0) canvas.removeLayer(firstDefaultId);
+  if (added > 0) canvas.removeLayer(placeholder.id);
   if (data.activeLayerId) canvas.setActiveLayer(data.activeLayerId);
   return canvas;
 }
@@ -1754,33 +1757,37 @@ export interface AsciiTimeline {
   serialize(): SerializedAsciiTimeline;
 }
 
-/**
- * Multi-frame ASCII animation timeline for flipbooks, sprites, banners, and ASCII video editors.
- * Exports directly to animated SVG (`toAnimatedSvg()`), `AsciiGrid[]`, or JSON.
- */
-export function createAsciiTimeline(
+function buildAsciiTimeline(
   columns: number,
   rows: number,
-  options: AsciiCanvasOptions & { fps?: number } = {},
+  fps: number,
+  canvasOpts: AsciiCanvasOptions,
+  initialFrames?: AsciiTimelineFrame[],
 ): AsciiTimeline {
   const cols = Math.max(1, Math.round(columns));
   const rws = Math.max(1, Math.round(rows));
-  const fps = Math.max(1, Math.min(120, Math.round(options.fps ?? 12)));
-  const defaultDuration = Math.round(1000 / fps);
+  const safeFps = Math.max(1, Math.min(120, Math.round(fps)));
+  const defaultDuration = Math.round(1000 / safeFps);
   let seq = 1;
+  if (initialFrames?.length) {
+    for (const f of initialFrames) {
+      const m = /^frame-(\d+)$/.exec(f.id);
+      if (m) seq = Math.max(seq, Number(m[1]) + 1);
+    }
+  }
   const makeFrame = (canvas?: AsciiCanvas, durationMs = defaultDuration): AsciiTimelineFrame => ({
     id: `frame-${seq++}`,
-    canvas: canvas ?? createAsciiCanvas(cols, rws, options),
+    canvas: canvas ?? createAsciiCanvas(cols, rws, canvasOpts),
     durationMs: Math.max(16, Math.round(durationMs)),
   });
 
-  const frames: AsciiTimelineFrame[] = [makeFrame()];
+  const frames: AsciiTimelineFrame[] = initialFrames?.length ? [...initialFrames] : [makeFrame()];
   let cursor = 0;
 
   return {
     get columns() { return cols; },
     get rows() { return rws; },
-    get fps() { return fps; },
+    get fps() { return safeFps; },
     get length() { return frames.length; },
     get index() { return cursor; },
     get current() { return frames[cursor]; },
@@ -1842,9 +1849,53 @@ export function createAsciiTimeline(
         version: 1,
         columns: cols,
         rows: rws,
-        fps,
+        fps: safeFps,
         frames: frames.map(f => ({ id: f.id, durationMs: f.durationMs, canvas: f.canvas.serialize() })),
       };
     },
   };
+}
+
+/**
+ * Multi-frame ASCII animation timeline for flipbooks, sprites, banners, and ASCII video editors.
+ * Exports directly to animated SVG (`toAnimatedSvg()`), `AsciiGrid[]`, or JSON.
+ */
+export function createAsciiTimeline(
+  columns: number,
+  rows: number,
+  options: AsciiCanvasOptions & { fps?: number } = {},
+): AsciiTimeline {
+  const { fps = 12, ...canvasOpts } = options;
+  return buildAsciiTimeline(columns, rows, fps, canvasOpts);
+}
+
+/**
+ * Restores an `AsciiTimeline` from a serialized JSON string or `SerializedAsciiTimeline` object
+ * produced by `timeline.serialize()`. Preserves frame IDs, per-frame durations, and all layer data.
+ */
+export function deserializeAsciiTimeline(raw: string | SerializedAsciiTimeline): AsciiTimeline {
+  const data: SerializedAsciiTimeline = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!data || typeof data !== 'object') {
+    throw new TypeError('deserializeAsciiTimeline() expects a SerializedAsciiTimeline object or JSON string.');
+  }
+  const cols = Math.max(1, Math.round(Number(data.columns) || 1));
+  const rws = Math.max(1, Math.round(Number(data.rows) || 1));
+  const fps = Math.max(1, Math.min(120, Math.round(Number(data.fps) || 12)));
+  const defaultDuration = Math.round(1000 / fps);
+  const firstCanvas = data.frames?.[0]?.canvas;
+  const canvasOpts: AsciiCanvasOptions = firstCanvas
+    ? {
+        background: firstCanvas.background,
+        cellAspect: firstCanvas.cellAspect,
+        emptyChar: firstCanvas.emptyChar,
+      }
+    : {};
+  const restoredFrames: AsciiTimelineFrame[] = Array.isArray(data.frames)
+    ? data.frames.map((entry, idx) => ({
+        id: typeof entry.id === 'string' && entry.id ? entry.id : `frame-${idx + 1}`,
+        canvas: entry.canvas ? deserializeAsciiCanvas(entry.canvas) : createAsciiCanvas(cols, rws, canvasOpts),
+        durationMs: Math.max(16, Math.round(Number(entry.durationMs) || defaultDuration)),
+      }))
+    : [];
+  return buildAsciiTimeline(cols, rws, fps, canvasOpts, restoredFrames);
 }

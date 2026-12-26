@@ -22,12 +22,15 @@ vi.mock('./field', async importOriginal => {
 });
 
 import {
+  BG_OPTION_KEYS,
+  FIELD_OPTION_KEYS,
   asciiBackground,
   asciiField,
   asciiHero,
   asciify,
   createAsciifyAction,
   createAsciifyBinding,
+  invokeRenderFrame,
   preloadBackground,
 } from './svelte';
 import type { BackgroundPreset } from './backgrounds';
@@ -395,5 +398,15 @@ describe('asciify-engine/svelte', () => {
     bound.destroy?.();
     expect(customDestroy).toHaveBeenCalledTimes(1);
     expect(typeof createAsciifyBinding).toBe('function');
+
+    // Option key sets & invokeRenderFrame helper parity
+    for (const key of ['time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer']) {
+      expect(BG_OPTION_KEYS.has(key)).toBe(true);
+      expect(FIELD_OPTION_KEYS.has(key)).toBe(true);
+    }
+    const rf = vi.fn();
+    expect(invokeRenderFrame({ renderFrame: rf }, 1.5)).toBe(true);
+    expect(rf).toHaveBeenCalledWith(1.5);
+    expect(invokeRenderFrame({ seekable: false, renderFrame: rf }, 1.5)).toBe(false);
   });
 });

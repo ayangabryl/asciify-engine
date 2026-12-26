@@ -1,6 +1,6 @@
 {
   "name": "asciify-engine",
-  "version": "5.6.0",
+  "version": "5.7.0",
   "mcpName": "io.github.ayangabryl/asciify-engine",
   "description": "Programmable zero-dependency creative engine: build anything you imagine in ASCII, 19-engine OKLab dithering, WebGL2 shaders (25 presets, 11 finishes, 23 GPU marks incl. 2×4 braille & octant), custom hovers/clicks, live-coded cell programs, ASCII canvas editors & deterministic Remotion/Hyperframes video for web, Node, Edge, CLI, and MCP.",
   "type": "module",
@@ -191,6 +191,36 @@
         "default": "./dist/svelte.cjs"
       }
     },
+    "./solid": {
+      "import": {
+        "types": "./dist/solid.d.ts",
+        "default": "./dist/solid.js"
+      },
+      "require": {
+        "types": "./dist/solid.d.cts",
+        "default": "./dist/solid.cjs"
+      }
+    },
+    "./elements": {
+      "import": {
+        "types": "./dist/elements.d.ts",
+        "default": "./dist/elements.js"
+      },
+      "require": {
+        "types": "./dist/elements.d.cts",
+        "default": "./dist/elements.cjs"
+      }
+    },
+    "./elements/auto": {
+      "import": {
+        "types": "./dist/elements-auto.d.ts",
+        "default": "./dist/elements-auto.js"
+      },
+      "require": {
+        "types": "./dist/elements-auto.d.cts",
+        "default": "./dist/elements-auto.cjs"
+      }
+    },
     "./angular": {
       "import": {
         "types": "./dist/angular.d.ts",
@@ -363,24 +393,30 @@
     "react",
     "nextjs",
     "shadcn",
+    "shadcn-registry",
     "vue",
     "nuxt",
     "svelte",
     "sveltekit",
+    "solidjs",
     "angular",
     "astro",
+    "astro-integration",
     "astro-view-transitions",
     "web-components",
     "mcp",
     "mcp-server",
     "model-context-protocol",
     "agent-skill",
-    "aeo",
+    "llms-txt",
     "zero-dependencies"
   ],
   "author": "ayangabryl",
   "license": "MIT",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/elements-auto.js",
+    "./dist/elements-auto.cjs"
+  ],
   "homepage": "https://asciify.org",
   "bugs": {
     "url": "https://github.com/ayangabryl/asciify-engine/issues"
@@ -391,13 +427,17 @@
   },
   "peerDependencies": {
     "react": ">=17",
-    "vue": ">=3.3"
+    "vue": ">=3.3",
+    "solid-js": ">=1.7"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     },
     "vue": {
+      "optional": true
+    },
+    "solid-js": {
       "optional": true
     }
   },
@@ -411,6 +451,7 @@
     "playwright": "1.63.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "solid-js": "^1.9.21",
     "terser": "^5.46.0",
     "tsup": "^8.4.0",
     "typescript": "~5.8.3",

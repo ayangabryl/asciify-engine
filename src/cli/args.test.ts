@@ -116,6 +116,32 @@ describe('command-line flags', () => {
     });
     expect(parseArgs(['x.png', '--seed', '42']).seed).toBe(42);
     expect(parseArgs(['x.png', '--format', 'RAW-RGBA']).format).toBe('raw-rgba');
+  });
+
+  it('parses bg flags (--mark, --glyph-order, --texture, --dither-color-space, --cell-size) and --theme', () => {
+    const o = parseArgs([
+      'shaderArcs',
+      '--mark', 'dot',
+      '--glyph-order', 'text',
+      '--texture', 'ramp',
+      '--dither-color-space', 'luminance',
+      '--cell-size', '12',
+      '--theme', 'dracula',
+    ]);
+    expect(o).toMatchObject({
+      mark: 'dot',
+      glyphOrder: 'text',
+      texture: 'ramp',
+      ditherColorSpace: 'luminance',
+      cellSize: 12,
+      theme: 'dracula',
+    });
+    expect(() => parseArgs(['shaderArcs', '--mark', 'bogus'])).toThrow(/--mark is one of/);
+    expect(() => parseArgs(['shaderArcs', '--glyph-order', 'bogus'])).toThrow(/--glyph-order is one of/);
+    expect(() => parseArgs(['shaderArcs', '--texture', 'bogus'])).toThrow(/--texture is one of/);
+    expect(() => parseArgs(['shaderArcs', '--dither-color-space', 'hsl'])).toThrow(/--dither-color-space is one of/);
+    expect(() => parseArgs(['shaderArcs', '--cell-size', '1'])).toThrow(/--cell-size takes a number/);
+    expect(() => parseArgs(['demo.cast', '--theme', 'bogus'])).toThrow(/--theme is one of/);
 
     // --palette applies even without an OKLab dither algorithm (null, false, diffuse, ordered).
     const data = new Uint8Array(16 * 8 * 4);

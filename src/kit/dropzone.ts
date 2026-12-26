@@ -229,6 +229,7 @@ export function dropzone(element: HTMLElement, options: DropzoneOptions = {}): D
     reducedMotion: () => state.current.reducedMotion,
     // The ring draws 2 × 2 texels per cell; the image, one texel per CSS pixel.
     resolution: (w, h) => (phase === 'empty' && ring ? [ring.cols * 2, ring.rows * 2] : [Math.max(1, Math.round(w)), Math.max(1, Math.round(h))]),
+    onTheme: () => surface?.refresh(),
     onFail: () => { surface = null; if (src) showFallback(src); },
     paint: ({ pen, w, h, now, still }) => {
       if (phase !== 'empty') {

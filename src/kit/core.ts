@@ -51,10 +51,21 @@ export function defineEffect<P extends FieldEffectParams = FieldEffectParams>(sp
 
 export type { HoverOptions, ClickOptions, CustomHover, CustomClick, CustomHoverSpec, CustomClickSpec };
 
+/** Theme-aware ink token: a single CSS colour / custom property, or separate `{ light, dark }` values. */
+export type KitInk = string | { light?: string; dark?: string };
+
+/** Resolves a string or `{ light, dark }` ink option for the active ground theme. */
+export function pickInk(raw: KitInk | undefined, dark: boolean): string | undefined {
+  if (typeof raw === 'object' && raw !== null) {
+    return dark ? raw.dark ?? raw.light : raw.light ?? raw.dark;
+  }
+  return typeof raw === 'string' ? raw : undefined;
+}
+
 /** Options every kit component takes. */
 export interface KitOptions {
-  /** The field's ink: a CSS colour, a custom property name (`--brand`) or `var(--brand, #888)`. Re-read when the theme changes. */
-  ink?: string;
+  /** The field's ink: a CSS colour, `{ light, dark }` theme map, a custom property name (`--brand`) or `var(--brand, #888)`. Re-read when the theme changes. */
+  ink?: KitInk;
   /** Raw glyph-field settings layered over the component's own look, such as `charset`, `cellSize` or `font`. */
   look?: GlyphFieldOptions;
   /** `true` or `false` overrides the visitor's `prefers-reduced-motion`; leave it unset to follow it. */
@@ -152,8 +163,8 @@ export interface SurfaceConfig {
   kit?: { current: KitOptions };
   /** The field look; ink comes from `ink`, so leave it out here. */
   look: () => GlyphFieldOptions;
-  /** CSS colour or custom property for the field ink, given whether the ground is dark. */
-  ink: (dark: boolean) => string | undefined;
+  /** CSS colour, `{ light, dark }` theme map, or custom property for the field ink, given whether the ground is dark. */
+  ink: (dark: boolean) => KitInk | undefined;
   /** `over` draws above the element's content; `under` sits above its background but below its content. */
   layer?: 'over' | 'under';
   /** CSS pixels the canvas reaches past the element on every side. */
@@ -178,6 +189,8 @@ export interface Surface {
   readonly live: boolean;
   /** Starts the frame loop if it is not running. */
   kick(): void;
+  /** Synchronously paints one frame into the source canvas and redraws the GPU field immediately. */
+  renderSync(nowMs?: number): void;
   /** Re-reads the look and ink, then kicks. */
   refresh(): void;
   still(): boolean;
@@ -285,9 +298,10 @@ export const BASE_LOOK: GlyphFieldOptions = {
 };
 
 let probe: CanvasRenderingContext2D | null | undefined;
-/** Any CSS colour as #rrggbb, or null. Custom properties are read from `from`. */
-export function resolveColor(token: string | undefined, from: Element, fallback?: string): string | null {
-  let value = (token ?? '').trim();
+/** Any CSS colour as #rrggbb, or null. Custom properties are read from `from`; `{ light, dark }` objects resolve safely via `isDark(from)`. */
+export function resolveColor(token: KitInk | undefined, from: Element, fallback?: string): string | null {
+  const raw = typeof token === 'object' && token !== null ? pickInk(token, isDark(from)) : token;
+  let value = (typeof raw === 'string' ? raw : '').trim();
   const custom = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+))?\)$/.exec(value);
   if (custom) value = readVar(from, custom[1]) || (custom[2] ?? '').trim();
   else if (value.startsWith('--')) value = readVar(from, value);
@@ -427,7 +441,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
 
   let dark = isDark(host);
   // An unset token falls back to the host's own text colour, which already follows the page's design tokens.
-  const ink = () => resolveColor(config.ink(dark), host) ?? resolveColor(getComputedStyle(host).color, host) ?? (dark ? '#d8d6cf' : '#1d1d1b');
+  const ink = () => resolveColor(pickInk(config.ink(dark), dark), host) ?? resolveColor(getComputedStyle(host).color, host) ?? (dark ? '#d8d6cf' : '#1d1d1b');
   let raf = false, paused = false, visible = true, destroyed = false, paintedAt = -Infinity, inputAt = -Infinity;
   // Moves over the element, through the page's one pointer listener.
   const unwatchInput = watchPointer({ target: host, move: event => { inputAt = event.timeStamp; }, leave() {} });
@@ -453,7 +467,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
 
   const still = () => !!(config.reducedMotion() ?? prefersReduced());
   const box = (element: Element) => boxIn(live.canvas, element);
-  const paintNow = (now: number) => {
+  const paintNow = (now: number, explicitNow = false) => {
     const canvas = live.canvas;
     const w = Math.max(1, canvas.clientWidth || host.clientWidth + outset * 2), h = Math.max(1, canvas.clientHeight || host.clientHeight + outset * 2);
     const res = config.resolution ?? 1;
@@ -465,7 +479,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     pen.fillRect(0, 0, sw, sh);
     let more = false;
     try {
-      more = drawFrame(kit, { pen, width: sw, height: sh, w, h, scale: sw / w, now: kit ? kitNow(kit) : now, still: still(), dark, box }, config.paint);
+      more = drawFrame(kit, { pen, width: sw, height: sh, w, h, scale: sw / w, now: explicitNow ? now : (kit ? kitNow(kit) : now), still: still(), dark, box }, config.paint);
     } catch (error) {
       if (typeof console !== 'undefined') console.error(error);
     }
@@ -561,6 +575,12 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     get canvas() { return live.canvas; },
     get live() { return live.live; },
     kick,
+    renderSync(nowMs?: number) {
+      if (destroyed) return;
+      if (raf) { cancelFieldFrame(step); raf = false; }
+      const hasExplicit = typeof nowMs === 'number' && Number.isFinite(nowMs);
+      paintNow(hasExplicit ? nowMs : kitNow(kit), hasExplicit);
+    },
     refresh() { if (destroyed) return; dark = isDark(host); field.update({ ...withCharset({ ...BASE_LOOK, ...config.look() }, kitCharset(kit)), ...renderOpts(), ink: ink() }); kick(); },
     still,
     dark: () => dark,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FIELD_MARKS } from '../field/field-model';
 import {
   BACKGROUND_FRAME_PRESETS,
   BANNER_FONTS,
@@ -9,7 +10,9 @@ import {
   encodeGif,
   encodePng,
   rasterizeGrid,
+  renderBackgroundAnimatedSvg,
   renderBackgroundFrame,
+  renderBackgroundGif,
   resolveFigletFont,
   textBanner,
 } from './frame-render';
@@ -271,5 +274,78 @@ describe('pure-Node headless frame-render pipeline', () => {
     expect(Math.abs(customHybridBg[0] - 0x22)).toBeLessThanOrEqual(8);
     expect(Math.abs(customHybridBg[1] - 0x44)).toBeLessThanOrEqual(8);
     expect(Math.abs(customHybridBg[2] - 0x66)).toBeLessThanOrEqual(8);
+  });
+
+  it('rasterizes all 23 FIELD_MARKS in both rgba and grid formats and auto-upgrades shader marks to hybrid', () => {
+    expect(FIELD_MARKS).toHaveLength(23);
+    const signatures = new Set<string>();
+    for (const mark of FIELD_MARKS) {
+      const rgba = renderBackgroundFrame('halo', {
+        width: 48,
+        height: 24,
+        cols: 12,
+        rows: 6,
+        time: 0.5,
+        mark,
+        format: 'rgba',
+      });
+      expect(rgba.length, `${mark} rgba length`).toBe(48 * 24 * 4);
+      // Verify pixels are not all flat background
+      const bgR = rgba[0], bgG = rgba[1], bgB = rgba[2];
+      let nonBg = 0;
+      let checksum = 0;
+      for (let i = 0; i < rgba.length; i += 4) {
+        if (rgba[i] !== bgR || rgba[i + 1] !== bgG || rgba[i + 2] !== bgB) nonBg++;
+        checksum = (checksum + rgba[i] * 3 + rgba[i + 1] * 5 + rgba[i + 2] * 7) % 1000003;
+      }
+      expect(nonBg, `${mark} renders visible geometry`).toBeGreaterThan(10);
+      signatures.add(`${mark}:${checksum}`);
+
+      const grid = renderBackgroundFrame('halo', {
+        cols: 16,
+        rows: 8,
+        time: 0.5,
+        mark,
+        format: 'grid',
+      });
+      expect(grid.columns, `${mark} grid cols`).toBe(16);
+      expect(grid.rows, `${mark} grid rows`).toBe(8);
+      expect(new Set(Array.from(grid.lines.join(''))).size, `${mark} grid chars`).toBeGreaterThan(1);
+    }
+    expect(signatures.size).toBe(23);
+
+    // Shader preset with geometric mark auto-upgrades from 'grain' to 'hybrid'
+    const a = renderBackgroundFrame('shaderArcs', { width: 48, height: 24, cols: 12, rows: 6, time: 0.5, mark: 'engraving', format: 'rgba' });
+    const b = renderBackgroundFrame('shaderArcs', { width: 48, height: 24, cols: 12, rows: 6, time: 0.5, mark: 'hex', format: 'rgba' });
+    let diff = 0;
+    for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) diff++;
+    expect(diff).toBeGreaterThan(20);
+  });
+
+  it('exports animated GIF via renderBackgroundGif() and animated SVG via renderBackgroundAnimatedSvg()', async () => {
+    const gif = await renderBackgroundGif('halo', {
+      width: 48,
+      height: 24,
+      frames: 4,
+      fps: 10,
+      finish: 'hybrid',
+      palette: 'wrapped-acid',
+    });
+    expect(gif).toBeInstanceOf(Uint8Array);
+    expect(String.fromCharCode(...gif.slice(0, 6))).toBe('GIF89a');
+    expect(gif.length).toBeGreaterThan(100);
+
+    const svg = renderBackgroundAnimatedSvg('shaderTopo', {
+      cols: 20,
+      rows: 10,
+      frames: 4,
+      fps: 12,
+      title: 'Topo Animation',
+    });
+    expect(svg.startsWith('<svg ')).toBe(true);
+    expect(svg).toContain('<title>Topo Animation</title>');
+    expect(svg).toContain('@keyframes');
+    expect(svg).toContain('f3');
+    expect(svg).toContain('</svg>');
   });
 });

@@ -32,16 +32,26 @@ import {
   type BackgroundOptions,
   type BackgroundPreset,
 } from './backgrounds';
-import { mountGlyphField, type GlyphField, type GlyphFieldOptions } from './field';
-import { watchTheme } from './field/field-gl';
-import { resolveDeterministicTime } from './field/field-model';
-import { LETTERS } from './kit/backgrounds/gpu';
-import { resolveColor } from './kit/core';
-import { KIT_STYLES, subscribeGlobalLook, type GlobalLook } from './kit/core-live';
-import { attachMediaAnalyser } from './kit/shader-palettes';
+import {
+  mountGlyphField,
+  resolveDeterministicTime,
+  watchTheme,
+  type GlyphField,
+  type GlyphFieldOptions,
+} from './field';
+import {
+  attachMediaAnalyser,
+  KIT_STYLES,
+  resolveColor,
+  subscribeGlobalLook,
+  type GlobalLook,
+} from './kit';
 import { getCachedBackground, preloadBackground, type BackgroundPresetName } from './video';
 
 export { preloadBackground, type BackgroundPresetName };
+
+/** Letters and digits for the `'letters'` texture: every cell keeps one, and the tone sets how brightly it shows. */
+const LETTERS = ' abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -56,8 +66,9 @@ export type AsciifyMount<O, H extends AsciifyHandle, E extends HTMLElement = HTM
 type Options = Record<string, unknown>;
 type SeekableHandle = {
   seek?: (seconds: number) => void;
+  renderFrame?: (seconds?: number) => void;
   seekable?: boolean;
-  field?: { seek?: (seconds: number) => void } | null;
+  field?: { seek?: (seconds: number) => void; renderFrame?: (seconds?: number) => void } | null;
 };
 
 function syncSeekable(handle: unknown, seconds: number): boolean {
@@ -73,6 +84,27 @@ function syncSeekable(handle: unknown, seconds: number): boolean {
     h.field.seek(seconds);
     return true;
   }
+  return false;
+}
+
+/**
+ * Synchronously renders a deterministic frame on any `BackgroundHandle` or `GlyphField`
+ * (optionally seeking to `seconds` first). Returns `true` if a frame render/seek was invoked.
+ */
+export function invokeRenderFrame(handle: unknown, seconds?: number): boolean {
+  if (!handle || typeof handle !== 'object') return false;
+  const h = handle as SeekableHandle;
+  if (h.seekable === false) return false;
+  if ('seekPhase' in h) return false;
+  if (typeof h.renderFrame === 'function') {
+    h.renderFrame(seconds);
+    return true;
+  }
+  if (h.field && typeof h.field.renderFrame === 'function') {
+    h.field.renderFrame(seconds);
+    return true;
+  }
+  if (seconds !== undefined) return syncSeekable(handle, seconds);
   return false;
 }
 
@@ -509,6 +541,8 @@ export type AsciiHeroProps = Omit<AsciiBackgroundProps, 'preset' | 'onHandle'> &
   source?: GlyphFieldOptions['source'];
   /** Automatically keep hero text / headings clear and readable. Default `true`. */
   autoClear?: boolean;
+  /** Optional CSS selector inside the hero element identifying the foreground content to keep clear. */
+  clearSelector?: string;
   /** Called with the mounted `BackgroundHandle` (preset mode) or `GlyphField` (`source` mode), and with `null` on unmount. */
   onHandle?(handle: BackgroundHandle | GlyphField | null): void;
 };
@@ -522,7 +556,7 @@ export type AsciiHeroProps = Omit<AsciiBackgroundProps, 'preset' | 'onHandle'> &
  * ```
  */
 export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiHero(
-  { preset = 'halo', source, autoClear = true, as = 'section', style, children, clear, onHandle, onElementClick, ...rest },
+  { preset = 'halo', source, autoClear = true, clearSelector, as = 'section', style, children, clear, onHandle, onElementClick, ...rest },
   forwarded,
 ) {
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -531,6 +565,7 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
   const [, setThemeTick] = useState(0);
   const sourceFieldRef = useRef<GlyphField | null>(null);
   const [clearEl, setClearEl] = useState<HTMLElement | null>(null);
+  const [selectedClearEl, setSelectedClearEl] = useState<HTMLElement | null>(null);
   const [sourceField, setSourceField] = useState<GlyphField | null>(null);
   const [sourceFailed, setSourceFailed] = useState(false);
   const [activeGlobalLook, setActiveGlobalLook] = useState<GlobalLook | null>(null);
@@ -543,6 +578,15 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
     setHostEl(prev => (prev === node ? prev : node));
     assign<HTMLElement | null>(forwarded as Ref<HTMLElement | null>, node);
   }, [forwarded]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!autoClear || !clearSelector || !hostEl || typeof hostEl.querySelector !== 'function') {
+      setSelectedClearEl(null);
+      return;
+    }
+    const matched = hostEl.querySelector(clearSelector);
+    setSelectedClearEl(matched ? (matched as HTMLElement) : null);
+  }, [autoClear, clearSelector, hostEl, children]);
 
   const watchHeroTheme = !!source;
   useEffect(() => {
@@ -663,6 +707,7 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
 
   // Optional custom 2D `draw` hook when `<AsciiHero source={canvas} draw={...}>` is provided.
   const hasHeroDraw = !!source && typeof rest.draw === 'function';
+  const detHeroTime = resolveDeterministicTime({ time: rest.time, frame: rest.frame, fps: rest.fps ?? 30 });
   useEffect(() => {
     if (!hasHeroDraw || !sourceField || !(typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement)) return;
     const pen = source.getContext('2d');
@@ -693,14 +738,20 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
         () => false,
       );
       sourceField.redraw();
-      if (more && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick);
+      if (detHeroTime === undefined && more && typeof requestAnimationFrame === 'function') {
+        raf = requestAnimationFrame(tick);
+      }
     };
-    if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick);
+    if (detHeroTime !== undefined) {
+      tick(detHeroTime * 1000);
+    } else if (typeof requestAnimationFrame === 'function') {
+      raf = requestAnimationFrame(tick);
+    }
     return () => {
       stopped = true;
       if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
     };
-  }, [hasHeroDraw, sourceField, source, heroReduced]);
+  }, [hasHeroDraw, sourceField, source, heroReduced, detHeroTime]);
 
   const heroStyle = useMemo(
     () => ({ position: 'relative' as const, isolation: 'isolate' as const, overflow: 'hidden' as const, ...style }),
@@ -714,7 +765,12 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
     }
     const { ramp: paletteRamp, ink: paletteInk } = resolveHeroPalette(rest.palette);
     const isFieldColorMode = rest.color === 'ink' || rest.color === 'source';
-    const rawInk = rest.ink ?? (!isFieldColorMode && typeof rest.color === 'string' ? rest.color : undefined) ?? paletteInk ?? rest.look?.ink;
+    const rawInkVal = rest.ink ?? (!isFieldColorMode && typeof rest.color === 'string' ? rest.color : undefined) ?? paletteInk ?? rest.look?.ink;
+    const rawInk = typeof rawInkVal === 'string'
+      ? rawInkVal
+      : rawInkVal && typeof rawInkVal === 'object'
+        ? ((detectDocumentDark() ? rawInkVal.dark : rawInkVal.light) ?? rawInkVal.dark ?? rawInkVal.light)
+        : undefined;
     const resolvedInk = resolveFieldCssColor(rawInk, hostEl);
     const rawHighlight = rest.look?.highlight !== undefined ? rest.look.highlight : rest.accent;
     const resolvedHighlight = resolveFieldCssColor(rawHighlight, hostEl, 'auto');
@@ -777,9 +833,22 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
           ...(rest.clearStrength !== undefined ? { strength: rest.clearStrength } : {}),
         };
       }
-      const targetEl = clear !== undefined ? clear : (autoClear && clearEl ? clearEl : false);
-      if (targetEl && typeof HTMLElement !== 'undefined' && targetEl instanceof HTMLElement && rest.clearPadding !== undefined) {
-        return { element: targetEl, padding: rest.clearPadding };
+      const targetEl = clear !== undefined ? clear : (autoClear ? (selectedClearEl ?? clearEl ?? false) : false);
+      if (targetEl && typeof HTMLElement !== 'undefined' && targetEl instanceof HTMLElement) {
+        if (rest.clearSoftness !== undefined || rest.clearStrength !== undefined) {
+          return {
+            rects: () => {
+              const r = targetEl.getBoundingClientRect();
+              return [{ left: r.left, top: r.top, width: r.width, height: r.height }];
+            },
+            ...(rest.clearPadding !== undefined ? { padding: rest.clearPadding } : {}),
+            ...(rest.clearSoftness !== undefined ? { softness: rest.clearSoftness } : {}),
+            ...(rest.clearStrength !== undefined ? { strength: rest.clearStrength } : {}),
+          };
+        }
+        if (rest.clearPadding !== undefined) {
+          return { element: targetEl, padding: rest.clearPadding };
+        }
       }
       return targetEl as GlyphFieldOptions['clear'];
     })();
@@ -886,7 +955,7 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       style: heroStyle,
       onHandle: onHandle as ((handle: BackgroundHandle | null) => void) | undefined,
       onElementClick,
-      clear: clear !== undefined ? clear : (autoClear && clearEl ? clearEl : false),
+      clear: clear !== undefined ? clear : (autoClear ? (selectedClearEl ?? clearEl ?? false) : false),
       ref: setHeroNode,
     },
     createElement('div', { ref: setContent, style: { position: 'relative', zIndex: 1 } }, children),

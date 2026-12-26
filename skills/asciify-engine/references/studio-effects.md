@@ -1,6 +1,6 @@
 # Optional studio surface effects
 
-Use this only when the requested behavior should match the Asciify website's enhanced interactions or living-image treatments. It ships as the optional `asciify-engine/hover` entry point (`asciify-engine` v5.4.0). Root and `/core` imports do not load its code.
+Use this only when the requested behavior should match the Asciify website's enhanced interactions or living-image treatments. It ships as the optional `asciify-engine/hover` entry point (`asciify-engine` v5.7.0). Root and `/core` imports do not load its code.
 
 Install `npm install asciify-engine`, then import from `asciify-engine/hover`. No extra package or file download is required. For a project without a bundler, the standalone ES module remains available at https://asciify.org/background-sources/studio-hover.js; save it locally and import `mountHover` from that file. Prefer npm for versioned updates and TypeScript types.
 

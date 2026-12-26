@@ -1,7 +1,7 @@
 /** GPU character fields with a fluid cursor wake.
  * Importing the engine root, /core or /studio never imports this module.
  */
-export { isGlyphFieldSupported, glyphFieldTier, setRenderMode, getRenderMode, calibrateGlyphOrder } from './field/glyph-field';
+export { isGlyphFieldSupported, glyphFieldTier, setRenderMode, getRenderMode, calibrateGlyphOrder, preloadFieldShaders } from './field/glyph-field';
 export type { RenderModeConfig } from './field/glyph-field';
 export { mountGlyphField } from './field/mount';
 export { fieldWorkerSupported } from './field/field-offscreen';

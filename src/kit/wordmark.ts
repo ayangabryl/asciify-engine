@@ -110,7 +110,7 @@ export function wordmark(element: HTMLElement, options: WordmarkOptions = {}): W
   if (page && own) styles.set(element, 'color', 'transparent');
   // Assembly: the source is the scattered word until it has gathered.
   const scattered = document.createElement('canvas');
-  let progress = 1, start = -1, frame = false;
+  let progress = 1, start = -1, frame = false, paused = false, pausedAt = 0;
   // The field's cell in the art's pixels under the contain fit, so the scatter moves pieces by whole cells.
   const gridOf = (art: HTMLCanvasElement): ScatterGrid => {
     const rect = element.getBoundingClientRect(), lk = look(), ch = lk.cellSize ?? 7, cw = ch * (lk.cellAspect ?? 0.8);
@@ -127,26 +127,64 @@ export function wordmark(element: HTMLElement, options: WordmarkOptions = {}): W
   };
   const step = () => {
     frame = false;
-    if (!page || start < 0) return;
+    if (!page || paused || start < 0) return;
     progress = clamp((kitNow(state) - start) / (state.current.duration ?? 1400));
     show();
     if (progress < 1) { frame = true; requestFieldFrame(step); } else start = -1;
   };
-  const gather = () => { if (!assembling()) return; start = kitNow(state); progress = 0; if (!frame) { frame = true; requestFieldFrame(step); } };
+  const gather = () => {
+    if (!assembling()) return;
+    start = kitNow(state);
+    progress = 0;
+    if (paused) { pausedAt = start; show(); return; }
+    if (!frame) { frame = true; requestFieldFrame(step); }
+  };
   const onScroll = () => {
+    if (paused) return;
     const next = entryProgress(element);
     if (Math.abs(next - progress) < 0.004) return;
     progress = next;
     show();
   };
   let seen = false;
-  const mode = assembling() ? state.current.assemble : false;
-  const view = mode === 'visible' && typeof IntersectionObserver === 'function'
-    ? new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) gather(); seen = entry.isIntersecting; }, { threshold: 0.35 })
-    : null;
-  if (mode) { progress = 0; show(); }
-  view?.observe(element);
-  if (mode === 'scroll' && typeof window !== 'undefined') { window.addEventListener('scroll', onScroll, { passive: true }); onScroll(); }
+  let view: IntersectionObserver | null = null;
+  let scrolling = false;
+  const teardownAssemble = () => {
+    if (view) { view.disconnect(); view = null; }
+    if (scrolling && typeof window !== 'undefined') {
+      window.removeEventListener('scroll', onScroll);
+      scrolling = false;
+    }
+  };
+  const syncAssemble = (initial = false) => {
+    teardownAssemble();
+    const mode = assembling() ? state.current.assemble : false;
+    if (!mode) {
+      if (frame) { cancelFieldFrame(step); frame = false; }
+      start = -1;
+      progress = 1;
+      if (!initial) show();
+      return;
+    }
+    if (mode === 'visible') {
+      seen = false;
+      progress = 0;
+      show();
+      if (typeof IntersectionObserver === 'function') {
+        view = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) gather(); seen = entry.isIntersecting; }, { threshold: 0.35 });
+        view.observe(element);
+      }
+    } else if (mode === 'scroll') {
+      progress = 0;
+      show();
+      if (typeof window !== 'undefined') {
+        scrolling = true;
+        window.addEventListener('scroll', onScroll, { passive: true });
+        onScroll();
+      }
+    }
+  };
+  syncAssemble(true);
 
   if (page) void document.fonts?.load?.(`${state.current.fontWeight} 100px ${state.current.font}`).then(() => show(), () => {});
 
@@ -164,13 +202,40 @@ export function wordmark(element: HTMLElement, options: WordmarkOptions = {}): W
     }
   };
 
-  return pageHandle(() => page, state, next => {
+  let lastAssemble = state.current.assemble;
+  let lastReduced = state.current.reducedMotion;
+  const h = pageHandle(() => page, state, next => {
+    const assembleChanged = next.assemble !== lastAssemble || next.reducedMotion !== lastReduced;
     if (next.text !== undefined && next.text !== text) setText(next.text);
-    else show();
+    if (assembleChanged) {
+      lastAssemble = next.assemble;
+      lastReduced = next.reducedMotion;
+      syncAssemble();
+    } else if (next.text === undefined || next.text === text) {
+      show();
+    }
   }, { setText, get text() { return text; } }, () => {
     if (frame) { cancelFieldFrame(step); frame = false; }
-    view?.disconnect();
-    if (mode === 'scroll') window.removeEventListener('scroll', onScroll);
+    teardownAssemble();
     styles.restore();
   });
+  const basePause = h.pause;
+  const basePlay = h.play;
+  h.pause = () => {
+    paused = true;
+    pausedAt = kitNow(state);
+    if (frame) { cancelFieldFrame(step); frame = false; }
+    basePause();
+  };
+  h.play = () => {
+    if (!paused) { basePlay(); return; }
+    paused = false;
+    basePlay();
+    if (start >= 0 && progress < 1 && page && !frame) {
+      start += kitNow(state) - pausedAt;
+      frame = true;
+      requestFieldFrame(step);
+    }
+  };
+  return h;
 }

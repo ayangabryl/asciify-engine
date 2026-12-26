@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  bindScroll,
   createDeterministicClock,
   createVideoBackground,
   createVideoField,
@@ -7,6 +8,7 @@ import {
   frameToTime,
   getRenderMode,
   preloadBackground,
+  preloadFieldShaders,
   renderVideoFrameSequence,
   setRenderMode,
 } from './video';
@@ -375,5 +377,104 @@ describe('asciify-engine/video', () => {
     expect(uniforms.get('uTime')).toBeCloseTo(1.75, 6);
     expect(rafCount).toBe(rafBefore);
     liveField.destroy();
+  });
+
+  it('re-exports preloadFieldShaders and provides bindScroll() scroll scrubber with triggerEl, easing, and reduced-motion support', async () => {
+    await expect(preloadFieldShaders()).resolves.toBeUndefined();
+
+    const scrollListeners = new Map<string, Set<() => void>>();
+    let rafQueue: FrameRequestCallback[] = [];
+    let reducedMatches = false;
+    let motionListener: (() => void) | null = null;
+    const winMock = {
+      innerHeight: 1000,
+      scrollY: 0,
+      addEventListener: (ev: string, fn: () => void) => {
+        if (!scrollListeners.has(ev)) scrollListeners.set(ev, new Set());
+        scrollListeners.get(ev)!.add(fn);
+      },
+      removeEventListener: (ev: string, fn: () => void) => {
+        scrollListeners.get(ev)?.delete(fn);
+      },
+    };
+    vi.stubGlobal('window', winMock);
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+      rafQueue.push(fn);
+      return rafQueue.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => { rafQueue = []; });
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      get matches() { return q.includes('reduced') ? reducedMatches : false; },
+      addEventListener: (_: string, fn: () => void) => { motionListener = fn; },
+      removeEventListener: () => { motionListener = null; },
+    }));
+
+    // 1. Trigger element scrubbing across viewport (`start: 1, end: 0`, height 500 -> span 1500)
+    let rectTop = 1000;
+    const triggerEl = {
+      getBoundingClientRect: () => ({ top: rectTop, bottom: rectTop + 500, height: 500, left: 0, right: 800, width: 800 }),
+    } as unknown as Element;
+    const sought: number[] = [];
+    const progressLog: number[] = [];
+    const scrubber = bindScroll(
+      { seek: s => sought.push(s) },
+      {
+        triggerEl,
+        start: 1,
+        end: 0,
+        duration: 10,
+        ease: 'linear',
+        onProgress: p => progressLog.push(p),
+      },
+    );
+
+    // Initial Frame 0 sync at rectTop = 1000 -> progress 0
+    expect(scrubber.progress).toBeCloseTo(0, 6);
+    expect(sought.at(-1)).toBeCloseTo(0, 6);
+
+    // Mid-way scroll: rectTop = 250 -> (1000 - 250) / 1500 = 0.5 -> t = 5.0
+    rectTop = 250;
+    for (const fn of scrollListeners.get('scroll') ?? []) fn();
+    rafQueue.splice(0).forEach(fn => fn(16));
+    expect(scrubber.progress).toBeCloseTo(0.5, 6);
+    expect(sought.at(-1)).toBeCloseTo(5.0, 6);
+
+    // End scroll: rectTop = -500 -> progress 1.0 -> t = 10.0
+    rectTop = -500;
+    for (const fn of scrollListeners.get('scroll') ?? []) fn();
+    rafQueue.splice(0).forEach(fn => fn(32));
+    expect(scrubber.progress).toBeCloseTo(1.0, 6);
+    expect(sought.at(-1)).toBeCloseTo(10.0, 6);
+
+    // Enabling prefers-reduced-motion holds settled reducedProgress (default 0) and ignores scroll
+    reducedMatches = true;
+    (motionListener as (() => void) | null)?.();
+    expect(scrubber.progress).toBe(0);
+    expect(sought.at(-1)).toBe(0);
+    const countBefore = sought.length;
+    rectTop = 250;
+    for (const fn of scrollListeners.get('scroll') ?? []) fn();
+    expect(rafQueue).toHaveLength(0);
+    expect(sought.length).toBe(countBefore);
+
+    scrubber.destroy();
+    expect(scrollListeners.get('scroll')?.size ?? 0).toBe(0);
+    expect(scrollListeners.get('resize')?.size ?? 0).toBe(0);
+    expect(progressLog.length).toBeGreaterThanOrEqual(4);
+
+    // 2. Easing curve (`ease-in`: t^3) with whole-page scroll
+    reducedMatches = false;
+    vi.stubGlobal('document', {
+      createElement: () => fakeCanvas(),
+      hidden: false,
+      documentElement: { scrollHeight: 2000 },
+      ...listeners(),
+    });
+    winMock.scrollY = 500; // 500 / (2000 - 1000) = 0.5 -> ease-in(0.5) = 0.125 -> t = 0.125 * 8 = 1.0
+    const easedSought: number[] = [];
+    const pageScrub = bindScroll({ seek: s => easedSought.push(s) }, { duration: 8, ease: 'ease-in' });
+    expect(pageScrub.progress).toBeCloseTo(0.125, 6);
+    expect(easedSought[0]).toBeCloseTo(1.0, 6);
+    pageScrub.destroy();
   });
 });

@@ -4,7 +4,7 @@
  *
  * - Composables: `useAsciify`, `useAsciiBackground`, `useAsciiField` (reactive `Ref` / getter / `reactive` via `toValue`)
  * - Drop-in components: `<AsciiBackground>`, `<AsciiHero>`, `<AsciiField>`, `<Asciify>`, `createAsciifyComponent`
- * - Directives: `vAsciify`, `vAsciiBackground`, `vAsciiField`
+ * - Directives: `vAsciify`, `vAsciiBackground`, `vAsciiHero`, `vAsciiField`
  * - Deterministic video / Remotion / frame sync: `frame`, `fps`, `time`, `seed`, `allowSoftware`, `preserveDrawingBuffer`
  * - Zero Frame-0 blank flash with `preloadBackground(name)` + shared module-level preset cache
  *
@@ -40,6 +40,8 @@ import {
 import {
   mountGlyphField,
   resolveDeterministicTime,
+  type FieldClickEvent,
+  type FieldHoverEvent,
   type GlyphField,
   type GlyphFieldOptions,
 } from './field';
@@ -81,7 +83,7 @@ function syncSeekable(handle: unknown, seconds: number): boolean {
   return false;
 }
 
-function invokeRenderFrame(handle: unknown, seconds?: number): boolean {
+export function invokeRenderFrame(handle: unknown, seconds?: number): boolean {
   if (!handle || typeof handle !== 'object') return false;
   const h = handle as SeekableHandle;
   if (h.seekable === false) return false;
@@ -559,13 +561,23 @@ const FIELD_BOOLEAN_PROPS = new Set<string>([
   'invert', 'depth', 'respectReducedMotion', 'live', 'worker', 'allowSoftware', 'preserveDrawingBuffer', 'calibrateCharset',
 ]);
 
+// Union props that accept bare HTML boolean attributes (`<AsciiBackground hover click />`) alongside string/object values.
+const BOOLEAN_UNION_PROPS = new Set<string>(['hover', 'cursor', 'click', 'tap', 'audio']);
+const CLEAR_UNION_PROPS = new Set<string>(['clear']);
+// Event callback options declared via Vue `emits` (`@click` / `@hover` / `@error` AND `onClick` / `onHover` / `onError` props).
+const EMITTED_EVENT_PROPS = new Set<string>(['onClick', 'onHover', 'onError']);
+
 function makeOptionalProps<T extends object>(
   keys: readonly (keyof T & string)[],
   booleanKeys: Set<string>,
 ): TypedPropOptions<T> {
   const out: Record<string, { type?: unknown; default: undefined }> = {};
   for (const key of keys) {
-    out[key] = booleanKeys.has(key) ? { type: Boolean, default: undefined } : { default: undefined };
+    if (EMITTED_EVENT_PROPS.has(key)) continue;
+    if (booleanKeys.has(key)) out[key] = { type: Boolean, default: undefined };
+    else if (BOOLEAN_UNION_PROPS.has(key)) out[key] = { type: [Boolean, String, Object], default: undefined };
+    else if (CLEAR_UNION_PROPS.has(key)) out[key] = { type: [Boolean, String, Object, Array, Function], default: undefined };
+    else out[key] = { default: undefined };
   }
   return out as TypedPropOptions<T>;
 }
@@ -613,6 +625,10 @@ const HERO_PROP_DEFS = {
   autoClear: {
     type: Boolean,
     default: true,
+  },
+  clearSelector: {
+    type: String as PropType<string>,
+    default: undefined,
   },
 };
 
@@ -676,24 +692,44 @@ export const AsciiBackground = defineComponent({
   props: BG_PROP_DEFS,
   emits: {
     handle: (_handle: BackgroundHandle | null) => true,
+    click: (_info: FieldClickEvent) => true,
+    hover: (_info: FieldHoverEvent) => true,
+    error: (_error: Error) => true,
   },
   setup(props, { slots, emit, expose }) {
-    const bgOptions = computed(
-      () => pickDefined(props as unknown as Record<string, unknown>, BG_OPTION_KEYS) as unknown as UseAsciiBackgroundOptions,
-    );
+    const inst = getCurrentInstance();
+    const hasClick = ref(Boolean(inst?.vnode.props?.onClick));
+    const hasHover = ref(Boolean(inst?.vnode.props?.onHover));
+    const hasError = ref(Boolean(inst?.vnode.props?.onError));
+    const bgOptions = computed(() => {
+      const picked = pickDefined(props as unknown as Record<string, unknown>, BG_OPTION_KEYS);
+      if (hasClick.value) picked.onClick = (info: FieldClickEvent) => emit('click', info);
+      if (hasHover.value) picked.onHover = (info: FieldHoverEvent) => emit('hover', info);
+      if (hasError.value) picked.onError = (err: Error) => emit('error', err);
+      return picked as unknown as UseAsciiBackgroundOptions;
+    });
     const { target, handle, seek, renderFrame } = useAsciiBackground<HTMLElement>(
       bgOptions,
       next => emit('handle', next),
     );
     expose({ target, handle, seek, renderFrame });
-    return () => h(
-      props.as,
-      {
-        ref: target,
-        ...(props.onElementClick ? { onClick: props.onElementClick } : {}),
-      },
-      slots.default?.(),
-    );
+    return () => {
+      const vp = inst?.vnode.props;
+      const c = Boolean(vp?.onClick);
+      const hv = Boolean(vp?.onHover);
+      const er = Boolean(vp?.onError);
+      if (hasClick.value !== c) hasClick.value = c;
+      if (hasHover.value !== hv) hasHover.value = hv;
+      if (hasError.value !== er) hasError.value = er;
+      return h(
+        props.as,
+        {
+          ref: target,
+          ...(props.onElementClick ? { onClick: props.onElementClick } : {}),
+        },
+        slots.default?.(),
+      );
+    };
   },
 });
 
@@ -708,20 +744,40 @@ export const AsciiField = defineComponent({
   props: FIELD_PROP_DEFS,
   emits: {
     handle: (_handle: GlyphField | null) => true,
+    click: (_info: FieldClickEvent) => true,
+    hover: (_info: FieldHoverEvent) => true,
+    error: (_error: Error) => true,
   },
   setup(props, { emit, expose }) {
-    const fieldOptions = computed(
-      () => pickDefined(props as unknown as Record<string, unknown>, FIELD_OPTION_KEYS) as GlyphFieldOptions,
-    );
+    const inst = getCurrentInstance();
+    const hasClick = ref(Boolean(inst?.vnode.props?.onClick));
+    const hasHover = ref(Boolean(inst?.vnode.props?.onHover));
+    const hasError = ref(Boolean(inst?.vnode.props?.onError));
+    const fieldOptions = computed(() => {
+      const picked = pickDefined(props as unknown as Record<string, unknown>, FIELD_OPTION_KEYS);
+      if (hasClick.value) picked.onClick = (info: FieldClickEvent) => emit('click', info);
+      if (hasHover.value) picked.onHover = (info: FieldHoverEvent) => emit('hover', info);
+      if (hasError.value) picked.onError = (err: Error) => emit('error', err);
+      return picked as GlyphFieldOptions;
+    });
     const { target, handle, seek, renderFrame } = useAsciiField(
       fieldOptions,
       next => emit('handle', next),
     );
     expose({ target, handle, seek, renderFrame });
-    return () => h('canvas', {
-      ref: target,
-      ...(props.onElementClick ? { onClick: props.onElementClick } : {}),
-    });
+    return () => {
+      const vp = inst?.vnode.props;
+      const c = Boolean(vp?.onClick);
+      const hv = Boolean(vp?.onHover);
+      const er = Boolean(vp?.onError);
+      if (hasClick.value !== c) hasClick.value = c;
+      if (hasHover.value !== hv) hasHover.value = hv;
+      if (hasError.value !== er) hasError.value = er;
+      return h('canvas', {
+        ref: target,
+        ...(props.onElementClick ? { onClick: props.onElementClick } : {}),
+      });
+    };
   },
 });
 
@@ -739,19 +795,37 @@ export const AsciiHero = defineComponent({
   props: HERO_PROP_DEFS,
   emits: {
     handle: (_handle: BackgroundHandle | GlyphField | null) => true,
+    click: (_info: FieldClickEvent) => true,
+    hover: (_info: FieldHoverEvent) => true,
+    error: (_error: Error) => true,
   },
   setup(props, { slots, emit, expose }) {
+    const inst = getCurrentInstance();
+    const hasClick = ref(Boolean(inst?.vnode.props?.onClick));
+    const hasHover = ref(Boolean(inst?.vnode.props?.onHover));
+    const hasError = ref(Boolean(inst?.vnode.props?.onError));
     const contentRef = ref<HTMLDivElement | null>(null);
     const heroElRef = ref<HTMLElement | null>(null);
 
     const resolveHeroClear = (explicit: unknown): unknown => {
       if (explicit !== undefined) return explicit;
-      return props.autoClear && contentRef.value ? contentRef.value : false;
+      if (!props.autoClear) return false;
+      if (props.clearSelector) {
+        const container = contentRef.value ?? heroElRef.value;
+        if (container && typeof container.querySelector === 'function') {
+          const matched = container.querySelector(props.clearSelector);
+          if (matched) return matched as HTMLElement;
+        }
+      }
+      return contentRef.value ?? false;
     };
 
     const bgOptions = computed(() => {
       const picked = pickDefined(props as unknown as Record<string, unknown>, BG_OPTION_KEYS);
       picked.clear = resolveHeroClear(picked.clear);
+      if (hasClick.value) picked.onClick = (info: FieldClickEvent) => emit('click', info);
+      if (hasHover.value) picked.onHover = (info: FieldHoverEvent) => emit('hover', info);
+      if (hasError.value) picked.onError = (err: Error) => emit('error', err);
       return picked as unknown as UseAsciiBackgroundOptions;
     });
 
@@ -782,8 +856,22 @@ export const AsciiHero = defineComponent({
             ...(raw.clearStrength !== undefined ? { strength: raw.clearStrength } : {}),
           };
         }
-        if (target && typeof target === 'object' && raw.clearPadding !== undefined) {
-          return { element: target as HTMLElement, padding: raw.clearPadding as number };
+        if (target && typeof target === 'object') {
+          const el = target as HTMLElement;
+          if ((raw.clearSoftness !== undefined || raw.clearStrength !== undefined) && typeof el.getBoundingClientRect === 'function') {
+            return {
+              rects: () => {
+                const r = el.getBoundingClientRect();
+                return [{ left: r.left, top: r.top, width: r.width, height: r.height }];
+              },
+              ...(raw.clearPadding !== undefined ? { padding: raw.clearPadding } : {}),
+              ...(raw.clearSoftness !== undefined ? { softness: raw.clearSoftness } : {}),
+              ...(raw.clearStrength !== undefined ? { strength: raw.clearStrength } : {}),
+            };
+          }
+          if (raw.clearPadding !== undefined) {
+            return { element: el, padding: raw.clearPadding as number };
+          }
         }
         return target;
       })();
@@ -801,11 +889,14 @@ export const AsciiHero = defineComponent({
       for (const k of [
         'finish', 'surface', 'click', 'tap', 'hoverOptions', 'clickOptions', 'mark', 'charset',
         'cellSize', 'speed', 'scope', 'sample', 'glyphOrder', 'brightness', 'contrast', 'gamma',
-        'invert', 'saturation', 'vignette', 'post', 'depth', 'effects', 'onClick', 'onHover',
-        'onError', 'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer',
+        'invert', 'saturation', 'vignette', 'post', 'depth', 'effects',
+        'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer',
       ]) {
         if (raw[k] !== undefined) out[k] = raw[k];
       }
+      if (hasClick.value) out.onClick = (info: FieldClickEvent) => emit('click', info);
+      if (hasHover.value) out.onHover = (info: FieldHoverEvent) => emit('hover', info);
+      if (hasError.value) out.onError = (err: Error) => emit('error', err);
       if (raw.reducedMotion === true) {
         out.speed = 0;
         out.drift = 0;
@@ -842,6 +933,13 @@ export const AsciiHero = defineComponent({
     expose({ target: activeTarget, content: contentRef, handle: activeHandle, seek, renderFrame });
 
     return () => {
+      const vp = inst?.vnode.props;
+      const c = Boolean(vp?.onClick);
+      const hv = Boolean(vp?.onHover);
+      const er = Boolean(vp?.onError);
+      if (hasClick.value !== c) hasClick.value = c;
+      if (hasHover.value !== hv) hasHover.value = hv;
+      if (hasError.value !== er) hasError.value = er;
       const heroStyle = { position: 'relative', isolation: 'isolate', overflow: 'hidden' };
       const contentNode = h('div', { ref: contentRef, style: { position: 'relative', zIndex: 1 } }, slots.default?.());
       const clickProp = props.onElementClick ? { onClick: props.onElementClick } : {};
@@ -1166,5 +1264,310 @@ export const vAsciiField: ObjectDirective<HTMLCanvasElement, AsciiFieldDirective
     if (!state) return;
     state.binding.detach();
     fieldDirectiveState.delete(el);
+  },
+};
+
+export interface AsciiHeroDirectiveValue extends Omit<UseAsciiBackgroundOptions, 'preset'> {
+  preset?: AsciiBackgroundPresetInput;
+  source?: GlyphFieldOptions['source'];
+  autoClear?: boolean;
+  clearSelector?: string;
+  onHandle?: (handle: BackgroundHandle | GlyphField | null) => void;
+}
+
+function readHeroInlineStyle(style: CSSStyleDeclaration | undefined, prop: 'position' | 'isolation' | 'overflow'): string {
+  if (!style) return '';
+  const direct = style[prop];
+  if (typeof direct === 'string' && direct.length > 0) return direct;
+  if (typeof style.getPropertyValue === 'function') return style.getPropertyValue(prop) ?? '';
+  return '';
+}
+
+function writeHeroInlineStyle(style: CSSStyleDeclaration | undefined, prop: 'position' | 'isolation' | 'overflow', value: string): void {
+  if (!style) return;
+  if (value) {
+    if (typeof style.setProperty === 'function') style.setProperty(prop, value);
+    style[prop] = value;
+  } else {
+    if (typeof style.removeProperty === 'function') style.removeProperty(prop);
+    style[prop] = '';
+  }
+}
+
+function detectVueHeroForeground(node: HTMLElement, selector?: string): HTMLElement | null {
+  if (selector && typeof node.querySelector === 'function') {
+    const matched = node.querySelector(selector);
+    if (matched) return matched as HTMLElement;
+  }
+  const kids = Array.from((node.children ?? node.childNodes ?? []) as ArrayLike<Element>);
+  for (const child of kids) {
+    if (!child || typeof child !== 'object') continue;
+    const tag = (child.tagName ?? '').toUpperCase();
+    if (!tag || tag === 'CANVAS' || tag === 'STYLE' || tag === 'SCRIPT') continue;
+    const dataset = (child as HTMLElement).dataset;
+    if (dataset && (dataset.asciiKit !== undefined || dataset.asciiHeroCanvas !== undefined)) continue;
+    if (typeof child.getAttribute === 'function' && child.getAttribute('aria-hidden') === 'true') continue;
+    return child as HTMLElement;
+  }
+  return null;
+}
+
+function translateVueHeroToFieldOptions(
+  params: AsciiHeroDirectiveValue,
+  clearTarget: unknown,
+): GlyphFieldOptions {
+  const look = (params.look && typeof params.look === 'object' ? params.look : {}) as GlyphFieldOptions;
+  const { ramp: paletteRamp, ink: paletteInk } = resolveHeroPalette(params.palette);
+  const isFieldColorMode = params.color === 'ink' || params.color === 'source';
+  const ink = params.ink
+    ?? (!isFieldColorMode && typeof params.color === 'string' ? params.color : undefined)
+    ?? paletteInk
+    ?? look.ink;
+  const ramp = look.ramp ?? paletteRamp;
+  const hover = params.hover !== undefined
+    ? params.hover
+    : params.cursor === false
+      ? 'none'
+      : params.cursor === true
+        ? undefined
+        : params.cursor;
+  const resolvedClear = (() => {
+    if (Array.isArray(clearTarget) || typeof clearTarget === 'function') {
+      return {
+        rects: clearTarget,
+        ...(params.clearPadding !== undefined ? { padding: params.clearPadding } : {}),
+        ...(params.clearSoftness !== undefined ? { softness: params.clearSoftness } : {}),
+        ...(params.clearStrength !== undefined ? { strength: params.clearStrength } : {}),
+      };
+    }
+    if (clearTarget && typeof clearTarget === 'object') {
+      const targetEl = clearTarget as HTMLElement;
+      if ((params.clearSoftness !== undefined || params.clearStrength !== undefined) && typeof targetEl.getBoundingClientRect === 'function') {
+        return {
+          rects: () => {
+            const r = targetEl.getBoundingClientRect();
+            return [{ left: r.left, top: r.top, width: r.width, height: r.height }];
+          },
+          ...(params.clearPadding !== undefined ? { padding: params.clearPadding } : {}),
+          ...(params.clearSoftness !== undefined ? { softness: params.clearSoftness } : {}),
+          ...(params.clearStrength !== undefined ? { strength: params.clearStrength } : {}),
+        };
+      }
+      if (params.clearPadding !== undefined) {
+        return { element: targetEl, padding: params.clearPadding };
+      }
+    }
+    return clearTarget;
+  })();
+
+  const raw = params as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {
+    ...look,
+    source: params.source,
+    clear: resolvedClear,
+  };
+  if (ramp) out.ramp = ramp;
+  if (ink !== undefined) out.ink = ink;
+  if (isFieldColorMode) out.color = params.color;
+  if (params.accent !== undefined && look.highlight === undefined) out.highlight = params.accent;
+  if (hover !== undefined) out.hover = hover;
+  for (const k of [
+    'finish', 'surface', 'click', 'tap', 'hoverOptions', 'clickOptions', 'mark', 'charset',
+    'cellSize', 'speed', 'scope', 'sample', 'glyphOrder', 'brightness', 'contrast', 'gamma',
+    'invert', 'saturation', 'vignette', 'post', 'depth', 'effects', 'onClick', 'onHover',
+    'onError', 'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer',
+  ]) {
+    if (raw[k] !== undefined) out[k] = raw[k];
+  }
+  if (params.reducedMotion === true) {
+    out.speed = 0;
+    out.drift = 0;
+    out.respectReducedMotion = true;
+  } else if (params.reducedMotion === false) {
+    out.respectReducedMotion = false;
+  }
+  return out as GlyphFieldOptions;
+}
+
+interface HeroDirectiveState {
+  prevStyle: { position: string; isolation: string; overflow: string };
+  bgBinding: ReturnType<typeof createAsciifyBinding<BackgroundOptions, BackgroundHandle, HTMLElement>>;
+  fieldBinding: ReturnType<typeof createAsciifyBinding<GlyphFieldOptions, GlyphField, HTMLCanvasElement>>;
+  onHandle?: (handle: BackgroundHandle | GlyphField | null) => void;
+  latestBgOpts?: UseAsciiBackgroundOptions;
+  resolvedPreset: BackgroundPreset | null;
+  lastPresetInput: AsciiBackgroundPresetInput | undefined;
+  loadSeq: number;
+  ownedCanvas: HTMLCanvasElement | null;
+  mode: 'preset' | 'source' | null;
+  destroyed: boolean;
+}
+
+const heroDirectiveState = new WeakMap<HTMLElement, HeroDirectiveState>();
+
+function teardownHeroDirectiveActive(state: HeroDirectiveState) {
+  state.loadSeq++;
+  state.bgBinding.detach();
+  state.fieldBinding.detach();
+  if (state.ownedCanvas) {
+    state.ownedCanvas.remove?.();
+    state.ownedCanvas = null;
+  }
+  state.mode = null;
+}
+
+function applyHeroDirective(el: HTMLElement, state: HeroDirectiveState, value: AsciiHeroDirectiveValue | undefined) {
+  if (state.destroyed) return;
+  const p = value ?? {};
+  state.onHandle = p.onHandle;
+  const clearTarget = p.clear !== undefined
+    ? p.clear
+    : p.autoClear === false
+      ? false
+      : (detectVueHeroForeground(el, p.clearSelector) ?? false);
+  const nextMode: 'preset' | 'source' = p.source ? 'source' : 'preset';
+
+  if (state.mode !== null && state.mode !== nextMode) {
+    teardownHeroDirectiveActive(state);
+  }
+  state.mode = nextMode;
+
+  if (nextMode === 'source') {
+    const fieldOpts = translateVueHeroToFieldOptions(p, clearTarget);
+    if (!state.ownedCanvas && typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      if (canvas.dataset) canvas.dataset.asciiHeroCanvas = 'true';
+      if (canvas.style) {
+        canvas.style.position = 'absolute';
+        canvas.style.inset = '0';
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
+        canvas.style.zIndex = '-1';
+        if (p.opacity !== undefined) canvas.style.opacity = String(p.opacity);
+      }
+      if (typeof el.prepend === 'function') el.prepend(canvas);
+      else if (typeof el.insertBefore === 'function') el.insertBefore(canvas, el.firstChild ?? null);
+      else el.appendChild(canvas);
+      state.ownedCanvas = canvas;
+    } else if (state.ownedCanvas?.style && p.opacity !== undefined) {
+      state.ownedCanvas.style.opacity = String(p.opacity);
+    }
+    if (state.ownedCanvas) {
+      state.fieldBinding.set(fieldOpts);
+      state.fieldBinding.attach(state.ownedCanvas);
+    }
+    return;
+  }
+
+  const { source: _s, autoClear: _a, clearSelector: _cs, onHandle: _oh, ...bgRest } = p;
+  state.latestBgOpts = {
+    ...bgRest,
+    preset: p.preset ?? 'halo',
+    clear: clearTarget as BackgroundOptions['clear'],
+  };
+  const presetInput = state.latestBgOpts.preset;
+
+  const commit = (preset: BackgroundPreset) => {
+    if (state.destroyed || state.mode !== 'preset') return;
+    state.resolvedPreset = preset;
+    state.bgBinding.set(buildBackgroundOptions(state.latestBgOpts, preset));
+    state.bgBinding.attach(el);
+  };
+
+  if (typeof presetInput !== 'string') {
+    state.loadSeq++;
+    state.lastPresetInput = presetInput;
+    commit(presetInput);
+    return;
+  }
+
+  const cached = getCachedBackground(presetInput);
+  if (cached) {
+    state.loadSeq++;
+    state.lastPresetInput = presetInput;
+    commit(cached);
+    return;
+  }
+
+  if (state.lastPresetInput === presetInput) {
+    if (state.resolvedPreset) commit(state.resolvedPreset);
+    return;
+  }
+
+  state.lastPresetInput = presetInput;
+  const seq = ++state.loadSeq;
+  void preloadBackground(presetInput).then(
+    loaded => {
+      if (state.destroyed || seq !== state.loadSeq) return;
+      commit(loaded);
+    },
+    err => {
+      if (state.destroyed || seq !== state.loadSeq) return;
+      const error = err instanceof Error ? err : new Error(String(err));
+      state.latestBgOpts?.onError?.(error);
+      if (isDevEnv() && typeof console !== 'undefined' && typeof console.warn === 'function') {
+        console.warn(`[asciify-engine/vue] Failed to load background preset "${presetInput}": ${error.message}`);
+      }
+    },
+  );
+}
+
+/**
+ * Vue directive for mounting a turnkey ASCII hero section directly on an element, with automatic
+ * `autoClear` foreground detection, safe inline style restoration, and `preset` <-> `source` switching:
+ * ```html
+ * <section v-ascii-hero="{ preset: 'shaderArcs', finish: 'hybrid', clearSelector: '.copy' }">
+ *   <div class="copy"><h1>Built for speed.</h1></div>
+ * </section>
+ * ```
+ */
+export const vAsciiHero: ObjectDirective<HTMLElement, AsciiHeroDirectiveValue | undefined> = {
+  mounted(el, binding) {
+    const prevStyle = {
+      position: readHeroInlineStyle(el.style, 'position'),
+      isolation: readHeroInlineStyle(el.style, 'isolation'),
+      overflow: readHeroInlineStyle(el.style, 'overflow'),
+    };
+    if (el.style) {
+      if (!prevStyle.position || prevStyle.position === 'static') writeHeroInlineStyle(el.style, 'position', 'relative');
+      if (!prevStyle.isolation) writeHeroInlineStyle(el.style, 'isolation', 'isolate');
+      if (!prevStyle.overflow) writeHeroInlineStyle(el.style, 'overflow', 'hidden');
+    }
+    const state: HeroDirectiveState = {
+      prevStyle,
+      bgBinding: createAsciifyBinding<BackgroundOptions, BackgroundHandle, HTMLElement>(
+        (node, opts) => background(node, opts),
+        next => state.onHandle?.(next),
+      ),
+      fieldBinding: createAsciifyBinding<GlyphFieldOptions, GlyphField, HTMLCanvasElement>(
+        mountGlyphField,
+        next => state.onHandle?.(next),
+      ),
+      resolvedPreset: null,
+      lastPresetInput: undefined,
+      loadSeq: 0,
+      ownedCanvas: null,
+      mode: null,
+      destroyed: false,
+    };
+    heroDirectiveState.set(el, state);
+    applyHeroDirective(el, state, binding.value);
+  },
+  updated(el, binding) {
+    const state = heroDirectiveState.get(el);
+    if (!state) return;
+    applyHeroDirective(el, state, binding.value);
+  },
+  beforeUnmount(el) {
+    const state = heroDirectiveState.get(el);
+    if (!state) return;
+    state.destroyed = true;
+    teardownHeroDirectiveActive(state);
+    if (el.style) {
+      writeHeroInlineStyle(el.style, 'position', state.prevStyle.position);
+      writeHeroInlineStyle(el.style, 'isolation', state.prevStyle.isolation);
+      writeHeroInlineStyle(el.style, 'overflow', state.prevStyle.overflow);
+    }
+    heroDirectiveState.delete(el);
   },
 };

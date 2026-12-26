@@ -40,6 +40,7 @@ export {
   deserializeAsciiCanvas,
   diffAsciiGrids,
   createAsciiTimeline,
+  deserializeAsciiTimeline,
 } from './headless/canvas';
 export type {
   RgbColor,
@@ -69,6 +70,8 @@ export type {
 } from './headless/canvas';
 export {
   renderBackgroundFrame,
+  renderBackgroundGif,
+  renderBackgroundAnimatedSvg,
   BACKGROUND_FRAME_PRESETS,
   ditherPixels,
   STUDIO_PALETTES,
@@ -86,6 +89,8 @@ export type {
   BackgroundFrameOptions,
   BackgroundFrameFormat,
   BackgroundFrameFinish,
+  BackgroundGifOptions,
+  BackgroundAnimatedSvgOptions,
   DitherAlgorithm,
   Raster,
   RasterSettings,

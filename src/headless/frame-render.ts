@@ -6,7 +6,7 @@
  * pure-Node OKLab dithering, bitmap rasterization, PNG/GIF encoding, and FIGlet text banners.
  */
 
-import type { FieldScene } from '../field';
+import { FIELD_MARKS, type FieldMark, type FieldScene } from '../field/field-model';
 import {
   encodeGif,
   encodePng,
@@ -43,7 +43,7 @@ import {
 import { FluidField, paintLiquidSource } from '../surface/fluid-field';
 import { BACKGROUND_GROUPS, type CuratedBackgroundId } from '../taxonomy';
 import { OCTANT_MAP } from './blocks';
-import { gridToAnsi, gridToSvg, gridToText } from './format';
+import { gridToAnsi, gridToSvg, gridToText, gridsToAnimatedSvg } from './format';
 import type { AsciiGrid } from './grid';
 
 export {
@@ -104,8 +104,8 @@ export interface BackgroundFrameOptions {
   palette?: string | readonly string[];
   /** Visual surface finish. Default: preset's own finish. */
   finish?: BackgroundFrameFinish;
-  /** Cell mark: `'glyph'` (characters), `'dot'` (halftone dots, default for `swell` and `zine`), or 2×4 sub-cell `'braille'` / `'octant'`. */
-  mark?: 'glyph' | 'dot' | 'braille' | 'octant';
+  /** Cell mark: any of the 23 `FIELD_MARKS` (`'glyph'`, `'dot'`, tiles, print marks, `'inlay'`, `'tick'`, `'bayer'`, `'blue-noise'`, `'braille'`, `'octant'`). */
+  mark?: FieldMark;
   /** Optional cell size in pixels (used to derive default `cols`/`rows` from `width`/`height`). Default `8`. */
   cellSize?: number;
   /** Character ordering: `'tone'` (brightness ramp), `'text'` (sequential words), or `'scatter'` (lit letters, default for simulations). */
@@ -150,6 +150,34 @@ const SHADER_CHARSET = ' .·:-=+*#%@';
 const DOT_GRID_CHARSET = ' ·∙•●';
 const FLUID_CHARSET = ' .:+-=xICA$FY#@';
 const FLUID_CONTRAST = (259 * (0.1 * 255 + 255)) / (255 * (259 - 0.1 * 255));
+
+const MARK_CHARSETS: Partial<Record<FieldMark, string>> = {
+  dot: DOT_GRID_CHARSET,
+  pixel: ' ░▒▓█',
+  mosaic: ' ▫▪▣■',
+  lego: ' ·∘○◎◉●',
+  voxel: ' ░▒▓▟█',
+  disco: ' ·✧✦❖◆',
+  dither: ' █',
+  hex: ' ·∘⬡⬢',
+  led: ' ·∙•●',
+  cmyk: ' ·∘○◉●',
+  stipple: ' ·.:;∵∴',
+  engraving: ' ·-─═━',
+  crosshatch: ' ·-/+╳#',
+  woodblock: ' ░▒▓▀█',
+  risograph: ' ·∙•◉●',
+  pointillism: ' ·•◦●',
+  inlay: ' ·▫▪▣█',
+  tick: ' ·╵│┃',
+  bayer: ' ·▪■',
+  'blue-noise': ' █',
+};
+
+const SQUARE_MARKS = new Set<FieldMark>([
+  'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk',
+  'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'bayer', 'blue-noise',
+]);
 
 interface PresetSpec {
   id: string;
@@ -771,8 +799,66 @@ function buildGridFromTones(
   return { columns, rows, lines, colors, background, cellAspect };
 }
 
-/** Rasterizes anti-aliased halftone circles per cell (`mark: 'dot'` in `plain` finish). */
-function rasterizeDotGrid(
+const coverPx = (d: number) => clamp01(0.5 - d);
+const boxCov = (px: number, py: number, x0: number, y0: number, x1: number, y1: number) =>
+  clamp01(px - x0) * clamp01(x1 - px) * clamp01(py - y0) * clamp01(y1 - py);
+const discCov = (px: number, py: number, cx: number, cy: number, r: number) =>
+  r > 0.05 ? coverPx(Math.hypot(px - cx, py - cy) - r) : 0;
+const ellipseCov = (px: number, py: number, cx: number, cy: number, rx: number, ry: number, a: number) => {
+  if (rx <= 0.05 || ry <= 0.05) return 0;
+  const dx0 = px - cx, dy0 = py - cy;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const dx = ca * dx0 + sa * dy0;
+  const dy = -sa * dx0 + ca * dy0;
+  return coverPx((Math.hypot(dx / rx, dy / ry) - 1) * Math.min(rx, ry));
+};
+const cutsCov = (wx: number, wy: number, dx: number, dy: number, period: number, width: number, pxScale: number) => {
+  if (width <= 0) return 0;
+  const proj = -dy * wx + dx * wy;
+  const q = proj / period + 0.5;
+  const dist = Math.abs(q - Math.floor(q) - 0.5) * period - width * 0.5;
+  return coverPx(dist * pxScale);
+};
+const fract = (x: number) => x - Math.floor(x);
+const ign = (x: number, y: number) => fract(52.9829189 * fract(x * 0.06711056 + y * 0.00583715));
+const bayer8_01 = (x: number, y: number) => clamp01(bayer(x, y, 8) + 0.5);
+const hash2D = (x: number, y: number) => {
+  let px = fract(x * 123.34), py = fract(y * 456.21);
+  const d = px * (px + 45.32) + py * (py + 45.32);
+  px += d; py += d;
+  return fract(px * py);
+};
+const DIR_ANGLE = (-35 * Math.PI) / 180;
+const DIR_X = Math.cos(DIR_ANGLE), DIR_Y = Math.sin(DIR_ANGLE);
+const DIAG_LEN = Math.hypot(DIR_X - DIR_Y, DIR_Y + DIR_X);
+const DIAG_X = (DIR_X - DIR_Y) / DIAG_LEN, DIAG_Y = (DIR_Y + DIR_X) / DIAG_LEN;
+const MARK_ROUGH = 0.35;
+const MARK_SEED = 7;
+const RISO_SECOND: readonly [number, number, number] = [236, 103, 82];
+
+function layInk(
+  acc: [number, number, number, number],
+  cr: number, cg: number, cb: number, k: number,
+): void {
+  if (k <= 0) return;
+  const a = acc[3];
+  const next = a + k * (1 - a);
+  if (next > 0) {
+    const mr = cr * (1 - a) + (acc[0] * cr / 255) * a;
+    const mg = cg * (1 - a) + (acc[1] * cg / 255) * a;
+    const mb = cb * (1 - a) + (acc[2] * cb / 255) * a;
+    acc[0] = (acc[0] * a * (1 - k) + mr * k) / next;
+    acc[1] = (acc[1] * a * (1 - k) + mg * k) / next;
+    acc[2] = (acc[2] * a * (1 - k) + mb * k) / next;
+  } else {
+    acc[0] = cr; acc[1] = cg; acc[2] = cb;
+  }
+  acc[3] = next;
+}
+
+/** Rasterizes all 20 non-glyph, non-subcell GPU `FIELD_MARKS` (`dot`, tiles, print marks, `inlay`, `tick`, `bayer`, `blue-noise`) on the CPU. */
+function rasterizeMarkGrid(
+  mark: FieldMark,
   tones: Float32Array,
   cellRgba: Uint8Array,
   cols: number,
@@ -781,46 +867,263 @@ function rasterizeDotGrid(
   pixelH: number,
   groundRgb: readonly [number, number, number],
   dotScale = 0.68,
+  time = 0,
+  transparentBg = false,
 ): Uint8Array {
   const out = new Uint8Array(pixelW * pixelH * 4);
-  for (let i = 0; i < out.length; i += 4) {
-    out[i] = groundRgb[0];
-    out[i + 1] = groundRgb[1];
-    out[i + 2] = groundRgb[2];
-    out[i + 3] = 255;
+  if (!transparentBg) {
+    for (let i = 0; i < out.length; i += 4) {
+      out[i] = groundRgb[0];
+      out[i + 1] = groundRgb[1];
+      out[i + 2] = groundRgb[2];
+      out[i + 3] = 255;
+    }
   }
   const cw = pixelW / Math.max(1, cols);
   const ch = pixelH / Math.max(1, rows);
-  const maxR = Math.min(cw, ch) * 0.5 * dotScale;
+  const side = Math.min(cw, ch);
+  const gap = Math.max(0.5, cw * 0.08);
+  const bayerGap = Math.max(1, Math.floor(side * (1 - clamp01(dotScale)) + 0.5));
+  const ditherSub = Math.max(1, Math.floor(side / 5));
+  const tickW = Math.max(1, Math.floor(cw * 0.28 + 0.5));
+  const tickL = Math.max(2, Math.floor(ch * 0.46 + 0.5));
+  const tickLoX = Math.floor((cw - tickW) * 0.5);
+  const tickLoY = Math.floor((ch - tickL) * 0.5);
+  const emptySq = Math.max(1, Math.floor(side * 0.3));
+  const emptyLoX = Math.floor((cw - emptySq) * 0.5);
+  const emptyLoY = Math.floor((ch - emptySq) * 0.5);
+  const linePitch = 0.5;
+  const lineW = 0.72 * linePitch;
+  const inlayGap = Math.max(1, Math.floor(side * 0.08 + 0.5));
+  const acc: [number, number, number, number] = [0, 0, 0, 0];
+
   for (let r = 0; r < rows; r++) {
-    const cy = (r + 0.5) * ch;
     const y0 = Math.max(0, Math.floor(r * ch));
     const y1 = Math.min(pixelH, Math.ceil((r + 1) * ch));
+    const cellTop = r * ch;
     for (let c = 0; c < cols; c++) {
       const k = r * cols + c;
       const tone = clamp01(tones[k]);
-      if (tone <= 0.008) continue;
-      const rad = Math.sqrt(tone) * maxR;
-      if (rad < 0.25) continue;
-      const cx = (c + 0.5) * cw;
+      const allowEmpty = mark === 'bayer' || mark === 'inlay';
+      if (tone <= 0.004 && !allowEmpty) continue;
+
       const x0 = Math.max(0, Math.floor(c * cw));
       const x1 = Math.min(pixelW, Math.ceil((c + 1) * cw));
-      const cr = cellRgba[k * 4], cg = cellRgba[k * 4 + 1], cb = cellRgba[k * 4 + 2];
+      const cellLeft = c * cw;
+      const baseR = cellRgba[k * 4], baseG = cellRgba[k * 4 + 1], baseB = cellRgba[k * 4 + 2];
+      const grain = hash2D(c + MARK_SEED, r + MARK_SEED);
+      const cx = cw * 0.5, cy = ch * 0.5;
+
+      // Cell-constant thresholds
+      const bTh = mark === 'bayer' || mark === 'tick' ? bayer8_01(c, r) : 0;
+      const bnTh = mark === 'blue-noise' ? ign(c, r) : 0;
+
       for (let py = y0; py < y1; py++) {
-        const dy = py + 0.5 - cy;
+        const ly = py + 0.5 - cellTop;
+        const qy = ly / ch;
         for (let px = x0; px < x1; px++) {
-          const dist = Math.hypot(px + 0.5 - cx, dy);
-          const cov = clamp01(0.5 + rad - dist);
+          const lx = px + 0.5 - cellLeft;
+          const qx = lx / cw;
+          let pr = baseR, pg = baseG, pb = baseB;
+          let cov = 0;
+
+          if (mark === 'dot') {
+            const rad = Math.sqrt(tone) * side * 0.5 * dotScale;
+            cov = discCov(lx, ly, cx, cy, rad);
+          } else if (mark === 'pixel') {
+            cov = tone;
+          } else if (mark === 'mosaic') {
+            cov = boxCov(lx, ly, 0, 0, cw - gap, ch - gap) * tone;
+          } else if (mark === 'lego') {
+            cov = boxCov(lx, ly, 0, 0, cw - gap, ch - gap) * tone;
+            const shade = 1.06 - 0.14 * qy;
+            pr *= shade; pg *= shade; pb *= shade;
+            const studR = side * 0.28;
+            const d = Math.hypot(lx - cx, ly - cy) - studR;
+            const lit = Math.max(-1, Math.min(1, ((cx - lx) * 0.6 + (cy - ly) * 0.8) / Math.max(0.5, studR)));
+            const topCov = coverPx(d);
+            const hiMix = (0.2 + 0.12 * lit) * topCov;
+            pr = pr + (255 - pr) * hiMix;
+            pg = pg + (255 - pg) * hiMix;
+            pb = pb + (255 - pb) * hiMix;
+            const rimCov = coverPx(Math.abs(d) - Math.max(0.5, side * 0.04));
+            const rimMul = 1 - 0.28 * rimCov;
+            pr *= rimMul; pg *= rimMul; pb *= rimMul;
+          } else if (mark === 'voxel') {
+            const h = 0.5 * Math.abs(qx - 0.5);
+            const inY = coverPx(-Math.min(qy - h, 1 - h - qy) * ch);
+            const inX = coverPx(-Math.min(qx, 1 - qx) * cw);
+            const topFace = coverPx((qy - (0.5 - h)) * ch);
+            const sideShade = qx < 0.5 ? 0.72 : 0.42;
+            cov = inY * inX * (sideShade + (1 - sideShade) * topFace) * tone;
+          } else if (mark === 'disco') {
+            cov = boxCov(lx, ly, 0, 0, cw - gap, ch - gap) * tone;
+            if (qy < 0.35) {
+              const sMix = 0.1 + grain * 0.25;
+              pr = pr + (255 - pr) * sMix;
+              pg = pg + (255 - pg) * sMix;
+              pb = pb + (255 - pb) * sMix;
+            } else if (qy > 0.65) {
+              pr *= 0.75; pg *= 0.75; pb *= 0.75;
+            }
+          } else if (mark === 'dither') {
+            cov = tone > bayer8_01(Math.floor(px / ditherSub), Math.floor(py / ditherSub)) ? 1 : 0;
+          } else if (mark === 'hex') {
+            const hx = Math.abs((lx - cx) / (cw * 0.49));
+            const hy = Math.abs((ly - cy) / (ch * 0.49));
+            cov = coverPx(Math.max(hy - 0.866, hx * 0.866 + hy * 0.5 - 0.866) * side * 0.49) * tone;
+          } else if (mark === 'led') {
+            const rad = side * 0.39;
+            const d = Math.hypot(lx - cx, ly - cy);
+            const halo = 0.3 * Math.exp(-((Math.max(0, d - rad) / Math.max(0.5, side * 0.12)) ** 2));
+            cov = Math.max(coverPx(d - rad), halo) * tone;
+            const glint = 0.35 * discCov(lx, ly, cw * 0.43, ch * 0.4, side * 0.11);
+            pr = pr + (255 - pr) * glint;
+            pg = pg + (255 - pg) * glint;
+            pb = pb + (255 - pb) * glint;
+          } else if (mark === 'cmyk') {
+            const rN = baseR / 255, gN = baseG / 255, bN = baseB / 255;
+            const top = Math.max(rN, gN, bN, 0.001), low = Math.min(rN, gN, bN);
+            const cAmt = (top - rN) / top, mAmt = (top - gN) / top, yAmt = (top - bN) / top;
+            acc[0] = 255; acc[1] = 255; acc[2] = 255; acc[3] = 0;
+            const kVal = Math.round(top * 255);
+            layInk(acc, kVal, kVal, kVal, discCov(lx, ly, cx, cy, side * 0.48 * Math.sqrt(tone * low / top)));
+            layInk(acc, 0, 255, 255, discCov(lx, ly, cw * 0.36, ch * 0.36, side * 0.48 * Math.sqrt(tone * cAmt)));
+            layInk(acc, 255, 0, 255, discCov(lx, ly, cw * 0.64, ch * 0.36, side * 0.48 * Math.sqrt(tone * mAmt)));
+            layInk(acc, 255, 255, 0, discCov(lx, ly, cw * 0.5, ch * 0.66, side * 0.48 * Math.sqrt(tone * yAmt)));
+            pr = acc[0]; pg = acc[1]; pb = acc[2]; cov = acc[3];
+          } else if (mark === 'stipple' || mark === 'pointillism') {
+            for (let m = 0; m < 4; m++) {
+              const ox = m & 1, oy = m >> 1;
+              const j = hash2D(c * 2 + ox + MARK_SEED, r * 2 + oy + MARK_SEED);
+              const jy = hash2D(c + ox * 11 + MARK_SEED + 1, r + oy * 11 + MARK_SEED + 1);
+              const atX = ((ox + 0.5) * 0.5 + (j - 0.5) * MARK_ROUGH * 0.28) * cw;
+              const atY = ((oy + 0.5) * 0.5 + (jy - 0.5) * MARK_ROUGH * 0.28) * ch;
+              const rad = Math.min(atX, cw - atX, atY, ch - atY, side * Math.min(0.245, 0.21 * Math.sqrt(tone) * (1 - MARK_ROUGH * j * 0.35)));
+              const dk = mark === 'stipple'
+                ? discCov(lx, ly, atX, atY, rad)
+                : ellipseCov(lx, ly, atX, atY, rad, rad * 0.64, j * Math.PI);
+              if (mark === 'pointillism' && dk > cov) {
+                const shift = (j - 0.5) * MARK_ROUGH * 64;
+                pr = Math.max(0, Math.min(255, baseR + shift));
+                pg = Math.max(0, Math.min(255, baseG - shift * 0.4));
+                pb = Math.max(0, Math.min(255, baseB - shift));
+              }
+              if (dk > cov) cov = dk;
+            }
+          } else if (mark === 'engraving' || mark === 'crosshatch') {
+            const wx = (c + qx) * (cw / ch), wy = r + qy;
+            const cv = tone * (1 - MARK_ROUGH * grain * 0.3);
+            cov = cutsCov(wx, wy, DIR_X, DIR_Y, linePitch, Math.min(0.94 * linePitch, lineW * cv), ch);
+            if (mark === 'crosshatch') {
+              if (cv >= 0.2) {
+                cov = Math.max(cov, cutsCov(wx, wy, -DIR_Y, DIR_X, linePitch, Math.min(0.94 * linePitch, lineW * Math.max(0, cv * 1.5 - 0.3)), ch));
+              }
+              if (cv >= 0.6) {
+                cov = Math.max(cov, cutsCov(wx, wy, DIAG_X, DIAG_Y, linePitch, Math.min(0.94 * linePitch, lineW * Math.max(0, cv * 2 - 1.2)), ch));
+              }
+            }
+          } else if (mark === 'woodblock') {
+            const wx = (c + qx) * (cw / ch), wy = r + qy;
+            const cv = Math.ceil(tone * (1 - MARK_ROUGH * grain * 0.3) * 5) / 5;
+            const wBand = Math.min(0.94, 0.72 * cv);
+            const proj = -DIR_Y * wx + DIR_X * wy;
+            const line = Math.floor(proj + 0.5);
+            const along = DIR_X * wx + DIR_Y * wy;
+            const cut = Math.sin(along * 5.3 + line * 1.9 + MARK_SEED) * 0.5 + Math.sin(along * 13.1 + line) * 0.25;
+            cov = coverPx((Math.abs(proj - line) - wBand * 0.5 * (1 + MARK_ROUGH * cut * 0.5)) * ch);
+          } else if (mark === 'risograph') {
+            const rN = baseR / 255, bN = baseB / 255;
+            const split = clamp01(0.5 + (rN - bN) * 0.5);
+            const rad = side * Math.min(0.48, 0.44 * Math.sqrt(tone));
+            acc[0] = baseR; acc[1] = baseG; acc[2] = baseB; acc[3] = 0;
+            layInk(acc, baseR, baseG, baseB, discCov(lx, ly, cx, cy, rad * Math.sqrt(0.35 + (1 - split) * 0.65)));
+            const j2 = hash2D(c + MARK_SEED + 13, r + MARK_SEED + 13);
+            layInk(acc, RISO_SECOND[0], RISO_SECOND[1], RISO_SECOND[2], discCov(lx, ly, cx + DIR_X * 0.076 * side, cy + DIR_Y * 0.076 * side, rad * Math.sqrt(0.3 + split * 0.7) * (1 - MARK_ROUGH * j2 * 0.3)));
+            pr = acc[0]; pg = acc[1]; pb = acc[2]; cov = acc[3];
+          } else if (mark === 'inlay') {
+            const plate = tone > 0.02 ? smoothstep(0.18, 0.32, tone) * boxCov(lx, ly, 0, 0, cw - inlayGap, ch - inlayGap) : 0;
+            const face = (0.18 + 0.8 * smoothstep(0.05, 0.8, tone)) * plate;
+            const inset = boxCov(lx, ly, cw * 0.26, ch * 0.26, cw * 0.74 - inlayGap * 0.5, ch * 0.74 - inlayGap * 0.5);
+            const grid = tone <= 0.02 ? (1 - boxCov(lx, ly, 0, 0, cw - 1, ch - 1)) * 0.06 : 0;
+            const speck = tone > 0.02 ? inset * Math.min(1, tone * 4) * (1 - plate) : 0;
+            const a = face * (1 - 0.78 * inset * plate) + speck;
+            cov = a > 0 ? a : grid;
+          } else if (mark === 'tick') {
+            const bar = boxCov(lx, ly, tickLoX, tickLoY, tickLoX + tickW, tickLoY + tickL);
+            const lvl = clamp01(Math.floor(tone * 4 + bTh) / 4);
+            const melt = 1 - smoothstep(0.7, 0.96, tone);
+            const at = bar * melt * (0.42 + 0.58 * lvl);
+            const aw = tone * tone * 0.92;
+            cov = at + aw * (1 - at);
+          } else if (mark === 'bayer') {
+            const lvl = tone > 0.5 + bTh * 0.5 ? 1 : tone > bTh * 0.5 ? 0.5 : 0;
+            cov = lvl > 0
+              ? boxCov(lx, ly, 0, 0, cw - bayerGap, ch - bayerGap) * lvl
+              : boxCov(lx, ly, emptyLoX, emptyLoY, emptyLoX + emptySq, emptyLoY + emptySq) * 0.35;
+          } else if (mark === 'blue-noise') {
+            const g = dotScale >= 0.98 ? 0 : bayerGap;
+            cov = tone > bnTh ? (g > 0 ? boxCov(lx, ly, 0, 0, cw - g, ch - g) : 1) : 0;
+          }
+
           if (cov <= 0) continue;
           const o = (py * pixelW + px) * 4;
-          out[o] = Math.round(out[o] * (1 - cov) + cr * cov);
-          out[o + 1] = Math.round(out[o + 1] * (1 - cov) + cg * cov);
-          out[o + 2] = Math.round(out[o + 2] * (1 - cov) + cb * cov);
+          const cr = Math.max(0, Math.min(255, Math.round(pr)));
+          const cg = Math.max(0, Math.min(255, Math.round(pg)));
+          const cb = Math.max(0, Math.min(255, Math.round(pb)));
+          if (transparentBg) {
+            out[o] = cr;
+            out[o + 1] = cg;
+            out[o + 2] = cb;
+            out[o + 3] = Math.max(0, Math.min(255, Math.round(cov * 255)));
+          } else {
+            out[o] = Math.round(out[o] * (1 - cov) + cr * cov);
+            out[o + 1] = Math.round(out[o + 1] * (1 - cov) + cg * cov);
+            out[o + 2] = Math.round(out[o + 2] * (1 - cov) + cb * cov);
+            out[o + 3] = 255;
+          }
         }
       }
     }
   }
+  void time;
   return out;
+}
+
+function buildThresholdMarkGrid(
+  tones: Float32Array,
+  columns: number,
+  rows: number,
+  rgba: Uint8Array,
+  mark: 'dither' | 'bayer' | 'blue-noise',
+  cellAspect: number,
+  background: 'dark' | 'light',
+): AsciiGrid {
+  const lines = new Array<string>(rows);
+  const colors = new Uint8Array(columns * rows * 3);
+  for (let y = 0; y < rows; y++) {
+    let rowStr = '';
+    for (let x = 0; x < columns; x++) {
+      const k = y * columns + x;
+      const t = clamp01(tones[k]);
+      let ch: string;
+      if (mark === 'bayer') {
+        const th = bayer8_01(x, y);
+        ch = t > 0.5 + th * 0.5 ? '■' : t > th * 0.5 ? '▪' : '·';
+      } else if (mark === 'blue-noise') {
+        ch = t > ign(x, y) ? '█' : ' ';
+      } else {
+        ch = t > bayer8_01(x, y) ? '█' : ' ';
+      }
+      rowStr += ch;
+      const o = k * 4, c = k * 3;
+      colors[c] = rgba[o];
+      colors[c + 1] = rgba[o + 1];
+      colors[c + 2] = rgba[o + 2];
+    }
+    lines[y] = rowStr;
+  }
+  return { columns, rows, lines, colors, background, cellAspect };
 }
 
 function resampleNearestRgba(
@@ -944,7 +1247,7 @@ export function renderBackgroundFrame(
   if (!options.finish && spec.isShader) {
     if (options.mark === 'dot') finish = 'halftone';
     else if (
-      (options.charset || options.mark === 'braille' || options.mark === 'octant') &&
+      (options.charset || options.mark) &&
       (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')
     ) {
       finish = 'hybrid';
@@ -953,10 +1256,12 @@ export function renderBackgroundFrame(
   const isLuxury = finish === 'mercury' || finish === 'prism' || finish === 'foil' || finish === 'silk';
   const shaderChars = finish === 'ascii' || finish === 'hybrid' || isLuxury;
 
-  // Match browser markOf() + mountField(): shader-char finishes switch dot presets to glyphs unless mark is explicit.
-  const effectiveMark: 'glyph' | 'dot' | 'braille' | 'octant' =
-    options.mark ?? (options.charset ? 'glyph' : shaderChars && spec.mark === 'dot' ? 'glyph' : spec.mark ?? 'glyph');
+  // Match browser markOf() + mountField(): only default preset's 'dot' -> 'glyph' when mark is NOT explicitly passed.
+  const validOptMark = options.mark && (FIELD_MARKS as readonly string[]).includes(options.mark) ? options.mark : undefined;
+  const effectiveMark: FieldMark =
+    validOptMark ?? (options.charset ? 'glyph' : shaderChars && spec.mark === 'dot' ? 'glyph' : spec.mark ?? 'glyph');
   const isSubcellMark = effectiveMark === 'braille' || effectiveMark === 'octant';
+  const isGeometricMark = effectiveMark !== 'glyph' && !isSubcellMark;
 
   // Match browser SCATTER_LOOK & wordField glyphOrder / charset defaults.
   const effectiveGlyphOrder: 'tone' | 'text' | 'scatter' =
@@ -977,8 +1282,8 @@ export function renderBackgroundFrame(
     rawCharset = effectiveGlyphOrder === 'text' ? ` ${cleanWord}` : ` .,:-+${cleanWord}`;
   } else if (effectiveGlyphOrder === 'text' && options.text && options.text.trim()) {
     rawCharset = ` ${options.text.replace(/\s+/g, '')}`;
-  } else if (effectiveMark === 'dot') {
-    rawCharset = DOT_GRID_CHARSET;
+  } else if (isGeometricMark && MARK_CHARSETS[effectiveMark]) {
+    rawCharset = MARK_CHARSETS[effectiveMark]!;
   } else if (spec.glyphOrder === 'scatter' && options.texture === 'ramp') {
     rawCharset = SIM_RAMP;
   } else if (effectiveGlyphOrder === 'scatter' && spec.glyphOrder !== 'scatter') {
@@ -993,7 +1298,7 @@ export function renderBackgroundFrame(
       ? options.cellAspect
       : isSubcellMark
         ? 2
-        : isWideCharset(charsetStr) || effectiveMark === 'dot'
+        : isWideCharset(charsetStr) || SQUARE_MARKS.has(effectiveMark)
           ? 1
           : 2;
 
@@ -1089,7 +1394,11 @@ export function renderBackgroundFrame(
       const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, gridFinish, time, seedNum, null, customBgRgb);
       const didDither = maybeApplyDither(gridRgba, cols, rows, paletteHex, options, time);
       effectiveTones = didDither ? tonesFromDitheredRgba(gridRgba, stopsRgb) : gridTones;
-      grid = buildGridFromTones(effectiveTones, cols, rows, gridRgba, charsetStr, cellAspect, groundTone, effectiveGlyphOrder);
+      if (!options.charset && (effectiveMark === 'dither' || effectiveMark === 'bayer' || effectiveMark === 'blue-noise')) {
+        grid = buildThresholdMarkGrid(effectiveTones, cols, rows, gridRgba, effectiveMark, cellAspect, groundTone);
+      } else {
+        grid = buildGridFromTones(effectiveTones, cols, rows, gridRgba, charsetStr, cellAspect, groundTone, effectiveGlyphOrder);
+      }
     }
     if (liftHybridInk && grid.colors) {
       // Lift etched glyph ink above the underlying gradient (matches field-surface-shaders.ts uSurface==2).
@@ -1111,12 +1420,37 @@ export function renderBackgroundFrame(
   // Pixel formats (`rgba` / `png`)
   if (isPixelFormat) {
     let rgba: Uint8Array;
-    if (finish === 'plain' && effectiveMark === 'dot') {
+    if (isGeometricMark && (finish === 'plain' || finish === 'ascii' || finish === 'hybrid')) {
       const gridTones = evaluateTones(spec, cols, rows, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-      const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, 'plain', time, seedNum, null, customBgRgb);
+      const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, finish === 'plain' ? 'plain' : 'gradient', time, seedNum, null, customBgRgb);
       const didDither = maybeApplyDither(gridRgba, cols, rows, paletteHex, options, time);
       const effectiveTones = didDither ? tonesFromDitheredRgba(gridRgba, stopsRgb) : gridTones;
-      rgba = rasterizeDotGrid(effectiveTones, gridRgba, cols, rows, pixelW, pixelH, groundRgb);
+      if (finish === 'hybrid') {
+        const liftTmp: [number, number, number] = [0, 0, 0];
+        for (let k = 0; k < effectiveTones.length; k++) {
+          const tCol = clamp01(effectiveTones[k]);
+          sampleStops(stopsRgb, Math.min(1, Math.max(0.25, tCol + 0.22)), liftTmp);
+          const hiMix = smoothstep(0.42, 0.92, tCol) * 0.62;
+          const o = k * 4;
+          gridRgba[o] = Math.round(liftTmp[0] * (1 - hiMix) + inkRgb[0] * hiMix);
+          gridRgba[o + 1] = Math.round(liftTmp[1] * (1 - hiMix) + inkRgb[1] * hiMix);
+          gridRgba[o + 2] = Math.round(liftTmp[2] * (1 - hiMix) + inkRgb[2] * hiMix);
+        }
+        const markLayer = rasterizeMarkGrid(effectiveMark, effectiveTones, gridRgba, cols, rows, pixelW, pixelH, groundRgb, 0.68, time, true);
+        const bgTones = evaluateTones(spec, pixelW, pixelH, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
+        const bgLayer = shadeFinishRgba(bgTones, pixelW, pixelH, stopsRgb, 'gradient', time, seedNum, null, customBgRgb);
+        maybeApplyDither(bgLayer, pixelW, pixelH, paletteHex, options, time);
+        rgba = new Uint8Array(pixelW * pixelH * 4);
+        for (let i = 0; i < rgba.length; i += 4) {
+          const inkMix = (markLayer[i + 3] / 255) * 0.88;
+          rgba[i] = Math.round(bgLayer[i] * (1 - inkMix) + markLayer[i] * inkMix);
+          rgba[i + 1] = Math.round(bgLayer[i + 1] * (1 - inkMix) + markLayer[i + 1] * inkMix);
+          rgba[i + 2] = Math.round(bgLayer[i + 2] * (1 - inkMix) + markLayer[i + 2] * inkMix);
+          rgba[i + 3] = 255;
+        }
+      } else {
+        rgba = rasterizeMarkGrid(effectiveMark, effectiveTones, gridRgba, cols, rows, pixelW, pixelH, groundRgb, 0.68, time, false);
+      }
     } else if (finish === 'plain' || finish === 'ascii' || finish === 'hybrid') {
       const grid = buildCellGrid(finish === 'plain' ? 'plain' : 'gradient', finish === 'hybrid');
       const cellH = Math.max(8, Math.round(pixelH / Math.max(1, rows)));
@@ -1150,18 +1484,27 @@ export function renderBackgroundFrame(
         rgba = resampleNearestRgba(raster.data, raster.width, raster.height, pixelW, pixelH);
       }
     } else if (isLuxury) {
-      // Luxury finishes (`mercury`, `prism`, `foil`, `silk`): render rasterized glyphs into the optical surface.
+      // Luxury finishes (`mercury`, `prism`, `foil`, `silk`): render rasterized glyphs or geometric marks into the optical surface.
       // Never re-quantize the finished optical surface (especially 24K gold foil) back into `paletteHex`.
-      const grid = buildCellGrid('gradient');
-      const cellH = Math.max(8, Math.round(pixelH / Math.max(1, rows)));
-      const maskRaster = rasterizeGrid(grid, {
-        size: cellH,
-        ink: [255, 255, 255],
-        background: [0, 0, 0],
-        color: false,
-      });
-      const resampledMask = resampleNearestRgba(maskRaster.data, maskRaster.width, maskRaster.height, pixelW, pixelH);
-      const glyphMask = extractMaskChannel(resampledMask);
+      let glyphMask: Uint8Array;
+      if (isGeometricMark) {
+        const gridTones = evaluateTones(spec, cols, rows, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
+        const whiteCells = new Uint8Array(cols * rows * 4).fill(255);
+        const markRgba = rasterizeMarkGrid(effectiveMark, gridTones, whiteCells, cols, rows, pixelW, pixelH, [0, 0, 0], 0.68, time, true);
+        glyphMask = new Uint8Array(pixelW * pixelH);
+        for (let i = 0; i < glyphMask.length; i++) glyphMask[i] = markRgba[i * 4 + 3];
+      } else {
+        const grid = buildCellGrid('gradient');
+        const cellH = Math.max(8, Math.round(pixelH / Math.max(1, rows)));
+        const maskRaster = rasterizeGrid(grid, {
+          size: cellH,
+          ink: [255, 255, 255],
+          background: [0, 0, 0],
+          color: false,
+        });
+        const resampledMask = resampleNearestRgba(maskRaster.data, maskRaster.width, maskRaster.height, pixelW, pixelH);
+        glyphMask = extractMaskChannel(resampledMask);
+      }
       const pixTones = evaluateTones(spec, pixelW, pixelH, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
       rgba = shadeFinishRgba(pixTones, pixelW, pixelH, stopsRgb, finish, time, seedNum, glyphMask, customBgRgb);
     } else {
@@ -1180,4 +1523,158 @@ export function renderBackgroundFrame(
   if (format === 'ansi') return gridToAnsi(grid, { color: 'truecolor' });
   if (format === 'svg') return gridToSvg(grid, { background: groundHex });
   return grid;
+}
+
+export interface BackgroundGifOptions extends Omit<BackgroundFrameOptions, 'format' | 'frame'> {
+  /** Number of frames to render across the loop. Default `24`. */
+  frames?: number;
+  /** Playback frame rate in FPS (determines timestamp step & GIF delay). Default `15`. */
+  fps?: number;
+  /** Starting frame index. Default `0`. */
+  startFrame?: number;
+  /** Starting simulation timestamp offset in seconds (default `0`). */
+  startTime?: number;
+  /** Loop forever (`true`, default) or play once (`false`). */
+  loop?: boolean;
+}
+
+/**
+ * Pure-Node animated GIF exporter for any of the 25 curated Asciify backgrounds.
+ * Renders `frames` deterministic frames at `fps` and encodes them into a `GIF89a` `Uint8Array`.
+ */
+export async function renderBackgroundGif(
+  presetId: string,
+  options: BackgroundGifOptions = {},
+): Promise<Uint8Array> {
+  const spec = resolvePreset(presetId);
+  const count = Math.max(1, Math.min(600, Math.round(typeof options.frames === 'number' && Number.isFinite(options.frames) ? options.frames : 24)));
+  const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? Math.min(60, options.fps) : 15;
+  const startFrame = typeof options.startFrame === 'number' && Number.isFinite(options.startFrame) ? Math.floor(options.startFrame) : 0;
+  const startTime = typeof options.startTime === 'number' && Number.isFinite(options.startTime)
+    ? options.startTime
+    : (typeof options.time === 'number' && Number.isFinite(options.time) ? options.time : 0);
+  const loop = options.loop !== false;
+  const delayMs = Math.max(20, Math.round(1000 / fps));
+
+  const cellPx = typeof options.cellSize === 'number' && Number.isFinite(options.cellSize) && options.cellSize > 0
+    ? Math.max(2, Math.min(256, options.cellSize))
+    : 8;
+  const validMark = options.mark && (FIELD_MARKS as readonly string[]).includes(options.mark) ? options.mark : undefined;
+  const effectiveMark: FieldMark = validMark ?? (options.charset ? 'glyph' : spec.mark ?? 'glyph');
+  const cellAspect = typeof options.cellAspect === 'number' && Number.isFinite(options.cellAspect) && options.cellAspect > 0
+    ? options.cellAspect
+    : (effectiveMark === 'braille' || effectiveMark === 'octant' ? 2 : SQUARE_MARKS.has(effectiveMark) ? 1 : 2);
+  const cols = Math.max(2, Math.round(options.cols ?? (options.width ? Math.max(4, options.width / cellPx) : 40)));
+  const rows = Math.max(2, Math.round(options.rows ?? (options.height ? Math.max(4, options.height / (cellPx * cellAspect)) : 22)));
+  const pixelW = Math.max(2, Math.round(typeof options.width === 'number' && Number.isFinite(options.width) && options.width > 0 ? options.width : cols * cellPx));
+  const pixelH = Math.max(2, Math.round(typeof options.height === 'number' && Number.isFinite(options.height) && options.height > 0 ? options.height : Math.round(rows * cellPx * cellAspect)));
+
+  const { frames: _f, startFrame: _sf, startTime: _st, loop: _l, ...frameBase } = options;
+  const rasters: Raster[] = new Array(count);
+  const delays: number[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const t = startTime + (startFrame + i) / fps;
+    const data = renderBackgroundFrame(presetId, {
+      ...frameBase,
+      width: pixelW,
+      height: pixelH,
+      time: t,
+      fps,
+      format: 'rgba',
+    });
+    rasters[i] = { data, width: pixelW, height: pixelH };
+    delays[i] = delayMs;
+  }
+  return encodeGif(rasters, delays, loop);
+}
+
+export interface BackgroundAnimatedSvgOptions extends Omit<BackgroundFrameOptions, 'format' | 'frame'> {
+  /** Number of frames to render across the CSS keyframe animation. Default `24`. */
+  frames?: number;
+  /** Playback frame rate in FPS. Default `12`. */
+  fps?: number;
+  /** Starting frame index. Default `0`. */
+  startFrame?: number;
+  /** Starting simulation timestamp offset in seconds (default `0`). */
+  startTime?: number;
+  /** Loop forever (`true`, default) or play once and hold the last frame (`false`). */
+  loop?: boolean;
+  /** SVG font size in px (default `12`). */
+  fontSize?: number;
+  /** SVG font family stack. */
+  fontFamily?: string;
+  /** SVG line-height multiplier (default `1`). */
+  lineHeight?: number;
+  /** Accessible `<title>` for the SVG. */
+  title?: string;
+  /** Render block/braille/box characters as crisp vector `'shapes'` (default) or `'text'`. */
+  blocks?: 'shapes' | 'text';
+  /** Fallback ink colour when `color: false`. */
+  ink?: string;
+  /** Emit per-cell colours (default `true`). */
+  color?: boolean;
+  /** Optional dark-scheme CSS overrides (`prefers-color-scheme: dark`). */
+  dark?: { ink?: string; background?: string };
+}
+
+/**
+ * Pure-Node animated SVG exporter for any of the 25 curated Asciify backgrounds.
+ * Renders `frames` deterministic `AsciiGrid` frames at `fps` and returns a standalone CSS-animated `<svg>`.
+ */
+export function renderBackgroundAnimatedSvg(
+  presetId: string,
+  options: BackgroundAnimatedSvgOptions = {},
+): string {
+  const spec = resolvePreset(presetId);
+  const count = Math.max(1, Math.min(600, Math.round(typeof options.frames === 'number' && Number.isFinite(options.frames) ? options.frames : 24)));
+  const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? Math.min(60, options.fps) : 12;
+  const startFrame = typeof options.startFrame === 'number' && Number.isFinite(options.startFrame) ? Math.floor(options.startFrame) : 0;
+  const startTime = typeof options.startTime === 'number' && Number.isFinite(options.startTime)
+    ? options.startTime
+    : (typeof options.time === 'number' && Number.isFinite(options.time) ? options.time : 0);
+
+  const {
+    frames: _f,
+    startFrame: _sf,
+    startTime: _st,
+    loop,
+    fontSize,
+    fontFamily,
+    lineHeight,
+    title,
+    blocks,
+    ink,
+    color,
+    dark,
+    ...frameBase
+  } = options;
+
+  const finish: BackgroundFrameFinish = options.finish ?? spec.finish;
+  const defaultPaletteName = finish === 'plain' ? 'obsidian' : spec.isShader ? spec.palette : 'thermal-violet';
+  const paletteHex = resolvePaletteStops(options.palette, defaultPaletteName);
+  const groundHex = options.background ?? paletteHex[0] ?? '#0b0b0a';
+
+  const grids: AsciiGrid[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const t = startTime + (startFrame + i) / fps;
+    grids[i] = renderBackgroundFrame(presetId, {
+      ...frameBase,
+      time: t,
+      fps,
+      format: 'grid',
+    });
+  }
+  return gridsToAnimatedSvg(grids, {
+    fps,
+    loop: loop !== false,
+    background: groundHex,
+    fontSize,
+    fontFamily,
+    lineHeight,
+    title,
+    blocks,
+    ink,
+    color,
+    dark,
+  });
 }

@@ -213,9 +213,9 @@ const animSvg = timeline.toAnimatedSvg({ background: '#0b0c10' }); // CSS-only a
 const json = timeline.serialize();
 ```
 
-Timeline methods & properties: `columns`, `rows`, `fps`, `length`, `index`, `current`, `frames`, `seek(index)`, `addFrame(canvas?, durationMs?)`, `duplicateFrame(index?)`, `removeFrame(index)`, `moveFrame(from, to)`, `setDuration(index, durationMs)`, `onionSkin(steps?)`, `toGrids()`, `toAnimatedSvg(options?)`, `serialize()`.
+Timeline methods & properties: `columns`, `rows`, `fps`, `length`, `index`, `current`, `frames`, `seek(index)`, `addFrame(canvas?, durationMs?)`, `duplicateFrame(index?)`, `removeFrame(index)`, `moveFrame(from, to)`, `setDuration(index, durationMs)`, `onionSkin(steps?)`, `toGrids()`, `toAnimatedSvg(options?)`, `serialize()`, and `deserializeAsciiTimeline(json)` to restore a serialized timeline.
 
-## Pure-Python Parity (`engine/python/`, v5.4.1)
+## Pure-Python Parity (`engine/python/`, v5.7.0)
 
 The zero-dependency Python package `asciify-engine` ports the entire `AsciiCanvas` and `AsciiTimeline` API with snake_case method names and bit-identical compositing & serialization (`version: 1` JSON is interchangeable between JS/TS and Python):
 

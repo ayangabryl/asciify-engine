@@ -52,43 +52,19 @@ const normal = (image: string | AccordionImage): AccordionImage => (typeof image
 export function accordion(element: HTMLElement, options: AccordionOptions): AccordionHandle {
   const state = { current: { open: 0, duration: 420, label: 'Images', ...options } };
   const styles = styleKeeper();
-  const images = state.current.images.map(normal);
-  let open = clamp(Math.round(state.current.open), 0, Math.max(0, images.length - 1)), last = 0, loop = 0;
-  const springs = images.map((_, i) => ({ x: i === open ? 1 : 0, v: 0 }));
-  const pics: (Picture | null)[] = images.map(() => null), tones: (Picture | null)[] = images.map(() => null);
+  let currentImagesRef = state.current.images;
+  let images: AccordionImage[] = [];
+  let open = 0, last = 0, loop = 0, imgLoadGen = 0;
+  let springs: { x: number; v: number }[] = [];
+  let pics: (Picture | null)[] = [], tones: (Picture | null)[] = [];
+  let panels: HTMLButtonElement[] = [];
+  let listeners: (() => void)[] = [];
   let surface: Surface | null = null;
   const look = (): GlyphFieldOptions => ({ blend: 'coarse',
     mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
     cellSize: 6, cellAspect: 0.62, glyphScale: 0.94, hover: 'trail', trail: { strength: 0.5, radius: 0.25 }, ...state.current.look,
   });
   const retone = () => { pics.forEach((pic, i) => { tones[i] = pic && surface ? toneOf(pic, !surface.dark()) : null; }); surface?.kick(); };
-
-  const panels = images.map(image => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'ascii-acc-panel';
-    button.setAttribute('aria-label', [image.title ?? image.alt, image.meta].filter(Boolean).join(', ') || image.src);
-    const photo = imageFor(image.src);
-    photo.className = 'ascii-acc-photo';
-    photo.alt = '';
-    photo.draggable = false;
-    if (image.focus) photo.style.setProperty('object-position', `${image.focus.x * 100}% ${image.focus.y * 100}%`);
-    button.appendChild(photo);
-    if (image.title || image.meta) {
-      const caption = document.createElement('span');
-      caption.className = 'ascii-acc-caption';
-      caption.setAttribute('aria-hidden', 'true');
-      for (const [cls, text] of [['ascii-acc-title', image.title], ['ascii-acc-meta', image.meta]]) {
-        if (!text) continue;
-        const span = document.createElement('span');
-        span.className = cls!;
-        span.textContent = text;
-        caption.appendChild(span);
-      }
-      button.appendChild(caption);
-    }
-    return button;
-  });
 
   surface = mountSurface({
     host: element,
@@ -102,7 +78,7 @@ export function accordion(element: HTMLElement, options: AccordionOptions): Acco
     paint: ({ pen, still, now, box }) => {
       const moving = step(now, still);
       panels.forEach((panel, i) => {
-        const tone = tones[i], k = springs[i].x, alpha = 1 - smoothstep(0.45, 0.95, k);
+        const tone = tones[i], k = springs[i]?.x ?? 0, alpha = 1 - smoothstep(0.45, 0.95, k);
         if (!tone || alpha <= 0) return;
         const r = box(panel), radius = parseFloat(getComputedStyle(panel).borderTopLeftRadius) || 0, grow = 1.04 - 0.04 * k;
         pen.save();
@@ -153,6 +129,7 @@ export function accordion(element: HTMLElement, options: AccordionOptions): Acco
     });
   };
   const select = (index: number, focus = false) => {
+    if (!panels.length) return;
     index = clamp(Math.round(index), 0, panels.length - 1);
     if (focus) panels[index]?.focus();
     if (index === open) return;
@@ -163,41 +140,102 @@ export function accordion(element: HTMLElement, options: AccordionOptions): Acco
   };
   let intent: ReturnType<typeof setTimeout> | 0 = 0, px = 0, pt = 0, speed = 0, aim = 0;
   const wait = () => { if (intent) clearTimeout(intent); intent = 0; };
-  const listeners = panels.map((panel, i) => {
-    // A mouse that rests or moves slowly opens the panel at once; one sweeping past waits a beat to see whether it stays.
-    const hover = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse') return;
-      const t = event.timeStamp || kitNow(state), gap = Math.max(1, t - pt);
-      speed = pt && gap < 100 ? speed * 0.5 + (Math.abs(event.clientX - px) / gap) * 0.5 : 0;
-      px = event.clientX; pt = t;
-      if (aim !== i) wait();
-      aim = i;
-      if (i === open) { wait(); return; }
-      if (speed < SLOW) { wait(); select(i); return; }
-      if (!intent) intent = setTimeout(() => { intent = 0; select(aim); }, INTENT_MS);
-    };
-    const press = () => { wait(); select(i); };
-    const focus = () => { if (panel.matches(':focus-visible')) select(i); };
-    const keys = (event: KeyboardEvent) => {
-      const by = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[event.key];
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? panels.length - 1 : by !== undefined ? (i + by + panels.length) % panels.length : null;
-      if (next === null) return;
-      event.preventDefault();
-      select(next, true);
-    };
-    panel.addEventListener('pointermove', hover);
-    panel.addEventListener('pointerdown', press);
-    panel.addEventListener('click', press);
-    panel.addEventListener('focus', focus);
-    panel.addEventListener('keydown', keys);
-    return () => {
-      panel.removeEventListener('pointermove', hover);
-      panel.removeEventListener('pointerdown', press);
-      panel.removeEventListener('click', press);
-      panel.removeEventListener('focus', focus);
-      panel.removeEventListener('keydown', keys);
-    };
-  });
+
+  const teardownPanels = () => {
+    listeners.forEach(off => off());
+    listeners = [];
+    wait();
+    panels.forEach(panel => panel.remove());
+    panels = [];
+  };
+
+  const mountPanels = (nextImages: (string | AccordionImage)[], initialOpen: number) => {
+    teardownPanels();
+    const gen = ++imgLoadGen;
+    images = nextImages.map(normal);
+    open = clamp(Math.round(initialOpen), 0, Math.max(0, images.length - 1));
+    springs = images.map((_, i) => ({ x: i === open ? 1 : 0, v: 0 }));
+    pics = images.map(() => null);
+    tones = images.map(() => null);
+    panels = images.map(image => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ascii-acc-panel';
+      button.setAttribute('aria-label', [image.title ?? image.alt, image.meta].filter(Boolean).join(', ') || image.src);
+      const photo = imageFor(image.src);
+      photo.className = 'ascii-acc-photo';
+      photo.alt = '';
+      photo.draggable = false;
+      if (image.focus) photo.style.setProperty('object-position', `${image.focus.x * 100}% ${image.focus.y * 100}%`);
+      button.appendChild(photo);
+      if (image.title || image.meta) {
+        const caption = document.createElement('span');
+        caption.className = 'ascii-acc-caption';
+        caption.setAttribute('aria-hidden', 'true');
+        for (const [cls, text] of [['ascii-acc-title', image.title], ['ascii-acc-meta', image.meta]]) {
+          if (!text) continue;
+          const span = document.createElement('span');
+          span.className = cls!;
+          span.textContent = text;
+          caption.appendChild(span);
+        }
+        button.appendChild(caption);
+      }
+      return button;
+    });
+
+    listeners = panels.map((panel, i) => {
+      // A mouse that rests or moves slowly opens the panel at once; one sweeping past waits a beat to see whether it stays.
+      const hover = (event: PointerEvent) => {
+        if (event.pointerType !== 'mouse') return;
+        const t = event.timeStamp || kitNow(state), gap = Math.max(1, t - pt);
+        speed = pt && gap < 100 ? speed * 0.5 + (Math.abs(event.clientX - px) / gap) * 0.5 : 0;
+        px = event.clientX; pt = t;
+        if (aim !== i) wait();
+        aim = i;
+        if (i === open) { wait(); return; }
+        if (speed < SLOW) { wait(); select(i); return; }
+        if (!intent) intent = setTimeout(() => { intent = 0; select(aim); }, INTENT_MS);
+      };
+      const press = () => { wait(); select(i); };
+      const focus = () => { if (panel.matches(':focus-visible')) select(i); };
+      const keys = (event: KeyboardEvent) => {
+        const by = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[event.key];
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? panels.length - 1 : by !== undefined ? (i + by + panels.length) % panels.length : null;
+        if (next === null) return;
+        event.preventDefault();
+        select(next, true);
+      };
+      panel.addEventListener('pointermove', hover);
+      panel.addEventListener('pointerdown', press);
+      panel.addEventListener('click', press);
+      panel.addEventListener('focus', focus);
+      panel.addEventListener('keydown', keys);
+      return () => {
+        panel.removeEventListener('pointermove', hover);
+        panel.removeEventListener('pointerdown', press);
+        panel.removeEventListener('click', press);
+        panel.removeEventListener('focus', focus);
+        panel.removeEventListener('keydown', keys);
+      };
+    });
+
+    panels.forEach((panel, i) => { write(panel, springs[i].x); element.appendChild(panel); });
+    sync();
+    panels.forEach((panel, i) => {
+      const photo = panel.querySelector('img');
+      if (photo) {
+        imageReady(photo).then(pic => {
+          if (gen !== imgLoadGen) return;
+          pics[i] = pic;
+          tones[i] = surface ? toneOf(pic, !surface.dark()) : null;
+          surface?.kick();
+        }, () => {});
+      }
+    });
+    surface?.kick();
+  };
+
   const leave = () => { wait(); pt = 0; };
   element.addEventListener('pointerleave', leave);
 
@@ -207,29 +245,36 @@ export function accordion(element: HTMLElement, options: AccordionOptions): Acco
   const hadRole = element.getAttribute('role'), hadLabel = element.getAttribute('aria-label');
   if (!hadRole) element.setAttribute('role', 'group');
   if (!hadLabel) element.setAttribute('aria-label', state.current.label);
-  panels.forEach((panel, i) => { write(panel, springs[i].x); element.appendChild(panel); });
-  sync();
-  panels.forEach((panel, i) => {
-    const photo = panel.querySelector('img');
-    if (photo) imageReady(photo).then(pic => { pics[i] = pic; tones[i] = surface ? toneOf(pic, !surface.dark()) : null; surface?.kick(); }, () => {});
-  });
+  mountPanels(state.current.images, state.current.open);
 
-  return handle(() => surface, state, next => {
+  const h = handle(() => surface, state, next => {
     if (!hadLabel) element.setAttribute('aria-label', next.label);
     surface?.refresh();
   }, {
     select,
     get open() { return open; },
   }, () => {
-    listeners.forEach(off => off());
-    wait();
+    imgLoadGen++;
+    teardownPanels();
     if (loop) cancelAnimationFrame(loop);
     element.removeEventListener('pointerleave', leave);
-    panels.forEach(panel => panel.remove());
     delete element.dataset.asciiAccordion;
     delete element.dataset.asciiField;
     if (!hadRole) element.removeAttribute('role');
     if (!hadLabel) element.removeAttribute('aria-label');
     styles.restore();
   });
+  const baseUpdate = h.update;
+  h.update = (next) => {
+    const imagesChanged = 'images' in next && next.images !== undefined && next.images !== currentImagesRef;
+    const openSpecified = 'open' in next && next.open !== undefined;
+    baseUpdate(next);
+    if (imagesChanged) {
+      currentImagesRef = state.current.images;
+      mountPanels(state.current.images, openSpecified ? state.current.open : open);
+    } else if (openSpecified) {
+      select(state.current.open);
+    }
+  };
+  return h;
 }

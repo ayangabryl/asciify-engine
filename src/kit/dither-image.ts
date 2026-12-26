@@ -1,9 +1,9 @@
 import type { FieldMark, GlyphFieldOptions } from '../field';
-import { cancelFieldFrame, requestFieldFrame } from '../field/field-gl';
+import { cancelFieldFrame, requestFieldFrame, watchMotionPreference, watchTheme } from '../field/field-gl';
 import { ditherPixels } from '../studio/dither';
 import { STUDIO_PALETTES, type DitherAlgorithm } from '../studio/model';
 import { PALETTES, type UnifiedPaletteName } from '../taxonomy';
-import { clamp, entryProgress, house, isDark, kitNow, mergeOptions, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { clamp, entryProgress, hexRgb, house, isDark, kitNow, mergeOptions, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { mountPageField, pageHandle, type PageField } from './page-field';
 import { SHADER_PALETTES, resolveShaderPalette, type ShaderPaletteName } from './shader-palettes';
 
@@ -124,10 +124,13 @@ function resolveDitherPalette(
   const inkRaw = opts.ink ?? opts.tones[1];
   const groundFallback = dark ? '#0b0b0b' : '#f5f2eb';
   const inkFallback = dark ? '#f0ede6' : '#141413';
-  const ground = groundRaw === 'transparent'
+  const ink = cssColorToHex(resolveColor(inkRaw, element, inkFallback), inkFallback);
+  let ground = groundRaw === 'transparent'
     ? groundFallback
     : cssColorToHex(resolveColor(groundRaw, element, groundFallback), groundFallback);
-  const ink = cssColorToHex(resolveColor(inkRaw, element, inkFallback), inkFallback);
+  if (groundRaw === 'transparent' && ground === ink) {
+    ground = ink === '#000000' ? '#ffffff' : '#000000';
+  }
   return { palette: 'custom', colors: [ground, ink] };
 }
 
@@ -248,6 +251,7 @@ function mountCanvas2dDitherImage(
     }
 
     const dark = isDark(element);
+    const transparentGround = !o().palette && o().tones[0] === 'transparent';
     const { palette, colors } = resolveDitherPalette(o(), element, dark);
     ditherPixels(data, dw, dh, {
       algorithm: o().algorithm!,
@@ -263,6 +267,14 @@ function mountCanvas2dDitherImage(
       linear: o().linear ?? true,
       serpentine: o().serpentine ?? true,
     });
+    if (transparentGround && colors.length >= 2) {
+      const [gr, gg, gb] = hexRgb(colors[0]);
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] === gr && data[i + 1] === gg && data[i + 2] === gb) {
+          data[i + 3] = 0;
+        }
+      }
+    }
     ctx.putImageData(imgData, 0, 0);
   };
 
@@ -351,6 +363,12 @@ function mountCanvas2dDitherImage(
     ? new ResizeObserver(() => { if (!destroyed) render(); })
     : null;
   resize?.observe(element);
+  const unwatchTheme = watchTheme(() => { if (!destroyed) render(); });
+  const unwatchMotion = watchMotionPreference(() => {
+    if (destroyed) return;
+    syncReveal();
+    render();
+  });
 
   return {
     get supported() { return !destroyed; },
@@ -392,6 +410,8 @@ function mountCanvas2dDitherImage(
       if (frame) { cancelFieldFrame(step); frame = false; }
       teardownReveal();
       resize?.disconnect();
+      unwatchTheme();
+      unwatchMotion();
       if (img) img.removeEventListener?.('load', onImgLoad);
       if (ownedImg) ownedImg.src = '';
       canvas.remove();
@@ -468,25 +488,80 @@ function mountWebglDitherImage(
   };
 
   let seen = revealState.level >= 0.999;
-  const view = page && o().reveal === 'visible' && typeof IntersectionObserver === 'function'
-    ? new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) replay(); seen = entry.isIntersecting; }, { threshold: 0.3 })
-    : null;
-  view?.observe(element);
-  const scrolling = !!page && o().reveal === 'scroll' && typeof window !== 'undefined';
-  if (scrolling) { window.addEventListener('scroll', onScroll, { passive: true }); onScroll(); }
+  let view: IntersectionObserver | null = null;
+  let scrolling = false;
+  let currentReveal = o().reveal;
+  let currentLabel = o().label;
+  const resolveLabel = () => {
+    const srcObj = o().src ?? o().source;
+    return o().label ?? (own?.alt || (typeof srcObj === 'object' && srcObj ? (srcObj as HTMLImageElement).alt : '') || undefined);
+  };
+  const syncCanvasLabel = () => {
+    if (!page) return;
+    const lbl = resolveLabel();
+    page.field.update({ label: lbl ?? '' });
+    if (lbl) {
+      page.canvas.removeAttribute?.('aria-hidden');
+      page.canvas.setAttribute?.('role', 'img');
+      page.canvas.setAttribute?.('aria-label', lbl);
+    } else {
+      page.canvas.removeAttribute?.('role');
+      page.canvas.removeAttribute?.('aria-label');
+      page.canvas.setAttribute?.('aria-hidden', 'true');
+    }
+  };
+  const teardownReveal = () => {
+    if (view) { view.disconnect(); view = null; }
+    if (scrolling && typeof window !== 'undefined') {
+      window.removeEventListener('scroll', onScroll);
+      scrolling = false;
+    }
+  };
+  const syncReveal = () => {
+    teardownReveal();
+    if (!page) return;
+    if (o().reveal === 'none' || page.still()) {
+      if (frame) { cancelFieldFrame(step); frame = false; }
+      start = -1;
+      revealState.level = 1;
+      seen = true;
+      return;
+    }
+    if (o().reveal === 'visible') {
+      if (typeof IntersectionObserver === 'function') {
+        view = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) replay(); seen = entry.isIntersecting; }, { threshold: 0.3 });
+        view.observe(element);
+      }
+    } else if (o().reveal === 'scroll' && typeof window !== 'undefined') {
+      scrolling = true;
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    }
+  };
+  syncReveal();
   page?.refresh();
 
   const h = pageHandle(() => page, state, next => {
-    if (next.reveal === 'none' || page?.still()) revealState.level = 1;
+    if (next.reveal !== currentReveal) {
+      if (next.reveal === 'visible' && revealState.level < 0.999) seen = false;
+      currentReveal = next.reveal;
+      syncReveal();
+    } else if (next.reveal === 'none' || page?.still()) {
+      revealState.level = 1;
+    }
     const nextSrc = next.src ?? next.source ?? own ?? null;
-    if (nextSrc !== currentSource) {
+    const srcChanged = nextSrc !== currentSource;
+    if (srcChanged) {
       currentSource = nextSrc;
       void page?.field.setSource(nextSrc);
     }
+    if (next.label !== currentLabel || srcChanged) {
+      currentLabel = next.label;
+      syncCanvasLabel();
+    }
   }, { replay }, () => {
     if (frame) { cancelFieldFrame(step); frame = false; }
-    view?.disconnect();
-    if (scrolling) window.removeEventListener('scroll', onScroll);
+    teardownReveal();
     styles.restore();
   });
   const basePause = h.pause;

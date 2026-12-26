@@ -17,7 +17,30 @@ const ENGINE_ROOT = resolve(__dirname, '..');
 const SKILL_MD_PATH = resolve(ENGINE_ROOT, 'skills/asciify-engine/SKILL.md');
 const MCP_TS_PATH = resolve(ENGINE_ROOT, 'src/mcp.ts');
 const ASTRO_TS_PATH = resolve(ENGINE_ROOT, 'src/astro.ts');
+const SOLID_TS_PATH = resolve(ENGINE_ROOT, 'src/solid.ts');
+const ELEMENTS_TS_PATH = resolve(ENGINE_ROOT, 'src/elements.ts');
 const SITE_REGISTRY_PATH = resolve(ENGINE_ROOT, '../site/public/r/registry.json');
+
+const EXPECTED_SOLID_EXPORTS = [
+  'createAsciify',
+  'createAsciiBackground',
+  'createAsciiField',
+  'asciiBackground',
+  'asciiHero',
+  'asciiField',
+  'asciify',
+  'AsciiBackground',
+  'AsciiHero',
+  'AsciiField',
+  'Asciify',
+  'createAsciifyComponent',
+  'preloadBackground',
+] as const;
+
+const EXPECTED_ELEMENTS_EXPORTS = [
+  'registerAsciifyElements',
+  'preloadBackground',
+] as const;
 
 const EXPECTED_ASTRO_EXPORTS = [
   'astroBackgroundAttrs',
@@ -71,6 +94,15 @@ const PUBLISHED_SHADCN_SLUGS = [
   'luxury-field',
   'glyph-odometer',
   'stream-text',
+  'dual-reality',
+  'variable-copy',
+  'morph-hero',
+  'image-accordion',
+  'ascii-video',
+  'ascii-dropzone',
+  'ascii-disintegrate',
+  'ascii-chart',
+  'ai-thinking',
 ] as const;
 
 function parseFrontmatterDescription(markdown: string): string {
@@ -99,20 +131,21 @@ function parseFrontmatterDescription(markdown: string): string {
 }
 
 describe('docs & MCP snippets CI guardrails', () => {
-  it('enforces SKILL.md frontmatter description length <= 1024 characters', () => {
+  it('enforces SKILL.md frontmatter description ~320-380 trigger chars, <= 1024 spec limit, and license: MIT', () => {
     const skillMd = readFileSync(SKILL_MD_PATH, 'utf8');
     const description = parseFrontmatterDescription(skillMd);
-    expect(description.length).toBeGreaterThan(0);
+    expect(description.length).toBeGreaterThanOrEqual(280);
     expect(
       description.length,
-      `SKILL.md frontmatter description is ${description.length} chars (must be <= 1024)`,
-    ).toBeLessThanOrEqual(1024);
+      `SKILL.md frontmatter description is ${description.length} chars (must be concise trigger ~320-360 chars, <= 1024)`,
+    ).toBeLessThanOrEqual(400);
+    expect(skillMd).toMatch(/^---[\s\S]*\nlicense:\s*MIT\r?\n[\s\S]*---/);
   });
 
   it('keeps every MCP_SHADCN_ITEMS entry and MCP_SHADCN_REGISTRY value a valid non-404 shadcn slug', () => {
     const expectedSlugs = new Set<string>(PUBLISHED_SHADCN_SLUGS);
     expect(new Set(MCP_SHADCN_ITEMS)).toEqual(expectedSlugs);
-    expect(MCP_SHADCN_ITEMS).toHaveLength(18);
+    expect(MCP_SHADCN_ITEMS).toHaveLength(27);
 
     for (const [key, slug] of Object.entries(MCP_SHADCN_REGISTRY)) {
       expect(expectedSlugs.has(slug), `MCP_SHADCN_REGISTRY["${key}"] -> "${slug}" is not a published slug`).toBe(true);
@@ -163,16 +196,44 @@ describe('docs & MCP snippets CI guardrails', () => {
     expect(pythonRecipe?.code).toContain('to_unicode_shape_grid');
     expect(pythonRecipe?.code).toContain('create_ascii_canvas');
 
-    // v5.6.0 counts, entry points, recipes, and native Vue/Svelte/Angular/Astro/Web Components codegen
-    expect(MCP_DEFAULT_VERSION).toBe('5.6.0');
-    expect(MCP_ENTRY_POINTS).toHaveLength(23);
+    // v5.7.0 counts, entry points, recipes, and native Vue/Svelte/Angular/Astro/Solid/Elements/shadcn codegen
+    expect(MCP_DEFAULT_VERSION).toBe('5.7.0');
+    expect(MCP_ENTRY_POINTS).toHaveLength(26);
     expect(MCP_ENTRY_POINTS).toEqual(expect.arrayContaining([
       'asciify-engine/vue',
       'asciify-engine/svelte',
       'asciify-engine/angular',
       'asciify-engine/astro',
+      'asciify-engine/solid',
+      'asciify-engine/elements',
+      'asciify-engine/elements/auto',
     ]));
-    expect(MCP_RECIPES).toHaveLength(21);
+    expect(MCP_RECIPES).toHaveLength(22);
+
+    const solidElemRecipe = findRecipe('solid-elements-setup');
+    expect(solidElemRecipe?.code).toContain("from 'asciify-engine/solid'");
+    expect(solidElemRecipe?.code).toContain("from 'asciify-engine/elements'");
+    expect(solidElemRecipe?.code).toContain('https://esm.sh/asciify-engine/elements/auto');
+
+    const solidBgCode = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'solid' });
+    expect(solidBgCode.ok && solidBgCode.text).toContain("from 'asciify-engine/solid'");
+    const elemBgCode = generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'elements' });
+    expect(elemBgCode.ok && elemBgCode.text).toContain("from 'asciify-engine/elements'");
+    const shadcnBgCode = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'shadcn' });
+    expect(shadcnBgCode.ok && shadcnBgCode.text).toContain("from '@/components/asciify/ascii-hero'");
+    expect(shadcnBgCode.ok && shadcnBgCode.text).not.toContain("from 'asciify-engine/react'");
+
+    const shadcnDualCode = generateComponentCode({ component: 'dual-reality', framework: 'shadcn' });
+    expect(shadcnDualCode.ok && shadcnDualCode.text).toContain("from '@/components/asciify/dual-reality'");
+    expect(shadcnDualCode.ok && shadcnDualCode.text).not.toContain('as never');
+
+    // Verify the 4 new AEO skill reference files exist and backgrounds-index.md stays concise (<10 KB)
+    for (const refName of ['python.md', 'compare.md', 'agents-mcp.md', 'backgrounds-index.md']) {
+      const refPath = resolve(ENGINE_ROOT, 'skills/asciify-engine/references', refName);
+      expect(existsSync(refPath), `Missing skills/asciify-engine/references/${refName}`).toBe(true);
+    }
+    const bgIndexSize = readFileSync(resolve(ENGINE_ROOT, 'skills/asciify-engine/references/backgrounds-index.md'), 'utf8').length;
+    expect(bgIndexSize).toBeLessThan(10_240);
 
     const fwRecipe = findRecipe('vue-svelte-angular-setup');
     expect(fwRecipe?.code).toContain("from 'asciify-engine/vue'");
@@ -286,6 +347,52 @@ describe('docs & MCP snippets CI guardrails', () => {
           sym in astroMod,
           `Astro snippet imports "${sym}" which is not exported by src/astro.ts`,
         ).toBe(true);
+      }
+    }
+  });
+
+  it('verifies every SolidJS & Elements docs/MCP snippet import against src/solid.ts & src/elements.ts exports', async () => {
+    const snippets: [string, string][] = [];
+    const seRecipe = findRecipe('solid-elements-setup');
+    if (seRecipe) snippets.push(['recipe:solid-elements-setup', seRecipe.code]);
+
+    const solidBg = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'solid' });
+    if (solidBg.ok) snippets.push(['background_code:solid', solidBg.text]);
+
+    const elemBg = generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'elements' });
+    if (elemBg.ok) snippets.push(['background_code:elements', elemBg.text]);
+
+    const solidComp = generateComponentCode({ component: 'silk-veil', framework: 'solid' });
+    if (solidComp.ok) snippets.push(['component_code:solid-silk-veil', solidComp.text]);
+
+    for (const relDoc of ['skills/asciify-engine/references/frameworks.md', 'skills/asciify-engine/references/backgrounds-index.md']) {
+      const fullPath = resolve(ENGINE_ROOT, relDoc);
+      if (existsSync(fullPath)) snippets.push([relDoc, readFileSync(fullPath, 'utf8')]);
+    }
+
+    const solidExpected = new Set<string>(EXPECTED_SOLID_EXPORTS);
+    const elemExpected = new Set<string>(EXPECTED_ELEMENTS_EXPORTS);
+    for (const [label, content] of snippets) {
+      for (const sym of extractNamedValueImports(content, 'asciify-engine/solid')) {
+        expect(solidExpected.has(sym), `Unknown import "${sym}" from "asciify-engine/solid" in ${label}`).toBe(true);
+      }
+      for (const sym of extractNamedValueImports(content, 'asciify-engine/elements')) {
+        expect(elemExpected.has(sym), `Unknown import "${sym}" from "asciify-engine/elements" in ${label}`).toBe(true);
+      }
+    }
+
+    if (existsSync(SOLID_TS_PATH)) {
+      const solidSpec = './solid';
+      const solidMod = (await import(/* @vite-ignore */ solidSpec)) as Record<string, unknown>;
+      for (const expectedExport of EXPECTED_SOLID_EXPORTS) {
+        expect(typeof solidMod[expectedExport], `src/solid.ts missing export "${expectedExport}"`).toBe('function');
+      }
+    }
+    if (existsSync(ELEMENTS_TS_PATH)) {
+      const elemSpec = './elements';
+      const elemMod = (await import(/* @vite-ignore */ elemSpec)) as Record<string, unknown>;
+      for (const expectedExport of EXPECTED_ELEMENTS_EXPORTS) {
+        expect(typeof elemMod[expectedExport], `src/elements.ts missing export "${expectedExport}"`).toBe('function');
       }
     }
   });

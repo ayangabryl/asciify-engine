@@ -15,8 +15,9 @@ import type {
 } from '../field';
 import type { HoverScope } from '../surface/hover-guide';
 import { isShaderHover, isShaderTap, type ShaderHover, type ShaderTap } from '../field/pointer-looks';
+import { watchVisibility } from '../field/field-gl';
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
-import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
+import { mergeOptions, pickInk, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
 import { attachMediaAnalyser, resolveShaderPalette, shaderPaletteAccent, type ShaderPaletteName } from './shader-palettes';
 import type { WrappedFinish } from './wrapped-field';
@@ -161,6 +162,8 @@ export interface BackgroundOptions extends KitOptions {
   allowSoftware?: boolean;
   /** Preserve the WebGL2 drawing buffer for synchronous `toDataURL` / `drawImage` frame capture. */
   preserveDrawingBuffer?: boolean;
+  /** Runtime numeric parameter overrides for `defineBackground({ shader, params })` presets. */
+  params?: Partial<Record<string, number>>;
 }
 
 /** Content rects to keep clear, in viewport CSS px, or a function that returns them. */
@@ -222,6 +225,8 @@ export interface BackgroundSettings {
   seed: number | undefined;
   allowSoftware: boolean | undefined;
   preserveDrawingBuffer: boolean | undefined;
+  /** Runtime numeric parameter overrides for `defineBackground({ shader, params })` presets. */
+  params: Partial<Record<string, number>> | undefined;
 }
 
 /** What `background()` hands a preset when it mounts. Settings and ink are read live, so `update()` needs no remount. */
@@ -382,6 +387,7 @@ export function background(
       seed: optNum(o.seed, -1e9, 1e9),
       allowSoftware: o.allowSoftware,
       preserveDrawingBuffer: o.preserveDrawingBuffer,
+      params: o.params,
     };
   };
   const ink = (dark: boolean) => {
@@ -389,7 +395,7 @@ export function background(
     const shaderStop = shaderPaletteAccent(p);
     if (shaderStop) return shaderStop;
     if (Array.isArray(p)) return p[p.length - 1];
-    return (typeof p === 'string' ? p : (p as { light?: string; dark?: string } | undefined)?.[dark ? 'dark' : 'light']) ?? o.color ?? o.ink;
+    return (typeof p === 'string' ? p : (p as { light?: string; dark?: string } | undefined)?.[dark ? 'dark' : 'light']) ?? o.color ?? pickInk(o.ink, dark);
   };
   const opacity = () => String(num(state.current.opacity, state.current.preset.opacity ?? 1, 0, 1));
   const still = () => !!(state.current.reducedMotion ?? prefersReduced());
@@ -448,7 +454,9 @@ export function background(
   let audioRaf = 0;
   let audioCtx: AudioContext | null = null;
   let ownsAudioCtx = false;
+  let unwatchAudioVis: (() => void) | null = null;
   const stopAudioDriver = () => {
+    if (unwatchAudioVis) { unwatchAudioVis(); unwatchAudioVis = null; }
     if (beatTimer !== null) { clearInterval(beatTimer); beatTimer = null; }
     if (audioRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(audioRaf); audioRaf = 0; }
     if (audioCtx && ownsAudioCtx) { void audioCtx.close().catch(() => {}); }
@@ -459,11 +467,12 @@ export function background(
     stopAudioDriver();
     const src = state.current.audio !== undefined ? state.current.audio : state.current.preset.audio ?? false;
     if (destroyed || paused || still() || !src || !run?.field) return;
+    const isHidden = () => typeof document !== 'undefined' && !!document.hidden;
     if (typeof src === 'object' && 'bpm' in src && src.bpm > 0) {
       const intervalMs = Math.max(180, Math.round(60_000 / Math.min(240, src.bpm)));
       const strength = num(src.reactivity, 0.55, 0.1, 1);
       beatTimer = setInterval(() => {
-        if (!destroyed && !paused && run?.field) run.field.pulse({ strength });
+        if (!destroyed && !paused && !isHidden() && run?.field) run.field.pulse({ strength });
       }, intervalMs);
       return;
     }
@@ -501,7 +510,8 @@ export function background(
       const bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       let prevBass = 0, lastHit = 0;
       const watch = (now: number) => {
-        if (destroyed || paused || !analyser || !run?.field) return;
+        audioRaf = 0;
+        if (destroyed || paused || isHidden() || !analyser || !run?.field) return;
         audioRaf = requestAnimationFrame(watch);
         analyser.getByteFrequencyData(bins);
         let sum = 0;
@@ -514,7 +524,18 @@ export function background(
         }
         prevBass = bass * 0.7 + prevBass * 0.3;
       };
-      audioRaf = requestAnimationFrame(watch);
+      const startWatch = () => {
+        if (destroyed || paused || audioRaf || isHidden() || !analyser || !run?.field) return;
+        audioRaf = requestAnimationFrame(watch);
+      };
+      const stopWatch = () => {
+        if (audioRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(audioRaf); audioRaf = 0; }
+      };
+      unwatchAudioVis = watchVisibility(() => {
+        if (isHidden()) stopWatch();
+        else startWatch();
+      });
+      startWatch();
     }
   };
   syncAudioDriver();
@@ -529,7 +550,14 @@ export function background(
       if (destroyed || !next) return;
       const { preset, ...rest } = next;
       if ('poster' in rest) picture = rest.poster;
-      state.current = framed(mergeOptions(state.current, rest));
+      const prevParams = state.current.params;
+      const merged = mergeOptions(state.current, rest);
+      if (rest.params && prevParams) {
+        merged.params = Object.fromEntries(
+          Object.entries({ ...prevParams, ...rest.params }).filter(([, v]) => v !== undefined),
+        ) as Partial<Record<string, number>>;
+      }
+      state.current = framed(merged);
       if (rest.poster && state.current.poster) setPosterSource(state, rest.poster);
       if (preset && preset !== state.current.preset) { setPreset(preset); syncAudioDriver(); return; }
       if (!run) return;

@@ -11,6 +11,12 @@ export interface CompareOptions extends KitOptions {
   position?: number;
   /** The handle's accessible name. Default `Photo and ASCII split`, or your own handle's `aria-label`. */
   label?: string;
+  /** Optional GPU mark override forwarded to the ASCII field (`'glyph'`, `'dot'`, `'bayer'`, `'braille'`, `'octant'`, etc.). */
+  mark?: GlyphFieldOptions['mark'];
+  /** Optional pointer hover effect forwarded to the ASCII field. Default `'trail'`. */
+  hover?: GlyphFieldOptions['hover'];
+  /** Optional pointer click impulse forwarded to the ASCII field. */
+  click?: GlyphFieldOptions['click'];
   /** Called as the split moves. */
   onChange?: (position: number) => void;
 }
@@ -42,8 +48,10 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
   const added: Element[] = [];
   let optionPosition = state.current.position;
   const look = (): GlyphFieldOptions => ({ blend: 'coarse',
-    mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist", Arial, sans-serif', fontWeight: 600, cellSize: 6, cellAspect: 0.8, glyphScale: 0.96,
-    color: 'source', levels: 'auto', saturation: 1.3, contrast: 1.45, gamma: 0.85, brightness: 0.14, hover: 'trail', trail: { strength: 0.7, radius: 0.3 }, ...state.current.look,
+    mark: state.current.mark ?? 'glyph', charset: ' .:-=+*#%@', font: '"Geist", Arial, sans-serif', fontWeight: 600, cellSize: 6, cellAspect: 0.8, glyphScale: 0.96,
+    color: 'source', levels: 'auto', saturation: 1.3, contrast: 1.45, gamma: 0.85, brightness: 0.14, hover: state.current.hover ?? 'trail',
+    ...(state.current.click !== undefined ? { click: state.current.click } : {}),
+    trail: { strength: 0.7, radius: 0.3 }, ...state.current.look,
   });
 
   surface = mountSurface({
@@ -67,7 +75,10 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
   if (!initialInput) {
     throw new TypeError('compare() needs an `image` (or `source`) URL or HTMLImageElement.');
   }
-  const photo = typeof initialInput === 'string' ? imageFor(initialInput) : initialInput;
+  const ownsInitialPhoto = typeof initialInput === 'string';
+  const photo = ownsInitialPhoto ? imageFor(initialInput) : initialInput;
+  let ownedPhoto: HTMLImageElement | null = ownsInitialPhoto ? photo : null;
+  let photoSeq = 0;
   let activeImageInput: string | HTMLImageElement = initialInput;
   // Your own handle (any `[role="slider"]`) and divider (`[data-compare-line]`) inside the frame are used in place.
   const ownHandle = element.querySelector<HTMLElement>('[role="slider"]'), ownLine = element.querySelector<HTMLElement>('[data-compare-line]');
@@ -130,9 +141,10 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
     styles.set(element, 'touch-action', 'pan-y');
     styles.set(element, 'user-select', 'none');
     styles.set(element, 'cursor', 'ew-resize');
-    const own = { className: photo.className, hidden: photo.getAttribute('aria-hidden') };
+    const own = { className: photo.className, hidden: photo.getAttribute('aria-hidden'), draggable: photo.draggable };
     restorePhoto = () => {
       photo.className = own.className;
+      photo.draggable = own.draggable;
       if (own.hidden === null) photo.removeAttribute('aria-hidden'); else photo.setAttribute('aria-hidden', own.hidden);
     };
     photo.className = `${own.className ? `${own.className} ` : ''}ascii-compare-photo`;
@@ -156,11 +168,17 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
     element.addEventListener('pointerup', up);
     element.addEventListener('pointercancel', up);
     handleEl.addEventListener('keydown', keys);
-    imageReady(photo).then(p => { pic = p; surface?.kick(); }, () => {});
+    const seq = ++photoSeq;
+    imageReady(photo).then(p => { if (seq === photoSeq) { pic = p; surface?.kick(); } }, () => {});
   } else if (!element.contains(photo)) {
     // Without the field there is nothing to compare against, but the frame still shows the photo it was given.
     if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
-    photo.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit';
+    styles.set(photo, 'position', 'absolute');
+    styles.set(photo, 'inset', '0');
+    styles.set(photo, 'width', '100%');
+    styles.set(photo, 'height', '100%');
+    styles.set(photo, 'object-fit', 'cover');
+    styles.set(photo, 'border-radius', 'inherit');
     element.appendChild(photo);
     added.push(photo);
   }
@@ -170,12 +188,47 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
     const nextInput = next.image ?? next.source;
     if (nextInput !== undefined && nextInput !== activeImageInput) {
       activeImageInput = nextInput;
+      const seq = ++photoSeq;
       if (typeof nextInput === 'string') {
-        photo.src = nextInput;
-        imageReady(photo).then(p => { pic = p; surface?.kick(); }, () => {});
+        if (!ownedPhoto) {
+          ownedPhoto = imageFor(nextInput);
+          ownedPhoto.className = 'ascii-compare-photo';
+          ownedPhoto.setAttribute('aria-hidden', 'true');
+          ownedPhoto.draggable = false;
+          if (!surface) {
+            styles.set(ownedPhoto, 'position', 'absolute');
+            styles.set(ownedPhoto, 'inset', '0');
+            styles.set(ownedPhoto, 'width', '100%');
+            styles.set(ownedPhoto, 'height', '100%');
+            styles.set(ownedPhoto, 'object-fit', 'cover');
+            styles.set(ownedPhoto, 'border-radius', 'inherit');
+          }
+          styles.set(photo, 'display', 'none');
+          element.insertBefore(ownedPhoto, surface ? line : null);
+          added.push(ownedPhoto);
+        } else {
+          ownedPhoto.src = nextInput;
+        }
+        imageReady(ownedPhoto).then(p => { if (seq === photoSeq) { pic = p; surface?.kick(); } }, () => {});
       } else {
-        if (nextInput.src) photo.src = nextInput.src;
-        imageReady(nextInput).then(p => { pic = p; surface?.kick(); }, () => {});
+        if (!ownedPhoto && nextInput !== photo) {
+          ownedPhoto = imageFor(nextInput.currentSrc || nextInput.src);
+          ownedPhoto.className = 'ascii-compare-photo';
+          ownedPhoto.setAttribute('aria-hidden', 'true');
+          ownedPhoto.draggable = false;
+          styles.set(photo, 'display', 'none');
+          if (surface) element.insertBefore(ownedPhoto, line); else element.appendChild(ownedPhoto);
+          added.push(ownedPhoto);
+        } else if (ownedPhoto) {
+          if (nextInput === photo) {
+            styles.set(photo, 'display', '');
+            ownedPhoto.remove();
+            ownedPhoto = null;
+          } else {
+            ownedPhoto.src = nextInput.currentSrc || nextInput.src;
+          }
+        }
+        imageReady(nextInput).then(p => { if (seq === photoSeq) { pic = p; surface?.kick(); } }, () => {});
       }
     }
     if (next.position !== optionPosition) { optionPosition = next.position; set(next.position, true); }

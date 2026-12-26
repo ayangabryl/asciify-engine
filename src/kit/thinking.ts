@@ -1,7 +1,9 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hash, house, kitNow, mountSurface, prefersReduced, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { watchTheme } from '../field/field-gl';
+import { clamp, handle, hash, house, isDark, kitNow, mountSurface, pickInk, prefersReduced, smoothstep, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { injectStyle } from './capture';
 import { resolveCharset } from '../studio/characters';
+import { observeVisible } from './wave2-gl';
 
 export type ThinkingState = 'thinking' | 'streaming' | 'done';
 export type ThinkingIndicatorStyle = 'pulse' | 'matrix' | 'spectrum' | 'scan' | 'braille' | 'lattice' | 'wave' | 'orbit';
@@ -52,7 +54,7 @@ export interface ThinkingHandle extends KitHandle<ThinkingOptions> {
 const DEFAULTS = { start: true, stagger: 38, roll: 520, wave: 55, glyphs: '#%*+=-:', style: 'pulse' as ThinkingIndicatorStyle, accent: '', shimmer: true };
 const BRAILLE_RAMP = ['⠀', '⠁', '⠃', '⠇', '⡇', '⣇', '⣧', '⣷', '⣿'];
 const SHIMMER_CSS = `
-:where([data-ascii-thinking="true"]){background:linear-gradient(105deg,var(--ascii-think-base,rgb(164 166 176 / 0.58)) 28%,var(--ascii-think-shine,#ffffff) 50%,var(--ascii-think-base,rgb(164 166 176 / 0.58)) 72%);background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent !important;animation:ascii-think-shimmer 2.1s linear infinite}
+:where([data-ascii-thinking="true"]){background:linear-gradient(105deg,var(--ascii-think-base,rgb(164 166 176 / 0.58)) 28%,var(--ascii-think-shine,currentColor) 50%,var(--ascii-think-base,rgb(164 166 176 / 0.58)) 72%);background-size:240% 100%;-webkit-background-clip:text;background-clip:text;color:transparent !important;animation:ascii-think-shimmer 2.1s linear infinite}
 @keyframes ascii-think-shimmer{from{background-position:120% 0}to{background-position:-120% 0}}
 :where([data-ascii-thought]){transition:opacity 110ms cubic-bezier(.2,0,.2,1)}
 :where([data-ascii-thought="swap"]){opacity:0}
@@ -88,6 +90,16 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
   let phase: ThinkingState = 'done', took = 0, started = 0, settledAt = -1e9, run = 0, written = '';
   let surface: Surface | null = null;
   let thoughtTimer: ReturnType<typeof setTimeout> | null = null;
+  let destroyed = false;
+  let paused = false;
+  let indVisible = true;
+  const wordRafs = new Set<number>();
+  const cancelWordRafs = () => {
+    if (typeof cancelAnimationFrame === 'function') {
+      for (const id of wordRafs) cancelAnimationFrame(id);
+    }
+    wordRafs.clear();
+  };
 
   if ((indicatorHost || thoughtHost) && typeof document !== 'undefined') {
     injectStyle('ascii-kit-thinking-shimmer', SHIMMER_CSS);
@@ -95,8 +107,9 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
 
   const syncShimmer = () => {
     if (!host || !indicatorHost) return;
-    if (state.current.accent) host.style.setProperty('--ascii-think-shine', state.current.accent);
-    else host.style.removeProperty('--ascii-think-shine');
+    const darkHost = isDark(host);
+    host.style.setProperty('--ascii-think-shine', state.current.accent || (darkHost ? '#f8f8fb' : '#141413'));
+    host.style.setProperty('--ascii-think-base', darkHost ? 'rgb(164 166 176 / 0.58)' : 'rgb(82 82 91 / 0.52)');
     if (phase === 'thinking' && state.current.shimmer !== false && !quiet()) host.setAttribute('data-ascii-thinking', 'true');
     else host.removeAttribute('data-ascii-thinking');
   };
@@ -122,8 +135,9 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     ctx.clearRect(0, 0, w, h);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const ink = state.current.ink || (typeof getComputedStyle === 'function' ? getComputedStyle(indicatorHost).color : '') || '#a1a1aa';
-    const accent = state.current.accent || '#f8f8fb';
+    const darkInd = isDark(indicatorHost);
+    const ink = pickInk(state.current.ink, darkInd) || (typeof getComputedStyle === 'function' ? getComputedStyle(indicatorHost).color : '') || (darkInd ? '#a1a1aa' : '#52525b');
+    const accent = state.current.accent || (darkInd ? '#f8f8fb' : '#141413');
     const t = now / 1000;
     const rawStyle = state.current.style ?? 'pulse';
     const style = rawStyle === 'braille' ? 'pulse' : rawStyle === 'lattice' ? 'matrix' : rawStyle === 'wave' ? 'spectrum' : rawStyle === 'orbit' ? 'scan' : rawStyle;
@@ -289,18 +303,29 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     ctx.globalAlpha = 1;
     return active || Math.abs(targetSettle - indSettle) > 0.004;
   };
+  const stopIndicator = () => {
+    if (indRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(indRaf);
+      indRaf = 0;
+    }
+    indLast = 0;
+  };
   const kickIndicator = () => {
-    if (!indCanvas || !indCtx) return;
+    if (destroyed || paused || !indVisible || !indCanvas || !indCtx) return;
     if (indRaf) return;
     const step = () => {
       indRaf = 0;
+      if (destroyed || paused || !indVisible) { indLast = 0; return; }
       const more = paintIndicator(kitNow(state));
-      if (more && typeof requestAnimationFrame === 'function') indRaf = requestAnimationFrame(step);
+      if (more && !destroyed && !paused && indVisible && typeof requestAnimationFrame === 'function') indRaf = requestAnimationFrame(step);
       else indLast = 0;
     };
     if (typeof requestAnimationFrame === 'function') indRaf = requestAnimationFrame(step);
     else paintIndicator(kitNow(state));
   };
+  let indRo: ResizeObserver | null = null;
+  let stopIndVis: (() => void) | null = null;
+  let unwatchIndTheme: (() => void) | null = null;
   if (indicatorHost && typeof document !== 'undefined') {
     const c = document.createElement('canvas');
     let ctx2d: CanvasRenderingContext2D | null = null;
@@ -313,6 +338,24 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
       c.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none';
       indicatorHost.replaceChildren(c);
       paintIndicator(kitNow(state));
+      if (typeof ResizeObserver === 'function') {
+        indRo = new ResizeObserver(() => {
+          if (!destroyed) paintIndicator(kitNow(state));
+        });
+        indRo.observe(indicatorHost);
+      }
+      if (state.current.lazy !== false) {
+        stopIndVis = observeVisible(indicatorHost, (v) => {
+          indVisible = v;
+          if (v) kickIndicator();
+          else stopIndicator();
+        });
+      }
+      unwatchIndTheme = watchTheme(() => {
+        if (destroyed) return;
+        syncShimmer();
+        paintIndicator(kitNow(state));
+      });
     }
   }
   // The label: a live copy for screen readers, and one span per character the field rolls.
@@ -417,6 +460,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
   };
   const think = () => {
     run++;
+    cancelWordRafs();
     phase = 'thinking';
     started = kitNow(state);
     written = '';
@@ -432,7 +476,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
 
   /** Adds whole words as spans that fade in one after another. */
   let shown = 0, firstAt = 0;
-  const addWords = (chunk: string) => {
+  const addWords = (chunk: string, id: number) => {
     const fade = !quiet() && !(surface?.still() ?? false);
     for (const part of chunk.match(/\s+|\S+/g) ?? []) {
       if (/^\s/.test(part)) { words.append(part); continue; }
@@ -442,7 +486,21 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
         styles.set(span, 'opacity', '0');
         const delay = Math.max(0, shown * state.current.stagger - (kitNow(state) - firstAt));
         styles.set(span, 'transition', `opacity ${WORD_MS}ms cubic-bezier(.16, 1, .3, 1) ${Math.round(delay)}ms`);
-        requestAnimationFrame(() => requestAnimationFrame(() => span.style.setProperty('opacity', '1')));
+        if (typeof requestAnimationFrame === 'function') {
+          const r1 = requestAnimationFrame(() => {
+            wordRafs.delete(r1);
+            if (destroyed || id !== run) return;
+            const r2 = requestAnimationFrame(() => {
+              wordRafs.delete(r2);
+              if (destroyed || id !== run) return;
+              span.style.setProperty('opacity', '1');
+            });
+            wordRafs.add(r2);
+          });
+          wordRafs.add(r1);
+        } else {
+          span.style.setProperty('opacity', '1');
+        }
       }
       shown++;
       words.appendChild(span);
@@ -471,7 +529,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
       if (cut <= 0) return;
       begin();
       written += pending.slice(0, cut);
-      addWords(pending.slice(0, cut));
+      addWords(pending.slice(0, cut), id);
       pending = pending.slice(cut);
     };
     if (typeof input === 'string') feed(input, true);
@@ -500,9 +558,14 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     stream,
     get state() { return phase; },
   }, () => {
+    destroyed = true;
     run++;
+    cancelWordRafs();
     if (thoughtTimer) { clearTimeout(thoughtTimer); thoughtTimer = null; }
-    if (indRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(indRaf); indRaf = 0; }
+    stopIndicator();
+    indRo?.disconnect(); indRo = null;
+    stopIndVis?.(); stopIndVis = null;
+    unwatchIndTheme?.(); unwatchIndTheme = null;
     indCanvas?.remove(); indCanvas = null; indCtx = null;
     styles.restore();
     element.removeAttribute('aria-busy');
@@ -511,6 +574,7 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
     if (host) {
       host.removeAttribute('data-ascii-thinking');
       host.style.removeProperty('--ascii-think-shine');
+      host.style.removeProperty('--ascii-think-base');
       if (text) host.textContent = text; else host.replaceChildren(...labelOriginal);
     }
     if (thoughtHost) {
@@ -518,6 +582,19 @@ export function thinking(element: HTMLElement, options: ThinkingOptions = {}): T
       thoughtHost.replaceChildren(...thoughtOriginal);
     }
   });
+  const origPause = result.pause;
+  const origPlay = result.play;
+  result.pause = () => {
+    paused = true;
+    stopIndicator();
+    origPause();
+  };
+  result.play = () => {
+    if (destroyed) return;
+    paused = false;
+    origPlay();
+    kickIndicator();
+  };
   if (indCanvas) {
     let alive = true;
     const origDestroy = result.destroy;

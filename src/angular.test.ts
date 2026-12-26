@@ -311,18 +311,27 @@ describe('asciify-engine/angular', () => {
     expect(fHandle.destroy).toHaveBeenCalledTimes(1);
     expect(destroyRef.listenerCount).toBe(0);
 
-    // Generic createAsciifyController
+    // Generic createAsciifyController with onHandle in bindOpts and options (stripped from mount opts)
     const gHandle = { update: vi.fn(), seek: vi.fn(), renderFrame: vi.fn(), destroy: vi.fn() };
-    const gMount = vi.fn(() => gHandle);
+    const gMount = vi.fn((_el: HTMLElement, _opts: { value: number; frame?: number; fps?: number }) => gHandle);
+    const seenHandles: unknown[] = [];
     const el = new FakeHTMLElement('span') as unknown as HTMLElement;
-    const gCtrl = createAsciifyController(gMount, el, { value: 1, frame: 0, fps: 30 }, { ngZone: zone.ngZone });
+    const gCtrl = createAsciifyController(
+      gMount,
+      el,
+      { value: 1, frame: 0, fps: 30 },
+      { ngZone: zone.ngZone, onHandle: h => seenHandles.push(h) },
+    );
     expect(gCtrl.handle).toBe(gHandle);
+    expect(seenHandles).toEqual([gHandle]);
+    expect(gMount.mock.calls[0][1]).not.toHaveProperty('onHandle');
     gCtrl.update({ frame: 15 });
     expect(gHandle.seek).toHaveBeenCalledWith(0.5);
     gCtrl.renderFrame(1.0);
     expect(gHandle.renderFrame).toHaveBeenCalledWith(1.0);
     gCtrl.destroy();
     expect(gHandle.destroy).toHaveBeenCalledTimes(1);
+    expect(seenHandles).toEqual([gHandle, null]);
     expect(typeof createAsciifyBinding).toBe('function');
   });
 

@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, entryProgress, handle, hash, house, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, entryProgress, handle, hash, house, kitNow, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { resolveCharset } from '../studio/characters';
 
 export interface DecodeOptions extends KitOptions {
@@ -262,7 +262,7 @@ export function decode(element: HTMLElement, options: DecodeOptions = {}): Decod
     if (!surface) return;
     styles.set(element, '-webkit-text-fill-color', 'transparent');
     ran = true;
-    start = performance.now();
+    start = kitNow(state);
     surface.kick();
   };
 
@@ -331,16 +331,19 @@ function scrambleText(element: HTMLElement, options: DecodeOptions): DecodeHandl
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) if (node.data.trim()) nodes.push(node);
   const own = nodes.map(node => node.data);
   const label = element.getAttribute('aria-label');
-  let raf = 0, timer: ReturnType<typeof setTimeout> | undefined, runs = 0, word = 0, destroyed = false, scrolled = 0;
+  let raf = 0, timer: ReturnType<typeof setTimeout> | undefined, runs = 0, word = 0, destroyed = false, paused = false, pausedAt = 0, scrolled = 0;
   let job: { from: string[]; to: string[]; script: string; start: number } | null = null;
   const write = (texts: string[]) => texts.forEach((text, i) => { if (nodes[i] && nodes[i].data !== text) nodes[i].data = text; });
   const current = () => nodes.map(node => node.data);
   const settle = () => {
     if (label === null) element.removeAttribute('aria-label'); else element.setAttribute('aria-label', label);
   };
-  const frame = (now: number) => {
+  const pickScript = (target: string, runIndex: number) =>
+    (o().scramble === true && !chosen() ? scriptFor(target, scripts(), runIndex) : scripts()[runIndex % scripts().length]);
+  const frame = () => {
     raf = 0;
-    if (!job || destroyed) return;
+    if (!job || destroyed || paused) return;
+    const now = kitNow(state);
     const t = Math.max(0, now - job.start) / 1000;
     const letters = Math.max(...job.to.map(x => [...x].length), ...job.from.map(x => [...x].length), 1);
     const step = (o().duration / 1000) / (letters + 3);
@@ -359,17 +362,23 @@ function scrambleText(element: HTMLElement, options: DecodeOptions): DecodeHandl
     if (destroyed || !nodes.length) return;
     if (reduced()) { write(to); next(); return; }
     cancelAnimationFrame(raf);
+    raf = 0;
     const target = to.join(' ');
     element.setAttribute('aria-label', o().cycle ? target : own.join(' '));
-    job = { from: current(), to, script: o().scramble === true && !chosen() ? scriptFor(target, scripts(), runs) : scripts()[runs % scripts().length], start: performance.now() };
+    const now = kitNow(state);
+    job = { from: current(), to, script: pickScript(target, runs), start: now };
     runs++;
+    if (paused) { pausedAt = now; return; }
     raf = requestAnimationFrame(frame);
   };
   const next = () => {
     const words = o().cycle;
-    if (!words?.length || destroyed) return;
     clearTimeout(timer);
+    timer = undefined;
+    if (!words?.length || destroyed || paused) return;
     timer = setTimeout(() => {
+      timer = undefined;
+      if (destroyed || paused) return;
       if (typeof document !== 'undefined' && document.hidden) { next(); return; }
       word = (word + 1) % words.length;
       go([words[word], ...own.slice(1)]);
@@ -382,20 +391,40 @@ function scrambleText(element: HTMLElement, options: DecodeOptions): DecodeHandl
   // The same triggers as a field decode: in view, on hover, by hand, or with scroll position.
   const onScroll = () => {
     const p = entryProgress(element);
-    if (Math.abs(p - scrolled) < 0.002 || reduced()) return;
+    if (Math.abs(p - scrolled) < 0.002 || reduced() || paused) return;
     scrolled = p;
     const letters = Math.max(1, ...own.map(x => [...x].length)), step = 1 / (letters + 3);
     let offset = 0;
     write(own.map(text => { const r = sweepText(text, text, p - offset * step, step, scripts()[0]); offset += [...text].length; return p >= 1 ? text : r.text; }));
   };
-  const scrolling = o().trigger === 'scroll' && typeof window !== 'undefined';
-  if (scrolling) { window.addEventListener('scroll', onScroll, { passive: true }); scrolled = -1; onScroll(); }
   let seen = false;
-  const view = o().trigger === 'visible' && typeof IntersectionObserver === 'function'
-    ? new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) run(); seen = entry.isIntersecting; }, { threshold: 0.5 })
-    : null;
-  if (view) view.observe(element);
-  else if (o().trigger === 'visible') run();
+  let view: IntersectionObserver | null = null;
+  let scrolling = false;
+  const teardownTrigger = () => {
+    if (view) { view.disconnect(); view = null; }
+    if (scrolling && typeof window !== 'undefined') {
+      window.removeEventListener('scroll', onScroll);
+      scrolling = false;
+    }
+  };
+  const syncTrigger = () => {
+    teardownTrigger();
+    if (o().trigger === 'scroll' && typeof window !== 'undefined') {
+      scrolling = true;
+      window.addEventListener('scroll', onScroll, { passive: true });
+      scrolled = -1;
+      onScroll();
+    } else if (o().trigger === 'visible') {
+      seen = false;
+      if (typeof IntersectionObserver === 'function') {
+        view = new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) run(); seen = entry.isIntersecting; }, { threshold: 0.5 });
+        view.observe(element);
+      } else {
+        run();
+      }
+    }
+  };
+  syncTrigger();
   let inside = false;
   const onEnter = () => { if (inside) return; inside = true; if (o().replayOnHover && !job && o().trigger !== 'scroll' && !o().cycle) run(); };
   const onLeave = () => { inside = false; };
@@ -404,18 +433,68 @@ function scrambleText(element: HTMLElement, options: DecodeOptions): DecodeHandl
   element.addEventListener('pointerleave', onLeave);
   if (o().cycle?.length && o().trigger === 'manual') next();
 
-  const h = handle(() => null, state, () => {}, { replay: run }, () => {
+  let prevTrigger = o().trigger;
+  let prevCycle = o().cycle;
+  const pause = () => {
+    if (destroyed || paused) return;
+    paused = true;
+    pausedAt = kitNow(state);
+    cancelAnimationFrame(raf);
+    raf = 0;
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const play = () => {
+    if (destroyed || !paused) return;
+    paused = false;
+    if (job) {
+      job.start += kitNow(state) - pausedAt;
+      raf = requestAnimationFrame(frame);
+    } else if (o().cycle?.length) {
+      next();
+    }
+  };
+
+  const h = handle(() => null, state, nextOpts => {
+    if (nextOpts.text !== undefined && nodes.length && nextOpts.text !== own[0]) {
+      own[0] = nextOpts.text;
+      if (!nextOpts.cycle?.length) go([nextOpts.text, ...own.slice(1)]);
+    }
+    if (nextOpts.trigger !== prevTrigger) {
+      prevTrigger = nextOpts.trigger;
+      syncTrigger();
+    }
+    if (job) {
+      if (reduced()) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        write(job.to);
+        job = null;
+        settle();
+      } else {
+        job.script = pickScript(job.to.join(' '), Math.max(0, runs - 1));
+      }
+    }
+    if (nextOpts.cycle !== prevCycle) {
+      prevCycle = nextOpts.cycle;
+      word = 0;
+      clearTimeout(timer);
+      timer = undefined;
+      if (nextOpts.cycle?.length && !job) next();
+    }
+  }, { replay: run }, () => {
     destroyed = true;
     cancelAnimationFrame(raf);
     clearTimeout(timer);
-    view?.disconnect();
-    if (scrolling) window.removeEventListener('scroll', onScroll);
+    teardownTrigger();
     element.removeEventListener('pointerenter', onEnter);
     element.removeEventListener('pointermove', onEnter);
     element.removeEventListener('pointerleave', onLeave);
     if (!o().cycle) write(own);
     settle();
   });
+  h.play = play;
+  h.pause = pause;
   // No field to fail: the scramble works wherever the DOM does.
   return Object.defineProperty(h, 'supported', { get: () => !destroyed });
 }

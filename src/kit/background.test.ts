@@ -10,6 +10,10 @@ import { attachMediaAnalyser, isShaderPaletteName, resolveShaderPalette, SHADER_
 import { PALETTES, STYLE_GROUPS, STYLES } from '../taxonomy';
 import { KIT_STYLES } from './core-live';
 import { mountPageField } from './page-field';
+import { mountSurface, resolveColor } from './core';
+import { Capillary } from './backgrounds/capillary-sim';
+import { capillary } from './backgrounds/capillary';
+import { shaderArcs } from './backgrounds/shaders';
 import { ditherImage } from './dither-image';
 import { asciiVideo } from './ascii-video';
 import { compare } from './compare';
@@ -1080,5 +1084,278 @@ describe('unified backgrounds, palettes, finishes & deterministic controls', () 
     const third = attachMediaAnalyser(media, 256);
     expect(third).not.toBe(first);
     expect(instances).toHaveLength(2);
+  });
+
+  it('upgrades shader presets from grain/gradient/halftone to hybrid when explicit non-dot mark is passed and preserves explicit mark: "dot"', async () => {
+    // shaderArcs default finish is 'grain'; passing mark: 'braille' | 'octant' | 'bayer' | 'engraving' upgrades to 'hybrid' so drawAt(frag) runs.
+    for (const mark of ['braille', 'octant', 'bayer', 'engraving'] as const) {
+      mount.mockClear();
+      const bg = background(as(host()), { preset: shaderArcs, lazy: false, mark });
+      await flush();
+      expect(mount).toHaveBeenCalledTimes(1);
+      expect(mount.mock.calls[0][1]).toMatchObject({ scene: 'arcs', surface: 'hybrid', mark });
+      bg.destroy();
+    }
+
+    // Explicit mark: 'dot' is NEVER overwritten to 'glyph' across gpu.ts, sim.ts, fluid.ts, and define.ts (even under finish: 'hybrid' / 'mercury').
+    mount.mockClear();
+    const gDot = background(as(host()), { preset: swell, lazy: false, finish: 'hybrid', mark: 'dot' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ surface: 'hybrid', mark: 'dot' });
+    gDot.destroy();
+
+    // Without explicit mark, swell's default 'dot' still upgrades to 'glyph' in shader char finishes.
+    mount.mockClear();
+    const gDefault = background(as(host()), { preset: swell, lazy: false, finish: 'hybrid' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ surface: 'hybrid', mark: 'glyph' });
+    gDefault.destroy();
+
+    mount.mockClear();
+    const sDot = background(as(host()), { preset: estuary, lazy: false, finish: 'mercury', mark: 'dot' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ surface: 'mercury', mark: 'dot' });
+    sDot.destroy();
+
+    mount.mockClear();
+    const fDot = background(as(host()), { preset: fluid, lazy: false, finish: 'hybrid', mark: 'dot' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ surface: 'hybrid', mark: 'dot' });
+    fDot.destroy();
+
+    mount.mockClear();
+    const customPaint = defineBackground({ id: 'dot-paint', mark: 'dot', paint(ctx) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 8, 8); } });
+    const pDot = background(as(host()), { preset: customPaint, lazy: false, finish: 'hybrid', mark: 'dot' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ surface: 'hybrid', mark: 'dot' });
+    pDot.destroy();
+  });
+
+  it('resolves KitOptions.ink: { light, dark } safely in resolveColor, mountSurface, mountPageField, and background without crashing', async () => {
+    const el = host();
+    expect(resolveColor({ light: '#112233', dark: '#ddeeff' }, as(el))).toBe('#112233');
+    expect(resolveColor({ dark: '#ddeeff' }, as(el))).toBe('#ddeeff');
+
+    // Light ground (default mock getComputedStyle color is rgb(20, 20, 20) -> light)
+    mount.mockClear();
+    const page = mountPageField({
+      host: as(el),
+      kit: { current: { lazy: false, ink: { light: '#224466', dark: '#aabbcc' } } },
+      look: () => ({ scene: 'halo' }),
+      ink: () => ({ light: '#224466', dark: '#aabbcc' }),
+      reducedMotion: () => false,
+    });
+    await flush();
+    expect(mount.mock.calls[0][1].ink).toBe('#224466');
+    page!.destroy();
+
+    // Dark ground
+    vi.stubGlobal('getComputedStyle', () => ({ position: 'static', color: 'rgb(240, 240, 240)', backgroundColor: 'rgb(10, 10, 10)', getPropertyValue: () => '' }));
+    mount.mockClear();
+    const surf = mountSurface({
+      host: as(host()),
+      kit: { current: { lazy: false, ink: { light: '#224466', dark: '#aabbcc' } } },
+      look: () => ({}),
+      ink: () => ({ light: '#224466', dark: '#aabbcc' }),
+      paint: () => false,
+      reducedMotion: () => false,
+    });
+    await flush();
+    expect(mount.mock.calls[0][1].ink).toBe('#aabbcc');
+    surf!.destroy();
+
+    mount.mockClear();
+    const bg = background(as(host()), { preset: halo, lazy: false, ink: { light: '#334455', dark: '#eeff00' } });
+    await flush();
+    expect(mount.mock.calls[0][1].ink).toBe('#eeff00');
+    bg.destroy();
+  });
+
+  it('provides synchronous Surface.renderSync(), incremental sim.ts seeks, and monotonic Capillary deterministic pulses', async () => {
+    // 1. Surface.renderSync() paints synchronously even when mounted without initial time/frame.
+    const seenNow: number[] = [];
+    const surf = mountSurface({
+      host: as(host()),
+      kit: { current: { lazy: false } },
+      look: () => ({}),
+      ink: () => '#ffffff',
+      paint: frame => { seenNow.push(frame.now); return false; },
+      reducedMotion: () => false,
+    });
+    await flush();
+    const beforeCount = seenNow.length;
+    surf!.renderSync(2500);
+    expect(seenNow.length).toBe(beforeCount + 1);
+    expect(seenNow.at(-1)).toBe(2500);
+    surf!.destroy();
+
+    // 2. sim.ts tracks simTime so monotonic forward seeks step incrementally instead of resetting to 0 every frame.
+    let createCount = 0;
+    let totalStepDt = 0;
+    const probeSim = defineBackground({
+      id: 'inc-sim',
+      simulation: () => {
+        createCount++;
+        return {
+          resize() {},
+          step(dt) { totalStepDt += dt; return true; },
+          render(out) { out.fill(Math.min(1, totalStepDt)); },
+        };
+      },
+    });
+    const bgSim = background(as(host()), { preset: probeSim, lazy: false });
+    await flush();
+    bgSim.seek(0.5);
+    const createsAfterFirst = createCount;
+    const dtAfterFirst = totalStepDt;
+    bgSim.seek(1.0); // monotonic forward -> no re-create, steps +0.5s incrementally!
+    expect(createCount).toBe(createsAfterFirst);
+    expect(totalStepDt - dtAfterFirst).toBeCloseTo(0.5, 2);
+    bgSim.seek(0.25); // backward -> resets cleanly
+    expect(createCount).toBe(createsAfterFirst + 1);
+    bgSim.destroy();
+
+    // 3. Capillary deterministic seek has NO non-monotonic drop at t=0.05 and fires periodic pulses for t >= 0.7.
+    const cap = new Capillary(3);
+    cap.resize(64, 36);
+    const out0 = new Float32Array(64 * 36);
+    const out005 = new Float32Array(64 * 36);
+    const out10 = new Float32Array(64 * 36);
+    cap.seekStep(-1, 0, 1);
+    cap.render(out0);
+    cap.seekStep(0, 0.05, 1);
+    cap.render(out005);
+    const max0 = Math.max(...out0);
+    const max005 = Math.max(...out005);
+    expect(cap.intro).toBe(1);
+    expect(max005).toBeGreaterThanOrEqual(max0 - 1e-6);
+
+    cap.seekStep(0.05, 1.0, 1);
+    cap.render(out10);
+    const max10 = Math.max(...out10);
+    expect(max10).toBeGreaterThan(max0 + 0.2);
+
+    // Also verify mounting capillary via background() + seek() paints synchronously via renderSync().
+    (field.redraw as ReturnType<typeof vi.fn>).mockClear();
+    const bgCap = background(as(host()), { preset: capillary, lazy: false });
+    await flush();
+    bgCap.seek(1.0);
+    expect(field.seek).toHaveBeenCalledWith(1.0);
+    expect(field.redraw).toHaveBeenCalled();
+    bgCap.destroy();
+  });
+
+  it('exposes runtime params & effect on defineBackground({ shader, params }) and pauses audioRaf on visibility hidden', async () => {
+    // 1. Runtime params & effect on ShaderBackgroundPreset
+    const pulseShader = defineBackground({
+      id: 'wave-params',
+      shader: 'tone = 0.5 + 0.5 * sin(uv.x * params.freq + time) * params.amp;',
+      params: { freq: 4, amp: 0.8 },
+    });
+    expect(pulseShader.params).toMatchObject({ freq: 4, amp: 0.8 });
+    expect(pulseShader.effect).toBeDefined();
+
+    const bg = background(as(host()), { preset: pulseShader, lazy: false, params: { freq: 7 } });
+    await flush();
+    expect(pulseShader.params.freq).toBe(7);
+    expect(pulseShader.params.amp).toBe(0.8);
+
+    bg.update({ params: { amp: 0.35 } });
+    expect(pulseShader.params.freq).toBe(7);
+    expect(pulseShader.params.amp).toBe(0.35);
+    bg.destroy();
+
+    // 2. watchVisibility guards audioRaf when tab is hidden
+    const docListeners = new Map<string, Set<() => void>>();
+    const freshDoc = {
+      body: document.body,
+      head: document.head,
+      documentElement: document.documentElement,
+      hidden: false,
+      createElement: (tag: string) => new FakeElement(tag.toUpperCase()),
+      getElementById: () => null,
+      addEventListener: vi.fn((ev: string, fn: () => void) => {
+        if (!docListeners.has(ev)) docListeners.set(ev, new Set());
+        docListeners.get(ev)!.add(fn);
+      }),
+      removeEventListener: vi.fn((ev: string, fn: () => void) => {
+        docListeners.get(ev)?.delete(fn);
+      }),
+    };
+    vi.stubGlobal('document', freshDoc);
+    const fakeAnalyser = {
+      frequencyBinCount: 16,
+      getByteFrequencyData: vi.fn((arr: Uint8Array) => arr.fill(200)),
+    } as unknown as AnalyserNode;
+    frames.clear();
+    const audioBg = background(as(host()), { preset: halo, lazy: false, audio: fakeAnalyser });
+    await flush();
+    expect(frames.size).toBeGreaterThan(0);
+
+    // Hide document -> audioRaf stops
+    freshDoc.hidden = true;
+    for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+    expect(frames.size).toBe(0);
+
+    // Show document -> audioRaf resumes
+    freshDoc.hidden = false;
+    for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+    expect(frames.size).toBeGreaterThan(0);
+    audioBg.destroy();
+  });
+
+  it('supports CPU fallback parity for defineBackground({ source }), shaderBackgroundPreset poster fallback, and cpu.ts ramp + braille/octant', () => {
+    support.on = false;
+
+    // 1. defineBackground({ shader }) returns unsupported / engages poster instead of silent blank CPU canvas
+    const shaderOnly = defineBackground({ id: 'glsl-only', shader: 'tone = uv.x;' });
+    const el1 = host();
+    const bg1 = background(as(el1), { preset: shaderOnly });
+    expect(bg1.supported).toBe(false);
+    expect(kitCanvases(el1)).toHaveLength(0);
+    bg1.destroy();
+
+    const elPoster = host();
+    const bgPoster = background(as(elPoster), { preset: shaderOnly, poster: '/fallback.webp' });
+    expect(bgPoster.supported).toBe(false);
+    expect(elPoster.childNodes.some(n => n.tagName === 'IMG')).toBe(true);
+    bgPoster.destroy();
+
+    // 2. defineBackground({ source }) uses CpuSource to draw media on CPU fallback
+    const srcCanvas = new FakeElement('CANVAS');
+    srcCanvas.width = 64; srcCanvas.height = 64;
+    const drawImageSpy = vi.fn();
+    const origCreate = document.createElement as unknown as (t: string) => FakeElement;
+    (document as unknown as { createElement: (t: string) => FakeElement }).createElement = (tag: string) => {
+      const el = origCreate(tag);
+      if (tag.toUpperCase() === 'CANVAS') {
+        const ctx = el.getContext('2d')!;
+        const origGet = ctx;
+        (el as unknown as { getContext: (k: string) => unknown }).getContext = (k: string) =>
+          k === '2d'
+            ? new Proxy(origGet, { get(t, prop) { return prop === 'drawImage' ? drawImageSpy : (t as Record<string | symbol, unknown>)[prop]; } })
+            : null;
+      }
+      return el;
+    };
+    const srcPreset = defineBackground({ id: 'media-bg', source: srcCanvas as unknown as HTMLCanvasElement });
+    const el2 = host();
+    const bg2 = background(as(el2), { preset: srcPreset, time: 0 });
+    expect(bg2.supported).toBe(true);
+    expect(kitCanvases(el2)[0]?.dataset.asciiCpu).toBe('');
+    expect(kitCanvases(el2)[0]?.dataset.painted).toBe('');
+    expect(drawImageSpy).toHaveBeenCalled();
+    bg2.destroy();
+    (document as unknown as { createElement: (t: string) => FakeElement }).createElement = origCreate;
+
+    // 3. cpu.ts supports multi-stop ramp and 2x4 braille / octant sub-cell marks cleanly
+    for (const mark of ['braille', 'octant'] as const) {
+      const el3 = host();
+      const bg3 = background(as(el3), { preset: halo, mark, palette: 'wrapped-acid', finish: 'hybrid', time: 0.5 });
+      expect(bg3.supported).toBe(true);
+      expect(kitCanvases(el3)[0]?.dataset.asciiCpu).toBe('');
+      expect(kitCanvases(el3)[0]?.dataset.painted).toBe('');
+      bg3.destroy();
+    }
   });
 });

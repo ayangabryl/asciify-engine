@@ -11,6 +11,7 @@ export {
   deserializeAsciiCanvas,
   diffAsciiGrids,
   createAsciiTimeline,
+  deserializeAsciiTimeline,
 } from './headless/canvas';
 
 export type {

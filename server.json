@@ -2,9 +2,16 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ayangabryl/asciify-engine",
   "title": "Asciify Engine",
-  "description": "ASCII, OKLab dither, shaders, video & MCP (23 entries: React/Vue/Svelte/Angular/Astro & HTML).",
-  "version": "5.6.0",
+  "description": "ASCII, OKLab dither, shaders, video & MCP (26 entries: React/Vue/Svelte/Angular/Astro/Solid & Elements).",
+  "version": "5.7.0",
   "websiteUrl": "https://asciify.org",
+  "icons": [
+    {
+      "src": "https://asciify.org/brand/ascii-v1/icon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    }
+  ],
   "repository": {
     "url": "https://github.com/ayangabryl/asciify-engine",
     "source": "github"
@@ -14,7 +21,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "asciify-engine",
-      "version": "5.6.0",
+      "version": "5.7.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

@@ -98,7 +98,7 @@ const sharedReact = () => ({
   name: 'v5-shared-react',
   setup(build: { initialOptions: { outExtension?: Record<string, string> }; onResolve(options: { filter: RegExp }, callback: (args: { path: string }) => { path: string; external: boolean }): void }) {
     const ext = build.initialOptions.outExtension?.['.js'] === '.cjs' ? 'cjs' : 'js';
-    build.onResolve({ filter: /^\.\/(backgrounds|field|kit|video|headless|angular)$/ }, args => ({ path: `${args.path}.${ext}`, external: true }));
+    build.onResolve({ filter: /^\.\/(backgrounds|field|kit|video|headless|angular|elements)$/ }, args => ({ path: `${args.path}.${ext}`, external: true }));
   },
 });
 
@@ -126,7 +126,7 @@ export default defineConfig([
     entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/vue.ts', 'src/svelte.ts', 'src/angular.ts', 'src/astro.ts', 'src/video.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/vue.ts', 'src/svelte.ts', 'src/solid.ts', 'src/angular.ts', 'src/astro.ts', 'src/elements.ts', 'src/elements-auto.ts', 'src/video.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
@@ -159,7 +159,12 @@ export default defineConfig([
         build({ ...shared, config: false, entry: { vue: 'src/vue.ts' }, format: ['esm', 'cjs'], external: ['vue'], esbuildPlugins: [sharedReact()] }),
         // Zero-dependency Svelte 3/4/5 & SvelteKit actions.
         build({ ...shared, config: false, entry: { svelte: 'src/svelte.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
-        // Zero-dependency Angular 16–20 controllers & native Custom Elements.
+        // SolidJS & SolidStart reactive primitives, directives, and components: `solid-js` is externalized and only allowed on this entry.
+        build({ ...shared, config: false, entry: { solid: 'src/solid.ts' }, format: ['esm', 'cjs'], external: ['solid-js', 'solid-js/web'], esbuildPlugins: [sharedReact()] }),
+        // Standalone zero-dependency native Web Components (`asciify-engine/elements`) & CDN auto-define entry (`asciify-engine/elements/auto`).
+        build({ ...shared, config: false, entry: { elements: 'src/elements.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
+        build({ ...shared, config: false, entry: { 'elements-auto': 'src/elements-auto.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
+        // Zero-dependency Angular 16–20 controllers (and re-exported Custom Elements from ./elements).
         build({ ...shared, config: false, entry: { angular: 'src/angular.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
         // Zero-dependency Astro 4/5/6 SSR attribute helpers & View Transitions lifecycle bindings.
         build({ ...shared, config: false, entry: { astro: 'src/astro.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
@@ -192,12 +197,13 @@ export default defineConfig([
           if (name.startsWith('node:') || (file === 'dist/cli.js' && BUILTINS.has(name))) continue;
           if (name === 'react' && /^dist\/react\.(js|cjs|d\.ts|d\.cts)$/.test(file)) continue;
           if (name === 'vue' && /^dist\/vue\.(js|cjs|d\.ts|d\.cts)$/.test(file)) continue;
+          if ((name === 'solid-js' || name === 'solid-js/web') && /^dist\/solid\.(js|cjs|d\.ts|d\.cts)$/.test(file)) continue;
           if (file.startsWith('dist/vendor/') || /worker\.js$/.test(file)) continue;
           throw new Error(`${file} imports "${name}": the engine ships with no dependencies`);
         }
       }
-      // One shared context per page: the kit, video, and framework adapters must reach the field's through ./field, never carry a copy of their own.
-      for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', 'dist/vue.js', 'dist/vue.cjs', 'dist/svelte.js', 'dist/svelte.cjs', 'dist/angular.js', 'dist/angular.cjs', 'dist/astro.js', 'dist/astro.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
+      // One shared context per page: the kit, video, elements, and framework adapters must reach the field's through ./field, never carry a copy of their own.
+      for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/vue.js', 'dist/vue.cjs', 'dist/svelte.js', 'dist/svelte.cjs', 'dist/solid.js', 'dist/solid.cjs', 'dist/elements.js', 'dist/elements.cjs', 'dist/elements-auto.js', 'dist/elements-auto.cjs', 'dist/angular.js', 'dist/angular.cjs', 'dist/astro.js', 'dist/astro.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
         if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} bundles its own copy of the field's shared context`);
       }
       // Headless entry point must never bundle the WebGL2 GlyphField / DOM runtime.

@@ -25,7 +25,7 @@ import { resolveDeterministicTime } from '../../field/field-model';
 import { defineEffect, isDark, mountSurface, resolveColor, type PaintFrame } from '../core';
 import { SHADER_PALETTES, resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import type { WrappedFinish } from '../wrapped-field';
-import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
+import { mountCpuField, wantsCpuField, type CpuField, type CpuSource } from './cpu';
 import {
   FIELD_GRAPHITE,
   LETTERS,
@@ -166,6 +166,14 @@ export type SourceBackgroundSpec = SharedCustomDefaults & {
   tune?: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions;
 };
 
+/** Returned by `defineBackground({ id, shader, params })`: exposes live numeric `params` and the underlying `effect`. */
+export interface ShaderBackgroundPreset<P extends FieldEffectParams = FieldEffectParams> extends BackgroundPreset {
+  /** Live numeric shader parameters: mutate `preset.params.<name>` to redraw every mounted instance immediately. */
+  readonly params: P;
+  /** Underlying GPU `FieldEffect` driving this shader preset. */
+  readonly effect: FieldEffect<P>;
+}
+
 /** Everything `defineBackground()` accepts: scene, simulation, custom GLSL shader, 2D canvas painter, or media source. */
 export type BackgroundSpec =
   | SceneBackgroundSpec
@@ -201,7 +209,6 @@ function applyPresetDefaults(s: BackgroundSettings, defaults: SharedCustomDefaul
     clickOptions: defaults.clickOptions || s.clickOptions ? { ...defaults.clickOptions, ...s.clickOptions } : undefined,
     finish,
     ramp,
-    mark: s.mark ?? defaults.mark,
     post: defaults.post || s.post ? { ...defaults.post, ...s.post } : undefined,
     audio,
     depth: s.depth ?? defaults.depth,
@@ -226,13 +233,13 @@ function wrapDefaults(preset: BackgroundPreset, defaults: SharedCustomDefaults):
   };
 }
 
-function shaderBackgroundPreset(spec: ShaderBackgroundSpec): BackgroundPreset {
+function shaderBackgroundPreset<P extends FieldEffectParams = FieldEffectParams>(spec: ShaderBackgroundSpec<P>): ShaderBackgroundPreset<P> {
   const id = spec.id;
   const name = spec.name ?? id;
   const description = spec.description ?? '';
   const cellSize = spec.cellSize ?? 11;
   const charset = spec.charset ?? ' .·:-=+*#%@';
-  const shaderEffect = defineEffect({
+  const shaderEffect = defineEffect<P>({
     name: `bg-${id.replace(/[^\w-]/g, '-')}`,
     params: spec.params,
     displace: spec.displace,
@@ -240,6 +247,15 @@ function shaderBackgroundPreset(spec: ShaderBackgroundSpec): BackgroundPreset {
     animate: spec.animate ?? true,
     depth: !!spec.depth,
   });
+  const applyRuntimeParams = (overrides: Partial<Record<string, number>> | undefined) => {
+    if (!overrides) return;
+    const target = shaderEffect.params as Record<string, number>;
+    for (const [k, v] of Object.entries(overrides)) {
+      if (typeof v === 'number' && Number.isFinite(v) && k in target) {
+        target[k] = v;
+      }
+    }
+  };
   const base = scenePreset({
     id,
     name,
@@ -261,7 +277,28 @@ function shaderBackgroundPreset(spec: ShaderBackgroundSpec): BackgroundPreset {
       };
     },
   });
-  return wrapDefaults(base, spec);
+  const wrapped = wrapDefaults(base, spec);
+  return {
+    ...wrapped,
+    params: shaderEffect.params,
+    effect: shaderEffect,
+    mount(context) {
+      applyRuntimeParams(context.settings().params);
+      // Custom GLSL shaders have no CPU painter: disable CPU fallback so `poster` or clean unsupported fallback engages instead of a silent blank canvas.
+      const run = wrapped.mount({
+        ...context,
+        settings: () => ({ ...context.settings(), cpuFallback: false }),
+      });
+      if (!run) return null;
+      const innerRefresh = run.refresh.bind(run);
+      return Object.assign(run, {
+        refresh() {
+          applyRuntimeParams(context.settings().params);
+          innerRefresh();
+        },
+      });
+    },
+  };
 }
 
 function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
@@ -303,7 +340,8 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
         const dark = mountedDark ? mountedDark() : isDark(host);
         const surface = s.finish ?? 'plain';
         const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
-        const baseMark = shaderChars && (s.mark ?? spec.mark) === 'dot' ? 'glyph' : markOf(s, spec.mark ?? 'glyph');
+        const rawMark = markOf(s, spec.mark ?? 'glyph');
+        const baseMark = !s.mark && shaderChars && rawMark === 'dot' ? 'glyph' : rawMark;
         const mark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' : baseMark;
         const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
         let ramp: string[] | undefined = s.ramp;
@@ -425,7 +463,7 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
           return;
         }
         (surface.field as (GlyphField & { seek?(s: number): void }) | null)?.seek?.(lockedTime);
-        surface.kick();
+        if ('renderSync' in surface) surface.renderSync(lockedTime * 1000);
       };
 
       return {
@@ -446,8 +484,7 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
             (surface as CpuField).renderFrame!();
             return;
           }
-          surface.kick();
-          surface.field?.redraw();
+          if ('renderSync' in surface) surface.renderSync(lockedTime !== undefined ? lockedTime * 1000 : undefined);
         },
         destroy() {
           host.removeEventListener('pointermove', onMove);
@@ -459,6 +496,8 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
     },
   };
 }
+
+const SOURCE_VIDEO = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i;
 
 function sourceBackgroundPreset(spec: SourceBackgroundSpec): BackgroundPreset {
   const id = spec.id;
@@ -475,7 +514,7 @@ function sourceBackgroundPreset(spec: SourceBackgroundSpec): BackgroundPreset {
     cursor: spec.hover !== false && spec.hover !== 'none',
     opacity: spec.opacity,
     mount(context) {
-      const run = mountField(context, (s, dark) => {
+      const buildLook = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
         const mark = markOf(s, spec.mark ?? 'glyph');
         return {
           scene: 'none',
@@ -491,7 +530,89 @@ function sourceBackgroundPreset(spec: SourceBackgroundSpec): BackgroundPreset {
           clear: clearOf(s, { padding: 0, feather: 0.3, shape: 'ellipse', pointer: 0.8 }, false),
           ...spec.tune?.(s, dark),
         };
-      }, SCENE_GRAPHITE);
+      };
+      if (wantsCpuField(context)) {
+        let cpuRef: CpuField | null = null;
+        let ownedVideo: HTMLVideoElement | null = null;
+        let media: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | ImageBitmap | null = null;
+        if (typeof spec.source === 'string') {
+          if (SOURCE_VIDEO.test(spec.source) && typeof document !== 'undefined') {
+            const v = document.createElement('video');
+            v.crossOrigin = 'anonymous';
+            v.muted = true;
+            v.loop = true;
+            v.playsInline = true;
+            v.preload = 'auto';
+            v.addEventListener?.('loadeddata', () => { void v.play?.().catch?.(() => {}); cpuRef?.kick(); }, { once: true });
+            v.src = spec.source;
+            media = v;
+            ownedVideo = v;
+          } else if (typeof Image === 'function') {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => cpuRef?.kick();
+            img.src = spec.source;
+            media = img;
+          }
+        } else {
+          media = spec.source;
+        }
+        const fit = spec.fit ?? 'cover';
+        const cpuSource: CpuSource = {
+          resolution: (w, h) => [Math.max(16, Math.min(320, Math.round(w * 0.5))), Math.max(16, Math.min(320, Math.round(h * 0.5)))],
+          paint({ pen, width, height, still }) {
+            if (!media) return false;
+            const m = media as { videoWidth?: number; videoHeight?: number; naturalWidth?: number; naturalHeight?: number; width?: number; height?: number; complete?: boolean; readyState?: number; paused?: boolean; ended?: boolean };
+            const isVid = typeof HTMLVideoElement !== 'undefined' && media instanceof HTMLVideoElement;
+            const isImg = typeof HTMLImageElement !== 'undefined' && media instanceof HTMLImageElement;
+            if (isVid && (m.readyState ?? 0) < 2) return !still;
+            if (isImg && m.complete === false) return false;
+            const mw = m.videoWidth || m.naturalWidth || m.width || 0;
+            const mh = m.videoHeight || m.naturalHeight || m.height || 0;
+            if (mw > 0 && mh > 0) {
+              const dstAspect = width / Math.max(1, height);
+              const srcAspect = mw / mh;
+              let sx = 0, sy = 0, sw = mw, sh = mh, dx = 0, dy = 0, dw = width, dh = height;
+              if (fit === 'contain') {
+                if (srcAspect > dstAspect) { dh = width / srcAspect; dy = (height - dh) * 0.5; }
+                else { dw = height * srcAspect; dx = (width - dw) * 0.5; }
+              } else {
+                if (srcAspect > dstAspect) { sw = mh * dstAspect; sx = (mw - sw) * 0.5; }
+                else { sh = mw / dstAspect; sy = (mh - sh) * 0.5; }
+              }
+              try { pen.drawImage(media as CanvasImageSource, sx, sy, sw, sh, dx, dy, dw, dh); } catch { /* tainted/unready source */ }
+            }
+            return !still && (!!spec.live || (isVid && !m.paused && !m.ended));
+          },
+        };
+        const cpu = mountCpuField({
+          context,
+          look: dark => {
+            const s = context.settings();
+            return {
+              ...buildLook(s, dark),
+              ...(s.ramp?.length ? { ramp: s.ramp } : {}),
+              ...(s.finish ? { surface: s.finish } : {}),
+              ...s.look,
+            };
+          },
+          graphite: SCENE_GRAPHITE,
+          source: cpuSource,
+        });
+        cpuRef = cpu;
+        if (!cpu) {
+          if (ownedVideo) { ownedVideo.pause?.(); ownedVideo.removeAttribute?.('src'); }
+          return null;
+        }
+        const destroyCpu = cpu.destroy.bind(cpu);
+        return Object.assign(cpu, {
+          destroy() {
+            if (ownedVideo) { ownedVideo.pause?.(); ownedVideo.removeAttribute?.('src'); ownedVideo = null; }
+            destroyCpu();
+          },
+        });
+      }
+      const run = mountField(context, buildLook, SCENE_GRAPHITE);
       if (!run) return null;
       const { host } = context;
       const onDown = (event: PointerEvent) => {
@@ -520,6 +641,8 @@ function sourceBackgroundPreset(spec: SourceBackgroundSpec): BackgroundPreset {
  * 4. **Built-in scene**: `{ id, scene: 'swell', charset: ' .:acme', hover: 'lantern' }`
  * 5. **Stateful CPU simulation**: `{ id, simulation: (seed) => ({ resize, step, render, move, press }) }`
  */
+export function defineBackground<P extends FieldEffectParams = FieldEffectParams>(spec: ShaderBackgroundSpec<P>): ShaderBackgroundPreset<P>;
+export function defineBackground(spec: BackgroundSpec): BackgroundPreset;
 export function defineBackground(spec: BackgroundSpec): BackgroundPreset {
   if (!spec || typeof spec.id !== 'string' || !spec.id) throw new TypeError('defineBackground() needs an id.');
   if ('shader' in spec && spec.shader !== undefined) {

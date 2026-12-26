@@ -136,9 +136,11 @@ const { bgMock, fieldMock, MiniElement, resetBody } = vi.hoisted(() => {
       this.listeners.get(type)?.delete(fn);
     }
     querySelector(selector: string): MiniElement | null {
+      const cls = selector.startsWith('.') ? selector.slice(1) : null;
       const targetTag = selector.toUpperCase();
       for (const child of this.children) {
-        if (child.tagName === targetTag) return child;
+        if (cls && (child.getAttribute('class') ?? '').split(/\s+/).includes(cls)) return child;
+        if (!cls && child.tagName === targetTag) return child;
         const nested = child.querySelector(selector);
         if (nested) return nested;
       }
@@ -210,6 +212,7 @@ import {
   vAsciify,
   vAsciiBackground,
   vAsciiField,
+  vAsciiHero,
 } from './vue';
 import type { BackgroundPreset } from './backgrounds';
 import { getCachedBackground } from './video';
@@ -689,5 +692,92 @@ describe('asciify-engine/vue', () => {
     expect(genericHandle.destroy).toHaveBeenCalledTimes(1);
     expect(seenBg).toEqual([bgHandle, null]);
     expect(seenField).toEqual([fHandle, null]);
+  });
+
+  it('coerces bare boolean union attributes, emits @click/@hover/@error once, supports AsciiHero clearSelector, and mounts/switches vAsciiHero', async () => {
+    await preloadBackground('halo');
+    const bgHandle = makeMockBgHandle();
+    const fHandle = makeMockFieldHandle();
+    bgMock.mockReturnValue(bgHandle);
+    fieldMock.mockReturnValue(fHandle);
+
+    // 1. Bare boolean union attributes (`hover=""`, `click=""`, `clear=""`, `audio=""`) coerce to `true`, while emits fire cleanly once
+    const onClick = vi.fn();
+    const onHover = vi.fn();
+    const onError = vi.fn();
+    const c1 = new MiniElement('div');
+    const app1 = createApp(defineComponent({
+      setup() {
+        return () => h(AsciiBackground, {
+          preset: 'halo',
+          hover: '',
+          click: '',
+          clear: '',
+          audio: '',
+          onClick,
+          onHover,
+          onError,
+        } as Record<string, unknown>);
+      },
+    }));
+    app1.mount(c1 as unknown as Element);
+    const passed = bgMock.mock.calls[0][1] as Record<string, unknown>;
+    expect(passed.hover).toBe(true);
+    expect(passed.click).toBe(true);
+    expect(passed.clear).toBe(true);
+    expect(passed.audio).toBe(true);
+    (passed.onClick as (e: unknown) => void)({ x: 10, y: 20, uvX: 0.5, uvY: 0.5 });
+    (passed.onHover as (e: unknown) => void)({ x: 5, y: 6, uvX: 0.1, uvY: 0.2, active: true });
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onHover).toHaveBeenCalledTimes(1);
+    app1.unmount();
+
+    // 2. AsciiHero clearSelector narrows clear target to `.headline`
+    bgMock.mockClear();
+    const c2 = new MiniElement('div');
+    const app2 = createApp(defineComponent({
+      setup() {
+        return () => h(AsciiHero, { preset: 'halo', clearSelector: '.headline' }, {
+          default: () => h('div', [h('p', 'Lead'), h('h1', { class: 'headline' }, 'Hero Title')]),
+        });
+      },
+    }));
+    app2.mount(c2 as unknown as Element);
+    expect((bgMock.mock.calls[0][1].clear as InstanceType<typeof MiniElement>).textContent).toBe('Hero Title');
+    app2.unmount();
+
+    // 3. vAsciiHero directive applies & restores host styles, honors clearSelector, and switches preset <-> source
+    bgMock.mockClear();
+    fieldMock.mockClear();
+    bgHandle.destroy.mockClear();
+    fHandle.destroy.mockClear();
+    const src = ref<string | undefined>(undefined);
+    const c3 = new MiniElement('div');
+    const app3 = createApp(defineComponent({
+      setup() {
+        return () => withDirectives(
+          h('section', [h('div', { class: 'copy' }, 'Copy')]),
+          [[vAsciiHero, { preset: 'halo', source: src.value, clearSelector: '.copy', finish: 'silk' }]],
+        );
+      },
+    }));
+    app3.mount(c3 as unknown as Element);
+    const section = c3.children[0];
+    expect(section.style.position).toBe('relative');
+    expect(section.style.isolation).toBe('isolate');
+    expect(section.style.overflow).toBe('hidden');
+    expect(bgMock).toHaveBeenCalledTimes(1);
+    expect((bgMock.mock.calls[0][1].clear as InstanceType<typeof MiniElement>).textContent).toBe('Copy');
+
+    src.value = '/clip.mp4';
+    await nextTick();
+    expect(bgHandle.destroy).toHaveBeenCalledTimes(1);
+    expect(fieldMock).toHaveBeenCalledTimes(1);
+
+    app3.unmount();
+    expect(fHandle.destroy).toHaveBeenCalledTimes(1);
+    expect(section.style.position).toBe('');
+    expect(section.style.isolation).toBe('');
+    expect(section.style.overflow).toBe('');
   });
 });

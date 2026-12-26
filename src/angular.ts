@@ -24,9 +24,30 @@ import {
   type GlyphField,
   type GlyphFieldOptions,
 } from './field';
+import {
+  BG_OBSERVED_ATTRIBUTES,
+  FIELD_OBSERVED_ATTRIBUTES,
+  HERO_OBSERVED_ATTRIBUTES,
+  parseElementAttribute,
+  registerAsciifyElements,
+  type AsciiBackgroundElement,
+  type AsciiFieldElement,
+  type AsciiHeroElement,
+} from './elements';
 import { getCachedBackground, preloadBackground, type BackgroundPresetName } from './video';
 
-export { preloadBackground, type BackgroundPresetName };
+export {
+  BG_OBSERVED_ATTRIBUTES,
+  FIELD_OBSERVED_ATTRIBUTES,
+  HERO_OBSERVED_ATTRIBUTES,
+  parseElementAttribute,
+  preloadBackground,
+  registerAsciifyElements,
+  type AsciiBackgroundElement,
+  type AsciiFieldElement,
+  type AsciiHeroElement,
+  type BackgroundPresetName,
+};
 
 /** What a kit function returns: anything with `destroy()`, and usually `update()`. */
 export interface AsciifyHandle {
@@ -55,11 +76,13 @@ export interface DestroyRefLike {
 }
 
 /** Optional Angular lifecycle / zone hooks passed to every controller factory. */
-export interface AngularBindOptions {
+export interface AngularBindOptions<H = unknown> {
   /** When supplied, mounting, updates, preset loads, and seeking run via `ngZone.runOutsideAngular(...)`. */
   ngZone?: NgZoneLike;
   /** When supplied, automatically registers `controller.destroy()` via `destroyRef.onDestroy(...)`. */
   destroyRef?: DestroyRefLike;
+  /** Optional callback invoked with the mounted handle once created, and with `null` on teardown. */
+  onHandle?: (handle: H | null) => void;
 }
 
 /** Imperative controller returned by `createAsciiBackgroundController`, `createAsciiFieldController`, `createAsciiHeroController`, and `createAsciifyController`. */
@@ -96,7 +119,7 @@ function syncSeekable(handle: unknown, seconds: number): boolean {
   return false;
 }
 
-function invokeRenderFrame(handle: unknown, seconds?: number): boolean {
+export function invokeRenderFrame(handle: unknown, seconds?: number): boolean {
   if (!handle || typeof handle !== 'object') return false;
   const h = handle as SeekableHandle;
   if (h.seekable === false) return false;
@@ -369,8 +392,22 @@ function translateHeroToFieldOptions(
         ...(params.clearStrength !== undefined ? { strength: params.clearStrength } : {}),
       };
     }
-    if (clearTarget && typeof clearTarget === 'object' && params.clearPadding !== undefined) {
-      return { element: clearTarget as HTMLElement, padding: params.clearPadding };
+    if (clearTarget && typeof clearTarget === 'object') {
+      const el = clearTarget as HTMLElement;
+      if ((params.clearSoftness !== undefined || params.clearStrength !== undefined) && typeof el.getBoundingClientRect === 'function') {
+        return {
+          rects: () => {
+            const r = el.getBoundingClientRect();
+            return [{ left: r.left, top: r.top, width: r.width, height: r.height }];
+          },
+          ...(params.clearPadding !== undefined ? { padding: params.clearPadding } : {}),
+          ...(params.clearSoftness !== undefined ? { softness: params.clearSoftness } : {}),
+          ...(params.clearStrength !== undefined ? { strength: params.clearStrength } : {}),
+        };
+      }
+      if (params.clearPadding !== undefined) {
+        return { element: el, padding: params.clearPadding };
+      }
     }
     return clearTarget;
   })();
@@ -414,15 +451,27 @@ export function createAsciifyController<O, H extends AsciifyHandle, E extends HT
   mount: AsciifyMount<O, H, E>,
   target: ElementRefLike<E> | E,
   options?: O,
-  bindOpts?: AngularBindOptions,
+  bindOpts?: AngularBindOptions<H>,
 ): AsciifyController<O, H> {
   const el = unwrapElement(target);
   const ngZone = bindOpts?.ngZone;
-  let current: OptionsRecord = { ...((options ?? {}) as OptionsRecord) };
+  let optOnHandle = (options as { onHandle?: (handle: H | null) => void } | undefined)?.onHandle;
+  const stripHandle = (raw: OptionsRecord): OptionsRecord => {
+    const { onHandle: _ignored, ...rest } = raw;
+    return rest;
+  };
+  let current: OptionsRecord = stripHandle({ ...((options ?? {}) as OptionsRecord) });
   let destroyed = false;
   let unsubscribeDestroy: (() => void) | undefined;
 
-  const binding = createAsciifyBinding<O, H, E>(mount);
+  const notifyHandle = (next: H | null) => {
+    optOnHandle?.(next);
+    if (bindOpts?.onHandle && bindOpts.onHandle !== optOnHandle) {
+      bindOpts.onHandle(next);
+    }
+  };
+
+  const binding = createAsciifyBinding<O, H, E>(mount, notifyHandle);
 
   if (el) {
     runOutside(ngZone, () => {
@@ -437,7 +486,11 @@ export function createAsciifyController<O, H extends AsciifyHandle, E extends HT
     },
     update(next: Partial<O> | O) {
       if (destroyed || !next) return;
-      current = { ...current, ...(next as OptionsRecord) };
+      const nextRec = next as OptionsRecord;
+      if ('onHandle' in nextRec) {
+        optOnHandle = nextRec.onHandle as ((handle: H | null) => void) | undefined;
+      }
+      current = { ...current, ...stripHandle(nextRec) };
       runOutside(ngZone, () => {
         binding.set(current as O);
       });
@@ -811,516 +864,4 @@ export function createAsciiHeroController(
   }
 
   return controller;
-}
-
-// ─── Native Custom Elements (Angular CUSTOM_ELEMENTS_SCHEMA, Astro, Lit, HTMX, HTML) ──
-
-const NUMERIC_ATTRS = new Set([
-  'speed', 'cellSize', 'frame', 'fps', 'time', 'seed', 'opacity', 'dither',
-  'brightness', 'contrast', 'gamma', 'saturation', 'vignette', 'drift', 'scale',
-]);
-
-const BOOLEAN_ATTRS = new Set([
-  'autoClear', 'allowSoftware', 'preserveDrawingBuffer', 'depth', 'invert',
-  'reducedMotion', 'lazy', 'live', 'worker',
-]);
-
-const BOOL_OR_STRING_ATTRS = new Set(['hover', 'cursor', 'click', 'tap']);
-
-const BG_OBSERVED_ATTRIBUTES = [
-  'preset', 'finish', 'surface', 'palette', 'color', 'ink', 'accent', 'hover', 'cursor',
-  'click', 'tap', 'mark', 'charset', 'speed', 'cell-size', 'opacity', 'dither', 'depth',
-  'scope', 'sample', 'glyph-order', 'brightness', 'contrast', 'gamma', 'invert',
-  'saturation', 'vignette', 'frame', 'fps', 'time', 'seed', 'allow-software',
-  'preserve-drawing-buffer', 'reduced-motion', 'lazy', 'poster', 'text',
-] as const;
-
-const HERO_OBSERVED_ATTRIBUTES = [
-  ...BG_OBSERVED_ATTRIBUTES,
-  'source', 'src', 'auto-clear', 'clear-selector',
-] as const;
-
-const FIELD_OBSERVED_ATTRIBUTES = [
-  'source', 'src', 'scene', 'finish', 'surface', 'color', 'ink', 'highlight', 'background',
-  'hover', 'click', 'tap', 'mark', 'charset', 'speed', 'cell-size', 'brightness', 'contrast',
-  'gamma', 'invert', 'saturation', 'vignette', 'frame', 'fps', 'time', 'seed',
-  'allow-software', 'preserve-drawing-buffer', 'label', 'fit', 'drift', 'scale', 'live', 'worker',
-] as const;
-
-const camelCase = (attr: string) => attr.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
-
-function parseElementAttribute(attrName: string, raw: string | null): { key: string; value: unknown } {
-  const key = attrName === 'src' ? 'source' : camelCase(attrName);
-  if (raw === null) return { key, value: undefined };
-  const trimmed = raw.trim();
-  if (NUMERIC_ATTRS.has(key)) {
-    const n = Number(trimmed);
-    return { key, value: trimmed !== '' && Number.isFinite(n) ? n : undefined };
-  }
-  if (BOOLEAN_ATTRS.has(key)) {
-    if (trimmed === '' || trimmed === 'true') return { key, value: true };
-    if (trimmed === 'false') return { key, value: false };
-    return { key, value: Boolean(trimmed) };
-  }
-  if (BOOL_OR_STRING_ATTRS.has(key)) {
-    if (trimmed === '' || trimmed === 'true') return { key, value: true };
-    if (trimmed === 'false') return { key, value: false };
-    return { key, value: raw };
-  }
-  if (key === 'palette' && /^[\[{]/.test(trimmed)) {
-    try {
-      return { key, value: JSON.parse(trimmed) };
-    } catch {
-      return { key, value: raw };
-    }
-  }
-  return { key, value: raw };
-}
-
-export interface AsciiBackgroundElement extends HTMLElement {
-  preset: AsciiBackgroundPresetInput;
-  finish: BackgroundOptions['finish'];
-  palette: BackgroundOptions['palette'];
-  hover: BackgroundOptions['hover'];
-  tap: BackgroundOptions['click'];
-  /** JS property setter for the `click` impulse (distinct from native `HTMLElement.prototype.click()`). */
-  clickEffect: BackgroundOptions['click'];
-  mark: BackgroundOptions['mark'];
-  charset: BackgroundOptions['charset'];
-  speed: number | undefined;
-  cellSize: number | undefined;
-  frame: number | undefined;
-  fps: number | undefined;
-  time: number | undefined;
-  seed: number | undefined;
-  allowSoftware: boolean | undefined;
-  preserveDrawingBuffer: boolean | undefined;
-  options: Partial<AsciiBackgroundControllerOptions> | null;
-  readonly handle: BackgroundHandle | null;
-  seek(seconds: number): void;
-  renderFrame(seconds?: number): void;
-}
-
-export interface AsciiHeroElement extends Omit<AsciiBackgroundElement, 'handle' | 'options'> {
-  source: GlyphFieldOptions['source'];
-  autoClear: boolean | undefined;
-  clearSelector: string | undefined;
-  options: Partial<AsciiHeroControllerOptions> | null;
-  readonly handle: BackgroundHandle | GlyphField | null;
-}
-
-export interface AsciiFieldElement extends HTMLElement {
-  source: GlyphFieldOptions['source'];
-  scene: GlyphFieldOptions['scene'];
-  finish: GlyphFieldOptions['finish'];
-  surface: GlyphFieldOptions['surface'];
-  hover: GlyphFieldOptions['hover'];
-  tap: GlyphFieldOptions['click'];
-  /** JS property setter for the `click` impulse (distinct from native `HTMLElement.prototype.click()`). */
-  clickEffect: GlyphFieldOptions['click'];
-  mark: GlyphFieldOptions['mark'];
-  charset: GlyphFieldOptions['charset'];
-  speed: number | undefined;
-  cellSize: number | undefined;
-  ink: string | undefined;
-  color: GlyphFieldOptions['color'];
-  frame: number | undefined;
-  fps: number | undefined;
-  time: number | undefined;
-  seed: number | undefined;
-  allowSoftware: boolean | undefined;
-  preserveDrawingBuffer: boolean | undefined;
-  options: Partial<AsciiFieldControllerOptions> | null;
-  readonly handle: GlyphField | null;
-  readonly canvas: HTMLCanvasElement | null;
-  seek(seconds: number): void;
-  renderFrame(seconds?: number): void;
-}
-
-function installLiveProps(proto: object, propKeys: readonly string[], read: (el: any, key: string) => unknown, write: (el: any, key: string, val: unknown) => void) {
-  for (const key of propKeys) {
-    const optKey = key === 'clickEffect' ? 'click' : key;
-    Object.defineProperty(proto, key, {
-      configurable: true,
-      enumerable: true,
-      get() {
-        return read(this, optKey);
-      },
-      set(val: unknown) {
-        write(this, optKey, val);
-      },
-    });
-  }
-}
-
-// Note: `click` is observed as an HTML attribute (`click="gold-bloom"`), while JS properties expose
-// `tap` and `clickEffect` (plus `options.click`) so native `HTMLElement.prototype.click()` is never shadowed.
-const BG_LIVE_PROPS = [
-  'preset', 'finish', 'surface', 'palette', 'color', 'ink', 'accent', 'hover', 'cursor',
-  'clickEffect', 'tap', 'mark', 'charset', 'speed', 'cellSize', 'opacity', 'dither', 'depth',
-  'frame', 'fps', 'time', 'seed', 'allowSoftware', 'preserveDrawingBuffer', 'reducedMotion',
-  'lazy', 'poster', 'text',
-] as const;
-
-const HERO_LIVE_PROPS = [...BG_LIVE_PROPS, 'source', 'autoClear', 'clearSelector'] as const;
-
-const FIELD_LIVE_PROPS = [
-  'source', 'scene', 'finish', 'surface', 'color', 'ink', 'highlight', 'background',
-  'hover', 'clickEffect', 'tap', 'mark', 'charset', 'speed', 'cellSize', 'frame', 'fps', 'time',
-  'seed', 'allowSoftware', 'preserveDrawingBuffer', 'label', 'fit', 'drift', 'scale', 'live', 'worker',
-] as const;
-
-/**
- * Idempotently registers `<${prefix}-background>`, `<${prefix}-hero>`, and `<${prefix}-field>` Custom Elements
- * (default prefix `'ascii'`). Touches `customElements` ONLY when invoked — safe in SSR and Node.
- * Returns `true` when registered (or already defined), and `false` when Custom Elements are unavailable.
- */
-export function registerAsciifyElements(prefix = 'ascii'): boolean {
-  if (typeof customElements === 'undefined' || typeof HTMLElement === 'undefined') return false;
-  const cleanPrefix = prefix.trim().toLowerCase() || 'ascii';
-  const bgTag = `${cleanPrefix}-background`;
-  const heroTag = `${cleanPrefix}-hero`;
-  const fieldTag = `${cleanPrefix}-field`;
-
-  const upgradeOwnProperties = (el: Record<string, unknown>, keys: readonly string[]) => {
-    for (const key of [...keys, 'options']) {
-      if (Object.prototype.hasOwnProperty.call(el, key)) {
-        const value = el[key];
-        delete el[key];
-        el[key] = value;
-      }
-    }
-  };
-
-  if (!customElements.get(bgTag)) {
-    class AsciiBackgroundCustomElement extends HTMLElement {
-      static observedAttributes = [...BG_OBSERVED_ATTRIBUTES];
-      #attrs: OptionsRecord = {};
-      #props: OptionsRecord = {};
-      #extra: Partial<AsciiBackgroundControllerOptions> | null = null;
-      #ctrl: AsciifyController<AsciiBackgroundControllerOptions, BackgroundHandle> | null = null;
-      #prevDisplay = '';
-
-      get handle(): BackgroundHandle | null {
-        return this.#ctrl?.handle ?? null;
-      }
-      get options(): Partial<AsciiBackgroundControllerOptions> | null {
-        return this.#extra;
-      }
-      set options(val: Partial<AsciiBackgroundControllerOptions> | null) {
-        this.#extra = val ? { ...val } : null;
-        this.#sync();
-      }
-
-      _readProp(key: string): unknown {
-        if (key in this.#props) return this.#props[key];
-        if (this.#extra && key in this.#extra) return (this.#extra as OptionsRecord)[key];
-        return this.#attrs[key];
-      }
-
-      _writeProp(key: string, val: unknown): void {
-        if (val === undefined) delete this.#props[key];
-        else this.#props[key] = val;
-        this.#sync(val === undefined ? [key] : undefined);
-      }
-
-      connectedCallback() {
-        upgradeOwnProperties(this as unknown as Record<string, unknown>, BG_LIVE_PROPS);
-        this.#prevDisplay = readInlineStyle(this.style, 'display');
-        if (!this.#prevDisplay) writeInlineStyle(this.style, 'display', 'block');
-        for (const attr of BG_OBSERVED_ATTRIBUTES) {
-          if (this.hasAttribute(attr)) {
-            const { key, value } = parseElementAttribute(attr, this.getAttribute(attr));
-            if (value !== undefined) this.#attrs[key] = value;
-          }
-        }
-        this.#mount();
-      }
-
-      attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null) {
-        if (oldValue === newValue) return;
-        const { key, value } = parseElementAttribute(name, newValue);
-        if (value === undefined) delete this.#attrs[key];
-        else this.#attrs[key] = value;
-        delete this.#props[key];
-        this.#sync(value === undefined ? [key] : undefined);
-      }
-
-      disconnectedCallback() {
-        this.#ctrl?.destroy();
-        this.#ctrl = null;
-        writeInlineStyle(this.style, 'display', this.#prevDisplay);
-      }
-
-      seek(seconds: number) {
-        this.#ctrl?.seek(seconds);
-      }
-
-      renderFrame(seconds?: number) {
-        this.#ctrl?.renderFrame(seconds);
-      }
-
-      #merged(clearedKeys?: readonly string[]): AsciiBackgroundControllerOptions {
-        const merged: OptionsRecord = {
-          preset: 'halo',
-          ...this.#attrs,
-          ...(this.#extra ?? {}),
-          ...this.#props,
-        };
-        if (clearedKeys) {
-          for (const key of clearedKeys) {
-            if (!(key in merged)) merged[key] = undefined;
-          }
-        }
-        if (merged.preset === undefined) merged.preset = 'halo';
-        return merged as unknown as AsciiBackgroundControllerOptions;
-      }
-
-      #mount() {
-        if (this.#ctrl) return;
-        this.#ctrl = createAsciiBackgroundController(this, this.#merged());
-      }
-
-      #sync(clearedKeys?: readonly string[]) {
-        if (!this.#ctrl) return;
-        this.#ctrl.update(this.#merged(clearedKeys));
-      }
-    }
-
-    installLiveProps(
-      AsciiBackgroundCustomElement.prototype,
-      BG_LIVE_PROPS,
-      (el, k) => (el as AsciiBackgroundCustomElement)._readProp(k),
-      (el, k, v) => (el as AsciiBackgroundCustomElement)._writeProp(k, v),
-    );
-    customElements.define(bgTag, AsciiBackgroundCustomElement);
-  }
-
-  if (!customElements.get(heroTag)) {
-    class AsciiHeroCustomElement extends HTMLElement {
-      static observedAttributes = [...HERO_OBSERVED_ATTRIBUTES];
-      #attrs: OptionsRecord = {};
-      #props: OptionsRecord = {};
-      #extra: Partial<AsciiHeroControllerOptions> | null = null;
-      #ctrl: AsciifyController<AsciiHeroControllerOptions, BackgroundHandle | GlyphField> | null = null;
-      #prevDisplay = '';
-
-      get handle(): BackgroundHandle | GlyphField | null {
-        return this.#ctrl?.handle ?? null;
-      }
-      get options(): Partial<AsciiHeroControllerOptions> | null {
-        return this.#extra;
-      }
-      set options(val: Partial<AsciiHeroControllerOptions> | null) {
-        this.#extra = val ? { ...val } : null;
-        this.#sync();
-      }
-
-      _readProp(key: string): unknown {
-        if (key in this.#props) return this.#props[key];
-        if (this.#extra && key in this.#extra) return (this.#extra as OptionsRecord)[key];
-        return this.#attrs[key];
-      }
-
-      _writeProp(key: string, val: unknown): void {
-        if (val === undefined) delete this.#props[key];
-        else this.#props[key] = val;
-        this.#sync(val === undefined ? [key] : undefined);
-      }
-
-      connectedCallback() {
-        upgradeOwnProperties(this as unknown as Record<string, unknown>, HERO_LIVE_PROPS);
-        this.#prevDisplay = readInlineStyle(this.style, 'display');
-        if (!this.#prevDisplay) writeInlineStyle(this.style, 'display', 'block');
-        for (const attr of HERO_OBSERVED_ATTRIBUTES) {
-          if (this.hasAttribute(attr)) {
-            const { key, value } = parseElementAttribute(attr, this.getAttribute(attr));
-            if (value !== undefined) this.#attrs[key] = value;
-          }
-        }
-        this.#mount();
-      }
-
-      attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null) {
-        if (oldValue === newValue) return;
-        const { key, value } = parseElementAttribute(name, newValue);
-        if (value === undefined) delete this.#attrs[key];
-        else this.#attrs[key] = value;
-        delete this.#props[key];
-        this.#sync(value === undefined ? [key] : undefined);
-      }
-
-      disconnectedCallback() {
-        this.#ctrl?.destroy();
-        this.#ctrl = null;
-        writeInlineStyle(this.style, 'display', this.#prevDisplay);
-      }
-
-      seek(seconds: number) {
-        this.#ctrl?.seek(seconds);
-      }
-
-      renderFrame(seconds?: number) {
-        this.#ctrl?.renderFrame(seconds);
-      }
-
-      #merged(clearedKeys?: readonly string[]): AsciiHeroControllerOptions {
-        const merged: OptionsRecord = {
-          ...this.#attrs,
-          ...(this.#extra ?? {}),
-          ...this.#props,
-        };
-        if (clearedKeys) {
-          for (const key of clearedKeys) {
-            if (!(key in merged)) merged[key] = undefined;
-          }
-        }
-        return merged as unknown as AsciiHeroControllerOptions;
-      }
-
-      #mount() {
-        if (this.#ctrl) return;
-        this.#ctrl = createAsciiHeroController(this, this.#merged());
-      }
-
-      #sync(clearedKeys?: readonly string[]) {
-        if (!this.#ctrl) return;
-        this.#ctrl.update(this.#merged(clearedKeys));
-      }
-    }
-
-    installLiveProps(
-      AsciiHeroCustomElement.prototype,
-      HERO_LIVE_PROPS,
-      (el, k) => (el as AsciiHeroCustomElement)._readProp(k),
-      (el, k, v) => (el as AsciiHeroCustomElement)._writeProp(k, v),
-    );
-    customElements.define(heroTag, AsciiHeroCustomElement);
-  }
-
-  if (!customElements.get(fieldTag)) {
-    class AsciiFieldCustomElement extends HTMLElement {
-      static observedAttributes = [...FIELD_OBSERVED_ATTRIBUTES];
-      #attrs: OptionsRecord = {};
-      #props: OptionsRecord = {};
-      #extra: Partial<AsciiFieldControllerOptions> | null = null;
-      #ctrl: AsciifyController<AsciiFieldControllerOptions, GlyphField> | null = null;
-      #canvas: HTMLCanvasElement | null = null;
-      #prevDisplay = '';
-      #prevPosition = '';
-
-      get handle(): GlyphField | null {
-        return this.#ctrl?.handle ?? null;
-      }
-      get canvas(): HTMLCanvasElement | null {
-        return this.#canvas;
-      }
-      get options(): Partial<AsciiFieldControllerOptions> | null {
-        return this.#extra;
-      }
-      set options(val: Partial<AsciiFieldControllerOptions> | null) {
-        this.#extra = val ? { ...val } : null;
-        this.#sync();
-      }
-
-      _readProp(key: string): unknown {
-        if (key in this.#props) return this.#props[key];
-        if (this.#extra && key in this.#extra) return (this.#extra as OptionsRecord)[key];
-        return this.#attrs[key];
-      }
-
-      _writeProp(key: string, val: unknown): void {
-        if (val === undefined) delete this.#props[key];
-        else this.#props[key] = val;
-        this.#sync(val === undefined ? [key] : undefined);
-      }
-
-      connectedCallback() {
-        upgradeOwnProperties(this as unknown as Record<string, unknown>, FIELD_LIVE_PROPS);
-        this.#prevDisplay = readInlineStyle(this.style, 'display');
-        this.#prevPosition = readInlineStyle(this.style, 'position');
-        if (!this.#prevDisplay) writeInlineStyle(this.style, 'display', 'block');
-        if (!this.#prevPosition || this.#prevPosition === 'static') writeInlineStyle(this.style, 'position', 'relative');
-        for (const attr of FIELD_OBSERVED_ATTRIBUTES) {
-          if (this.hasAttribute(attr)) {
-            const { key, value } = parseElementAttribute(attr, this.getAttribute(attr));
-            if (value !== undefined) this.#attrs[key] = value;
-          }
-        }
-        this.#mount();
-      }
-
-      attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null) {
-        if (oldValue === newValue) return;
-        const { key, value } = parseElementAttribute(name, newValue);
-        if (value === undefined) delete this.#attrs[key];
-        else this.#attrs[key] = value;
-        delete this.#props[key];
-        this.#sync(value === undefined ? [key] : undefined);
-      }
-
-      disconnectedCallback() {
-        this.#ctrl?.destroy();
-        this.#ctrl = null;
-        if (this.#canvas) {
-          this.#canvas.remove?.();
-          this.#canvas = null;
-        }
-        writeInlineStyle(this.style, 'display', this.#prevDisplay);
-        writeInlineStyle(this.style, 'position', this.#prevPosition);
-      }
-
-      seek(seconds: number) {
-        this.#ctrl?.seek(seconds);
-      }
-
-      renderFrame(seconds?: number) {
-        this.#ctrl?.renderFrame(seconds);
-      }
-
-      #merged(clearedKeys?: readonly string[]): AsciiFieldControllerOptions {
-        const merged: OptionsRecord = {
-          ...this.#attrs,
-          ...(this.#extra ?? {}),
-          ...this.#props,
-        };
-        if (clearedKeys) {
-          for (const key of clearedKeys) {
-            if (!(key in merged)) merged[key] = undefined;
-          }
-        }
-        return merged as unknown as AsciiFieldControllerOptions;
-      }
-
-      #mount() {
-        if (this.#ctrl || typeof document === 'undefined') return;
-        const canvas = document.createElement('canvas');
-        if (canvas.style) {
-          canvas.style.position = 'absolute';
-          canvas.style.inset = '0';
-          canvas.style.width = '100%';
-          canvas.style.height = '100%';
-          canvas.style.display = 'block';
-        }
-        this.appendChild(canvas);
-        this.#canvas = canvas;
-        this.#ctrl = createAsciiFieldController(canvas, this.#merged());
-      }
-
-      #sync(clearedKeys?: readonly string[]) {
-        if (!this.#ctrl) return;
-        this.#ctrl.update(this.#merged(clearedKeys));
-      }
-    }
-
-    installLiveProps(
-      AsciiFieldCustomElement.prototype,
-      FIELD_LIVE_PROPS,
-      (el, k) => (el as AsciiFieldCustomElement)._readProp(k),
-      (el, k, v) => (el as AsciiFieldCustomElement)._writeProp(k, v),
-    );
-    customElements.define(fieldTag, AsciiFieldCustomElement);
-  }
-
-  return true;
 }

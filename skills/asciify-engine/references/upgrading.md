@@ -264,3 +264,19 @@ Additive minor release with zero breaking changes and zero visual regressions. H
   - View-Transitions-safe imperative mounts (`mountAstroBackground`, `mountAstroHero`, `mountAstroField`, and `mountAsciifyAstro` for all **25** kit components), plus `registerAsciifyElements()` and `preloadBackground()` re-exports.
 - **MCP (`21` Recipes), 11-Task Agent Eval & Pure-Python `5.6.0` Sync**:
   - Added the `astro-setup` MCP recipe (`20 → 21` recipes), expanded the blind Agent Eval harness (`10 → 11` tasks), and synced `engine/python/` (`pip install asciify-engine`) to `5.6.0`.
+
+## 5.7.0: SolidJS & standalone Web Components (`/solid`, `/elements`, `/elements/auto`), 27 shadcn items, MCP `2025-11-25` & Pure-Python 5.7 parity (`26` entries, `22` MCP recipes, `10` prompts, `34` skill guides)
+
+Additive minor release with zero breaking changes and zero visual regressions. Highlights:
+
+- **Three New Entry Points (`23 → 26` tree-shaken entries, see [frameworks.md](frameworks.md))**:
+  - **`asciify-engine/solid`**: First-class SolidJS & SolidStart adapter (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `createAsciiBackground`, `createAsciiField`, `createAsciify`, `createAsciifyComponent`, `use:asciiHero`/`asciiBackground`/`asciiField`/`asciify` directives, `preloadBackground`).
+  - **`asciify-engine/elements` & `asciify-engine/elements/auto`**: Dedicated zero-dependency Web Components entry (`registerAsciifyElements`, `preloadBackground`, `AsciiBackgroundElement`, `AsciiHeroElement`, `AsciiFieldElement`) plus zero-JS CDN auto-define (`https://esm.sh/asciify-engine/elements/auto`) for HTMX, Rails, Laravel, Lit, WordPress, and plain HTML.
+- **Headless, Canvas, Video & Diagram Additions**:
+  - Added `renderBackgroundGif` & `renderBackgroundAnimatedSvg` (`asciify-engine/headless`), `deserializeAsciiTimeline` (`asciify-engine/canvas`), `preloadFieldShaders` & `bindScroll` (`asciify-engine/video`), and `sparkline` / `brailleChart` / `barChart` (`asciify-engine/diagram`).
+- **100% shadcn Registry Coverage (`18 → 27` items via `@asciify/<slug>`)**:
+  - Added the 9 remaining flagship components (`dual-reality`, `variable-copy`, `morph-hero`, `image-accordion`, `ascii-video`, `ascii-dropzone`, `ascii-disintegrate`, `ascii-chart`, `ai-thinking`) covering all 25 flagship catalog components + 2 dither utilities.
+- **MCP `2025-11-25` Protocol Compliance & Codegen Fixes**:
+  - Added `outputSchema` on all 4 structuredContent tools (`asciify_catalog`, `asciify_validate`, `asciify_recommend`, `asciify_dither_svg`), `completion/complete` autocomplete across prompt & resource template arguments, `icons`/`websiteUrl`/`description` on `initialize.serverInfo`, 3 new prompts (`7 → 10`: `add-framework-ascii`, `add-python-ascii`, `add-shadcn-component`), 22nd recipe (`solid-elements-setup`), and fixed `shadcn` + non-hero framework codegen to import `@/components/asciify/<slug>` with zero `as never` casts and zero empty `{}` stubs.
+- **Skills (`30 → 34` Guides), 13-Task Agent Eval & Pure-Python `5.7.0` Parity**:
+  - Tightened `SKILL.md` frontmatter description to ~356 trigger characters with `license: MIT`, added 4 concise AEO references (`python.md`, `compare.md`, `agents-mcp.md`, `backgrounds-index.md`), expanded the blind Agent Eval harness (`11 → 13` tasks), and synced `engine/python/` (`pip install asciify-engine`) to `5.7.0`.

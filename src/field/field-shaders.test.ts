@@ -177,4 +177,18 @@ describe('glyph field programs', () => {
       expect(text, rel).toContain('precision highp int;');
     }
   });
+
+  it('gates GlyphField.ready on pendingSurfaceLoad and pendingLookLoad and exports preloadFieldShaders()', async () => {
+    expect(field).toContain('let pendingLookLoad = false;');
+    expect(field).toContain('let pendingSurfaceLoad = false;');
+    expect(field).toContain('pendingLookLoad = needLook && !looks && !lookEffectsSettled;');
+    expect(field).toContain('pendingSurfaceLoad = wantedSurface > 0 && !readySurf && !surfaceShadersSettled;');
+    expect(field).toContain('if (readyPending && !pendingSurfaceLoad && !pendingLookLoad && (!sourceToken || source))');
+    expect(field).toContain('export async function preloadFieldShaders(): Promise<void>');
+
+    const { preloadFieldShaders } = await import('./glyph-field');
+    await preloadFieldShaders();
+    // Second call resolves immediately from cache.
+    await expect(preloadFieldShaders()).resolves.toBeUndefined();
+  });
 });
