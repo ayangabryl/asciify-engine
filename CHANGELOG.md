@@ -2,6 +2,23 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.5.0 (2026-12-26)
+
+### Added
+
+- **First-Class Vue 3 / Nuxt 3 Adapter (`asciify-engine/vue`, 20th entry point):**
+  - Added `<AsciiHero>`, `<AsciiBackground>`, and `<AsciiField>` components, `useAsciiBackground`, `useAsciiField`, and `useAsciify` composables, and `vAsciiBackground` / `vAsciify` custom directives with reactive prop/option syncing, deterministic `frame`/`fps`/`time`/`seed` seeking, automatic `destroy()` cleanup on unmount, and SSR-safe Nuxt 3 imports (`vue` is an optional peer dependency of this entry only).
+- **Zero-Dependency Svelte 3/4/5 & SvelteKit Adapter (`asciify-engine/svelte`, 21st entry point):**
+  - Added `asciiBackground` (`use:asciiBackground`), `asciiHero` (`use:asciiHero`), `asciiField` (`use:asciiField`), `asciify` (`use:asciify`), and `createAsciifyAction` Svelte actions with zero runtime dependencies, full TypeScript types, reactive `{ update, destroy }` diffing, deterministic video props, and native Svelte 5 runes (`$state` / `$derived`) compatibility.
+- **Angular 16–20 Controllers & Standard Web Components (`asciify-engine/angular`, 22nd entry point):**
+  - Added `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, and `createAsciifyController` supporting Angular 16–20 standalone components, Signals, `NgZone` (`runOutsideAngular`), `DestroyRef` (`onDestroy`), zoneless change detection, and SSR with zero `@angular/core` runtime coupling.
+  - Added `registerAsciifyElements()` registering standard framework-agnostic Web Components (`<ascii-background>`, `<ascii-hero>`, `<ascii-field>`) for Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, and plain HTML.
+- **MCP, Agent Skills (`30` guides) & 10-Task Blind Agent Eval Harness:**
+  - Expanded `MCP_RECIPES` to **20** verified copy-paste recipes (adding native Vue/Nuxt, Svelte/SvelteKit, and Angular/Web Components guides), updated `asciify_background_code` and `asciify_component_code` for all framework entries, and added `references/frameworks.md` (**30th** skill reference guide; **31** MCP `SKILL_TOPICS` incl. `skill`).
+  - Added a 10-task blind Agent Eval harness (`npm run test:agent-eval`) verifying real coding-agent accuracy across React, Vue, Svelte, Angular, Remotion, dithering, custom shaders, live cell programs, ASCII canvas, and CLI tasks.
+- **Synced Pure-Python PyPI `5.5.0` Release (`engine/python/`):**
+  - Bumped `engine/python/` (`pip install asciify-engine`) to `5.5.0` so npm and PyPI ship identically versioned releases.
+
 ## 5.4.1 (2026-12-26)
 
 ### Hardening & Bug Fixes

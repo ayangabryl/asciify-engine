@@ -126,7 +126,7 @@ export default defineConfig([
     entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/video.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/vue.ts', 'src/svelte.ts', 'src/angular.ts', 'src/video.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
@@ -155,6 +155,12 @@ export default defineConfig([
         build({ ...shared, config: false, entry: { video: 'src/video.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
         // React bindings: React is the one import allowed, and only here; marked for the client in frameworks that split.
         build({ ...shared, config: false, entry: { react: 'src/react.ts' }, format: ['esm', 'cjs'], external: ['react'], esbuildPlugins: [sharedReact()] }),
+        // Vue 3.3+ / Nuxt 3+ bindings: `vue` is externalized and only allowed on this entry.
+        build({ ...shared, config: false, entry: { vue: 'src/vue.ts' }, format: ['esm', 'cjs'], external: ['vue'], esbuildPlugins: [sharedReact()] }),
+        // Zero-dependency Svelte 3/4/5 & SvelteKit actions.
+        build({ ...shared, config: false, entry: { svelte: 'src/svelte.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
+        // Zero-dependency Angular 16–20 controllers & native Custom Elements.
+        build({ ...shared, config: false, entry: { angular: 'src/angular.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.
         build({ ...shared, config: false, entry: { cli: 'src/cli.ts' }, format: ['esm'], platform: 'node', target: 'node18', sourcemap: false, banner: { js: '#!/usr/bin/env node' } }),
       ]);
@@ -183,12 +189,13 @@ export default defineConfig([
           const name = match[1];
           if (name.startsWith('node:') || (file === 'dist/cli.js' && BUILTINS.has(name))) continue;
           if (name === 'react' && /^dist\/react\.(js|cjs|d\.ts|d\.cts)$/.test(file)) continue;
+          if (name === 'vue' && /^dist\/vue\.(js|cjs|d\.ts|d\.cts)$/.test(file)) continue;
           if (file.startsWith('dist/vendor/') || /worker\.js$/.test(file)) continue;
           throw new Error(`${file} imports "${name}": the engine ships with no dependencies`);
         }
       }
-      // One shared context per page: the kit and video adapters must reach the field's through ./field, never carry a copy of their own.
-      for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
+      // One shared context per page: the kit, video, and framework adapters must reach the field's through ./field, never carry a copy of their own.
+      for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', 'dist/vue.js', 'dist/vue.cjs', 'dist/svelte.js', 'dist/svelte.cjs', 'dist/angular.js', 'dist/angular.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
         if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} bundles its own copy of the field's shared context`);
       }
       // Headless entry point must never bundle the WebGL2 GlyphField / DOM runtime.

@@ -10,9 +10,12 @@ import {
   MCP_BACKGROUND_FRAMEWORKS,
   MCP_BACKGROUNDS,
   MCP_CLICKS,
+  MCP_COMPONENT_FRAMEWORKS,
   MCP_COMPONENTS,
   MCP_CURSORS,
+  MCP_DEFAULT_VERSION,
   MCP_DITHER_ENGINES,
+  MCP_ENTRY_POINTS,
   MCP_FINISHES,
   MCP_KIT_STYLES,
   MCP_MARKS,
@@ -42,8 +45,8 @@ const memoryDocs: McpDocsProvider = {
   },
 };
 
-describe('asciify-engine/mcp pure v5.4.1 core', () => {
-  const handler = createMcpHandler({ version: '5.4.1', mode: 'http', docs: memoryDocs });
+describe('asciify-engine/mcp pure v5.5.0 core', () => {
+  const handler = createMcpHandler({ version: '5.5.0', mode: 'http', docs: memoryDocs });
 
   it('stays 100% pure & edge-safe (zero node: imports and zero bare external import literals)', () => {
     const src = readFileSync(resolve(__dirname, 'mcp.ts'), 'utf8');
@@ -89,7 +92,12 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
     for (const slug of Object.values(MCP_SHADCN_REGISTRY)) {
       expect((MCP_SHADCN_ITEMS as readonly string[])).toContain(slug);
     }
-    expect(MCP_RECIPES).toHaveLength(18);
+    expect(MCP_RECIPES).toHaveLength(20);
+    expect(MCP_ENTRY_POINTS).toHaveLength(22);
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/vue');
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/svelte');
+    expect(MCP_ENTRY_POINTS).toContain('asciify-engine/angular');
+    expect(MCP_DEFAULT_VERSION).toBe('5.5.0');
     expect(MCP_PROMPTS).toHaveLength(7);
     expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
     expect(Object.keys(SHADER_PALETTES)).toHaveLength(21);
@@ -127,7 +135,11 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
     expect(init.result.instructions).toContain('createAsciiCanvas');
     expect(init.result.instructions).toContain('23 GPU marks');
     expect(init.result.instructions).toContain('56 kit styles');
-    expect(init.result.instructions).toContain('v5.4.1');
+    expect(init.result.instructions).toContain('22 published entry points');
+    expect(init.result.instructions).toContain('asciify-engine/vue');
+    expect(init.result.instructions).toContain('asciify-engine/svelte');
+    expect(init.result.instructions).toContain('asciify-engine/angular');
+    expect(init.result.instructions).toContain('v5.5.0');
 
     // No invalid object ink syntax (`ink: { light: ..., dark: ... }`) anywhere in recipes, component codegen, or recommendations.
     const wmRecipe = MCP_RECIPES.find(r => r.id === 'footer-wordmark');
@@ -157,13 +169,17 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
       params: { name: 'asciify_options', arguments: {} },
     }) as { result: { content: { text: string }[] } };
     const optsText = optsRes.result.content[0].text;
+    expect(optsText).toContain('Entry Points (22)');
+    expect(optsText).toContain('asciify-engine/vue');
+    expect(optsText).toContain('asciify-engine/svelte');
+    expect(optsText).toContain('asciify-engine/angular');
     expect(optsText).toContain('Backgrounds (25)');
     expect(optsText).toContain('Unified Finishes (11, all 25 backgrounds)');
     expect(optsText).toContain('Field Marks (23');
     expect(optsText).toContain('Kit Styles (56');
     expect(optsText).toContain('Flagship UI Components (25)');
     expect(optsText).toContain('shadcn Registry Items (18');
-    expect(optsText).toContain('Production & Creative Recipes (18');
+    expect(optsText).toContain('Production & Creative Recipes (20');
     expect(optsText).toContain('Character sets (31)');
     expect(optsText).toContain('OKLab Dither Engines (19)');
     expect(optsText).toContain('mountCellProgram');
@@ -180,6 +196,7 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
     const parsedCat = JSON.parse(catRes.result.content[0].text);
     expect(catRes.result.structuredContent).toEqual(parsedCat);
     expect(parsedCat.counts).toMatchObject({
+      entryPoints: 22,
       backgrounds: 25,
       finishes: 11,
       hovers: 12,
@@ -193,9 +210,10 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
       components: 25,
       shadcnItems: 18,
       ditherEngines: 19,
-      recipes: 18,
+      recipes: 20,
       prompts: 7,
     });
+    expect(parsedCat.entryPoints).toHaveLength(22);
     expect(parsedCat.kitStyles).toHaveLength(56);
     const stylesRes = await handler.handleRequest({
       jsonrpc: '2.0',
@@ -259,9 +277,12 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
     expect(recRes.result.content[0].text).toContain('Top 3 Asciify Recommendations');
   });
 
-  it('generates clean v5.3 background code across all 11 frameworks with canonical hover/click & video options', () => {
+  it('generates clean v5.5 background code across all 13 frameworks incl. Vue, Svelte, Angular & Web Components', () => {
     expect(MCP_BACKGROUND_FRAMEWORKS).toEqual([
-      'react', 'nextjs', 'remotion', 'hyperframes', 'vanilla', 'vue', 'svelte', 'astro', 'html', 'web-component', 'shadcn',
+      'react', 'nextjs', 'remotion', 'hyperframes', 'vanilla', 'vue', 'svelte', 'angular', 'astro', 'html', 'web-component', 'web-components', 'shadcn',
+    ]);
+    expect(MCP_COMPONENT_FRAMEWORKS).toEqual([
+      'vanilla', 'react', 'nextjs', 'shadcn', 'vue', 'svelte', 'angular', 'web-components',
     ]);
 
     // React uses <AsciiHero> + canonical hover/click (NOT useEffect/useRef + cursor/tap)
@@ -337,14 +358,58 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
       expect(shadcnOut.text).toContain('<AsciiHero');
     }
 
-    // Vue, Svelte, Astro, HTML, Web Component, Vanilla
-    for (const fw of ['vue', 'svelte', 'astro', 'html', 'web-component', 'vanilla'] as const) {
+    // Vue, Svelte, Angular, Astro, HTML, Web Components, Vanilla
+    for (const fw of ['vue', 'svelte', 'angular', 'astro', 'html', 'web-component', 'web-components', 'vanilla'] as const) {
       const out = generateBackgroundCode({ preset: 'fluid', finish: 'mercury', frame: 5, fps: 30, time: 0.5, seed: 7, framework: fw });
       expect(out.ok, fw).toBe(true);
       if (out.ok) {
         expect(out.text, fw).toContain('fluid');
         expect(out.text, fw).toContain('mercury');
       }
+    }
+
+    // Native v5.5 Vue (<AsciiHero> / <AsciiBackground> from asciify-engine/vue)
+    const vueHero = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'vue' });
+    expect(vueHero.ok).toBe(true);
+    if (vueHero.ok) {
+      expect(vueHero.text).toContain('<script setup lang="ts">');
+      expect(vueHero.text).toContain("from 'asciify-engine/vue'");
+      expect(vueHero.text).toContain('<AsciiHero');
+    }
+    const vueBg = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', clear: false, framework: 'vue' });
+    expect(vueBg.ok).toBe(true);
+    if (vueBg.ok) {
+      expect(vueBg.text).toContain('<AsciiBackground');
+    }
+
+    // Native v5.5 Svelte (use:asciiBackground from asciify-engine/svelte)
+    const svelteOut = generateBackgroundCode({ preset: 'shaderPrism', finish: 'grain', framework: 'svelte' });
+    expect(svelteOut.ok).toBe(true);
+    if (svelteOut.ok) {
+      expect(svelteOut.text).toContain('<script lang="ts">');
+      expect(svelteOut.text).toContain("from 'asciify-engine/svelte'");
+      expect(svelteOut.text).toContain('use:asciiBackground={{');
+    }
+
+    // Native v5.5 Angular 19 standalone component (createAsciiBackgroundController with NgZone + DestroyRef)
+    const ngOut = generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'angular' });
+    expect(ngOut.ok).toBe(true);
+    if (ngOut.ok) {
+      expect(ngOut.text).toContain("from '@angular/core'");
+      expect(ngOut.text).toContain("from 'asciify-engine/angular'");
+      expect(ngOut.text).toContain('createAsciiBackgroundController');
+      expect(ngOut.text).toContain('NgZone');
+      expect(ngOut.text).toContain('DestroyRef');
+      expect(ngOut.text).toContain('standalone: true');
+    }
+
+    // Native v5.5 Web Components (registerAsciifyElements + <ascii-background>)
+    const wcOut = generateBackgroundCode({ preset: 'halo', finish: 'hybrid', framework: 'web-components' });
+    expect(wcOut.ok).toBe(true);
+    if (wcOut.ok) {
+      expect(wcOut.text).toContain("from 'asciify-engine/angular'");
+      expect(wcOut.text).toContain('registerAsciifyElements()');
+      expect(wcOut.text).toContain('<ascii-background preset="halo" finish="hybrid"');
     }
   });
 
@@ -494,13 +559,17 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
 
   it('generates verified code for all 25 components and emits exact non-404 shadcn commands', () => {
     for (const comp of MCP_COMPONENTS) {
-      for (const fw of ['react', 'nextjs', 'vanilla', 'shadcn'] as const) {
+      for (const fw of ['react', 'nextjs', 'vanilla', 'shadcn', 'vue', 'svelte', 'angular', 'web-components'] as const) {
         const res = generateComponentCode({ component: comp.id, framework: fw });
         expect(res.ok, `${comp.id} (${fw})`).toBe(true);
         if (res.ok) {
           expect(res.text).toContain(comp.id);
           if (fw === 'nextjs') expect(res.text).toContain("'use client';");
-          if (MCP_SHADCN_REGISTRY[comp.id]) {
+          if (fw === 'vue') expect(res.text).toContain('<script setup lang="ts">');
+          if (fw === 'svelte') expect(res.text).toContain('<script lang="ts">');
+          if (fw === 'angular') expect(res.text).toContain("from 'asciify-engine/angular'");
+          if (fw === 'web-components') expect(res.text).toContain('registerAsciifyElements');
+          if ((fw === 'react' || fw === 'nextjs' || fw === 'vanilla' || fw === 'shadcn') && MCP_SHADCN_REGISTRY[comp.id]) {
             expect(res.text).toContain(`npx shadcn@latest add https://asciify.org/r/${MCP_SHADCN_REGISTRY[comp.id]}.json`);
           }
         }
@@ -660,5 +729,57 @@ describe('asciify-engine/mcp pure v5.4.1 core', () => {
     expect(promptText).toContain('stateful-creative-paint');
     expect(promptText).toContain('live-cell-program');
     expect(promptText).toContain('falling sand with octant GPU mark');
+  });
+
+  it('includes v5.5.0 vue-svelte-angular-setup & python-oklab-octants recipes and routes framework queries accurately', async () => {
+    const fwRecipe = findRecipe('vue-svelte-angular-setup');
+    expect(fwRecipe?.code).toContain("from 'asciify-engine/vue'");
+    expect(fwRecipe?.code).toContain("from 'asciify-engine/svelte'");
+    expect(fwRecipe?.code).toContain("from 'asciify-engine/angular'");
+    expect(fwRecipe?.code).toContain('createAsciiBackgroundController');
+    expect(fwRecipe?.code).toContain('registerAsciifyElements');
+
+    const pyRecipe = findRecipe('python-oklab-octants');
+    expect(pyRecipe?.code).toContain('to_block_grid');
+    expect(pyRecipe?.code).toContain('mode="octant"');
+    expect(pyRecipe?.code).toContain('dither_pixels');
+    expect(pyRecipe?.code).toContain('SHADER_PALETTES');
+    expect(pyRecipe?.code).toContain('create_ascii_canvas');
+    expect(pyRecipe?.code).toContain('asciify-py');
+
+    // Resource resolution for both v5.5 recipes
+    const pyRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 42,
+      method: 'resources/read',
+      params: { uri: 'asciify://recipe/python-oklab-octants' },
+    }) as { result: { contents: { text: string }[] } };
+    expect(pyRes.result.contents[0].text).toContain('to_block_grid');
+
+    // Recommend routing for Vue/Nuxt, Svelte/SvelteKit, Angular, Astro, Web Components, Python
+    const vueRec = recommendAsciify({ goal: 'Nuxt 3 interactive shader hero background' });
+    expect(vueRec.recommendations[0].id).toBe('vue-svelte-angular-setup');
+    expect(vueRec.recommendations[0].entry).toBe('asciify-engine/vue');
+    expect(vueRec.recommendations[0].nextToolCall).toEqual({ tool: 'asciify_recipe', arguments: { id: 'vue-svelte-angular-setup' } });
+
+    const svelteRec = recommendAsciify({ goal: 'Svelte 5 SvelteKit shader background action' });
+    expect(svelteRec.recommendations[0].id).toBe('vue-svelte-angular-setup');
+    expect(svelteRec.recommendations[0].entry).toBe('asciify-engine/svelte');
+
+    const ngRec = recommendAsciify({ goal: 'Angular 19 zoneless signals hero background' });
+    expect(ngRec.recommendations[0].id).toBe('vue-svelte-angular-setup');
+    expect(ngRec.recommendations[0].entry).toBe('asciify-engine/angular');
+
+    const astroRec = recommendAsciify({ goal: 'Astro web components ascii hero' });
+    expect(astroRec.recommendations[0].id).toBe('vue-svelte-angular-setup');
+    expect(astroRec.recommendations[0].entry).toBe('asciify-engine/angular');
+
+    const wcRec = recommendAsciify({ goal: 'framework-agnostic custom element web component background' });
+    expect(wcRec.recommendations[0].id).toBe('vue-svelte-angular-setup');
+    expect(wcRec.recommendations[0].entry).toBe('asciify-engine/angular');
+
+    const pyRec = recommendAsciify({ goal: 'Python Unicode 16.0 octants and OKLab dithering CLI' });
+    expect(pyRec.recommendations[0].id).toBe('python-oklab-octants');
+    expect(pyRec.recommendations[0].nextToolCall).toEqual({ tool: 'asciify_recipe', arguments: { id: 'python-oklab-octants' } });
   });
 });

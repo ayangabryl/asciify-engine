@@ -26,7 +26,7 @@ import type { DitherAlgorithm } from '../studio/model';
 
 /*
  * `asciify-engine mcp`: the engine as a Model Context Protocol server over stdio, for agents (Claude Code, Cursor, Codex, VS Code, Windsurf, Zed, Antigravity …).
- * Shares the pure v5.4.1 catalog, recipes, validator, recommender, background & component code generators, zero-WebGL SVG dithers, diagrams, resources, URI templates, and prompts
+ * Shares the pure v5.5.0 catalog (22 entry points, 20 recipes, Vue/Svelte/Angular/Web Components codegen), validator, recommender, background & component code generators, zero-WebGL SVG dithers, diagrams, resources, URI templates, and prompts
  * with `https://asciify.org/mcp` via `asciify-engine/mcp`, and layers on local binary media/3D/FIGlet/background-frame tools isolated so nothing printed can corrupt the stdio JSON-RPC stream.
  */
 
@@ -452,7 +452,7 @@ async function backgroundFrameTool(input: Json): Promise<McpToolResult> {
   }
 }
 
-export function createStdioMcpHandler(version: string) {
+export function createStdioMcpHandler(version = '5.5.0') {
   return createMcpHandler({
     version,
     mode: 'stdio',
@@ -469,7 +469,7 @@ export function createStdioMcpHandler(version: string) {
 
 /** Serves MCP on stdin and stdout (or custom streams for testing) until input closes. */
 export async function serveMcp(
-  version: string,
+  version = '5.5.0',
   io?: { input?: NodeJS.ReadableStream; output?: { write(chunk: string): unknown } },
 ) {
   const handler = createStdioMcpHandler(version);

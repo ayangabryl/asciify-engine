@@ -65,7 +65,7 @@ from .headless import (
     to_unicode_shape_grid,
 )
 
-__version__ = '5.4.1'
+__version__ = '5.5.0'
 
 __all__ = [
     'ASCII_SYMBOLS',

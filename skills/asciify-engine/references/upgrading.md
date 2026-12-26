@@ -240,3 +240,16 @@ Patch hardening release with zero breaking changes and zero visual regressions:
 - **New `references/canvas.md` (29th skill reference guide)**: Full type-verified reference for `asciify-engine/canvas` (`createAsciiCanvas`, `canvasFromGrid`, `canvasFromText`, `deserializeAsciiCanvas`, `diffAsciiGrids`, `createAsciiTimeline`) and Pure-Python `create_ascii_canvas` parity.
 - **Headless Dither & Palette Ergonomics**: Documented optional defaults and unified `PALETTES` resolution on `ditherPixels()` plus direct `palette` support on `toAsciiGrid(..., { dither, palette })` ([headless.md](headless.md)).
 - **Complete Component & Registry Parity**: Added `AsciiHero`, `spatialRelight`, `luxuryField`, `dualRealityField`, and `variableCopyField` reference sections to [kit.md](kit.md) (all **25** components in [components.md](components.md) now have Options & Methods docs), updated canonical counts everywhere to **18** shadcn registry items, **21** `SHADER_PALETTES` (incl. `sky-cobalt` + 4 WCAG AAA), **21** `PALETTES`, **29** `STUDIO_PALETTES`, **56** `KIT_STYLES`, **51** `STUDIO_STYLES`, **25** components, and **29** skill guides, and added `"python"` to `context7.json`.
+
+## 5.5.0: First-class Vue, Svelte, Angular & Web Components adapters (`22` entries, `30` skill guides, `20` MCP recipes)
+
+Additive minor release with zero breaking changes and zero visual regressions. Highlights:
+
+- **Three New Framework Entry Points (`19 → 22` tree-shaken entries, see [frameworks.md](frameworks.md))**:
+  - **`asciify-engine/vue` (Vue 3 & Nuxt 3)**: Ships `<AsciiHero>`, `<AsciiBackground>`, and `<AsciiField>` components, `useAsciiBackground`, `useAsciiField`, and `useAsciify` composables, and `vAsciiBackground` / `vAsciify` directives. SSR-safe on import (Nuxt `<ClientOnly>` optional), with `vue` kept as an optional peer dependency of this entry only.
+  - **`asciify-engine/svelte` (Svelte 3/4/5 & SvelteKit)**: Ships zero-dependency Svelte Actions `asciiBackground` (`use:asciiBackground`), `asciiHero` (`use:asciiHero`), `asciiField` (`use:asciiField`), `asciify` (`use:asciify`), and `createAsciifyAction` — native Svelte 5 runes (`$state`, `$derived`) and SvelteKit SSR compatible.
+  - **`asciify-engine/angular` (Angular 16–20 & Standard Web Components)**: Ships `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, and `createAsciifyController` with `NgZone` (`runOutsideAngular`) + `DestroyRef` (`onDestroy`) for Standalone, Signals, Zoneless, and SSR apps (zero `@angular/core` runtime coupling), PLUS `registerAsciifyElements()` registering `<ascii-background>`, `<ascii-hero>`, and `<ascii-field>` Custom Elements for Angular `CUSTOM_ELEMENTS_SCHEMA`, Astro, Lit, HTMX, Rails, Laravel, and plain HTML.
+- **30th Skill Reference Guide & 20 MCP Recipes**:
+  - Added [frameworks.md](frameworks.md) (**30** reference guides; **31** MCP `SKILL_TOPICS` incl. `skill`), expanded `MCP_RECIPES` from `18 → 20`, and added a 10-task blind Agent Eval harness (`npm run test:agent-eval`).
+- **Synced Pure-Python PyPI `5.5.0` Release**:
+  - Bumped `engine/python/` (`pip install asciify-engine`) to `5.5.0` alongside npm `asciify-engine@5.5.0`.

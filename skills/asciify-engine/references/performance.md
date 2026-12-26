@@ -2,9 +2,9 @@
 
 What `asciify-engine` promises a host page, measured budgets, and reproducible benchmark numbers. Verified by `npm run bench` (`scripts/benchmark-all.mjs`), `scripts/bundle-cost.mjs`, `tests/host-cost-browser.mjs`, and unit tests in the engine repository.
 
-## Import and bundle (v5.4.0 verified)
+## Import and bundle (v5.5.0 verified)
 
-- **No work at import.** Every one of the **19** entries (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/video`, `/canvas`, `/field`, `/core`, `/hover`, `/studio`, `/kit`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/mcp`) only defines code: no DOM, canvas, WebGL, observer, timer, frame or global is touched until you call something. Safe under SSR (Next.js, Remix, Astro) without a `window` guard on the import.
+- **No work at import.** Every one of the **22** entries (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/vue`, `/svelte`, `/angular`, `/video`, `/canvas`, `/field`, `/core`, `/hover`, `/studio`, `/kit`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/mcp`) only defines code: no DOM, canvas, WebGL, observer, timer, frame or global is touched until you call something. Safe under SSR (Next.js, Nuxt, SvelteKit, Angular Universal/SSR, Remix, Astro) without a `window` guard on the import. `/svelte` and `/angular` have zero framework runtime dependencies; `/react` and `/vue` keep `react`/`vue` as optional peer dependencies on those entries only.
 - **`sideEffects: false`, tree-shaken per component, and 5 heavy optional subsystems split on demand.** Five optional ESM chunks download only when a page actually activates them: `spatial-infer.js` (36.4 kB gz, depth/subject neural net), `blue-noise.js` (29.1 kB gz, 128×128 Void-and-Cluster + Radial FFT tile), `field-surface-shaders.js` (7.1 kB gz, Retina/luxury composite finishes), `photo-cues.js` (5.4 kB gz), and `look-effects.js` (4.0 kB gz, shader hovers/clicks).
 - **Measured tree-shaken costs (Rollup + Terser):**
   - `dist/field.js`: **181.3 kB minified (62.0 kB gzip)** — down from 293.8 kB (136.7 kB gzip) in 5.1.36 (**-54.6% gzip**).
@@ -47,5 +47,5 @@ What `asciify-engine` promises a host page, measured budgets, and reproducible b
 ## What a host should still do
 
 - Give heavy components a `poster`, so a released or unsupported field still shows its still.
-- Call `destroy()` on unmount. In React, prefer `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, or `useAsciify` from `asciify-engine/react`, which handle StrictMode double-mounts and cleanup automatically.
+- Call `destroy()` on unmount. Prefer native framework adapters ([frameworks.md](frameworks.md)): `<AsciiHero>` / `<AsciiBackground>` / `<AsciiField>` / `useAsciify` on `/react` and `/vue`, `use:asciiBackground` / `use:asciiHero` / `use:asciify` on `/svelte`, or `createAscii*Controller` (`DestroyRef` + `NgZone`) / `registerAsciifyElements()` on `/angular` — all handle lifecycle cleanup automatically.
 - Keep `lazy` on (the default) for anything below the fold. `lazy: false` mounts at once wherever the element is.

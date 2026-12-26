@@ -6,11 +6,11 @@ What asciify-engine promises a project that depends on it, and how releases keep
 
 Releases follow [semantic versioning](https://semver.org):
 
-- **Patch** (5.4.1): bug fixes, hardening, and performance only. No breaking changes, nothing removed, **and no change to how anything looks** (see below).
+- **Patch** (5.5.1): bug fixes, hardening, and performance only. No breaking changes, nothing removed, **and no change to how anything looks** (see below).
 - **Minor** (5.5.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
 - **Major** (6.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
 
-The public API is everything exported from the package's **19** entry points (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/video`, `/canvas`, `/field`, `/core`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/hover`, `/studio`, `/kit`, `/mcp`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
+The public API is everything exported from the package's **22** entry points (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/vue`, `/svelte`, `/angular`, `/video`, `/canvas`, `/field`, `/core`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/hover`, `/studio`, `/kit`, `/mcp`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
 
 ### Experimental APIs
 
@@ -36,6 +36,9 @@ New APIs may ship marked **experimental** in their doc comment and in the change
 | `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` | 5.2.0 | Declarative modes (11 hover, 9 click), 5 background modes (`scene`, `simulation`, `shader`, `paint`, `source`), and GLSL hooks keep their names and params; new modes may be added in minor releases. |
 | `asciify-engine/video` | 5.3.0 | `enableVideoRenderMode`, `setRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `createDeterministicClock`, `frameToTime`, and `renderVideoFrameSequence` keep their signatures (`renderFrameIndex` takes a frame index; `GlyphField`/`BackgroundHandle` `renderFrameAt` takes seconds). |
 | `asciify-engine/live` | 5.3.1 | `mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, and `liveFrameToText`/`Ansi`/`AsciiGrid` keep their signatures and deterministic stepping contract. |
+| `asciify-engine/vue` | 5.5.0 | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `vAsciiBackground`, and `vAsciify` keep their signatures and SSR-safe lifecycle contract (`vue` is an optional peer dependency of this entry only). |
+| `asciify-engine/svelte` | 5.5.0 | `asciiBackground`, `asciiHero`, `asciiField`, `asciify`, and `createAsciifyAction` keep their zero-dependency Svelte Action `{ update, destroy }` contract across Svelte 3/4/5 and SvelteKit. |
+| `asciify-engine/angular` | 5.5.0 | `createAsciiBackgroundController`, `createAsciiHeroController`, `createAsciiFieldController`, `createAsciifyController` (`NgZone` + `DestroyRef`, zoneless & SSR safe) and `registerAsciifyElements()` (`<ascii-background>`, `<ascii-hero>`, `<ascii-field>`) keep their signatures and attribute/property bindings. |
 
 ## How things look is part of the API
 
@@ -45,9 +48,9 @@ A design team approves a look. A routine `npm update` must not change it.
 - **Visual changes ship in minor releases**, under a "Looks changed" heading in the changelog that names each component or preset and what changed.
 - **The headless renderer is deterministic.** The same pixels and options give the same characters on every platform and runtime. Improvements to its character choice are visual changes and follow the rule above.
 
-To pin a look exactly, pin the version (`"asciify-engine": "5.4.1"`) rather than a range.
+To pin a look exactly, pin the version (`"asciify-engine": "5.5.0"`) rather than a range.
 
-### Unit & taxonomy guarantees (v5.4.1)
+### Unit & taxonomy guarantees (v5.5.0)
 
 - **Unified `PALETTES` (`src/taxonomy.ts`)**: **21** canonical `PALETTES` are the single source of truth across `background()`, `ditherImage()`, Studio, and CLI (alongside **21** `SHADER_PALETTES` incl. `sky-cobalt` + 4 WCAG AAA, and **29** `STUDIO_PALETTES` preserving legacy Studio variants `asciify-gold`, `riso-duo`, `paper-dark`, and `pastel-dark`).
 - **`cellAspect` convention**: GPU `GlyphField` (`asciify-engine/field`) measures `cellAspect` as **`width / height`** (default `1`, monospace `~0.6`), while `asciify-engine/headless`, `asciify-engine/canvas`, and CLI `--cell-aspect` measure **`height / width`** (default `~1.93`–`2`, `1` for CJK).

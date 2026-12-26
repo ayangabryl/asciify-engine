@@ -3,9 +3,13 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   MCP_BACKGROUNDS,
+  MCP_DEFAULT_VERSION,
+  MCP_ENTRY_POINTS,
+  MCP_RECIPES,
   MCP_SHADCN_ITEMS,
   MCP_SHADCN_REGISTRY,
   findRecipe,
+  generateBackgroundCode,
 } from './mcp';
 
 const ENGINE_ROOT = resolve(__dirname, '..');
@@ -123,6 +127,39 @@ describe('docs & MCP snippets CI guardrails', () => {
     expect(pythonRecipe?.code).toContain('dither_pixels');
     expect(pythonRecipe?.code).toContain('to_unicode_shape_grid');
     expect(pythonRecipe?.code).toContain('create_ascii_canvas');
+
+    // v5.5.0 counts, entry points, recipes, and native Vue/Svelte/Angular/Web Components codegen
+    expect(MCP_DEFAULT_VERSION).toBe('5.5.0');
+    expect(MCP_ENTRY_POINTS).toHaveLength(22);
+    expect(MCP_ENTRY_POINTS).toEqual(expect.arrayContaining([
+      'asciify-engine/vue',
+      'asciify-engine/svelte',
+      'asciify-engine/angular',
+    ]));
+    expect(MCP_RECIPES).toHaveLength(20);
+
+    const fwRecipe = findRecipe('vue-svelte-angular-setup');
+    expect(fwRecipe?.code).toContain("from 'asciify-engine/vue'");
+    expect(fwRecipe?.code).toContain("from 'asciify-engine/svelte'");
+    expect(fwRecipe?.code).toContain("from 'asciify-engine/angular'");
+    expect(fwRecipe?.code).toContain('createAsciiBackgroundController');
+    expect(fwRecipe?.code).toContain('registerAsciifyElements');
+
+    const pyOctantRecipe = findRecipe('python-oklab-octants');
+    expect(pyOctantRecipe?.code).toContain('to_block_grid');
+    expect(pyOctantRecipe?.code).toContain('mode="octant"');
+    expect(pyOctantRecipe?.code).toContain('dither_pixels');
+    expect(pyOctantRecipe?.code).toContain('create_ascii_canvas');
+    expect(pyOctantRecipe?.code).toContain('asciify-py');
+
+    const vueCode = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', framework: 'vue' });
+    expect(vueCode.ok && vueCode.text).toContain("from 'asciify-engine/vue'");
+    const svelteCode = generateBackgroundCode({ preset: 'shaderPrism', finish: 'grain', framework: 'svelte' });
+    expect(svelteCode.ok && svelteCode.text).toContain('use:asciiBackground={{');
+    const angularCode = generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'angular' });
+    expect(angularCode.ok && angularCode.text).toContain('createAsciiBackgroundController');
+    const wcCode = generateBackgroundCode({ preset: 'halo', finish: 'silk', framework: 'web-components' });
+    expect(wcCode.ok && wcCode.text).toContain('<ascii-background');
 
     const silkRecipe = findRecipe('silk-veil-reveal');
     expect(silkRecipe?.code).toContain("'wake' | 'ripple' | 'none'");

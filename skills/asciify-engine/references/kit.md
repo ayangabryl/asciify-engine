@@ -52,7 +52,7 @@ export const Hero = () => (
 );
 ```
 
-`useAsciify`, `useAsciiBackground`, and `useAsciiField` return `[ref, handle]` (the handle is null until mounted). `<Asciify>` takes `mount`, `options`, `as` (default `div`), and `onHandle`. `<AsciiHero>` and `<AsciiBackground>` accept any of the 25 preset names (or preset objects / custom `defineBackground()`), unified `hover`, `click`, `hoverOptions`, `clickOptions`, `finish`, `mark`, `palette`, `charset`, `post`, `depth`, and deterministic Remotion `frame`/`fps`/`time`/`seed` props. Pass options that are objects or arrays as stable values (`useMemo`) when they do not change. Vue and Svelte keep the plain `onMounted`/`onDestroy` pattern.
+`useAsciify`, `useAsciiBackground`, and `useAsciiField` return `[ref, handle]` (the handle is null until mounted). `<Asciify>` takes `mount`, `options`, `as` (default `div`), and `onHandle`. `<AsciiHero>` and `<AsciiBackground>` accept any of the 25 preset names (or preset objects / custom `defineBackground()`), unified `hover`, `click`, `hoverOptions`, `clickOptions`, `finish`, `mark`, `palette`, `charset`, `post`, `depth`, and deterministic Remotion `frame`/`fps`/`time`/`seed` props. Pass options that are objects or arrays as stable values (`useMemo`) when they do not change. For native **Vue 3 / Nuxt 3** (`asciify-engine/vue`), **Svelte 3/4/5 & SvelteKit** (`asciify-engine/svelte`), and **Angular 16–20 & Web Components** (`asciify-engine/angular`) adapters — covering all **22** package entry points — see [frameworks.md](frameworks.md).
 
 ## beam
 
