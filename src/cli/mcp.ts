@@ -217,6 +217,8 @@ export async function resolveCliScriptPath(): Promise<string> {
     new URL('./cli.js', import.meta.url),
     new URL('../cli.js', import.meta.url),
     new URL('../../dist/cli.js', import.meta.url),
+    new URL('../cli.ts', import.meta.url),
+    new URL('./cli.ts', import.meta.url),
   ];
   for (const url of candidates) {
     try {
