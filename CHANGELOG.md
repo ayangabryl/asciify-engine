@@ -2,6 +2,18 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.8.0 (2026-12-26)
+
+### Added
+
+- **Next-Generation 3D Interactive Ripple & Country Globe (`globe()` in `asciify-engine/components` & `asciify-engine/kit`, `<AsciiGlobe>` & `useAsciiGlobe` in `asciify-engine/react`):**
+  - **0.333° Natural Earth 1:50m World & 200-Country Atlas (`src/kit/globe-atlas.ts`, tree-shaken unless `globe` is imported):** Upgraded from coarse 2° `180×90` land bits to a 36× higher-resolution `1080×540` RLE-packed Natural Earth 1:50m atlas (`~23 KB` gzipped, O(1) lookup, antimeridian-unwrapped so Japan, UK, Italy, Alaska, Hawaii, Chukotka, Cuba, Taiwan, New Zealand, Fiji, and all 200 ISO countries render with razor-sharp borders). Exports `GLOBE_COUNTRIES`, `findGlobeCountry(query)`, and `globeCountryAt(lat, lon)`.
+  - **Exact Country Border Flood Highlights & Spring Drop-In Pin:** Select any of 200 countries via `country: 'US' | 'JP' | 'RU' | ...`, `handle.selectCountry(codeOrName)`, clicking directly on the globe (`selectOnClick: true`), or the curved rim dial — smoothly glides the globe, drops a high-contrast tactile pin with touchdown impact ring, and floods only that country's exact geographic dots in 3D-shaded `accent`.
+  - **True 3D Geodesic Ripple Shockwaves (`ripple`, `handle.ripple(lat, lon)`, `handle.pulse(lat, lon)`):** Multi-source overlapping harmonic shockwaves (bright leading crest, tactile trough, secondary harmonic ring, physical 3D radial dot lift, and luminous accent glint) that rotate WITH the Earth across both continents and subtle ocean micro-dots (`oceanDots`), plus real-time 3D pointer hover lift/glow/ripple wake (`hover: 'lift' | 'glow' | 'ripple' | false`). Works across all 8 render modes (`dots`, `mercury`, `prism`, `foil`, `silk`, `ascii`, `braille`, `halftone`).
+  - **Monumental `'dome'` & `'full'` Layouts + Curved Radial Country Dial (`layout: 'dome'`, `dial: true`):** Added observatory half-globe `'dome'` framing (`setLayout('dome' | 'full')`), 2-axis longitude + latitude drag momentum, and an optional zero-dependency curved radial dial (`src/kit/globe-dial.ts`) with proportional non-overlapping spacing, mouse wheel / trackpad inertia, click-to-select, arrow keys, and type-to-jump prefix search across all 200 A–Z countries or custom `items`.
+  - **Native 1×1 Retina Sphere Rendering:** Precomputed Earth-fixed 3D unit vectors (zero per-dot trigonometry inside the render loop) painted directly at native device pixel ratio for crisp 1-bit stipple clarity at locked 120–240 Hz with zero 2×2 pixel-block softening and zero per-frame 10 MB `texImage2D` uploads.
+  - **Drop-in `<AsciiGlobe>` & `useAsciiGlobe`** added to `asciify-engine/react`, plus full unit tests in `src/kit/globe-v2.test.ts` and updated MCP `ascii-globe` codegen & skill docs.
+
 ## 5.7.1 (2026-12-26)
 
 ### Fixed

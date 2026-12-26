@@ -41,10 +41,13 @@ import {
 } from './field';
 import {
   attachMediaAnalyser,
+  globe,
   KIT_STYLES,
   resolveColor,
   subscribeGlobalLook,
   type GlobalLook,
+  type GlobeHandle,
+  type GlobeOptions,
 } from './kit';
 import { getCachedBackground, preloadBackground, type BackgroundPresetName } from './video';
 
@@ -960,4 +963,57 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
     },
     createElement('div', { ref: setContent, style: { position: 'relative', zIndex: 1 } }, children),
   );
+});
+
+export const GLOBE_OPTION_KEYS = new Set([
+  'speed', 'lon', 'tilt', 'land', 'graticule', 'points', 'markers', 'arcs', 'accent', 'atmosphere',
+  'mode', 'finish', 'mark', 'layout', 'country', 'ripple', 'rippleColor', 'hover', 'oceanDots',
+  'selectOnClick', 'pin', 'dial', 'onClick', 'onCountrySelect', 'onHover', 'backside', 'size',
+  'drag', 'label', 'dots', 'spacing', 'ink', 'look', 'reducedMotion', 'lazy', 'poster', 'globalLook',
+  'charset', 'timing', 'draw', 'allowSoftware', 'preserveDrawingBuffer', 'time', 'frame', 'fps', 'seed',
+]);
+
+export type AsciiGlobeProps = Omit<HTMLAttributes<HTMLElement>, 'onClick'> &
+  GlobeOptions & {
+    /** Element tag to render. Default `'div'`. */
+    as?: keyof HTMLElementTagNameMap;
+    /** Called with the mounted `GlobeHandle`, and with `null` on unmount. */
+    onHandle?: (handle: GlobeHandle | null) => void;
+    /** Standard DOM click handler (distinct from Asciify's geographic `onClick`). */
+    onElementClick?: HTMLAttributes<HTMLElement>['onClick'];
+  };
+
+/** React hook for mounting an interactive 3D optical `globe()`. */
+export function useAsciiGlobe<E extends HTMLElement = HTMLDivElement>(
+  options: GlobeOptions = {},
+): [RefCallback<E>, GlobeHandle | null] {
+  return useAsciify<GlobeOptions, GlobeHandle, E>(globe, options);
+}
+
+/**
+ * Drop-in React 3D interactive globe with 0.333° Natural Earth 1:50m continents, 200 selectable countries,
+ * 3D geodesic ripple shockwaves, spring drop pins, curved country dial, dome/full layouts, and 8 render modes.
+ *
+ * ```tsx
+ * <AsciiGlobe layout="dome" dial country="US" accent="#f26522" className="h-[460px] w-full" />
+ * ```
+ */
+export const AsciiGlobe = forwardRef<HTMLElement, AsciiGlobeProps>(function AsciiGlobe(props, forwarded) {
+  const { as = 'div', onHandle, onElementClick, style, children, ...all } = props;
+  const globeOpts: Record<string, unknown> = {};
+  const domProps: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(all)) {
+    if (GLOBE_OPTION_KEYS.has(k)) globeOpts[k] = v;
+    else domProps[k] = v;
+  }
+  const [ref, handle] = useAsciiGlobe<HTMLElement>(globeOpts as GlobeOptions);
+  const told = useRef(onHandle);
+  told.current = onHandle;
+  useEffect(() => { told.current?.(handle); }, [handle]);
+  const both = useCallback((node: HTMLElement | null) => {
+    ref(node);
+    assign<HTMLElement | null>(forwarded as Ref<HTMLElement | null>, node);
+  }, [ref, forwarded]);
+  const mergedStyle = useMemo(() => ({ position: 'relative' as const, overflow: 'hidden' as const, ...style }), [style]);
+  return createElement(as, { ...domProps, style: mergedStyle, onClick: onElementClick, ref: both }, children);
 });

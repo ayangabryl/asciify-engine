@@ -198,21 +198,31 @@ modePicker.onchange = () => { okPrint.update({ algorithm: modePicker.value as 'a
 
 See [dither.md](dither.md) for all 19 OKLab dither engines, Studio CPU↔GPU parity, and zero-WebGL SVG/CSS tiles (`ditherPatternSvg`).
 
-## ascii-globe: 3D Character Globe
+## ascii-globe: 3D Interactive Ripple & Country Globe
 Category: Media
 
 Prompt:
-“Add an interactive Asciify 3D character globe showing [our global regions]: draggable with Fresnel atmosphere, luminous cobalt or gold markers and traveling great-circle arcs, focus buttons for Americas, Europe, and Asia, and live mode switching across Liquid Mercury, Prismatic Glass, 24K Gold Foil, Kinetic Silk, Dots, ASCII, and Braille.”
+“Add an interactive Asciify 3D globe with 0.333° Natural Earth 1:50m continents, 200 selectable countries with exact border flood highlights, 3D geodesic ripple shockwaves on click/hover/arrival, spring drop-in pins, optional curved country dial (`layout: 'dome'`, `dial: true`), 2-axis drag momentum, great-circle arcs, and live mode switching across 1-bit Dots, Liquid Mercury, Prismatic Glass, 24K Gold Foil, Kinetic Silk, ASCII, and Braille.”
 
 ```ts
 import { globe } from 'asciify-engine/components';
 
-const world = globe(stageEl, {
-  mode: 'mercury', // 'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille' | 'halftone'
-  lon: -40,
-  ink: '#f2efe8',
+// 1. Monumental Dome Country Switcher with curved radial dial, exact border highlight & 3D geodesic ripple
+const switcher = globe(stageEl, {
+  layout: 'dome',        // 'full' | 'dome'
+  dial: true,            // 200 A-Z countries on a curved rim dial (wheel, click, arrows, type-to-jump)
+  country: 'US',         // highlight any ISO alpha-2 code or country name
+  accent: '#f26522',     // country border flood, drop pin & shockwave crest colour
+  ripple: true,          // click anywhere or focus to launch 3D geodesic dot shockwaves
+  hover: 'lift',         // 'lift' | 'glow' | 'ripple' | false
+  selectOnClick: true,   // click any country directly on the globe
+  label: 'Interactive 3D country globe',
+});
+
+// 2. Global Network / Optical Modes (Dots, Mercury, Prism, Foil, Silk, ASCII, Braille)
+const network = globe(networkEl, {
+  mode: 'dots',          // 'dots' | 'mercury' | 'prism' | 'foil' | 'silk' | 'ascii' | 'braille' | 'halftone'
   accent: '#78b7ff',
-  atmosphere: 0.85,
   markers: [
     { lat: 37.8, lon: -122.4, label: 'San Francisco' },
     { lat: 51.5, lon: -0.1, label: 'London' },
@@ -222,11 +232,11 @@ const world = globe(stageEl, {
     { from: { lat: 37.8, lon: -122.4 }, to: { lat: 51.5, lon: -0.1 } },
     { from: { lat: 51.5, lon: -0.1 }, to: { lat: 35.7, lon: 139.7 } },
   ],
-  label: 'Global regions drawn in characters',
 });
 
-regionButtons.forEach(btn => { btn.onclick = () => world.focus(Number(btn.dataset.lat), Number(btn.dataset.lon)); });
-modeButtons.forEach(btn => { btn.onclick = () => world.setMode(btn.dataset.mode as 'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille'); });
+switcher.selectCountry('JP');        // glides to Japan, drops pin, floods borders & ripples planet
+network.ripple(35.7, 139.7);         // imperative 3D geodesic shockwave at any (lat, lon)
+network.setMode('mercury');          // switch live across all 8 render modes
 ```
 
 ## spatial-relight: Photo 3D Relight

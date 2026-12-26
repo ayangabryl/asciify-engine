@@ -46,7 +46,7 @@ export const MCP_BANNER_FONTS = [
   'Ogre', 'Bloody', 'Cyberlarge',
 ] as const;
 
-export const MCP_DEFAULT_VERSION = '5.7.1' as const;
+export const MCP_DEFAULT_VERSION = '5.8.0' as const;
 
 /** Exact 26 published tree-shaken entry points in `asciify-engine` v5.7.0 (`package.json` exports). */
 export const MCP_ENTRY_POINTS = [
@@ -213,7 +213,7 @@ export const MCP_COMPONENTS: readonly McpComponentEntry[] = [
   { id: 'wrapped-field', exportName: 'wrappedField', entry: 'asciify-engine/backgrounds', title: 'Editorial Audio Shader Field', category: 'Shaders', summary: 'Audio-reactive full-color procedural shader plate across all 11 unified finishes (grain, hybrid, ascii, bayer, halftone, mercury, prism, foil, silk).', keyOptions: ['style', 'finish', 'palette', 'charset', 'audio', 'bpm'] },
   { id: 'ascii-compare', exportName: 'compare', entry: 'asciify-engine/components', title: 'Photo to ASCII Lens', category: 'Media', summary: 'Draggable split-lens slider comparing an original image against its live GPU ASCII conversion.', keyOptions: ['image', 'position', 'look', 'onChange'] },
   { id: 'dither-image', exportName: 'ditherImage', entry: 'asciify-engine/components', title: 'OKLab Dither Image', category: 'Media', summary: 'Dual-mode image dithering: zero-WebGL OKLab Canvas2D across all 19 dither engines when `algorithm` is set (floyd-steinberg, atkinson, riemersma, blue-noise, bayer2–16, halftone, lines, radial), OR WebGL2 `mark`/`tones`/`reveal` when `algorithm` is omitted.', keyOptions: ['src', 'algorithm', 'palette', 'colorSpace', 'linear', 'serpentine', 'scale', 'amount', 'threshold', 'mark', 'tones', 'reveal'] },
-  { id: 'ascii-globe', exportName: 'globe', entry: 'asciify-engine/components', title: '3D Character Globe', category: 'Media', summary: 'Interactive rotating 3D dotted/ASCII globe with markers, great-circle arcs, optical modes, and drag-to-spin physics.', keyOptions: ['mode', 'markers', 'arcs', 'speed', 'accent', 'atmosphere'] },
+  { id: 'ascii-globe', exportName: 'globe', entry: 'asciify-engine/components', title: '3D Interactive Ripple & Country Globe', category: 'Media', summary: 'Crisp 1-bit Retina & optical 3D globe with 0.333° Natural Earth 1:50m continents, 200 selectable countries with exact border flood highlights, 3D geodesic ripple shockwaves, spring drop pins, curved radial country dial, dome/full layouts, great-circle arcs, and 8 render modes.', keyOptions: ['layout', 'dial', 'country', 'ripple', 'hover', 'mode', 'accent', 'markers', 'arcs', 'selectOnClick'] },
   { id: 'hero-background', exportName: 'background', entry: 'asciify-engine/backgrounds', title: 'Interactive Hero Canvas', category: 'Shaders', summary: 'Full-viewport GPU background from any of the 25 presets with all 11 unified finishes, 12 hovers, 8 clicks, deterministic video frame/fps support, and headline clear zones.', keyOptions: ['finish', 'palette', 'charset', 'clear', 'hover', 'click', 'mark', 'post', 'depth', 'frame', 'fps', 'seed'] },
   { id: 'morph-hero', exportName: 'morphField', entry: 'asciify-engine/components', title: 'Sculptural 3D Morph', category: 'Reveals', summary: 'Live GPU glyph morph transitions between images, portraits, or 3D renders.', keyOptions: ['sources', 'hold', 'transition', 'autoplay', 'fit', 'look'] },
   { id: 'dither-glow', exportName: 'ditherGradient', entry: 'asciify-engine/components', title: 'Bayer Dither Gradient', category: 'Shaders', summary: 'Crisp 8×8 Bayer & tick-screen dithered ambient lighting surfaces with pointer light response.', keyOptions: ['lights', 'colors', 'base', 'motion', 'follow', 'pointer', 'layer'] },
@@ -2996,13 +2996,13 @@ const dithered = ditherImage(stageEl, {
         ...entry,
         shadcnSlug,
         defaultOptionsExpr: `{
-  mode: 'dots',
-  speed: 6,
-  markers: [
-    { lat: 37.77, lon: -122.42, label: 'San Francisco' },
-    { lat: 35.68, lon: 139.65, label: 'Tokyo' },
-  ],
-  arcs: [{ from: { lat: 37.77, lon: -122.42 }, to: { lat: 35.68, lon: 139.65 } }],
+  layout: 'dome',
+  dial: true,
+  country: 'US',
+  accent: '#f26522',
+  ripple: true,
+  hover: 'lift',
+  selectOnClick: true,
 }`,
         shadcnUsage: `${imp('{ AsciifyGlobe }', `@/components/asciify/${shadcnSlug}`)}
 
@@ -3010,30 +3010,30 @@ export function AsciiGlobeDemo() {
   return (
     <AsciifyGlobe
       options={{
-        mode: 'dots',
-        speed: 6,
-        markers: [
-          { lat: 37.77, lon: -122.42, label: 'San Francisco' },
-          { lat: 35.68, lon: 139.65, label: 'Tokyo' },
-        ],
-        arcs: [{ from: { lat: 37.77, lon: -122.42 }, to: { lat: 35.68, lon: 139.65 } }],
+        layout: 'dome',
+        dial: true,
+        country: 'US',
+        accent: '#f26522',
+        ripple: true,
+        hover: 'lift',
+        selectOnClick: true,
       }}
-      style={{ maxWidth: 420 }}
+      style={{ height: 480, width: '100%' }}
     />
   );
 }`,
         vanilla: `${imp('{ globe }', 'asciify-engine/components')}
 
 const g = globe(stageEl, {
-  mode: 'dots',
-  speed: 6,
-  markers: [
-    { lat: 37.77, lon: -122.42, label: 'San Francisco' },
-    { lat: 35.68, lon: 139.65, label: 'Tokyo' },
-  ],
-  arcs: [{ from: { lat: 37.77, lon: -122.42 }, to: { lat: 35.68, lon: 139.65 } }],
+  layout: 'dome',       // 'full' | 'dome'
+  dial: true,           // curved A-Z country dial (wheel, click, arrows, type-to-jump)
+  country: 'US',        // highlight any of 200 ISO countries with exact border flood
+  accent: '#f26522',
+  ripple: true,         // click anywhere or select a country for 3D geodesic shockwaves
+  hover: 'lift',
+  selectOnClick: true,
 });
-// Cleanup: g.destroy();`,
+// g.selectCountry('JP'); g.ripple(35.7, 139.7); g.setMode('mercury'); g.destroy();`,
         react: wrapUseAsciify(
           imp('{ globe }', 'asciify-engine/components'),
           'globe',

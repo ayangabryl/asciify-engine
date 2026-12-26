@@ -645,34 +645,30 @@ Options: `colors` (two to six CSS colours or tokens, faintest light first, the c
 
 ### globe
 
-A 3D interactive optical globe with a built-in world map (Natural Earth 1:50m land, public domain, 2.7 KB), spherical Fresnel atmosphere rim, draggable momentum rotation, geographic coordinate focus, luminous pinpoint markers, great-circle network arcs with traveling comet pulses, and live switching across `mercury`, `prism`, `foil`, `silk`, `dots`, `ascii`, `braille`, and `halftone` modes.
+A 3D interactive optical globe with a built-in **0.333° Natural Earth 1:50m world & 200-country atlas** (public domain, tree-shaken when unused), **exact country border flood highlights**, **true 3D geodesic ripple shockwaves** (on click, hover wake, arrival, and imperative `ripple(lat, lon)`), **spring drop-in pins**, an optional **curved radial country/location dial** (`dial: true`, supporting wheel/trackpad inertia, click, arrow keys, and type-to-jump), **`'full'` and monumental `'dome'` layouts**, 2-axis drag momentum, great-circle network arcs with traveling comet pulses, and live switching across `dots` (crisp native-Retina 1-bit sphere dots), `mercury`, `prism`, `foil`, `silk`, `ascii`, `braille`, and `halftone` modes. Also ships `<AsciiGlobe>` and `useAsciiGlobe` in `asciify-engine/react`, plus `GLOBE_COUNTRIES`, `findGlobeCountry`, and `globeCountryAt`.
 
 ```ts
 import { globe } from 'asciify-engine/components';
 
+// Monumental dome country switcher with curved dial, pin drop & 3D geodesic ripple:
 const earth = globe(stageEl, {
-  mode: 'mercury',
-  lon: -40,
-  ink: '#f2efe8',
-  accent: '#78b7ff',
-  atmosphere: 0.85,
-  markers: [
-    { lat: 37.8, lon: -122.4, label: 'San Francisco' },
-    { lat: 51.5, lon: -0.1, label: 'London' },
-    { lat: 35.7, lon: 139.7, label: 'Tokyo' },
-  ],
-  arcs: [
-    { from: { lat: 37.8, lon: -122.4 }, to: { lat: 51.5, lon: -0.1 } },
-    { from: { lat: 51.5, lon: -0.1 }, to: { lat: 35.7, lon: 139.7 } },
-  ],
-  label: 'Global network drawn in characters',
+  layout: 'dome',
+  dial: true,
+  country: 'US',
+  accent: '#f26522',
+  ripple: true,
+  hover: 'lift',
+  selectOnClick: true,
+  label: 'Interactive 3D country globe',
 });
 
-earth.focus(35.7, 139.7); // smoothly rotate to Tokyo
-earth.setMode('ascii');   // switch live: 'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille' | 'halftone'
+earth.selectCountry('JP');    // glides to Japan, drops pin, floods borders & launches shockwave
+earth.ripple(35.7, 139.7);    // trigger a 3D geodesic ripple anywhere
+earth.setLayout('full');      // toggle 'full' <-> 'dome' live
+earth.setMode('mercury');     // switch live across all 8 optical modes
 ```
 
-Options: `mode` (`'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille' | 'halftone'`, default `'dots'`), `speed` (degrees/sec, default `6`; `0` holds still), `lon` (starting longitude, default `-30`), `tilt` (degrees, default `18`), `markers` (`{ lat, lon, label?, color?, size? }[]`), `points` (shorthand `{ lat, lon }[]`), `arcs` (`{ from, to, color? }[]`; when omitted, markers connect in order), `accent` (CSS hex colour for pins, arcs, and pulses), `atmosphere` (0–1 Fresnel rim glow, default `0.8`), `land` (`(lat, lon) => number | boolean` for custom maps), `graticule` (degrees between lines, default `15`; `0` none), `backside` (far-side bleed 0–1, default `0.22`), `size` (share of shorter side, default `0.92`), `drag` (default `true`), `spacing` (dot spacing in CSS px), `label`. Methods: `focus(lat, lon)`, `rotateTo(lon, lat?)`, `setMode(mode)`, `update(options)`, `play()`, `pause()`, `destroy()`; getters `lon`, `mode`.
+Options: `layout` (`'full' | 'dome'`, default `'full'`), `mode` (`'dots' | 'mercury' | 'prism' | 'foil' | 'silk' | 'ascii' | 'braille' | 'halftone'`, default `'dots'`), `country` (ISO alpha-2 code `'US'`, `'JP'`, `'RU'`, `'FR'` or name), `dial` (`boolean | { items?, placement?, wheel?, keyboard?, visibleCount? }`), `ripple` (`boolean | { duration?, strength?, color?, width? }`, default `true`), `rippleColor`, `hover` (`'lift' | 'glow' | 'ripple' | false`, default `'lift'`), `oceanDots` (`boolean | number`, default `true`), `selectOnClick`, `pin`, `accent`, `markers`, `points`, `arcs`, `speed` (default `6`), `lon` (default `-30`), `tilt` (default `18`), `atmosphere` (default `0.34`), `graticule` (default `0`), `backside` (default `0.16`), `size` (default `0.92`), `drag` (2-axis momentum, default `true`), `spacing`, `onClick`, `onCountrySelect`, `onHover`, `label`. Methods: `selectCountry(codeOrName, opts?)`, `ripple(lat, lon, opts?)`, `pulse(lat, lon, opts?)`, `focus(lat, lon)`, `rotateTo(lon, lat?)`, `setMode(mode)`, `setLayout(layout)`, `update(options)`, `play()`, `pause()`, `destroy()`; getters `lon`, `tilt`, `mode`, `layout`, `country`.
 
 ### ditherImage
 

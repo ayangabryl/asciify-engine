@@ -1,0 +1,144 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { mount, support } = vi.hoisted(() => ({ mount: vi.fn(), support: { on: true } }));
+vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount }));
+
+import {
+  findGlobeCountry,
+  globe,
+  GLOBE_COUNTRIES,
+  globeCountryAt,
+  globeGeometry,
+  globeProject,
+  globeUnproject,
+} from './globe';
+import { useFakeDom } from './fake-dom-2a';
+
+const { env, run, flush, element, as, canvases } = useFakeDom(mount, support);
+beforeEach(() => vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 }));
+
+describe('globe v2: Natural Earth 50m country atlas', () => {
+  it('ships 200 sorted A-Z countries with accurate O(1) geographic lookup including islands & antimeridian', () => {
+    expect(GLOBE_COUNTRIES.length).toBeGreaterThanOrEqual(195);
+    expect(findGlobeCountry('US')?.name).toBe('United States');
+    expect(findGlobeCountry('jp')?.code).toBe('JP');
+    expect(findGlobeCountry('Japan')?.code).toBe('JP');
+    expect(findGlobeCountry('unknown-xyz')).toBeUndefined();
+
+    expect(globeCountryAt(35.68, 139.65)?.code).toBe('JP');   // Tokyo
+    expect(globeCountryAt(43.06, 141.35)?.code).toBe('JP');   // Hokkaido
+    expect(globeCountryAt(51.51, -0.13)?.code).toBe('GB');    // London
+    expect(globeCountryAt(48.85, 2.35)?.code).toBe('FR');     // Paris
+    expect(globeCountryAt(40.71, -74.0)?.code).toBe('US');    // New York
+    expect(globeCountryAt(64.2, -149.5)?.code).toBe('US');    // Alaska
+    expect(globeCountryAt(66.5, -174.0)?.code).toBe('RU');    // Eastern Chukotka across antimeridian
+    expect(globeCountryAt(-17.8, 178.0)?.code).toBe('FJ');    // Fiji
+    expect(globeCountryAt(30, -40)).toBeUndefined();          // Atlantic Ocean
+    expect(globeCountryAt(0, -150)).toBeUndefined();          // Pacific Ocean
+  });
+
+  it('roundtrips globeProject <-> globeUnproject cleanly in both full and dome layouts', () => {
+    for (const layout of ['full', 'dome'] as const) {
+      const dialReserve = layout === 'dome' ? 66 : 0;
+      const proj = globeProject({ lat: 36.2, lon: 138.3 }, 138.3, layout === 'dome' ? 22 : 36.2, 800, 500, 0.92, layout, dialReserve);
+      expect(proj.front).toBe(true);
+      const back = globeUnproject(proj.x, proj.y, 138.3, layout === 'dome' ? 22 : 36.2, 800, 500, 0.92, layout, dialReserve);
+      expect(back).not.toBeNull();
+      expect(back!.lat).toBeCloseTo(36.2, 1);
+      expect(back!.lon).toBeCloseTo(138.3, 1);
+    }
+    const domeGeom = globeGeometry(1000, 500, 0.94, 'dome', 66);
+    expect(domeGeom.cy).toBeGreaterThan(500);
+    expect(domeGeom.R).toBeGreaterThan(400);
+  });
+});
+
+describe('globe v2: geodesic ripples, country highlight, 2-axis drag & dial', () => {
+  it('supports selectCountry, click-to-ripple, imperative ripple/pulse, and idles once ripples finish', async () => {
+    const host = element();
+    host.rect = { left: 0, top: 0, width: 600, height: 600 };
+    const selected: (string | null)[] = [];
+    const clicks: (string | undefined)[] = [];
+
+    const g = globe(as(host), {
+      speed: 0,
+      lon: -98.6,
+      tilt: 39.8,
+      accent: '#f26522',
+      selectOnClick: true,
+      onCountrySelect: (c) => selected.push(c?.code ?? null),
+      onClick: (e) => clicks.push(e.country?.code),
+    });
+    await flush();
+
+    // Click dead center (United States mainland)
+    host.dispatch('pointerdown', { button: 0, clientX: 300, clientY: 300, timeStamp: 10 });
+    host.dispatch('pointerup', { button: 0, clientX: 300, clientY: 300, timeStamp: 30 });
+    expect(clicks).toEqual(['US']);
+    expect(g.country?.code).toBe('US');
+    expect(selected).toEqual(['US']);
+
+    // Imperative ripple & pulse keep frames running until duration expires, then cleanly settle
+    g.ripple(35.7, 139.7, { duration: 400, strength: 1.1 });
+    g.pulse(51.5, -0.1, { duration: 400 });
+    run(120);
+    // Advance well past ripple + flood + pin duration so the globe settles cleanly
+    run(2400);
+    const settledCalls = env.field.setSource.mock.calls.length;
+    run(400);
+    expect(env.field.setSource.mock.calls.length).toBe(settledCalls);
+
+    // Programmatic switch & clear
+    g.selectCountry('JP');
+    expect(g.country?.code).toBe('JP');
+    g.selectCountry(null);
+    expect(g.country).toBeNull();
+    g.destroy();
+    expect(canvases(host)).toHaveLength(0);
+  });
+
+  it('supports 2-axis drag (longitude + vertical tilt) without firing false clicks', async () => {
+    const host = element();
+    host.rect = { left: 0, top: 0, width: 400, height: 400 };
+    const onClick = vi.fn();
+    const g = globe(as(host), { speed: 0, lon: 0, tilt: 10, onClick });
+    await flush();
+
+    const startLon = g.lon;
+    const startTilt = g.tilt;
+    host.dispatch('pointerdown', { button: 0, clientX: 200, clientY: 200, timeStamp: 1 });
+    host.dispatch('pointermove', { clientX: 270, clientY: 250, timeStamp: 40 });
+    host.dispatch('pointerup', { button: 0, clientX: 270, clientY: 250, timeStamp: 55 });
+
+    expect(g.lon).toBeLessThan(startLon);
+    expect(g.tilt).toBeGreaterThan(startTilt);
+    expect(onClick).not.toHaveBeenCalled();
+    g.destroy();
+  });
+
+  it('switches layouts live (full <-> dome) and mounts/cleans up the curved radial dial cleanly', async () => {
+    const host = element();
+    host.rect = { left: 0, top: 0, width: 800, height: 500 };
+    const g = globe(as(host), {
+      layout: 'dome',
+      dial: true,
+      country: 'US',
+      accent: '#f26522',
+    });
+    await flush();
+
+    expect(g.layout).toBe('dome');
+    expect(g.country?.code).toBe('US');
+    // Dial root is appended inside host
+    expect(host.children.some((c) => c.className === 'af-gdial')).toBe(true);
+
+    g.setLayout('full');
+    expect(g.layout).toBe('full');
+
+    g.update({ dial: false });
+    expect(host.children.some((c) => c.className === 'af-gdial')).toBe(false);
+
+    g.destroy();
+    expect(canvases(host)).toHaveLength(0);
+  });
+});
