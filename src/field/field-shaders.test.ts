@@ -178,6 +178,14 @@ describe('glyph field programs', () => {
     }
   });
 
+  it('binds uStoreTone and uSurface from linked pixelSurface (never settings.surface) so pending surface chunks never flash #00ff80 green', () => {
+    expect(draw).toContain('u1f(gl, u.uStoreTone, pixelSurface > 0 ? 1 : 0);');
+    expect(draw).toContain('u1i(gl, p.uSurface, pixelSurface);');
+    expect(draw).not.toContain("u1f(gl, u.uStoreTone, settings.surface !== 'plain'");
+    expect(draw).not.toContain('u1i(gl, p.uSurface, FIELD_SURFACES.indexOf(settings.surface))');
+    expect(draw).toContain('if (pixelSurface > 0) {');
+  });
+
   it('gates GlyphField.ready on pendingSurfaceLoad and pendingLookLoad and exports preloadFieldShaders()', async () => {
     expect(field).toContain('let pendingLookLoad = false;');
     expect(field).toContain('let pendingSurfaceLoad = false;');

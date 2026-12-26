@@ -1480,7 +1480,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u1f(gl, u.uClearMapOn, mapOn ? Math.min(1, Math.max(0, clearRects!.strength ?? 0.85)) : 0);
     u1f(gl, u.uClearBend, mapOn ? Math.min(1, Math.max(0, clearRects!.bend ?? 0.5)) * 0.035 : 0);
     u2f(gl, u.uClearTexel, 1 / Math.max(1, clearCols), 1 / Math.max(1, clearRows));
-    u1f(gl, u.uStoreTone, settings.surface !== 'plain' ? 1 : 0);
+    u1f(gl, u.uStoreTone, pixelSurface > 0 ? 1 : 0);
     const nowMs = performance.now();
     pulseUniform.fill(0);
     for (let i = 0; i < pulses.length; i++) {
@@ -1529,7 +1529,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u1f(gl, p.uDotScale, settings.dotScale);
     u2f(gl, p.uDir, Math.cos((settings.markAngle * Math.PI) / 180), Math.sin((settings.markAngle * Math.PI) / 180));
     u1i(gl, p.uMark, FIELD_MARKS.indexOf(settings.mark));
-    u1i(gl, p.uSurface, FIELD_SURFACES.indexOf(settings.surface));
+    u1i(gl, p.uSurface, pixelSurface);
     u2f(gl, p.uSurfaceInfo, time, pixelRatio);
     u4f(gl, p.uLine, settings.linePitch, settings.lineWeight, settings.sparkle, 0);
     u4f(gl, p.uInlay, settings.accents, settings.shuffle, Math.floor(time * 7), glyphsOf(settings.charset).length);
@@ -2091,13 +2091,14 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if ('onClick' in next) onClickCb = next.onClick;
       if ('onHover' in next) onHoverCb = next.onHover;
       const composed = composeEffects();
+      let rebuilt = false;
       if (!sameEffects(composed, effects)) {
         const recompile = !sameEffectProgram(composed, effects);
         setEffects(composed);
-        if (recompile && !lost) { buildPrograms(); measureDepth(); }
+        if (recompile && !lost) { buildPrograms(); measureDepth(); rebuilt = true; }
       }
       // The pixel pass is built for its mark and surface finish: another mark or surface builds (or finds) that one's.
-      else if ((settings.mark !== before.mark || settings.surface !== before.surface || postOn(settings) !== pixelPost) && !lost) {
+      if (!rebuilt && (settings.mark !== before.mark || settings.surface !== before.surface || postOn(settings) !== pixelPost) && !lost) {
         linkPixelPass();
       }
       const nextDet = resolveDeterministicTime(settings);

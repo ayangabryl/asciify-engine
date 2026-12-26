@@ -62,4 +62,63 @@ describe('Standalone Wave-2/Wave-3 styleKeeper cleanup and dynamic supported rep
       expect(host.style.getPropertyValue('position'), `${c.name} restores position`).toBe('');
     }
   });
+
+  it('requests a transparent WebGL2 canvas and skips drawing until source image/video is ready', () => {
+    let glAttrs: WebGLContextAttributes | undefined;
+    let drawCalls = 0;
+    const fakeGl = new Proxy({} as Record<string | symbol, unknown>, {
+      get(_t, key) {
+        if (typeof key !== 'string') return undefined;
+        if (key === 'drawArrays') return () => { drawCalls++; };
+        if (key === 'getShaderParameter' || key === 'getProgramParameter') return () => true;
+        if (key.startsWith('create')) return () => ({});
+        if (key === 'getUniformLocation') return () => ({});
+        if (key === 'getExtension') return () => ({ loseContext: () => {} });
+        return () => {};
+      },
+    });
+    let pendingImg: { onload?: () => void; complete: boolean; naturalWidth: number; naturalHeight: number; src: string; crossOrigin: string } | null = null;
+    class DeferredImage {
+      complete = false;
+      naturalWidth = 0;
+      naturalHeight = 0;
+      src = '';
+      crossOrigin = '';
+      onload?: () => void;
+      constructor() { pendingImg = this; }
+    }
+    vi.stubGlobal('Image', DeferredImage);
+
+    const origCreate = document.createElement.bind(document);
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const node = origCreate(tag);
+      if (tag.toLowerCase() === 'canvas') {
+        const origGet = (node as unknown as { getContext: (k: string, a?: unknown) => unknown }).getContext.bind(node);
+        (node as unknown as { getContext: (k: string, a?: WebGLContextAttributes) => unknown }).getContext = (kind: string, attrs?: WebGLContextAttributes) => {
+          if (kind === 'webgl2') { glAttrs = attrs; return fakeGl; }
+          return origGet(kind, attrs);
+        };
+      }
+      return node;
+    }) as typeof document.createElement);
+
+    try {
+      const host = element('DIV');
+      const h = luxuryField(as(host), { source: '/hero.webp', material: 'mercury', reducedMotion: true });
+      expect(glAttrs?.alpha).toBe(true);
+      expect(drawCalls).toBe(0);
+
+      // Once the image finishes loading, the first real optical frame draws.
+      expect(pendingImg).toBeTruthy();
+      pendingImg!.complete = true;
+      pendingImg!.naturalWidth = 800;
+      pendingImg!.naturalHeight = 600;
+      pendingImg!.onload?.();
+      expect(drawCalls).toBe(1);
+      h.destroy();
+    } finally {
+      createSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -2,6 +2,17 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.7.1 (2026-12-26)
+
+### Fixed
+
+- **Eliminated First-Frame `#00ff80` Neon Green Flash on Retina Surface Finishes (`GlyphField`):**
+  - Bound `uStoreTone` from `pixelSurface > 0 ? 1 : 0` (and `p.uSurface` from `pixelSurface`) instead of `settings.surface !== 'plain'` in `src/field/glyph-field.ts`. Previously, while the lazy `./field-surface-shaders` chunk was still loading, `linkPixelPass()` linked the plain composite pass (`pixelSurface = 0`) while the cell pass still packed `(tone, surfClearMask = 1.0, 0.5, surfInkAmt)` into `outUnder`, causing the plain composite to render solid neon green (`#00ff80`) until the surface shader chunk resolved.
+  - Hardened `GlyphField.update()` so changing `surface`, `mark`, or `post` alongside a non-recompiling effect parameter update never skips `linkPixelPass()`.
+  - Added static contract assertions in `src/field/field-shaders.test.ts` and a deferred-chunk WebGL2 behavioral regression test in `src/field/glyph-field.test.ts`.
+- **Transparent Pre-Load Canvas in `luxuryField` (`src/kit/luxury-field.ts`):**
+  - Switched `luxuryField`'s WebGL2 context to `alpha: true` (while `FRAG_SRC` continues writing `alpha = 1.0` once rendered) so the canvas stays transparent before `photoReady === true` instead of covering light grounds or posters with an opaque black rectangle before the source image/video loads.
+
 ## 5.7.0 (2026-12-26)
 
 ### Added

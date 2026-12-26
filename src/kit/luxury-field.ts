@@ -656,7 +656,7 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
   element.appendChild(canvas);
 
   const rawGl = canvas.getContext('webgl2', {
-    alpha: false,
+    alpha: true,
     antialias: false,
     preserveDrawingBuffer: true,
     powerPreference: 'high-performance',

@@ -46,7 +46,7 @@ const memoryDocs: McpDocsProvider = {
 };
 
 describe('asciify-engine/mcp pure v5.7.0 core', () => {
-  const handler = createMcpHandler({ version: '5.7.0', mode: 'http', docs: memoryDocs });
+  const handler = createMcpHandler({ version: '5.7.1', mode: 'http', docs: memoryDocs });
 
   it('stays 100% pure & edge-safe (zero node: imports and zero bare external import literals)', () => {
     const src = readFileSync(resolve(__dirname, 'mcp.ts'), 'utf8');
@@ -114,7 +114,7 @@ describe('asciify-engine/mcp pure v5.7.0 core', () => {
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/solid');
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/elements');
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/elements/auto');
-    expect(MCP_DEFAULT_VERSION).toBe('5.7.0');
+    expect(MCP_DEFAULT_VERSION).toBe('5.7.1');
     expect(MCP_PROMPTS).toHaveLength(10);
     expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
     expect(Object.keys(SHADER_PALETTES)).toHaveLength(21);
@@ -155,7 +155,7 @@ describe('asciify-engine/mcp pure v5.7.0 core', () => {
     expect(init.result.capabilities).toHaveProperty('completions');
     expect(init.result.serverInfo).toMatchObject({
       name: 'asciify-engine',
-      version: '5.7.0',
+      version: '5.7.1',
       websiteUrl: 'https://asciify.org',
     });
     expect(init.result.serverInfo.description).toBeTruthy();
@@ -178,7 +178,7 @@ describe('asciify-engine/mcp pure v5.7.0 core', () => {
     expect(init.result.instructions).toContain('asciify-engine/solid');
     expect(init.result.instructions).toContain('asciify-engine/elements');
     expect(init.result.instructions).toContain('Astro');
-    expect(init.result.instructions).toContain('v5.7.0');
+    expect(init.result.instructions).toContain('v5.7.1');
 
     // No invalid object ink syntax (`ink: { light: ..., dark: ... }`) anywhere in recipes, component codegen, or recommendations.
     const wmRecipe = MCP_RECIPES.find(r => r.id === 'footer-wordmark');

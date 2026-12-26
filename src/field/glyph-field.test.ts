@@ -94,4 +94,98 @@ describe('glyph field frames', () => {
     expect(frames).toHaveLength(0);
     field.destroy();
   });
+
+  it('binds uStoreTone=0 while field-surface-shaders chunk is pending, then switches to uStoreTone=1 once linked', async () => {
+    vi.resetModules();
+    let resolveSurfaceChunk!: (mod: { FIELD_SURFACE_DECLS: string; FIELD_SURFACE_BODY: string }) => void;
+    const deferredSurfaceChunk = new Promise<{ FIELD_SURFACE_DECLS: string; FIELD_SURFACE_BODY: string }>(resolve => {
+      resolveSurfaceChunk = resolve;
+    });
+    vi.doMock('./field-surface-shaders', () => deferredSurfaceChunk);
+
+    try {
+      const [{ mountGlyphField: freshMount }, actualSurface] = await Promise.all([
+        import('./glyph-field'),
+        vi.importActual<{ FIELD_SURFACE_DECLS: string; FIELD_SURFACE_BODY: string }>('./field-surface-shaders'),
+      ]);
+
+      const shaderSources = new Map<object, string>();
+      const programShaders = new Map<object, object[]>();
+      const uniformNames = ['uStoreTone', 'uSurface'];
+      const locs = new Map<object, Map<string, { prog: object; name: string }>>();
+      const sent1f: { name: string; value: number }[] = [];
+      const sent1i: { name: string; value: number }[] = [];
+      const linkedCompositeSources: string[] = [];
+
+      const trackingGl = new Proxy({} as Record<string | symbol, unknown>, {
+        get(target, key) {
+          if (typeof key !== 'string') return undefined;
+          if (/^[A-Z0-9_]+$/.test(key)) { if (!constants.has(key)) constants.set(key, 0x9000 + constants.size); return constants.get(key); }
+          if (key === 'getExtension') return () => null;
+          if (key === 'isContextLost') return () => false;
+          if (key === 'checkFramebufferStatus') return () => constants.get('FRAMEBUFFER_COMPLETE');
+          if (key === 'createShader') return () => ({ kind: 'shader' });
+          if (key === 'shaderSource') return (shader: object, src: string) => { shaderSources.set(shader, src); };
+          if (key === 'createProgram') return () => { const p = { kind: 'program' }; programShaders.set(p, []); locs.set(p, new Map()); return p; };
+          if (key === 'attachShader') return (prog: object, shader: object) => { programShaders.get(prog)?.push(shader); };
+          if (key === 'linkProgram') return (prog: object) => {
+            for (const sh of programShaders.get(prog) ?? []) {
+              const src = shaderSources.get(sh) ?? '';
+              if (src.includes('const int uSurface=')) linkedCompositeSources.push(src);
+            }
+          };
+          if (key === 'getProgramParameter') return (_: unknown, name: number) => (name === constants.get('ACTIVE_UNIFORMS') ? uniformNames.length : true);
+          if (key === 'getActiveUniform') return (_: unknown, index: number) => ({ name: uniformNames[index] });
+          if (key === 'getUniformLocation') return (prog: object, name: string) => {
+            const m = locs.get(prog)!;
+            if (!m.has(name)) m.set(name, { prog, name });
+            return m.get(name)!;
+          };
+          if (key === 'uniform1f') return (loc: { name: string }, value: number) => { sent1f.push({ name: loc.name, value }); };
+          if (key === 'uniform1i') return (loc: { name: string }, value: number) => { sent1i.push({ name: loc.name, value }); };
+          if (key.startsWith('create')) return () => ({});
+          return target[key] ?? (() => null);
+        },
+      });
+
+      const canvas = fakeCanvas(trackingGl);
+      const field = freshMount(canvas as unknown as HTMLCanvasElement, {
+        scene: 'flow',
+        surface: 'hybrid',
+        hover: 'none',
+        drift: 0,
+      });
+
+      let readyResolved = false;
+      void field.ready.then(() => { readyResolved = true; });
+
+      // Frame 0 while field-surface-shaders is still loading: plain composite (uSurface=0) + uStoreTone MUST be 0 (never 1 / #00ff80).
+      runFrame();
+      await Promise.resolve();
+      expect(linkedCompositeSources.at(-1)).toContain('const int uSurface=0;');
+      const pendingStoreTone = sent1f.filter(u => u.name === 'uStoreTone').map(u => u.value);
+      const pendingSurface = sent1i.filter(u => u.name === 'uSurface').map(u => u.value);
+      expect(pendingStoreTone).toEqual([0]);
+      expect(pendingSurface).toEqual([0]);
+      expect(readyResolved).toBe(false);
+
+      // Now finish loading field-surface-shaders: relinks uSurface=2 ('hybrid'), flips uStoreTone to 1, and resolves ready.
+      resolveSurfaceChunk({
+        FIELD_SURFACE_DECLS: actualSurface.FIELD_SURFACE_DECLS,
+        FIELD_SURFACE_BODY: actualSurface.FIELD_SURFACE_BODY,
+      });
+      await new Promise(resolve => setTimeout(resolve, 25));
+      runFrame();
+      await field.ready;
+
+      expect(linkedCompositeSources.at(-1)).toContain('const int uSurface=2;');
+      expect(sent1f.filter(u => u.name === 'uStoreTone').map(u => u.value)).toEqual([0, 1]);
+      expect(sent1i.filter(u => u.name === 'uSurface').map(u => u.value)).toEqual([0, 2]);
+      expect(readyResolved).toBe(true);
+      field.destroy();
+    } finally {
+      vi.doUnmock('./field-surface-shaders');
+      vi.resetModules();
+    }
+  });
 });

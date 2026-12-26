@@ -31,7 +31,7 @@ describe('asciify-engine stdio MCP server', () => {
       params: { protocolVersion: '2025-11-25' },
     }) as { result: { protocolVersion: string; capabilities: Record<string, unknown>; serverInfo: { name: string; version: string; websiteUrl?: string; icons?: unknown[] }; instructions: string } };
     expect(res.result.protocolVersion).toBe('2025-11-25');
-    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.7.0', websiteUrl: 'https://asciify.org' });
+    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.7.1', websiteUrl: 'https://asciify.org' });
     expect(res.result.serverInfo.icons?.length).toBeGreaterThan(0);
     expect(res.result.capabilities).toHaveProperty('tools');
     expect(res.result.capabilities).toHaveProperty('resources');
@@ -266,7 +266,7 @@ describe('asciify-engine stdio MCP server', () => {
       '{not-json\n',
       '{"jsonrpc":"2.0","id":7,"method":"ping"}\n',
     ]);
-    await serveMcp('5.7.0', { input, output: { write: chunk => outLines.push(chunk) } });
+    await serveMcp('5.7.1', { input, output: { write: chunk => outLines.push(chunk) } });
     const responses = outLines.map(l => JSON.parse(l) as { id: number | null; error?: { code: number; message: string }; result?: unknown });
     expect(responses).toHaveLength(5);
     expect(responses.filter(r => r.error?.code === -32600)).toHaveLength(3);

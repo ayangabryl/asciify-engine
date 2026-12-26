@@ -127,7 +127,7 @@ from .terminal import (
     text_frames_to_terminal_frames,
 )
 
-__version__ = '5.7.0'
+__version__ = '5.7.1'
 
 __all__ = [
     'ASCII_SYMBOLS',
