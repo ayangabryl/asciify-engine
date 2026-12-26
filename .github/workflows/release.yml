@@ -100,8 +100,19 @@ jobs:
           python -m pip install --upgrade build
           python -m build ./python
 
+      - name: Check PyPI config
+        id: pypi
+        env:
+          PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          if [ "${{ vars.ENABLE_PYPI_PUBLISH }}" = "true" ] || [ -n "$PYPI_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish to PyPI via Trusted Publishing or PYPI_API_TOKEN
-        if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' || secrets.PYPI_API_TOKEN != '' }}
+        if: steps.pypi.outputs.enabled == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: python/dist/

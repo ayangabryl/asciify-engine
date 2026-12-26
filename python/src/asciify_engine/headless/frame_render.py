@@ -1733,7 +1733,8 @@ def render_background_frame(
         clean_word = re.sub(r'\s+', '', text).upper()
         raw_charset = f' {clean_word}' if eff_glyph_order == 'text' else f' .,:-+{clean_word}'
     elif eff_glyph_order == 'text' and text and text.strip():
-        raw_charset = f" {re.sub(r'\\s+', '', text)}"
+        _stripped = re.sub(r'\s+', '', text)
+        raw_charset = f" {_stripped}"
     elif effective_mark in _MARK_CHARSETS:
         raw_charset = _MARK_CHARSETS[effective_mark]
     elif spec.glyph_order == 'scatter' and texture == 'ramp':
