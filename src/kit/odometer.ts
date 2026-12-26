@@ -55,10 +55,15 @@ export function odometer(element: HTMLElement, options: OdometerOptions = {}): O
   let surface: Surface | null = null;
   const live = srOnly(text, true);
   const digits = document.createElement('span');
-  const look = (): GlyphFieldOptions => ({
-    mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
-    cellSize: 3, cellAspect: 0.66, glyphScale: 1, shade: 0.2, contrast: 1.1, ...state.current.look,
-  });
+  const look = (): GlyphFieldOptions => {
+    const fontPx = typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(element).fontSize) || 0 : 0;
+    const cellSize = fontPx >= 40 ? 3.5 : fontPx >= 24 ? 3.25 : 3;
+    return {
+      mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 700,
+      cellSize, cellAspect: 0.66, glyphScale: 1.16, sample: 'point', shade: 0, contrast: 1.45, brightness: 0.06, gamma: 1.15,
+      ...state.current.look,
+    };
+  };
   const render = () => {
     digits.replaceChildren(...[...text].map(ch => Object.assign(document.createElement('span'), { textContent: ch })));
     live.textContent = text;
@@ -82,6 +87,18 @@ export function odometer(element: HTMLElement, options: OdometerOptions = {}): O
       const { from, to, t0, up, first } = roll, cells = [...digits.children] as HTMLElement[], o = state.current, glyph = o.face === 'glyph';
       const at = (s: string, r: number) => s[s.length - 1 - r] ?? '';
       let moving = false;
+      const drawCrispChar = (ch: string, cx: number, cy: number, isRollGlyph: boolean) => {
+        pen.font = isRollGlyph ? `700 ${size * 0.88}px "Geist Mono", ui-monospace, monospace` : font;
+        pen.fillStyle = isRollGlyph ? '#f2f2f2' : '#fff';
+        if (glyph && !isRollGlyph && typeof pen.strokeText === 'function') {
+          // Subtle optical stroke compensation so glyph-rasterized numerals keep open counters and crisp luminous cores.
+          pen.strokeStyle = '#fff';
+          pen.lineWidth = Math.max(0.35, size * 0.01);
+          pen.lineJoin = 'round';
+          pen.strokeText(ch, cx, cy);
+        }
+        pen.fillText(ch, cx, cy);
+      };
       cells.forEach((cell, i) => {
         const r = cells.length - 1 - i, b = box(cell);
         const x = b.x + (b.w - spacing) / 2, top = b.y, slot = b.h, mid = top + (slot - ascent - descent) / 2 + ascent;
@@ -92,7 +109,7 @@ export function odometer(element: HTMLElement, options: OdometerOptions = {}): O
         const opacity = p < 1 && !glyph ? smoothstep(0.72, 1, p).toFixed(3) : '';
         if (cell.style.opacity !== opacity) cell.style.opacity = opacity;
         if (p >= 1) {
-          if (glyph) { pen.globalAlpha = 1; pen.font = font; pen.fillStyle = '#fff'; pen.fillText(next, x, mid); }
+          if (glyph) { pen.globalAlpha = 1; drawCrispChar(next, x, mid, false); }
           return;
         }
         moving = true;
@@ -107,10 +124,8 @@ export function odometer(element: HTMLElement, options: OdometerOptions = {}): O
         line.forEach((ch, j) => {
           const y = mid + j * slot - offset;
           if (y < top - slot || y > top + slot * 2) return;
-          const glyph = j > 0 && j < line.length - 1;
-          pen.font = glyph ? `600 ${size * 0.84}px "Geist Mono", ui-monospace, monospace` : font;
-          pen.fillStyle = glyph ? '#d0d0d0' : '#fff';
-          pen.fillText(ch, x, y);
+          const isRollGlyph = j > 0 && j < line.length - 1;
+          drawCrispChar(ch, x, y, isRollGlyph);
         });
         pen.restore();
       });

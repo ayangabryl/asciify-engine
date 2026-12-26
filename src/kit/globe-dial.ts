@@ -99,15 +99,15 @@ function retainDialStyle() {
 .af-gdial{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3;user-select:none;-webkit-user-select:none;font-family:var(--sans,ui-sans-serif,system-ui,-apple-system,sans-serif)}
 .af-gdial:focus-visible{outline:none}
 .af-gdial-ring{position:absolute;inset:0;pointer-events:none}
-.af-gdial-item{position:absolute;top:0;left:0;margin:0;padding:4px 8px;border:0;background:none;font:500 13px/1.1 var(--sans,ui-sans-serif,system-ui,-apple-system,sans-serif);letter-spacing:-0.01em;white-space:nowrap;cursor:pointer;pointer-events:auto;will-change:transform,opacity;color:var(--af-gdial-ink,#ece8df);transition:color 160ms ease-out;transform-origin:50% 50%}
-.af-gdial-item[data-active="true"]{color:var(--af-gdial-active,#ffffff);font-weight:500}
-.af-gdial-item:focus-visible{outline:2px solid var(--af-gdial-accent,#f26522);outline-offset:2px;border-radius:4px}
-.af-gdial-brackets{position:absolute;top:0;left:0;display:inline-flex;align-items:center;justify-content:space-between;pointer-events:none;color:var(--af-gdial-bracket,rgba(255,255,255,0.42));font:400 14px/1 ui-monospace,"SF Mono",Menlo,monospace;transition:opacity 180ms ease-out,width 220ms cubic-bezier(.16,1,.3,1);will-change:transform,opacity,width}
-.af-gdial-brackets[data-settled="false"]{opacity:0.18}
-.af-gdial-brackets[data-settled="true"]{opacity:0.92}
+.af-gdial-item{position:absolute;top:0;left:0;margin:0;padding:3px 6px;border:0;background:none;font:400 12.5px/1.1 var(--sans,ui-sans-serif,system-ui,-apple-system,sans-serif);letter-spacing:-0.005em;white-space:nowrap;cursor:pointer;pointer-events:auto;will-change:transform,opacity;color:var(--af-gdial-ink,#ece8df);transition:color 160ms ease-out;transform-origin:50% 50%}
+.af-gdial-item[data-active="true"]{color:var(--af-gdial-active,#f6f4ef);font-weight:500}
+.af-gdial-item:focus-visible{outline:2px solid var(--af-gdial-accent,#e45a22);outline-offset:2px;border-radius:4px}
+.af-gdial-brackets{position:absolute;top:0;left:0;display:inline-flex;align-items:center;justify-content:space-between;pointer-events:none;color:var(--af-gdial-bracket,rgba(255,255,255,0.42));font:300 13.5px/1 ui-monospace,"SF Mono",Menlo,monospace;transition:opacity 180ms ease-out,width 220ms cubic-bezier(.16,1,.3,1);will-change:transform,opacity,width}
+.af-gdial-brackets[data-settled="false"]{opacity:0.16}
+.af-gdial-brackets[data-settled="true"]{opacity:0.82}
 .af-gdial-search{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);padding:3px 10px;border-radius:999px;background:rgba(16,16,18,0.84);border:1px solid rgba(255,255,255,0.14);color:#f2f0ea;font:500 12px/1.3 ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:0.04em;opacity:0;pointer-events:none;transition:opacity 160ms ease-out}
 .af-gdial-search[data-show="true"]{opacity:1}
-@media (max-width:520px){.af-gdial-item{font-size:12px;padding:3px 6px}}
+@media (max-width:520px){.af-gdial-item{font-size:11.5px;padding:2px 5px}}
 `;
   (document.head ?? document.documentElement)?.appendChild(el);
   dialStyleEl = el;
@@ -308,9 +308,9 @@ export function createGlobeDial(
   const renderPositions = () => {
     if (!items.length || !pool.length) return;
     const dark = cb.isDark();
-    root.style.setProperty('--af-gdial-ink', dark ? 'rgba(236,232,223,0.68)' : 'rgba(20,20,22,0.66)');
+    root.style.setProperty('--af-gdial-ink', dark ? '#ece8df' : '#18181b');
     root.style.setProperty('--af-gdial-active', dark ? '#f6f4ef' : '#0f1012');
-    root.style.setProperty('--af-gdial-bracket', dark ? 'rgba(246,244,239,0.5)' : 'rgba(20,20,22,0.46)');
+    root.style.setProperty('--af-gdial-bracket', dark ? 'rgba(246,244,239,0.48)' : 'rgba(20,20,24,0.44)');
     root.style.setProperty('--af-gdial-accent', cb.accentColor());
 
     const mode = placement();
@@ -319,10 +319,10 @@ export function createGlobeDial(
     const frac = pos - centerIndex;
     const isNarrow = geom.w < 540;
 
-    // Arc radius hugs the globe's upper rim concentrically with clean optical breathing room
-    const arcMargin = isNarrow ? 22 : 28;
+    // Arc radius hugs the globe's upper rim closely with architectural precision
+    const arcMargin = isNarrow ? 16 : 22;
     const dialR = geom.R + arcMargin;
-    const labelGap = isNarrow ? 18 : 26;
+    const labelGap = isNarrow ? 16 : 24;
 
     // Measure or estimate each slot's CSS width so long names (e.g. "Saint Vincent and the Grenadines") NEVER overlap neighbors!
     const widths: number[] = new Array(pool.length);
@@ -333,7 +333,7 @@ export function createGlobeDial(
       const btn = pool[slot];
       slotToItemIdx[slot] = itemIdx;
       if (btn.textContent !== item.name) btn.textContent = item.name;
-      widths[slot] = Math.max(40, btn.offsetWidth || item.name.length * (isNarrow ? 6.8 : 7.5) + 14);
+      widths[slot] = Math.max(36, btn.offsetWidth || item.name.length * (isNarrow ? 6.4 : 7.0) + 12);
     }
 
     // Build proportional cumulative angles outward from the center slot, shifted smoothly by `frac`
@@ -341,7 +341,7 @@ export function createGlobeDial(
     const stepBetween = (a: number, b: number) =>
       mode === 'arc'
         ? (widths[a] * 0.5 + widths[b] * 0.5 + labelGap) / Math.max(160, dialR)
-        : clamp(28 / Math.max(120, dialR), 0.085, 0.22);
+        : clamp(26 / Math.max(120, dialR), 0.082, 0.21);
 
     const centerStep = half + 1 < pool.length ? stepBetween(half, half + 1) : 0.16;
     angles[half] = -frac * centerStep;
@@ -352,28 +352,32 @@ export function createGlobeDial(
       angles[s] = angles[s + 1] - stepBetween(s, s + 1);
     }
 
-    let activeBtnWidth = widths[half] ?? 104;
+    let activeBtnWidth = widths[half] ?? 96;
     let activeX = geom.cx;
-    let activeY = Math.max(22, geom.cy - dialR);
+    let activeY = Math.max(20, geom.cy - dialR);
 
     for (let slot = 0; slot < pool.length; slot++) {
       const rel = slot - half;
       const offset = rel - frac;
+      const absOff = Math.abs(offset);
       const btn = pool[slot];
       const angle = angles[slot];
-      const isCenter = Math.abs(offset) < 0.45;
+      const isCenter = absOff < 0.45;
       btn.dataset.active = isCenter ? 'true' : 'false';
       btn.setAttribute('aria-selected', isCenter ? 'true' : 'false');
 
+      // Gentle optical falloff: 0.88 active -> 0.42 -> 0.21 -> 0.09 -> 0.03 -> 0
+      const stepFade = absOff >= 4.4 ? 0 : 0.88 * Math.pow(0.478, absOff);
+
       if (mode === 'arc') {
-        const maxAngle = 1.06;
+        const maxAngle = 1.04;
         const norm = Math.abs(angle) / maxAngle;
-        const opacity = norm >= 1 ? 0 : Math.pow(1 - norm, 1.55) * (isCenter ? 1 : 0.72);
+        const opacity = norm >= 1 ? 0 : stepFade * (1 - Math.pow(norm, 2.4));
         const x = geom.cx + Math.sin(angle) * dialR;
         const y = geom.cy - Math.cos(angle) * dialR;
         const deg = (angle * 180) / Math.PI;
         btn.style.opacity = opacity.toFixed(3);
-        btn.style.pointerEvents = opacity > 0.14 ? 'auto' : 'none';
+        btn.style.pointerEvents = opacity > 0.12 ? 'auto' : 'none';
         btn.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-50%) rotate(${deg.toFixed(2)}deg)`;
         if (isCenter) {
           activeX = geom.cx;
@@ -381,14 +385,14 @@ export function createGlobeDial(
           activeBtnWidth = widths[slot];
         }
       } else {
-        const maxAngle = 0.88;
+        const maxAngle = 0.86;
         const norm = Math.abs(angle) / maxAngle;
-        const opacity = norm >= 1 ? 0 : Math.pow(1 - norm, 1.45) * (isCenter ? 1 : 0.68);
+        const opacity = norm >= 1 ? 0 : stepFade * (1 - Math.pow(norm, 2.2));
         const x = geom.cx + Math.cos(angle) * dialR;
         const y = geom.cy + Math.sin(angle) * dialR;
         const deg = (angle * 180) / Math.PI;
         btn.style.opacity = opacity.toFixed(3);
-        btn.style.pointerEvents = opacity > 0.14 ? 'auto' : 'none';
+        btn.style.pointerEvents = opacity > 0.12 ? 'auto' : 'none';
         btn.style.transformOrigin = '0% 50%';
         btn.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(0,-50%) rotate(${deg.toFixed(2)}deg)`;
         if (isCenter) {
@@ -399,8 +403,8 @@ export function createGlobeDial(
       }
     }
 
-    // Position the crisp [ Country ] bracket frame cleanly around the center slot
-    const bw = Math.round(activeBtnWidth + (settled ? 16 : 24));
+    // Position the ultra-thin [ Country ] bracket frame tightly around the active label
+    const bw = Math.round(activeBtnWidth + (settled ? 10 : 18));
     brackets.dataset.settled = settled ? 'true' : 'false';
     brackets.style.width = `${bw}px`;
     if (mode === 'arc') {

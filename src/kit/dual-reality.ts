@@ -114,9 +114,10 @@ export function toDualRealityGrid(
   for (let i = 0; i < cols * rows; i++) {
     const aNorm = clamp01((lumA[i] - minA) * invA);
     const bNorm = clamp01((lumB[i] - minB) * invB);
+    const bLift = Math.pow(bNorm, 0.72);
     // Light mode target lives in [split..Lw]; Dark mode target lives in [Ld..split]
     const yLight = split + aNorm * (Lw - split);
-    const yDark = Ld + bNorm * (split - Ld);
+    const yDark = Ld + bLift * (split - Ld);
     // Exact analytic dual-polarity solution:
     //   yLight = alpha * ink + (1 - alpha) * Lw
     //   yDark  = alpha * ink + (1 - alpha) * Ld
@@ -276,8 +277,9 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
   let visible = true;
   let raf = 0;
   let loadGen = 0;
-  let splitPos = 0.5;
-  let targetSplit = 0.5;
+  let mountAt = -1;
+  let splitPos = 0.46;
+  let targetSplit = 0.46;
   let polarity = cfg.polarity;
   let targetPolarity = cfg.polarity;
   let userMoved = false;
@@ -333,8 +335,9 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     // Also build exportable grid honoring resolved charset and cols
     latestGrid = toDualRealityGrid(dataA, dataB, bw, bh, { cols: cfg.cols ?? 72, charset: cfg.charset });
 
-    // Maximum physical contrast split: pure white (1.0) vs pure black (0.0), split at 0.48
-    const split = 0.48;
+    // Perceptually balanced dual-polarity split on pure White (1.0) vs pure Black (0.0):
+    // sRGB 0.55 gives Dark mode +40% more physical linear luminance headroom while preserving crisp high-key Light portraits.
+    const split = 0.55;
     const Lw = 1.0;
     const Ld = 0.0;
     const span = 1.0;
@@ -376,21 +379,26 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     const out = pctx.createImageData(bw, bh);
     const dst = out.data;
 
-    // Gentle S-curve contrast shaping so BOTH Light-mode & Dark-mode subjects snap with zero muddiness
+    // Gentle S-curve for Light-mode contrast; shadow-preserving perceptual gamma lift for Dark-mode luminance
+    // (suppresses near-black studio noise so #000 grounds stay velvet-clean while lifting subject midtones & highlights vividly).
     const scurve = (x: number) => {
       const c = clamp01(x);
-      return c * c * (3 - 2 * c) * 0.45 + c * 0.55;
+      return c * c * (3 - 2 * c) * 0.42 + c * 0.58;
     };
 
     for (let y = 0; y < bh; y++) {
       for (let x = 0; x < bw; x++) {
         const i = y * bw + x;
-        const aNorm = scurve(Math.pow(clamp01((lA[i]! - minA) * invA), 0.95));
-        const bNorm = scurve(Math.pow(clamp01((lB[i]! - minB) * invB), 0.85));
-        // Light mode lives cleanly in [0.48..1.0]; Dark mode lives cleanly in [0.0..0.48]
+        const aRaw = clamp01((lA[i]! - minA) * invA);
+        const bRaw = clamp01((lB[i]! - minB) * invB);
+        const aNorm = scurve(Math.pow(aRaw, 0.96));
+        const toe = clamp01((bRaw - 0.025) / 0.085);
+        const toeSmooth = toe * toe * (3 - 2 * toe);
+        const bNorm = Math.pow(bRaw, 0.64) * toeSmooth + bRaw * (1 - toeSmooth) * 0.35;
+        // Light mode lives cleanly in [0.55..1.0]; Dark mode lives cleanly in [0.0..0.55]
         const yLight = split + aNorm * (Lw - split);
         const yDark = Ld + bNorm * (split - Ld);
-        const alpha = Math.max(0.015, Math.min(0.995, 1 - (yLight - yDark) / span));
+        const alpha = Math.max(1 / 255, Math.min(0.996, 1 - (yLight - yDark) / span));
         const ink = Math.round(clamp01((yDark - (1 - alpha) * Ld) / alpha) * 255);
         const p = i * 4;
         dst[p] = ink;
@@ -476,9 +484,11 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    if (mountAt < 0) mountAt = now;
     const reduced = cfg.reducedMotion ?? prefersReduced();
     if (!userMoved && cfg.backdropMode === 'split' && !reduced) {
-      targetSplit = 0.5 + Math.sin(now * 0.00075) * 0.24;
+      // Breathe gently within [0.38..0.52] relative to mount so BOTH Light and Dark centered subjects stay prominently visible.
+      targetSplit = 0.45 + Math.sin(Math.max(0, now - mountAt) * 0.00055) * 0.07;
     }
     const ease = reduced ? 1 : 0.14;
     splitPos += (targetSplit - splitPos) * ease;

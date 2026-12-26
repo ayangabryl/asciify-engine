@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { easeOut, handle, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, easeOut, handle, hash, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 
 export type SkeletonBlock = 'text' | 'photo' | 'avatar';
 
@@ -26,10 +26,38 @@ export interface SkeletonHandle extends KitHandle<SkeletonOptions> {
 
 const DEFAULTS = { blocks: '[data-block]', shimmer: 1400, resolve: 420, stagger: 60, develop: 640 };
 const gray = (tone: number) => `rgb(${tone * 255} ${tone * 255} ${tone * 255})`;
-// The rest tone and the crest stay in the light end of the charset: dots and dashes, never a wall of # and @.
-const REST = 0.24, CREST = 0.54, FEATHER = 28;
+// Quiet, architectural register in the light end of the charset: fine dots, colons and dashes, never harsh flashing walls.
+const REST = 0.2, CREST = 0.46, FEATHER = 28, GRAIN_TILE = 96;
 /** Where a block stands in its resolve, eased: 0 waiting, 1 handed over. */
 const progress = (since: number, delay: number, length: number) => (since < 0 ? 0 : easeOut((since - delay) / length, 3));
+
+/** Creates cell-aligned micro-grain tiles (light lift + dark soften) giving the silk shimmer quiet architectural texture. */
+function makeGrainTiles() {
+  if (typeof document === 'undefined') return null;
+  const make = (bright: boolean) => {
+    const c = document.createElement('canvas');
+    c.width = GRAIN_TILE; c.height = GRAIN_TILE;
+    const pen = c.getContext('2d');
+    if (pen) {
+      for (let y = 0; y < GRAIN_TILE; y += 5) {
+        for (let x = 0; x < GRAIN_TILE; x += 4) {
+          const n = hash(x * 0.73 + 11, y * 0.91 + 7);
+          const weave = 0.5 + 0.5 * Math.sin((x * 0.19 + y * 0.11) * Math.PI);
+          const delta = (n - 0.5) * 0.72 + (weave - 0.5) * 0.28;
+          if (bright && delta > 0.06) {
+            pen.fillStyle = `rgba(255,255,255,${clamp(delta * 0.34, 0, 0.18)})`;
+            pen.fillRect(x, y, 4, 5);
+          } else if (!bright && delta < -0.06) {
+            pen.fillStyle = `rgba(0,0,0,${clamp(-delta * 0.42, 0, 0.22)})`;
+            pen.fillRect(x, y, 4, 5);
+          }
+        }
+      }
+    }
+    return c;
+  };
+  return { light: make(true), dark: make(false) };
+}
 
 const px = (value: string) => parseFloat(value) || 0;
 
@@ -79,6 +107,7 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
   const state = { current: { ...DEFAULTS, ...options } };
   const styles = styleKeeper();
   let started = 0, arrived: number | null = null, done: (() => void) | null = null, finished: Promise<void> | null = null, surface: Surface | null = null;
+  let grain: { light: HTMLCanvasElement; dark: HTMLCanvasElement } | null = null;
   const look = (): GlyphFieldOptions => ({
     mark: 'glyph', charset: ' .:-=+*#%@', cellSize: 5, cellAspect: 0.62, glyphScale: 0.92,
     font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500, contrast: 1.15, shade: 0.35, ...state.current.look,
@@ -140,34 +169,56 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
     kit: state,
     reducedMotion: () => state.current.reducedMotion,
     onFail: () => { surface = null; settleAll(); },
-    paint: ({ pen, now, still, box, w }) => {
+    paint: ({ pen, now, still, box, w, h }) => {
       if (arrived !== null && still) { settleAll(); return false; }
       const o = state.current, since = arrived === null ? -1 : now - arrived;
       if (arrived !== null && since > end() + 16) { settleAll(); return false; }
       if (arrived !== null) reveal(since);
-      // A continuous wave: crests a fixed distance apart travel at one speed, so one enters as the last leaves and the
-      // loop never pauses or visibly restarts.
-      const span = Math.max(140, w * 0.42), period = w + span;
-      const at = -span + (still ? 0.4 : (((now - started) / o.shimmer) % 1)) * period;
+      // Seamless ~24° diagonal silk wave: wide calm troughs with a quiet satin crest that wraps continuously without pausing.
+      const ux = 0.9135, uy = 0.4067;
+      const proj = w * ux + h * uy;
+      const span = Math.max(150, proj * 0.44), period = Math.max(1, proj + span);
+      const phase = still ? 0.38 : (((now - started) / Math.max(120, o.shimmer)) % 1);
+      const dist = phase * period;
       const intro = still ? 1 : easeOut((now - started) / 280, 3);
       if (surface) shapeMask(surface.canvas, since, intro);
-      // Two periods of a raised-cosine wave, drawn from one crest behind to one ahead.
-      const band = pen.createLinearGradient(at - period, 0, at + period, period * 0.08);
-      for (let k = 0; k <= 32; k++) {
-        const d = Math.abs(k / 16 - 1) * period, near = Math.min(d, Math.abs(period - d));
-        const lift = near < span ? 0.5 + 0.5 * Math.cos((near / span) * Math.PI) : 0;
-        band.addColorStop(k / 32, gray(REST + (CREST - REST) * lift));
+      const band = pen.createLinearGradient((dist - period) * ux, (dist - period) * uy, (dist + period) * ux, (dist + period) * uy);
+      for (let k = 0; k <= 40; k++) {
+        const off = (k / 20 - 1) * period;
+        const near = Math.min(Math.abs(off), Math.abs(period - Math.abs(off)));
+        const raw = near < span ? 0.5 + 0.5 * Math.cos((near / span) * Math.PI) : 0;
+        const lift = raw ** 1.65;
+        const breath = 0.5 + 0.5 * Math.cos(((off / period) * 2 + 0.55) * Math.PI);
+        band.addColorStop(k / 40, gray(REST + (CREST - REST) * lift + 0.028 * breath));
       }
+      grain ??= makeGrainTiles();
       const round = (x: number, y: number, bw: number, bh: number, r: number) => { pen.beginPath(); pen.roundRect(x, y, Math.max(0, bw), bh, Math.min(r, bh / 2, Math.max(0, bw) / 2)); };
+      const fillWithGrain = (path: () => void, x: number, y: number, bw: number, bh: number, alpha: number) => {
+        if (alpha <= 0.004 || bw <= 0.5 || bh <= 0.5) return;
+        pen.save();
+        pen.globalAlpha = alpha;
+        pen.fillStyle = band;
+        path();
+        pen.fill();
+        // Soft cell-aligned micro-grain variation clipped cleanly to the block geometry, locked to the page lattice.
+        if (grain) {
+          pen.clip();
+          const gx0 = Math.floor(x / GRAIN_TILE) * GRAIN_TILE, gy0 = Math.floor(y / GRAIN_TILE) * GRAIN_TILE;
+          const gx1 = x + bw, gy1 = y + bh;
+          pen.globalAlpha = alpha * 0.45;
+          for (let gy = gy0; gy < gy1; gy += GRAIN_TILE) for (let gx = gx0; gx < gx1; gx += GRAIN_TILE) pen.drawImage(grain.light, gx, gy);
+          pen.globalAlpha = alpha * 0.55;
+          for (let gy = gy0; gy < gy1; gy += GRAIN_TILE) for (let gx = gx0; gx < gx1; gx += GRAIN_TILE) pen.drawImage(grain.dark, gx, gy);
+        }
+        pen.restore();
+      };
       for (const { el, kind, delay } of blocks()) {
         const { x, y, w: bw, h: bh } = box(el);
         const css = el.getBoundingClientRect().width, shape = blockShape(el, kind, css && bw ? css / bw : 1);
-        const p = progress(since, delay, o.resolve);
-        pen.fillStyle = band;
+        const p = progress(since, delay, o.resolve), alpha = (1 - p) * intro;
         if (kind === 'photo') {
           const develop = since < 0 ? 0 : easeOut(since / o.develop, 4);
-          pen.globalAlpha = (1 - p) * intro;
-          round(x, y, bw, bh, shape.radius); pen.fill();
+          fillWithGrain(() => round(x, y, bw, bh, shape.radius), x, y, bw, bh, alpha);
           const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
           if (develop > 0 && img?.complete && img.naturalWidth) {
             const k = Math.max(bw / img.naturalWidth, bh / img.naturalHeight), iw = img.naturalWidth * k, ih = img.naturalHeight * k;
@@ -176,19 +227,30 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
             pen.restore();
           }
         } else if (kind === 'avatar') {
-          pen.globalAlpha = (1 - p) * intro;
-          pen.beginPath(); pen.arc(x + bw / 2, y + bh / 2, Math.min(bw, bh) / 2, 0, Math.PI * 2); pen.fill();
+          const r = Math.min(bw, bh) / 2;
+          fillWithGrain(() => { pen.beginPath(); pen.arc(x + bw / 2, y + bh / 2, r, 0, Math.PI * 2); }, x, y, bw, bh, alpha);
         } else {
-          // One bar per line of the real text, receding to the right and fading as the words come in behind it.
-          pen.globalAlpha = intro * (1 - p);
+          // One bar per line of the real text, receding to the right with a quiet leading handover sheen as words emerge.
           for (const line of shape.lines) {
-            const lx = x + line.x, edge = lx + line.w * p;
-            round(edge, y + line.y, lx + line.w - edge, line.h, shape.radius); pen.fill();
+            const lx = x + line.x, edge = lx + line.w * p, rem = lx + line.w - edge;
+            fillWithGrain(() => round(edge, y + line.y, rem, line.h, shape.radius), edge, y + line.y, rem, line.h, alpha);
+            if (!still && p > 0.02 && p < 0.96 && rem > 3) {
+              const kissW = Math.min(rem, 18), kissA = Math.sin(Math.PI * p) * 0.14 * intro;
+              pen.save();
+              round(edge, y + line.y, rem, line.h, shape.radius);
+              pen.clip();
+              const kiss = pen.createLinearGradient(edge, 0, edge + kissW, 0);
+              kiss.addColorStop(0, `rgba(255,255,255,${kissA})`);
+              kiss.addColorStop(1, 'rgba(255,255,255,0)');
+              pen.fillStyle = kiss;
+              pen.fillRect(edge, y + line.y, kissW, line.h);
+              pen.restore();
+            }
           }
         }
         pen.globalAlpha = 1;
       }
-      return true;
+      return !still;
     },
   });
 
@@ -215,7 +277,7 @@ export function skeleton(element: HTMLElement, options: SkeletonOptions = {}): S
     },
     reset() { done?.(); done = null; finished = null; reset(); },
     get loading() { return arrived === null; },
-  }, () => { settleAll(); });
+  }, () => { grain = null; settleAll(); });
 }
 
 export const SKELETON_DEFAULTS = DEFAULTS;

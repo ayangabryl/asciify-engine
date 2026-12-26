@@ -1,6 +1,6 @@
 import type { GlyphFieldOptions } from '../field';
 import { getRenderMode, watchMotionPreference, watchTheme } from '../field/field-gl';
-import { clamp, fieldSupported, handle, house, isDark, kitNow, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, fieldSupported, handle, hexRgb, house, isDark, kitNow, mountSurface, pickInk, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { attachMediaAnalyser, resolveShaderPalette, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 import { observeVisible } from './wave2-gl';
 
@@ -94,6 +94,8 @@ uniform float uLight;
 uniform float uMode;
 uniform int uStyle;
 uniform float uDpr;
+uniform float uHasInk;
+uniform vec3 uInk;
 uniform vec3 uC0;
 uniform vec3 uC1;
 uniform vec3 uC2;
@@ -153,19 +155,19 @@ vec3 sampleVolumetricOrb(vec2 pos, float R, out float outFresnel, out float outC
   float ripple = sin(length(q) * 14.0 - uTime * 4.8) * 0.5 + 0.5;
 
   if (uStyle == 0) {
-    // 0: Liquid Silk Marbling
+    // 0: Liquid Silk Marbling — sculpted fluid folds with luminous caustic ridges & tactile shimmer
     vec2 w1 = vec2(
       fbm(sp * 1.45 + vec2(t * 0.55, -t * 0.35)),
       fbm(sp * 1.45 + vec2(-t * 0.42 + 4.3, t * 0.48 + 2.1))
     );
     vec2 w2 = vec2(
-      fbm(sp * 2.1 + w1 * (1.75 + 0.65 * uLevel) + vec2(t * 0.32, 1.4)),
-      fbm(sp * 2.1 + w1 * (1.75 + 0.65 * uLevel) + vec2(-1.8, -t * 0.38))
+      fbm(sp * 2.1 + w1 * (1.82 + 0.68 * uLevel) + vec2(t * 0.32, 1.4)),
+      fbm(sp * 2.1 + w1 * (1.82 + 0.68 * uLevel) + vec2(-1.8, -t * 0.38))
     );
-    field = fbm(sp * 1.7 + w2 * 1.65);
-    float ribbon = 0.5 + 0.5 * sin((sp.x * 2.2 - sp.y * 1.6) + w2.x * 5.2 - t * 1.15);
-    caustic = pow(smoothstep(0.38, 0.95, ribbon * 0.65 + field * 0.55), 1.9);
-    field = clamp(field * 0.58 + ribbon * 0.44, 0.0, 1.0);
+    field = fbm(sp * 1.7 + w2 * 1.72);
+    float ribbon = 0.5 + 0.5 * sin((sp.x * 2.35 - sp.y * 1.65) + w2.x * 5.4 - t * 1.15);
+    caustic = pow(smoothstep(0.36, 0.94, ribbon * 0.66 + field * 0.56), 1.75);
+    field = clamp(smoothstep(0.14, 0.88, field * 0.56 + ribbon * 0.46), 0.0, 1.0);
   } else if (uStyle == 1) {
     // 1: 3D Topographic Seismic Contours wrapped onto the sphere
     vec2 w1 = vec2(fbm(sp * 1.6 + vec2(t * 0.5, -t * 0.35)), fbm(sp * 1.6 + vec2(-t * 0.4 + 3.7, t * 0.45 + 1.8)));
@@ -177,12 +179,14 @@ vec3 sampleVolumetricOrb(vec2 pos, float R, out float outFresnel, out float outC
     field = clamp(elev * 0.8 + lines * 0.35, 0.0, 1.0);
     caustic = clamp(lines, 0.0, 1.0);
   } else if (uStyle == 2) {
-    // 2: 3D Nested Domain-Warped Hyperloop Ribbons
-    vec2 w1 = vec2(fbm(sp * 1.3 + vec2(t * 0.7, t * 0.25)), fbm(sp * 1.3 + vec2(-t * 0.35 + 5.1, t * 0.65 + 1.4)));
-    vec2 w2 = vec2(fbm(sp * 1.7 + w1 * (2.2 + 0.65 * uLevel)), fbm(sp * 1.7 + w1 * 2.1 + vec2(3.1, 7.2)));
-    float fold = sin((sp.x * 2.5 + sp.y * 1.8) + dot(w2, vec2(4.4, -3.5)) + t * 1.3);
-    field = clamp(0.5 + 0.46 * fold + (w1.x - 0.5) * 0.25, 0.0, 1.0);
-    caustic = pow(max(0.0, 1.0 - abs(fold)), 3.2);
+    // 2: 3D Nested Domain-Warped Hyperloop Ribbons — sculptural sweeping silk folds with rich chiaroscuro depth
+    vec2 w1 = vec2(fbm(sp * 1.45 + vec2(t * 0.65, t * 0.25)), fbm(sp * 1.45 + vec2(-t * 0.35 + 5.1, t * 0.60 + 1.4)));
+    vec2 w2 = vec2(fbm(sp * 1.9 + w1 * (2.05 + 0.62 * uLevel)), fbm(sp * 1.9 + w1 * 1.95 + vec2(3.1, 7.2)));
+    float fold = sin((sp.x * 3.8 + sp.y * 2.5) + dot(w2, vec2(4.6, -3.4)) + t * 1.25);
+    float band = 0.5 + 0.5 * fold;
+    float ridge = pow(max(0.0, 1.0 - abs(fold)), 3.0);
+    field = clamp(pow(band, 1.28) * 0.86 + (w1.x - 0.5) * 0.18, 0.0, 1.0);
+    caustic = clamp(ridge * 0.72, 0.0, 1.0);
   } else {
     // 3: 3D Kinetic Zine Orbital Moiré Plates
     vec2 c1 = vec2(sin(t * 1.1) * 0.42, cos(t * 0.9) * 0.36);
@@ -197,22 +201,28 @@ vec3 sampleVolumetricOrb(vec2 pos, float R, out float outFresnel, out float outC
 
   caustic = clamp(caustic + ripple * uLevel * 0.24 * smoothstep(0.15, 0.9, z), 0.0, 1.0);
 
-  vec3 col = samplePal5(clamp(field * 0.86 + caustic * 0.24, 0.0, 1.0));
-  col = mix(col, uC4, clamp(caustic * (0.48 + 0.32 * uLevel), 0.0, 0.85));
+  vec3 col = samplePal5(clamp(field * 0.86 + caustic * 0.26, 0.0, 1.0));
+  col = mix(col, uC4, clamp(caustic * (0.50 + 0.32 * uLevel), 0.0, 0.88));
 
-  float fresnel = pow(1.0 - z, 2.8);
-  vec3 lightDir = normalize(vec3(-0.48, 0.56, 0.68));
-  float spec = pow(max(dot(N, lightDir), 0.0), 18.0) * 0.36;
-  float softSpec = pow(max(dot(N, normalize(vec3(-0.32, 0.45, 0.84))), 0.0), 4.5) * 0.14;
-  float innerShade = 0.48 + 0.52 * pow(z, 0.52);
+  float fresnel = pow(1.0 - z, 3.2);
+  float rimSoft = pow(1.0 - z, 1.85);
+  vec3 lightDir = normalize(vec3(-0.46, 0.56, 0.69));
+  vec3 kickDir = normalize(vec3(0.58, -0.46, 0.46));
+  float spec = pow(max(dot(N, lightDir), 0.0), 26.0) * 0.50;
+  float softSpec = pow(max(dot(N, normalize(vec3(-0.30, 0.44, 0.85))), 0.0), 5.0) * 0.18;
+  float kickRim = pow(max(dot(N, kickDir), 0.0), 2.4) * rimSoft * 0.32;
+  float innerShade = 0.38 + 0.62 * pow(z, 0.58);
 
-  col = col * innerShade + uC4 * (spec + softSpec) + mix(uC2, uC4, 0.5) * fresnel * (0.62 + 0.28 * uLevel);
-  col *= 1.0 - 0.20 * smoothstep(0.72, 0.93, sqrt(r2)) * (1.0 - fresnel);
+  col = col * innerShade
+    + uC4 * (spec + softSpec)
+    + mix(uC2, uC4, 0.58) * fresnel * (0.76 + 0.30 * uLevel)
+    + mix(uC1, uC3, 0.65) * kickRim;
+  col *= 1.0 - 0.24 * smoothstep(0.70, 0.92, sqrt(r2)) * (1.0 - fresnel);
   col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
 
   outFresnel = fresnel;
   outCaustic = caustic;
-  outLum = clamp(dot(col, vec3(0.26, 0.56, 0.18)) * 0.95 + caustic * 0.22 + fresnel * 0.26, 0.0, 1.0);
+  outLum = clamp(dot(col, vec3(0.26, 0.56, 0.18)) * 0.96 + caustic * 0.24 + fresnel * 0.32 + spec * 0.45, 0.0, 1.0);
   return col;
 }
 
@@ -251,13 +261,14 @@ void main() {
     // Silk mode: continuous ElevenLabs-grade volumetric marbled liquid glass sphere + built-in aura
     vec3 col = sampleVolumetricOrb(p, R, fresnel, caustic, lum);
     vec2 cellUv = fract(gl_FragCoord.xy / (4.2 * uDpr)) - 0.5;
-    float microDot = 1.0 - smoothstep(0.14, 0.34, length(cellUv));
-    col += uC4 * microDot * caustic * (0.14 + 0.12 * uLevel);
+    float microDot = 1.0 - smoothstep(0.14, 0.36, length(cellUv));
+    col += uC4 * microDot * caustic * (0.045 + 0.055 * uLevel);
     col = clamp(col, 0.0, 1.0);
     if (uMono > 0.5) {
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      vec3 darkMono = vec3(l * 0.98, l * 0.97, l * 0.94);
-      vec3 lightMono = mix(vec3(0.11, 0.11, 0.13), vec3(0.62, 0.62, 0.65), l);
+      vec3 litBase = uHasInk > 0.5 ? uInk : vec3(0.98, 0.97, 0.94);
+      vec3 darkMono = litBase * (0.08 + 0.92 * pow(l, 0.88));
+      vec3 lightMono = mix(uHasInk > 0.5 ? uInk : vec3(0.10, 0.10, 0.12), vec3(0.68, 0.68, 0.72), 1.0 - l);
       col = mix(darkMono, lightMono, uLight);
     }
     float outA = clamp(sphereMask + halo * (1.0 - sphereMask), 0.0, 1.0);
@@ -354,8 +365,9 @@ void main() {
 
   if (uMono > 0.5) {
     float ml = dot(markCol, vec3(0.2126, 0.7152, 0.0722));
-    vec3 darkMark = vec3(ml * 0.98, ml * 0.97, ml * 0.94);
-    vec3 lightMark = mix(vec3(0.54, 0.54, 0.58), vec3(0.08, 0.08, 0.10), ml);
+    vec3 litBase = uHasInk > 0.5 ? uInk : vec3(0.98, 0.97, 0.94);
+    vec3 darkMark = litBase * (0.14 + 0.86 * pow(ml, 0.82));
+    vec3 lightMark = mix(vec3(0.56, 0.56, 0.60), uHasInk > 0.5 ? uInk : vec3(0.08, 0.08, 0.10), ml);
     markCol = mix(darkMark, lightMark, uLight);
   }
 
@@ -391,6 +403,8 @@ out float vLit;
 out float vDepth;
 out float vFade;
 out float vTone;
+out float vRim;
+out float vSpec;
 
 mat2 rot2(float a) {
   float c = cos(a), s = sin(a);
@@ -414,52 +428,61 @@ void main() {
   float lit = 0.0;
   float fade = 1.0;
   float tone = 0.5;
+  float rim = 0.0;
+  float spec = 0.0;
   float h = hash31(aPos);
 
   if (uFibStyle < 0.5) {
-    // 0: MOON — Solid 3D Fibonacci geodesic sphere with crisp sculptural crescent terminator
-    float rotSpeed = isThinking ? 0.42 : isSpeaking ? 0.30 : 0.16;
+    // 0: MOON — Sculptural 3D Fibonacci geodesic lunar sphere with directional crescent, Fresnel studio rim & tactile micro-shimmer
+    float rotSpeed = isThinking ? 0.44 : isSpeaking ? 0.30 : 0.15;
     p.xz = rot2(t * rotSpeed) * p.xz;
-    p.yz = rot2(0.16 + 0.04 * sin(t * 0.32)) * p.yz;
+    p.yz = rot2(0.16 + 0.045 * sin(t * 0.32)) * p.yz;
 
-    float breathe = 1.0 + lv * 0.065
-      + (isSpeaking ? 0.036 * sin(t * 6.2 + p.y * 3.5) : 0.0)
-      + (isListening ? 0.025 * sin(t * 4.0 + length(p.xy) * 3.8) : 0.0);
+    float breathe = 1.0 + lv * 0.068
+      + (isSpeaking ? 0.038 * sin(t * 6.2 + p.y * 3.5) : 0.0)
+      + (isListening ? 0.026 * sin(t * 4.0 + length(p.xy) * 3.8) : 0.0)
+      + 0.008 * sin(t * 1.15);
     if (isError) p.x += sin(t * 34.0) * 0.022 * exp(-fract(t * 0.72) * 4.2);
     p *= breathe;
 
-    // Cull back-hemisphere dots cleanly so the sphere reads as a solid tactile object (zero see-through clutter)
-    if (p.z < -0.08) {
+    // Cull back-hemisphere dots cleanly so the sphere reads as a solid tactile sculpture
+    if (p.z < -0.06) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       gl_PointSize = 0.0;
-      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0;
+      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0; vRim = 0.0; vSpec = 0.0;
       return;
     }
 
     vec3 n = normalize(p);
-    float ang = isThinking ? t * 1.45 : isListening ? 0.25 + sin(t * 0.7) * 0.42 : 0.34 + sin(t * 0.24) * 0.22;
-    vec3 lDir = normalize(vec3(cos(ang), 0.10 * sin(t * 0.4), sin(ang) * 0.48 + 0.22));
+    float ang = isThinking ? t * 1.45 : isListening ? 0.32 + sin(t * 0.7) * 0.42 : 0.42 + sin(t * 0.24) * 0.20;
+    vec3 lDir = normalize(vec3(cos(ang), 0.22 + 0.08 * sin(t * 0.38), sin(ang) * 0.46 + 0.28));
     float ndl = dot(n, lDir);
+    float fresnel = pow(1.0 - clamp(n.z, 0.0, 1.0), 2.4);
+    float kickMask = smoothstep(-0.35, 0.65, dot(n, normalize(vec3(-lDir.x, -0.35, 0.25))));
+    rim = fresnel * (0.48 + 0.52 * kickMask) * smoothstep(-0.04, 0.22, p.z);
+    vec3 halfVec = normalize(lDir + vec3(0.0, 0.0, 1.0));
+    spec = pow(max(dot(n, halfVec), 0.0), 18.0);
+    float shimmer = 0.04 * sin(t * 1.55 + aPos.y * 5.2 + h * 6.28318);
 
     if (isDone) {
-      // Full illuminated front hemisphere on Done
-      lit = smoothstep(-0.12, 0.16, n.z);
+      lit = clamp(smoothstep(-0.10, 0.22, n.z) * (0.72 + 0.28 * max(ndl, 0.0)) + spec * 0.35, 0.0, 1.0);
     } else if (isError) {
-      // Full warm coral face with subtle directional shading
-      lit = smoothstep(-0.35, 0.35, ndl + 0.55);
+      lit = clamp(smoothstep(-0.32, 0.38, ndl + 0.52) + rim * 0.28, 0.0, 1.0);
     } else if (isSpeaking) {
       float pulse = 0.5 + 0.5 * sin(length(n.xy) * 8.5 - t * 4.6);
-      lit = smoothstep(-0.28 - lv * 0.32, 0.18, ndl + 0.36 + pulse * 0.26);
+      lit = clamp(smoothstep(-0.24 - lv * 0.30, 0.22, ndl + 0.34 + pulse * 0.28) + spec * 0.32, 0.0, 1.0);
     } else if (isListening) {
-      lit = smoothstep(-0.16 - lv * 0.36, 0.18, ndl + 0.24 + lv * 0.22);
+      lit = clamp(smoothstep(-0.14 - lv * 0.34, 0.22, ndl + 0.24 + lv * 0.24) + spec * 0.28, 0.0, 1.0);
     } else {
-      // Iconic razor-clean lunar crescent on Idle & Thinking
-      lit = smoothstep(0.06, 0.22, ndl + (h - 0.5) * 0.03);
+      // Sculptural lunar crescent with 3D curvature shading, penumbra & soft specular brilliance
+      float crescent = smoothstep(0.02, 0.24, ndl + (h - 0.5) * 0.022);
+      float curvature = 0.58 + 0.42 * smoothstep(0.05, 0.92, ndl);
+      lit = clamp(crescent * curvature + spec * 0.34 + crescent * shimmer, 0.0, 1.0);
     }
-    tone = clamp(0.08 + 0.58 * ((n.x * 0.42 + n.y * 0.58) * 0.5 + 0.5) + lit * 0.32, 0.0, 1.0);
-    fade = smoothstep(-0.08, 0.12, p.z);
+    tone = clamp(0.10 + 0.54 * ((n.x * 0.42 + n.y * 0.58) * 0.5 + 0.5) + lit * 0.34 + rim * 0.14, 0.0, 1.0);
+    fade = smoothstep(-0.06, 0.12, p.z);
   } else if (uFibStyle < 1.5) {
-    // 1: RIPPLE — Dense 3D geodesic sphere with travelling spherical interference waves & crisp crest stippling
+    // 1: RIPPLE — Dense 3D geodesic sphere with travelling spherical interference waves, 3D crest specular & Fresnel rim
     p.xz = rot2(t * (isThinking ? 0.36 : 0.14)) * p.xz;
     p.yz = rot2(0.22) * p.yz;
 
@@ -478,44 +501,46 @@ void main() {
     float w3 = cos(d3 * 9.0 + t * spd * 0.62);
     float wave = w1 * 0.50 + w2 * 0.34 + w3 * 0.22;
 
-    float amp = (isSpeaking ? 0.072 : isListening ? 0.056 : isThinking ? 0.050 : 0.032) + lv * 0.062;
+    float amp = (isSpeaking ? 0.075 : isListening ? 0.058 : isThinking ? 0.052 : 0.036) + lv * 0.064;
     p += dir * (wave * amp);
 
-    if (p.z < -0.08) {
+    if (p.z < -0.06) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       gl_PointSize = 0.0;
-      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0;
+      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0; vRim = 0.0; vSpec = 0.0;
       return;
     }
 
-    // Crisp organic wave-spray illumination: dense lit islands transitioning into pinpoint stardust across shadow troughs
-    float field = wave * 0.55 + 0.45;
-    float bias = isDone ? 0.26 : isSpeaking ? 0.18 + lv * 0.16 : isListening ? 0.14 + lv * 0.18 : 0.0;
-    float thresh = mix(0.68, 0.22, clamp(field + bias, 0.0, 1.0));
-    float spray = smoothstep(thresh - 0.12, thresh + 0.12, h * 0.62 + field * 0.55);
-    float crest = smoothstep(0.54 - bias * 0.5, 0.74 - bias * 0.3, field);
-    lit = clamp(max(crest, spray * 0.94) * smoothstep(-0.15, 0.32, p.z), 0.0, 1.0);
-    tone = clamp(0.06 + field * 0.72 + (p.y * 0.5 + 0.5) * 0.24, 0.0, 1.0);
-    fade = smoothstep(-0.08, 0.12, p.z);
+    vec3 key = normalize(vec3(-0.34, 0.52, 0.78));
+    float sphereLight = 0.52 + 0.48 * max(dot(dir, key), 0.0);
+    float field = wave * 0.54 + 0.46;
+    float bias = isDone ? 0.26 : isSpeaking ? 0.18 + lv * 0.16 : isListening ? 0.14 + lv * 0.18 : 0.04;
+    float crest = smoothstep(0.46 - bias * 0.45, 0.76 - bias * 0.25, field);
+    float spray = smoothstep(0.58 - field * 0.42 - bias * 0.35, 0.76 - field * 0.38 - bias * 0.30, h * 0.44 + field * 0.62);
+    float fresnel = pow(1.0 - clamp(dir.z, 0.0, 1.0), 2.3);
+    rim = fresnel * (0.45 + 0.55 * crest) * smoothstep(-0.04, 0.24, p.z);
+    spec = pow(crest, 2.2) * pow(max(dot(dir, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), 6.0);
+    lit = clamp(max(crest * sphereLight, spray * 0.88 * sphereLight) * smoothstep(-0.12, 0.26, p.z) + spec * 0.32, 0.0, 1.0);
+    tone = clamp(0.08 + field * 0.68 + (p.y * 0.5 + 0.5) * 0.24, 0.0, 1.0);
+    fade = smoothstep(-0.06, 0.12, p.z);
   } else {
-    // 2: DRAPE — Sculpted 3D geodesic crown opening into a continuous fluted silk curtain skirt
+    // 2: DRAPE — Sculpted 3D geodesic crown opening into a fluted silk curtain skirt with chiaroscuro fold sheen
     p.xz = rot2(t * (isThinking ? 0.28 : 0.11)) * p.xz;
     float az = atan(p.z, p.x);
     float skirt = smoothstep(0.10, -0.75, p.y);
     float pace = isSpeaking ? 2.1 : isListening ? 1.75 : isThinking ? 1.38 : 0.92;
-    float billow = (isSpeaking ? 1.32 : isListening ? 1.24 : isThinking ? 1.10 : 0.95) + lv * 0.65;
+    float billow = (isSpeaking ? 1.32 : isListening ? 1.24 : isThinking ? 1.10 : 0.96) + lv * 0.65;
 
     float pleat =
       sin(az * 6.0 + t * 0.95 * pace) * 0.095 +
       cos(az * 4.0 - t * 0.72 * pace) * 0.068 +
       sin(az * 9.0 + t * 1.35 * pace) * 0.028 * billow;
 
-    // Gentle full-width scalloped cloth hem (sits cleanly across the lower skirt without hollowing the center)
     float hem = -0.60 + pleat * 0.58;
     if (p.y < hem) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       gl_PointSize = 0.0;
-      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0;
+      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0; vRim = 0.0; vSpec = 0.0;
       return;
     }
 
@@ -524,51 +549,57 @@ void main() {
     p.y += skirt * pleat * 0.22 * billow;
     p.yz = rot2(0.10) * p.yz;
 
-    // Solid opaque crown on top; subtle shadowed inner cloth folds peeking at the lower scalloped hem
     float backLimit = mix(-0.06, -0.34, skirt);
     if (p.z < backLimit) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       gl_PointSize = 0.0;
-      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0;
+      vLit = 0.0; vDepth = 0.0; vFade = 0.0; vTone = 0.0; vRim = 0.0; vSpec = 0.0;
       return;
     }
 
     vec3 n = normalize(vec3(
-      p.x + cos(az * 6.0 + t * 0.95 * pace) * skirt * 0.52,
+      p.x + cos(az * 6.0 + t * 0.95 * pace) * skirt * 0.56,
       p.y + 0.14,
-      p.z + sin(az * 6.0 + t * 0.95 * pace) * skirt * 0.52
+      p.z + sin(az * 6.0 + t * 0.95 * pace) * skirt * 0.56
     ));
-    vec3 key = normalize(vec3(-0.28, 0.50, 0.82));
+    vec3 key = normalize(vec3(-0.32, 0.52, 0.79));
     float diff = max(dot(n, key), 0.0);
-    float foldCrest = smoothstep(-0.03, 0.11, pleat) * skirt;
+    float foldCrest = smoothstep(-0.02, 0.11, pleat) * skirt;
+    float foldTrough = smoothstep(0.02, -0.10, pleat) * skirt;
     float hemRim = smoothstep(0.14, 0.0, p.y - hem) * smoothstep(-0.04, 0.25, p.z);
-    float crown = smoothstep(-0.25, 0.42, p.y) * smoothstep(0.10, 0.62, diff);
-    lit = clamp(crown * 0.88 + pow(diff, 0.92) * 0.48 + foldCrest * 0.44 + hemRim * 0.55 + (isDone ? 0.22 : 0.0), 0.0, 1.0);
-    if (p.z < -0.02) lit *= 0.18;
+    float crown = smoothstep(-0.25, 0.44, p.y) * smoothstep(0.08, 0.62, diff);
+    float fresnel = pow(1.0 - clamp(n.z, 0.0, 1.0), 2.4);
+    rim = max(fresnel * 0.55, hemRim * 0.78) * smoothstep(-0.04, 0.24, p.z);
+    spec = pow(max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), 16.0) * (0.55 + 0.45 * foldCrest);
+    lit = clamp((crown * 0.85 + pow(diff, 0.95) * 0.46 + foldCrest * 0.48 + hemRim * 0.52 + spec * 0.35 + (isDone ? 0.22 : 0.0)) * (1.0 - 0.38 * foldTrough), 0.0, 1.0);
+    if (p.z < -0.02) lit *= 0.16;
     tone = clamp(0.08 + diff * 0.64 + foldCrest * 0.30, 0.0, 1.0);
     fade = smoothstep(backLimit, backLimit + 0.14, p.z) * smoothstep(0.0, 0.035, p.y - hem);
   }
 
-  // Exact perspective projection filling ~92% of the host orb box (inside the 188% self-contained canvas)
+  // Exact perspective projection filling ~96% of the host orb box (matching SILK_FRAG R=0.51 diameter seamlessly)
   float camZ = 3.45;
-  float persp = 1.62 / (camZ - p.z);
+  float persp = 1.76 / (camZ - p.z);
   float aspect = uRes.x / max(uRes.y, 1.0);
   vec2 ndc = vec2((p.x * persp) / aspect, p.y * persp);
-  if (uFibStyle > 1.5) ndc.y -= 0.05;
+  if (uFibStyle > 1.5) ndc.y -= 0.045;
 
   float depth01 = clamp((p.z + 1.1) / 2.2, 0.0, 1.0);
   gl_Position = vec4(ndc, 1.0 - depth01 * 0.9, 1.0);
 
-  // Tactile Dieter Rams / Inspora pinpoint dot sizing (larger sprite box for Braille / ASCII glyphs)
+  // Tactile optical pinpoint sizing: fine recessed shadow pinpoints -> luminous lit & specular dots
   float minSide = min(uRes.x, uRes.y);
-  float basePt = clamp(minSide / 116.0, 2.25 * uDpr, 4.15 * uDpr);
+  float basePt = clamp(minSide / 114.0, 2.35 * uDpr, 4.35 * uDpr);
   float modeScale = uMode > 2.5 ? 1.55 : uMode > 1.5 ? 1.32 : 1.0;
-  gl_PointSize = basePt * modeScale * mix(0.80, 1.15, lit) * mix(0.86, 1.06, depth01);
+  float opticalWeight = clamp(max(lit, rim * 0.65), 0.0, 1.0);
+  gl_PointSize = basePt * modeScale * mix(0.70, 1.22, opticalWeight) * mix(0.86, 1.06, depth01) * (1.0 + spec * 0.14);
 
   vLit = lit;
   vDepth = depth01;
   vFade = fade;
   vTone = tone;
+  vRim = rim;
+  vSpec = spec;
 }`;
 
 const FIB_FRAG = `#version 300 es
@@ -579,6 +610,8 @@ uniform float uMono;
 uniform float uLight;
 uniform float uMode;  // 0/1 = dots, 2 = braille, 3 = ascii
 uniform float uState; // 5 = error
+uniform float uHasInk;
+uniform vec3 uInk;
 uniform vec3 uC0;
 uniform vec3 uC1;
 uniform vec3 uC2;
@@ -589,6 +622,8 @@ in float vLit;
 in float vDepth;
 in float vFade;
 in float vTone;
+in float vRim;
+in float vSpec;
 out vec4 fragColor;
 
 vec3 samplePal5(float t) {
@@ -607,9 +642,10 @@ void main() {
   if (uMode > 2.5) {
     // ASCII optical point-sprite (+ / ◇ / ·)
     vec2 a = abs(uv);
-    if (vLit < 0.35) {
+    float lvl = max(vLit, vRim * 0.55);
+    if (lvl < 0.34) {
       shape = 1.0 - smoothstep(0.16, 0.32, length(uv));
-    } else if (vLit < 0.72) {
+    } else if (lvl < 0.72) {
       float h = (1.0 - smoothstep(0.08, 0.16, a.y)) * (1.0 - smoothstep(0.32, 0.44, a.x));
       float v = (1.0 - smoothstep(0.08, 0.16, a.x)) * (1.0 - smoothstep(0.32, 0.44, a.y));
       shape = max(h, v);
@@ -623,37 +659,44 @@ void main() {
     shape = 1.0 - smoothstep(0.22, 0.40, length(cell));
   } else {
     // Razor-crisp circular geodesic pinpoint dot
-    shape = 1.0 - smoothstep(0.28, 0.48, length(uv));
+    shape = 1.0 - smoothstep(0.30, 0.47, length(uv));
   }
 
   if (shape < 0.14) discard;
 
   vec3 col;
   if (uState > 4.5) {
-    // Error state: Dieter Rams / Inspora matte coral over charcoal-crimson shadow dots
-    vec3 errDark = vec3(0.22, 0.13, 0.14);
-    vec3 errBright = vec3(0.94, 0.49, 0.48);
-    col = mix(errDark, errBright, pow(vLit, 0.78));
+    // Error state: matte coral over deep crimson-graphite shadow dots with subtle rim glow
+    vec3 errDark = vec3(0.20, 0.11, 0.12);
+    vec3 errBright = vec3(0.96, 0.50, 0.48);
+    col = mix(errDark, errBright, clamp(pow(vLit, 0.78) + vRim * 0.24, 0.0, 1.0));
   } else if (uMono > 0.5) {
-    // Matte charcoal shadow dots -> luminous alabaster lit dots (inverted cleanly on light grounds)
-    vec3 shadowInk = mix(vec3(0.22, 0.22, 0.24), vec3(0.70, 0.70, 0.73), uLight);
-    vec3 litInk = mix(vec3(0.95, 0.95, 0.96), vec3(0.09, 0.09, 0.11), uLight);
-    col = mix(shadowInk, litInk, pow(vLit, 0.76));
+    // Sculpted obsidian-graphite shadow dots -> Fresnel silver rim -> luminous alabaster lit dots (honoring custom ink directly)
+    vec3 litDark = uHasInk > 0.5 ? uInk : vec3(0.97, 0.96, 0.94);
+    vec3 litLight = uHasInk > 0.5 ? uInk : vec3(0.08, 0.08, 0.10);
+    vec3 shadowDark = mix(vec3(0.14, 0.15, 0.17), vec3(0.25, 0.26, 0.30), vDepth);
+    vec3 shadowLight = mix(vec3(0.74, 0.74, 0.78), vec3(0.58, 0.58, 0.62), vDepth);
+    vec3 shadowInk = mix(shadowDark, shadowLight, uLight);
+    vec3 litInk = mix(litDark, litLight, uLight);
+    float energy = clamp(pow(vLit, 0.72) + vRim * 0.44 * (1.0 - vLit * 0.62) + vSpec * 0.30, 0.0, 1.0);
+    col = mix(shadowInk, litInk, energy);
+    col = mix(col, mix(vec3(1.0), litLight, uLight), vSpec * 0.32);
   } else {
     // Full 5-stop SHADER_PALETTES chromatic spectrum across the 3D Fibonacci sculpture
-    vec3 shadowInk = mix(vec3(0.12, 0.12, 0.16), uC0 * 0.75 + uC1 * 0.25, 0.65);
+    vec3 shadowInk = mix(vec3(0.10, 0.11, 0.15), uC0 * 0.75 + uC1 * 0.25, 0.62);
     vec3 palCol = samplePal5(vTone);
-    vec3 brightInk = mix(palCol, uC4, smoothstep(0.75, 1.0, vLit) * 0.22);
-    col = mix(shadowInk, brightInk, smoothstep(0.06, 0.66, vLit));
+    vec3 brightInk = mix(palCol, uC4, clamp(smoothstep(0.68, 1.0, vLit) * 0.30 + vSpec * 0.36, 0.0, 0.75));
+    float energy = clamp(smoothstep(0.05, 0.66, vLit) + vRim * 0.45 * (1.0 - vLit * 0.6), 0.0, 1.0);
+    col = mix(shadowInk, brightInk, energy);
   }
 
-  float alpha = clamp(shape * vFade * mix(0.76, 1.0, vLit) * mix(0.78, 1.0, vDepth), 0.0, 1.0);
+  float alpha = clamp(shape * vFade * mix(0.68, 1.0, clamp(max(vLit, vRim * 0.78), 0.0, 1.0)) * mix(0.80, 1.0, vDepth), 0.0, 1.0);
   fragColor = vec4(col * alpha, alpha);
 }`;
 
 interface SilkGl {
   canvas: HTMLCanvasElement;
-  render(sec: number, lv: number, stops: string[], mono: boolean, light: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState): void;
+  render(sec: number, lv: number, stops: string[], mono: boolean, light: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState, inkRgb: [number, number, number] | null): void;
   destroy(): void;
 }
 
@@ -674,7 +717,7 @@ const STATE_INDEX: Record<VoiceState, number> = {
   done: 4,
   error: 5,
 };
-const FIB_COUNT = 3400;
+const FIB_COUNT = 4200;
 
 function buildFibonacciSphere(count: number): Float32Array {
   const pts = new Float32Array(count * 3);
@@ -739,6 +782,8 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
   const uMode = gl.getUniformLocation(prog, 'uMode');
   const uStyle = gl.getUniformLocation(prog, 'uStyle');
   const uDpr = gl.getUniformLocation(prog, 'uDpr');
+  const uHasInk = gl.getUniformLocation(prog, 'uHasInk');
+  const uInk = gl.getUniformLocation(prog, 'uInk');
   const uC0 = gl.getUniformLocation(prog, 'uC0');
   const uC1 = gl.getUniformLocation(prog, 'uC1');
   const uC2 = gl.getUniformLocation(prog, 'uC2');
@@ -758,6 +803,8 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
     uMono: gl.getUniformLocation(fibProg, 'uMono'),
     uLight: gl.getUniformLocation(fibProg, 'uLight'),
     uMode: gl.getUniformLocation(fibProg, 'uMode'),
+    uHasInk: gl.getUniformLocation(fibProg, 'uHasInk'),
+    uInk: gl.getUniformLocation(fibProg, 'uInk'),
     uC0: gl.getUniformLocation(fibProg, 'uC0'),
     uC1: gl.getUniformLocation(fibProg, 'uC1'),
     uC2: gl.getUniformLocation(fibProg, 'uC2'),
@@ -778,7 +825,7 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
 
   host.appendChild(canvas);
 
-  const render = (sec: number, lv: number, stops: string[], mono: boolean, light: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState) => {
+  const render = (sec: number, lv: number, stops: string[], mono: boolean, light: boolean, mode: VoiceMode, style: VoiceStyle, phase: VoiceState, inkRgb: [number, number, number] | null) => {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
     const w = Math.max(2, Math.round((rect.width || (host.offsetWidth || 160) * 1.88) * dpr));
@@ -798,6 +845,8 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
     const [r2, g2, b2] = parseHex3(five[2]);
     const [r3, g3, b3] = parseHex3(five[3]);
     const [r4, g4, b4] = parseHex3(five[4]);
+    const hasInk = inkRgb ? 1 : 0;
+    const [ir, ig, ib] = inkRgb ?? [0.97, 0.96, 0.94];
     const modeNum = mode === 'silk' ? 0 : mode === 'dots' ? 1 : mode === 'braille' ? 2 : 3;
 
     const isFib = style === 'moon' || style === 'ripple' || style === 'drape';
@@ -817,6 +866,8 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
       gl!.uniform1f(fLoc.uMono, mono ? 1 : 0);
       gl!.uniform1f(fLoc.uLight, light ? 1 : 0);
       gl!.uniform1f(fLoc.uMode, modeNum);
+      gl!.uniform1f(fLoc.uHasInk, hasInk);
+      gl!.uniform3f(fLoc.uInk, ir, ig, ib);
       gl!.uniform3f(fLoc.uC0, r0, g0, b0);
       gl!.uniform3f(fLoc.uC1, r1, g1, b1);
       gl!.uniform3f(fLoc.uC2, r2, g2, b2);
@@ -839,6 +890,8 @@ function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): Silk
     gl!.uniform1f(uMode, modeNum);
     gl!.uniform1i(uStyle, STYLE_INDEX[style] ?? 0);
     gl!.uniform1f(uDpr, dpr);
+    gl!.uniform1f(uHasInk, hasInk);
+    gl!.uniform3f(uInk, ir, ig, ib);
     gl!.uniform3f(uC0, r0, g0, b0);
     gl!.uniform3f(uC1, r1, g1, b1);
     gl!.uniform3f(uC2, r2, g2, b2);
@@ -885,24 +938,24 @@ function mixStops(stops: string[], u: number) {
  * - 4 counter-orbiting organic caustic plasma lobes that swell smoothly with audio level
  * - Zero lumpy outside bleed; clean dark obsidian core contrast so dots/glyphs read as a jewel-like sphere
  */
-export function paintOrb(pen: CanvasRenderingContext2D, w: number, h: number, sec: number, lv: number, stops: string[]) {
+export function paintOrb(pen: CanvasRenderingContext2D, w: number, h: number, sec: number, lv: number, stops: string[], style: VoiceStyle = 'silk') {
   const shade = (tone: number) => { const v = Math.round((clamp(tone) * 255) / GAIN); return `rgb(${v} ${v} ${v})`; };
   const cx = w / 2, cy = h / 2;
-  const r = Math.min(w, h) * (0.42 + 0.03 * lv);
-  const gain = 0.88 + 0.36 * lv;
-  const speed = 0.55 + 0.85 * lv;
+  const r = Math.min(w, h) * (0.44 + 0.028 * lv);
+  const gain = 0.90 + 0.34 * lv;
+  const speed = 0.52 + 0.85 * lv;
 
   pen.fillStyle = '#000';
   pen.fillRect(0, 0, w, h);
 
-  // Tight, perfectly concentric atmospheric aura right outside the orb rim
-  const halo = pen.createRadialGradient(cx, cy, r * 0.94, cx, cy, r * 1.13);
-  halo.addColorStop(0, shade(0.24 * gain));
-  halo.addColorStop(0.55, shade(0.08 * gain));
+  // Subtle atmospheric halo right outside the orb limb
+  const halo = pen.createRadialGradient(cx, cy, r * 0.96, cx, cy, r * 1.12);
+  halo.addColorStop(0, shade(0.18 * gain));
+  halo.addColorStop(0.55, shade(0.05 * gain));
   halo.addColorStop(1, '#000');
   pen.fillStyle = halo;
   pen.beginPath();
-  pen.arc(cx, cy, r * 1.13, 0, Math.PI * 2);
+  pen.arc(cx, cy, r * 1.12, 0, Math.PI * 2);
   pen.fill();
 
   pen.save();
@@ -910,66 +963,90 @@ export function paintOrb(pen: CanvasRenderingContext2D, w: number, h: number, se
   pen.arc(cx, cy, r, 0, Math.PI * 2);
   pen.clip();
 
-  // Deep spherical glass base
-  const base = pen.createRadialGradient(cx - r * 0.22, cy - r * 0.24, r * 0.05, cx, cy, r * 1.05);
-  base.addColorStop(0, shade(0.32 * gain));
-  base.addColorStop(0.58, shade(0.14 * gain));
-  base.addColorStop(1, shade(0.06));
+  // Deep obsidian 3D hemisphere base with high-contrast core-to-limb falloff
+  const base = pen.createRadialGradient(cx + r * 0.18, cy - r * 0.20, r * 0.06, cx, cy, r * 1.06);
+  base.addColorStop(0, shade(0.18 * gain));
+  base.addColorStop(0.62, shade(0.08 * gain));
+  base.addColorStop(1, shade(0.03));
   pen.fillStyle = base;
   pen.fillRect(cx - r, cy - r, r * 2, r * 2);
 
-  // Four orbiting fluid caustic lobes (smooth multi-frequency plasma motion inside the sphere)
   pen.globalCompositeOperation = 'lighter';
-  const lobes = [
-    { ang: sec * speed * 0.92, dist: 0.34, rad: 0.72, amp: 0.56 },
-    { ang: -sec * speed * 0.68 + 2.1, dist: 0.42, rad: 0.64, amp: 0.48 },
-    { ang: sec * speed * 1.24 + 4.0, dist: 0.28, rad: 0.54, amp: 0.42 },
-    { ang: -sec * speed * 0.45 + 5.2, dist: 0.48, rad: 0.58, amp: 0.34 },
-  ];
-  for (const lobe of lobes) {
-    const lx = cx + Math.cos(lobe.ang) * r * (lobe.dist + 0.06 * lv);
-    const ly = cy + Math.sin(lobe.ang * 1.13) * r * (lobe.dist + 0.05 * lv);
-    const lr = r * (lobe.rad + 0.12 * lv);
-    const grad = pen.createRadialGradient(lx, ly, 0, lx, ly, lr);
-    grad.addColorStop(0, shade(lobe.amp * gain));
-    grad.addColorStop(0.45, shade(lobe.amp * 0.46 * gain));
-    grad.addColorStop(1, '#000');
-    pen.fillStyle = grad;
+  if (style === 'moon') {
+    // Sculptural 3D lunar crescent lighting for custom-charset / fallback renders
+    const ang = 0.42 + Math.sin(sec * 0.26) * 0.22;
+    const lx = cx + Math.cos(ang) * r * 0.56;
+    const ly = cy - r * 0.16 + Math.sin(sec * 0.35) * r * 0.08;
+    const crescent = pen.createRadialGradient(lx, ly, r * 0.06, lx, ly, r * 0.92);
+    crescent.addColorStop(0, shade(0.88 * gain));
+    crescent.addColorStop(0.42, shade(0.56 * gain));
+    crescent.addColorStop(0.72, shade(0.14 * gain));
+    crescent.addColorStop(1, '#000');
+    pen.fillStyle = crescent;
     pen.fillRect(cx - r, cy - r, r * 2, r * 2);
+  } else if (style === 'ripple') {
+    // Concentric standing-wave rings across the 3D sphere
+    for (let k = 0; k < 5; k++) {
+      const phase = ((sec * 0.45 + k / 5) % 1);
+      const rr = r * (0.14 + phase * 0.84);
+      const strength = Math.sin(phase * Math.PI) * 0.54 * gain;
+      pen.strokeStyle = shade(strength);
+      pen.lineWidth = Math.max(1.5, r * 0.075);
+      pen.beginPath();
+      pen.arc(cx, cy, rr, 0, Math.PI * 2);
+      pen.stroke();
+    }
+  } else {
+    // Orbiting liquid caustic lobes with sculpted chiaroscuro depth
+    const lobes = [
+      { ang: sec * speed * 0.86, dist: 0.36, rad: 0.66, amp: 0.52 },
+      { ang: -sec * speed * 0.64 + 2.1, dist: 0.44, rad: 0.58, amp: 0.42 },
+      { ang: sec * speed * 1.18 + 4.0, dist: 0.30, rad: 0.48, amp: 0.36 },
+    ];
+    for (const lobe of lobes) {
+      const lx = cx + Math.cos(lobe.ang) * r * (lobe.dist + 0.06 * lv);
+      const ly = cy + Math.sin(lobe.ang * 1.13) * r * (lobe.dist + 0.05 * lv);
+      const lr = r * (lobe.rad + 0.10 * lv);
+      const grad = pen.createRadialGradient(lx, ly, 0, lx, ly, lr);
+      grad.addColorStop(0, shade(lobe.amp * gain));
+      grad.addColorStop(0.46, shade(lobe.amp * 0.40 * gain));
+      grad.addColorStop(1, '#000');
+      pen.fillStyle = grad;
+      pen.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+
+    const bandA = sec * speed * 0.5;
+    pen.strokeStyle = shade(0.26 * gain);
+    pen.lineWidth = Math.max(1.5, r * (0.08 + 0.04 * lv));
+    for (let k = 0; k < 2; k++) {
+      const phi = bandA + k * 1.65;
+      pen.beginPath();
+      pen.ellipse(
+        cx + Math.cos(phi) * r * 0.10,
+        cy + Math.sin(phi * 0.8) * r * 0.08,
+        r * (0.76 + 0.08 * Math.sin(phi)),
+        r * (0.30 + 0.14 * Math.abs(Math.cos(phi))),
+        phi * 0.7,
+        0,
+        Math.PI * 2,
+      );
+      pen.stroke();
+    }
   }
 
-  // Flowing curved interior silk band
-  const bandA = sec * speed * 0.5;
-  pen.strokeStyle = shade(0.22 * gain);
-  pen.lineWidth = Math.max(1.5, r * (0.09 + 0.04 * lv));
-  for (let k = 0; k < 2; k++) {
-    const phi = bandA + k * 1.65;
-    pen.beginPath();
-    pen.ellipse(
-      cx + Math.cos(phi) * r * 0.1,
-      cy + Math.sin(phi * 0.8) * r * 0.08,
-      r * (0.78 + 0.08 * Math.sin(phi)),
-      r * (0.32 + 0.14 * Math.abs(Math.cos(phi))),
-      phi * 0.7,
-      0,
-      Math.PI * 2,
-    );
-    pen.stroke();
-  }
-
-  // Crisp 3D Fresnel glass rim highlight so the orb reads as a mathematically clean sphere
-  const rim = pen.createRadialGradient(cx, cy, r * 0.72, cx, cy, r);
+  // Tight, jewel-crisp 3D Fresnel glass rim highlight
+  const rim = pen.createRadialGradient(cx, cy, r * 0.78, cx, cy, r);
   rim.addColorStop(0, '#000');
-  rim.addColorStop(0.76, shade(0.14 * gain));
-  rim.addColorStop(0.95, shade(0.56 * gain));
-  rim.addColorStop(1, shade(0.28 * gain));
+  rim.addColorStop(0.76, shade(0.10 * gain));
+  rim.addColorStop(0.95, shade(0.68 * gain));
+  rim.addColorStop(1, shade(0.32 * gain));
   pen.fillStyle = rim;
   pen.fillRect(cx - r, cy - r, r * 2, r * 2);
 
-  // Subtle upper-left specular glint
-  const glint = pen.createRadialGradient(cx - r * 0.36, cy - r * 0.36, 0, cx - r * 0.36, cy - r * 0.36, r * 0.38);
-  glint.addColorStop(0, shade(0.48 * gain));
-  glint.addColorStop(0.5, shade(0.14 * gain));
+  // Focused studio softbox specular glint
+  const glint = pen.createRadialGradient(cx - r * 0.34, cy - r * 0.34, 0, cx - r * 0.34, cy - r * 0.34, r * 0.32);
+  glint.addColorStop(0, shade(0.58 * gain));
+  glint.addColorStop(0.45, shade(0.16 * gain));
   glint.addColorStop(1, '#000');
   pen.fillStyle = glint;
   pen.fillRect(cx - r, cy - r, r * 2, r * 2);
@@ -1102,7 +1179,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   };
 
   const wantsSilkGl = (o: VoiceOrbOptions): boolean => {
-    if (o.charset !== undefined || o.ink !== undefined || o.draw !== undefined) return false;
+    if (o.charset !== undefined || o.draw !== undefined) return false;
     if (o.look && Object.keys(o.look).length > 0) return false;
     return true;
   };
@@ -1151,13 +1228,39 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     unwatchSilkMotion = null;
     silkVisible = true;
   };
+  const orbIsDark = (): boolean => {
+    // Walk up opaque ancestor surfaces first (so a transparent <button> inside a dark stage isn't misread via UA black button text).
+    if (typeof getComputedStyle === 'function') {
+      for (let cur: Element | null = element; cur; cur = cur.parentElement) {
+        const bg = getComputedStyle(cur)?.backgroundColor ?? '';
+        const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?/i.exec(bg);
+        if (m) {
+          const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+          if (a >= 0.5) return 0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3] < 128;
+        }
+      }
+    }
+    // If an explicit single ink colour was given (e.g. '#f4f2ec' on a transparent stage), its lightness signals ground polarity.
+    if (typeof state.current.ink === 'string') {
+      const hex = resolveColor(state.current.ink, element);
+      if (hex) {
+        const [r, g, b] = hexRgb(hex);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140;
+      }
+    }
+    return isDark(element);
+  };
+
   const drawSilkNow = (now: number) => {
     if (!silkGl || orbDestroyed) return;
     const still = !!(state.current.reducedMotion ?? prefersReduced());
     const det = isDeterministic();
     stepLevel(now, still || det);
     const mode = state.current.mode ?? state.current.mark ?? 'silk';
-    silkGl.render(still && !det ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', !isDark(element), mode, state.current.style ?? 'silk', phase);
+    const dark = orbIsDark();
+    const hexInk = state.current.ink !== undefined ? resolveColor(pickInk(state.current.ink, dark), element) : null;
+    const inkRgb = hexInk ? parseHex3(hexInk) : null;
+    silkGl.render(still && !det ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', !dark, mode, state.current.style ?? 'silk', phase, inkRgb);
   };
   const silkTick = (now: number) => {
     silkRaf = 0;
@@ -1237,7 +1340,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       paint: ({ pen, w, h, now, still }) => {
         const det = isDeterministic();
         stepLevel(now, still || det);
-        paintOrb(pen, w, h, still && !det ? 0 : now / 1000, shown, stops);
+        paintOrb(pen, w, h, still && !det ? 0 : now / 1000, shown, stops, state.current.style ?? 'silk');
         return !det;
       },
     });

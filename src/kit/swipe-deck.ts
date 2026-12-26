@@ -27,11 +27,30 @@ export interface SwipeDeckHandle extends KitHandle<SwipeDeckOptions> {
 }
 
 const DEFAULTS = { cards: '[data-card]', loop: true, threshold: 0.4, outset: 56 };
-const FLY_MS = 620;
+const FLY_MS = 620, CROSS_MS = 240;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const ease = (t: number) => 1 - (1 - t) ** 3;
+const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 interface Spring { x: number; v: number; to: number; k: number; z: number }
 const spring = (x: number, k: number, z: number): Spring => ({ x, v: 0, to: x, k, z });
+/** 1:1 tracking inside the primary swipe zone, smoothly rubber-banded past the commitment boundary. */
+const rubberX = (raw: number, limit: number, span: number) => {
+  const abs = Math.abs(raw);
+  if (abs <= limit) return raw;
+  return Math.sign(raw) * (limit + span * (1 - Math.exp(-(abs - limit) / span)));
+};
+const unrubberX = (val: number, limit: number, span: number) => {
+  const abs = Math.abs(val);
+  if (abs <= limit) return val;
+  const r = clamp((abs - limit) / span, 0, 0.99);
+  return Math.sign(val) * (limit - span * Math.log(1 - r));
+};
+/** Soft off-axis vertical resistance so the card stays physically grounded while dragging sideways. */
+const rubberY = (raw: number, cap: number) => Math.sign(raw) * cap * (1 - Math.exp(-(Math.abs(raw) * 0.34) / cap));
+const unrubberY = (val: number, cap: number) => {
+  const r = clamp(Math.abs(val) / cap, 0, 0.99);
+  return Math.sign(val) * (-cap * Math.log(1 - r)) / 0.34;
+};
 /** A fixed scatter per row, so strips leave in the same ragged order each time. */
 const ROWS = Array.from({ length: 96 }, (_, i) => { const v = Math.sin(i * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); });
 
@@ -74,8 +93,9 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
   const styles = styleKeeper();
   const reduced = () => !!(state.current.reducedMotion ?? prefersReduced());
   const cards = () => [...deck.querySelectorAll<HTMLElement>(state.current.cards)];
-  let i = 0, dx = spring(0, 380, 0.72), dy = spring(0, 380, 0.8), promote = spring(0, 260, 0.9), held = false, gx = 0, gy = 0;
-  let fly: null | { dir: 1 | -1; start: number; x0: number; y0: number } = null, samples: [number, number][] = [], raf = 0, last = 0, pointer = -1;
+  let i = 0, dx = spring(0, 540, 0.78), dy = spring(0, 520, 0.82), tilt = spring(0, 460, 0.74), promote = spring(0, 340, 0.88);
+  let held = false, gx = 0, gy = 0, grabPivot = 0, dragVel = 0, edgeEnergy = 0, crossed = false, crossAt = 0;
+  let fly: null | { dir: 1 | -1; start: number; x0: number; y0: number; tilt0: number } = null, samples: [number, number][] = [], raf = 0, last = 0, pointer = -1;
   let cut = new Map<HTMLElement, { key: string; canvas: HTMLCanvasElement }>(), grainCanvas: HTMLCanvasElement | null = null, surface: Surface | null = null;
   const look = (): GlyphFieldOptions => ({ blend: 'coarse',
     mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
@@ -83,7 +103,9 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
   });
   const at = (k: number) => cards()[norm(k)] ?? null;
   const width = () => deck.clientWidth || 160;
+  const height = () => deck.clientHeight || 220;
   const norm = (k: number) => { const n = cards().length; return n ? ((k % n) + n) % n : 0; };
+  const cardRadius = (w: number, h: number) => Math.min(state.current.radius ?? (parseFloat(getComputedStyle(deck).borderTopLeftRadius) || 16), w / 2, h / 2);
 
   /** Each card pre-cut to the deck's size and corners, so a frame only moves and slices bitmaps. */
   const card = (k: number, w: number, h: number, light: boolean) => {
@@ -96,8 +118,8 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
     const pen = c.getContext('2d');
     if (!pen) return null;
-    const radius = state.current.radius ?? (parseFloat(getComputedStyle(deck).borderTopLeftRadius) || 16);
-    pen.beginPath(); pen.roundRect(0, 0, c.width, c.height, Math.min(radius, c.width / 2, c.height / 2)); pen.clip();
+    const radius = cardRadius(c.width, c.height);
+    pen.beginPath(); pen.roundRect(0, 0, c.width, c.height, radius); pen.clip();
     const src = img ? toneImage(img, light) : null;
     if (src) {
       const s = Math.max(c.width / src.width, c.height / src.height), sw = c.width / s, sh = c.height / s;
@@ -132,7 +154,7 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     reducedMotion: () => state.current.reducedMotion,
     onFail: () => { surface = null; styles.restore(); hideRest(); },
     onTheme: () => { cut = new Map(); },
-    paint: ({ pen, w: fw, now, dark, box }) => {
+    paint: ({ pen, w: fw, now, still, dark, box }) => {
       // At rest the photographs themselves show, crisp; the characters come in once the card is taken.
       if (resting()) return false;
       const r = box(deck), W = r.w, H = r.h, cx = r.x + W / 2, cy = r.y + H / 2, p = clamp(promote.x);
@@ -151,10 +173,46 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
       if (!top) return false;
       const k = fly ? clamp((now - fly.start) / FLY_MS) : 0, dir = fly?.dir ?? 1;
       const x = fly ? fly.x0 + dir * W * 0.9 * ease(k) : dx.x, y = fly ? fly.y0 : dy.x;
+      const angle = fly ? fly.tilt0 + dir * 0.1 * ease(k) : tilt.x;
       pen.save();
       pen.translate(cx + x, cy + y);
-      pen.rotate(clamp(x / W, -1.6, 1.6) * 0.22);
-      if (!fly) { pen.drawImage(top, -W / 2, -H / 2); pen.restore(); return false; }
+      pen.rotate(angle);
+      if (!fly) {
+        pen.drawImage(top, -W / 2, -H / 2);
+        // Subtle optical swipe edge shimmer clinging to the leading rim as the card approaches and crosses threshold.
+        if (!still && (edgeEnergy > 0.015 || (crossAt > 0 && now - crossAt < CROSS_MS))) {
+          const sign = dx.x >= 0 ? 1 : -1;
+          const crossT = crossAt > 0 ? clamp((now - crossAt) / CROSS_MS) : 1;
+          const glint = crossT < 1 ? Math.sin(Math.PI * crossT) : 0;
+          const strength = clamp(edgeEnergy * 0.52 + glint * 0.36);
+          if (strength > 0.01) {
+            const radius = cardRadius(W, H), edgeW = mix(10, 26, clamp(edgeEnergy + glint * 0.4));
+            pen.save();
+            pen.beginPath(); pen.roundRect(-W / 2, -H / 2, W, H, radius); pen.clip();
+            const ex = sign > 0 ? W / 2 : -W / 2;
+            const rim = pen.createLinearGradient(ex - sign * edgeW, 0, ex, 0);
+            rim.addColorStop(0, 'rgba(255,255,255,0)');
+            rim.addColorStop(0.55, `rgba(255,255,255,${strength * 0.34})`);
+            rim.addColorStop(0.88, `rgba(255,255,255,${strength * 0.78})`);
+            rim.addColorStop(1, `rgba(255,255,255,${strength})`);
+            pen.fillStyle = rim;
+            pen.fillRect(sign > 0 ? W / 2 - edgeW : -W / 2, -H / 2, edgeW, H);
+            // Travelling vertical optical highlight crest along the leading edge when committed past threshold.
+            const shimmerY = -H * 0.45 + H * 0.9 * (0.5 + 0.5 * Math.sin(now * 0.0045));
+            const spotR = Math.max(18, H * 0.36);
+            const spot = pen.createRadialGradient(ex - sign * 2, shimmerY, 1, ex - sign * 2, shimmerY, spotR);
+            const spotAmp = clamp(edgeEnergy * 0.45 + glint * 0.45);
+            spot.addColorStop(0, `rgba(255,255,255,${spotAmp})`);
+            spot.addColorStop(0.55, `rgba(255,255,255,${spotAmp * 0.35})`);
+            spot.addColorStop(1, 'rgba(255,255,255,0)');
+            pen.fillStyle = spot;
+            pen.fillRect(sign > 0 ? W / 2 - spotR : -W / 2, -H / 2, spotR, H);
+            pen.restore();
+          }
+        }
+        pen.restore();
+        return false;
+      }
       // The card breaks into rows of characters that stream out along the swipe, the ragged ones first.
       const band = 6, rows = Math.ceil(H / band);
       for (let j = 0; j < rows; j++) {
@@ -172,7 +230,9 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
   });
 
   /** Nothing in hand, nothing flying, nothing settling: the deck shows its HTML cards. */
-  function resting() { return !held && !fly && Math.abs(dx.x) < 0.5 && Math.abs(dy.x) < 0.5 && promote.x < 0.01; }
+  function resting() {
+    return !held && !fly && Math.abs(dx.x) < 0.5 && Math.abs(dy.x) < 0.5 && Math.abs(tilt.x) < 0.005 && promote.x < 0.01 && edgeEnergy < 0.01;
+  }
   /** At rest the top card and the two under it are the HTML cards, stacked the way the field draws them; in motion they hide behind the field. */
   function photos() {
     if (!surface) return;
@@ -202,31 +262,53 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     (state.current.leanTarget ?? deck).style.setProperty('--ascii-lean', String(fly ? 0 : clamp(dx.x / (width() * 0.4), -1, 1)));
     // Without the field the HTML card itself follows the drag.
     const el = at(i);
-    if (!surface && el) styles.set(el, 'transform', `translate(${dx.x}px, ${dy.x}px) rotate(${clamp(dx.x / width(), -1.6, 1.6) * 0.22}rad)`);
+    if (!surface && el) styles.set(el, 'transform', `translate(${dx.x}px, ${dy.x}px) rotate(${tilt.x}rad)`);
     photos();
   };
   const tick = (now: number) => {
     raf = 0;
     const dt = Math.min(1 / 30, Math.max(0, (now - last) / 1000));
     last = now;
+    const W = width(), thr = state.current.threshold;
     let moving = false;
-    if (!held && !fly) { moving = stepSpring(dx, dt, 0.3); moving = stepSpring(dy, dt, 0.3) || moving; }
+    if (held) {
+      dragVel *= Math.exp(-dt * 14);
+      const lever = 1 - grabPivot * 0.26;
+      tilt.to = clamp(dx.x / W, -1.6, 1.6) * 0.21 * lever + clamp(dragVel / 2600, -0.06, 0.06);
+      if (reduced()) { tilt.x = tilt.to; tilt.v = 0; }
+      else moving = stepSpring(tilt, dt, 0.002) || moving;
+    } else if (!fly) {
+      moving = stepSpring(dx, dt, 0.3);
+      moving = stepSpring(dy, dt, 0.3) || moving;
+      moving = stepSpring(tilt, dt, 0.002) || moving;
+    }
     moving = stepSpring(promote, dt, 0.002) || moving;
+    const wantEdge = held ? smooth(thr * 0.62, thr * 1.12, Math.abs(dx.x) / W) : 0;
+    if (reduced()) edgeEnergy = wantEdge;
+    else {
+      edgeEnergy += (wantEdge - edgeEnergy) * (1 - Math.exp(-dt * (wantEdge > edgeEnergy ? 18 : 14)));
+      if (edgeEnergy < 0.005 && wantEdge === 0) edgeEnergy = 0;
+      else if (Math.abs(edgeEnergy - wantEdge) > 0.005) moving = true;
+    }
+    if (crossAt > 0 && !reduced() && now - crossAt < CROSS_MS) moving = true;
     if (fly && now - fly.start >= FLY_MS) { fly = null; i += 1; settle(); }
     apply();
     surface?.kick();
     if (moving || held || fly) raf = requestAnimationFrame(tick);
   };
   const kick = () => { if (!raf) { last = kitNow(state); raf = requestAnimationFrame(tick); } };
-  const settle = () => { dx = spring(0, 380, 0.72); dy = spring(0, 380, 0.8); promote = spring(0, 260, 0.9); };
+  const settle = () => {
+    dx = spring(0, 540, 0.78); dy = spring(0, 520, 0.82); tilt = spring(0, 460, 0.74); promote = spring(0, 340, 0.88);
+    dragVel = 0; edgeEnergy = 0; crossed = false; crossAt = 0;
+  };
 
   const next = (dir: 1 | -1 = 1) => {
     const all = cards();
     if (fly || !all.length || (!state.current.loop && i >= all.length)) return false;
     const leaving = at(i)!, index = norm(i);
-    held = false;
+    held = false; crossed = false; crossAt = 0; edgeEnergy = 0;
     if (reduced() || !surface) { i += 1; settle(); if (!surface) styles.set(leaving, 'transform', ''); }
-    else { fly = { dir, start: kitNow(state), x0: dx.x, y0: dy.x }; promote.to = 1; }
+    else { fly = { dir, start: kitNow(state), x0: dx.x, y0: dy.x, tilt0: tilt.x }; promote.to = 1; }
     hideRest();
     kick();
     state.current.onSwipe?.(dir, index, leaving);
@@ -237,9 +319,12 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     held = false;
     const v = velocity(samples, kitNow(state)), W = width();
     if (Math.abs(dx.x) > W * state.current.threshold || (Math.abs(v) > 650 && Math.sign(v) === Math.sign(dx.x) && Math.abs(dx.x) > 16)) { next(dx.x < 0 ? -1 : 1); return; }
-    dx.to = 0; dy.to = 0; promote.to = 0;
-    dx.v = clamp(v, -1600, 1600) * 0.2;
-    if (reduced()) { dx.x = dy.x = promote.x = 0; dx.v = dy.v = promote.v = 0; }
+    // Crisp spring return on cancel: trim outward drift and add subtle rotational snap home.
+    dx.to = 0; dy.to = 0; tilt.to = 0; promote.to = 0;
+    dx.v = clamp(v, -1400, 1400) * 0.16;
+    tilt.v -= Math.sign(dx.x || 1) * 0.35;
+    crossed = false; crossAt = 0;
+    if (reduced()) { dx.x = dy.x = tilt.x = promote.x = 0; dx.v = dy.v = tilt.v = promote.v = 0; edgeEnergy = 0; }
     kick();
   };
   const scale = () => deck.getBoundingClientRect().width / (deck.clientWidth || 1) || 1;
@@ -248,20 +333,31 @@ export function swipeDeck(deck: HTMLElement, options: SwipeDeckOptions = {}): Sw
     // A pointer that is no longer active (or a scripted one) cannot be captured; the drag still follows it.
     try { deck.setPointerCapture?.(event.pointerId); } catch { /* not capturable */ }
     pointer = event.pointerId;
-    const s = scale();
-    held = true; gx = event.clientX - dx.x * s; gy = event.clientY - (dy.x / 0.3) * s; samples = [];
+    const s = scale(), W = width(), H = height(), rect = deck.getBoundingClientRect();
+    const limit = W * Math.max(0.25, state.current.threshold), span = W * 0.55, capY = Math.max(36, H * 0.22);
+    grabPivot = rect.height > 0 ? clamp(((event.clientY - rect.top) / rect.height - 0.5) * 2, -1, 1) : 0;
+    held = true;
+    gx = event.clientX - unrubberX(dx.x, limit, span) * s;
+    gy = event.clientY - unrubberY(dy.x, capY) * s;
+    dragVel = 0; samples = [];
     kick();
   };
   const onMove = (event: PointerEvent) => {
     // Only the pointer that took the card drags it.
     if (!held || event.pointerId !== pointer) return;
-    const s = scale();
-    dx.x = dx.to = (event.clientX - gx) / s;
-    dy.x = dy.to = ((event.clientY - gy) / s) * 0.3;
+    const s = scale(), W = width(), H = height(), now = kitNow(state);
+    const limit = W * Math.max(0.25, state.current.threshold), span = W * 0.55, capY = Math.max(36, H * 0.22);
+    dx.x = dx.to = rubberX((event.clientX - gx) / s, limit, span);
+    dy.x = dy.to = rubberY((event.clientY - gy) / s, capY);
     dx.v = dy.v = 0;
-    promote.to = clamp(Math.abs(dx.x) / width()) * 0.5;
-    samples.push([dx.x, kitNow(state)]);
+    promote.to = clamp(Math.abs(dx.x) / W) * 0.5;
+    samples.push([dx.x, now]);
     if (samples.length > 8) samples.shift();
+    const instV = velocity(samples, now);
+    dragVel = dragVel * 0.55 + instV * 0.45;
+    const distRatio = Math.abs(dx.x) / W;
+    if (distRatio >= state.current.threshold && !crossed) { crossed = true; if (!reduced()) crossAt = now; }
+    else if (distRatio < state.current.threshold * 0.92) crossed = false;
     kick();
   };
   const onKey = (event: KeyboardEvent) => {

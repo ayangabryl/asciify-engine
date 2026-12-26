@@ -50,17 +50,25 @@ const RESOLVE_MS = 280, RESOLVE_STAGGER = 28;
 const SWEEP_MS = 1100, SWEEP_EVERY = 3600, SWEEP_DELAY = 160, CREST = 40;
 const HOUSE = 'cubic-bezier(.16, 1, .3, 1)';
 const CSS = `
-:where([data-ascii-cmd-highlight]){position:absolute;left:0;top:0;z-index:-1;pointer-events:none;opacity:0;background:var(--ascii-cmd-highlight,color-mix(in oklab,currentColor 7%,transparent));transition:translate 240ms ${HOUSE},width 240ms ${HOUSE},height 240ms ${HOUSE},opacity 160ms ${HOUSE}}
+:where([data-ascii-cmd-highlight]){position:absolute;left:0;top:0;z-index:-1;pointer-events:none;opacity:0;background:var(--ascii-cmd-highlight,color-mix(in oklab,currentColor 7%,transparent));transition:translate 210ms ${HOUSE},width 210ms ${HOUSE},height 210ms ${HOUSE},opacity 160ms ${HOUSE}}
 :where([data-ascii-cmd-highlight][data-on]){opacity:1}
 @media (prefers-reduced-motion:reduce){:where([data-ascii-cmd-highlight]){transition:none}}
 `;
 const inOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
+interface Spring { x: number; v: number; to: number }
+function stepRowSpring(s: Spring, dt: number, k = 540, z = 0.82, eps = 0.25) {
+  const c = 2 * Math.sqrt(k) * z, n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+  for (let i = 0; i < n; i++) { s.v += (-k * (s.x - s.to) - c * s.v) * h; s.x += s.v * h; }
+  if (Math.abs(s.x - s.to) < eps && Math.abs(s.v) < eps * 12) { s.x = s.to; s.v = 0; return false; }
+  return true;
+}
+
 interface Resolve { row: HTMLElement; snap: HTMLCanvasElement; blocks: Block[]; order: Float32Array; start: number; styles: ReturnType<typeof styleKeeper> }
 
 /**
- * A command palette that condenses out of its trigger in blocks of characters and dissolves back into it. A highlight glides
- * between rows, rows that a search brings in resolve out of characters, and an AI row's highlight carries a sweep of characters.
+ * A command palette that condenses out of its trigger in blocks of characters behind an optical aperture reveal and dissolves back into it.
+ * A crisp optical highlight trail follows the selected row, rows that a search brings in resolve out of characters, and an AI row's highlight carries a sweep of characters.
  */
 export function commandPalette(panel: HTMLElement, options: CommandPaletteOptions = {}): CommandPaletteHandle {
   const state = { current: { ...DEFAULTS, ...options } };
@@ -71,6 +79,9 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
   let isOpen = state.current.open ?? !panel.hasAttribute('hidden'), sel = 0;
   let flight: null | { snap: HTMLCanvasElement; blocks: Block[]; order: Float32Array; ox: number; oy: number; start: number; closing: boolean } = null;
   let busy = false, timer = 0, surface: Surface | null = null, resolves: Resolve[] = [], sweepRow: HTMLElement | null = null, sweepFrom = 0, sweepTimer = 0;
+  // Optical highlight trail state in panel coordinates: follows selected row continuously with 240Hz spring inertia.
+  const hlY: Spring = { x: 0, v: 0, to: 0 }, hlH: Spring = { x: 0, v: 0, to: 0 };
+  let hlX = 0, hlW = 0, hlR = 8, hlReady = false, trailGlow = 0, trailLast = 0;
   const seen = new WeakMap<HTMLElement, number>();
   const reduced = () => !!(state.current.reducedMotion ?? prefersReduced());
   const look = (): GlyphFieldOptions => ({
@@ -98,8 +109,9 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
   const place = (glide: boolean) => {
     const row = rows()[sel];
     if (!hl.parentElement) return;
-    if (!row || !isOpen) { delete hl.dataset.on; return; }
+    if (!row || !isOpen) { delete hl.dataset.on; hlReady = false; trailGlow = 0; return; }
     const b = layoutBox(row), snap = !glide || hl.dataset.on === undefined || reduced();
+    const radius = parseFloat(getComputedStyle(row).borderTopLeftRadius) || 8;
     if (snap) hl.style.transition = 'none';
     hl.style.translate = `${b.x}px ${b.y}px`;
     hl.style.width = `${b.w}px`;
@@ -107,6 +119,17 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
     hl.style.borderRadius = getComputedStyle(row).borderTopLeftRadius;
     hl.dataset.on = '';
     if (snap) { void hl.offsetWidth; hl.style.removeProperty('transition'); }
+    hlX = b.x; hlW = b.w; hlR = radius;
+    if (snap || !hlReady) {
+      hlY.x = hlY.to = b.y; hlY.v = 0;
+      hlH.x = hlH.to = b.h; hlH.v = 0;
+      hlReady = true;
+      if (snap) trailGlow = 0;
+    } else if (Math.abs(b.y - hlY.to) > 0.5 || Math.abs(b.h - hlH.to) > 0.5) {
+      hlY.to = b.y; hlH.to = b.h;
+      trailGlow = 1;
+      surface?.kick();
+    }
   };
 
   /** Rows a search brings in or moves resolve out of characters; rows that stay where they were are left alone. */
@@ -165,20 +188,87 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
     reducedMotion: () => state.current.reducedMotion,
     resolution: SCALE,
     onFail: () => { surface = null; },
-    paint: ({ pen, now, still, box }) => {
+    paint: ({ pen, w, h, now, still, box }) => {
       pen.setTransform(SCALE, 0, 0, SCALE, 0, 0);
       if (flight) {
         const f = flight, k = (now - f.start) / (f.closing ? CLOSE_MS : OPEN_MS);
         // A finished flight falls through, so an opened palette draws its marker in the same frame.
         if (k >= 1 || still) flight = null;
         else {
-          const p = f.closing ? 1 - house(k) * 1.02 : house(k) * 1.04;
-          drawBlocks(pen, f.snap, f.blocks, f.order, p, (b, away) => [(f.ox - b.x) * away * 0.9, (f.oy - b.y) * away * 0.9], f.closing ? 1 : 1 - clamp((k - 0.72) / 0.28), 0.4);
+          const ap = house(k), p = f.closing ? 1 - ap * 1.02 : ap * 1.04;
+          drawBlocks(pen, f.snap, f.blocks, f.order, p, (b, away) => [(f.ox - b.x) * away * 0.78, (f.oy - b.y) * away * 0.78], f.closing ? 1 : 1 - clamp((k - 0.72) / 0.28), 0.38);
+          // Subtle opening / closing optical aperture rim sweeping across the panel from the trigger origin.
+          const reach = Math.hypot(w, h) || 1;
+          const ar = Math.max(4, (f.closing ? 1 - ap : ap) * reach * 1.04);
+          const rimW = f.closing ? 26 : 34;
+          const rimAmp = Math.sin(Math.PI * clamp(k)) * (f.closing ? 0.28 : 0.42) * (1 - ap * 0.35);
+          if (rimAmp > 0.01 && w > 2 && h > 2) {
+            const pr = parseFloat(getComputedStyle(panel).borderTopLeftRadius) || 12;
+            pen.save();
+            pen.beginPath(); pen.roundRect(0, 0, w, h, Math.min(pr, w / 2, h / 2)); pen.clip();
+            const ring = pen.createRadialGradient(f.ox, f.oy, Math.max(0, ar - rimW), f.ox, f.oy, ar + 4);
+            ring.addColorStop(0, 'rgba(255,255,255,0)');
+            ring.addColorStop(0.58, `rgba(255,255,255,${rimAmp * 0.45})`);
+            ring.addColorStop(0.86, `rgba(255,255,255,${rimAmp})`);
+            ring.addColorStop(1, 'rgba(255,255,255,0)');
+            pen.fillStyle = ring;
+            pen.fillRect(0, 0, w, h);
+            pen.restore();
+          }
           return true;
         }
       }
       if (!isOpen || busy) return false;
+      if (still) {
+        hlY.x = hlY.to; hlY.v = 0; hlH.x = hlH.to; hlH.v = 0;
+        trailGlow = 0; trailLast = 0;
+      }
       let more = false;
+      // Crisp optical highlight trail following the selected row (idles cleanly at 0 FPS once settled).
+      if (!still && state.current.highlight && hlReady && hlW > 2 && hlH.x > 2) {
+        const dt = trailLast ? Math.min(1 / 30, Math.max(0, (now - trailLast) / 1000)) : 1 / 60;
+        trailLast = now;
+        const movingY = stepRowSpring(hlY, dt, 540, 0.82, 0.25);
+        const movingH = stepRowSpring(hlH, dt, 520, 0.86, 0.25);
+        const movingTrail = movingY || movingH;
+        if (!movingTrail && trailGlow > 0) {
+          trailGlow *= Math.exp(-dt / 0.11);
+          if (trailGlow < 0.015) trailGlow = 0;
+        }
+        if (movingTrail || trailGlow > 0.015) {
+          more = true;
+          const speed = Math.abs(hlY.v), speedNorm = clamp(speed / 900);
+          const energy = clamp(trailGlow * 0.72 + speedNorm * 0.65);
+          const lag = clamp(hlY.v * 0.048, -hlH.x * 1.65, hlH.x * 1.65);
+          const topY = Math.min(hlY.x, hlY.x - lag);
+          const botY = Math.max(hlY.x + hlH.x, hlY.x - lag + hlH.x);
+          const spanH = Math.max(hlH.x, botY - topY);
+          const r = Math.min(hlR, hlW / 2, hlH.x / 2);
+          // Velocity-stretched vertical wake ribbon tapering cleanly into the direction of travel.
+          pen.save();
+          if (spanH > hlH.x + 1.5 && speedNorm > 0.04) {
+            const goingDown = hlY.v >= 0;
+            const wake = pen.createLinearGradient(0, goingDown ? topY : botY, 0, goingDown ? botY : topY);
+            wake.addColorStop(0, 'rgba(255,255,255,0)');
+            wake.addColorStop(0.55, `rgba(255,255,255,${0.16 * energy})`);
+            wake.addColorStop(1, `rgba(255,255,255,${0.34 * energy})`);
+            pen.fillStyle = wake;
+            pen.beginPath(); pen.roundRect(hlX, topY, hlW, spanH, r); pen.fill();
+          }
+          // Focused leading-row optical sheen + crisp left rail pip as the highlight locks into the row.
+          const rowSheen = pen.createLinearGradient(hlX, 0, hlX + hlW, 0);
+          rowSheen.addColorStop(0, `rgba(255,255,255,${0.38 * energy})`);
+          rowSheen.addColorStop(0.32, `rgba(255,255,255,${0.22 * energy})`);
+          rowSheen.addColorStop(1, `rgba(255,255,255,${0.06 * energy})`);
+          pen.fillStyle = rowSheen;
+          pen.beginPath(); pen.roundRect(hlX, hlY.x, hlW, hlH.x, r); pen.fill();
+          pen.fillStyle = `rgba(255,255,255,${0.86 * energy})`;
+          pen.beginPath(); pen.roundRect(hlX + 1.5, hlY.x + hlH.x * 0.18, 3, hlH.x * 0.64, 1.5); pen.fill();
+          pen.restore();
+        } else {
+          trailLast = 0;
+        }
+      }
       resolves = resolves.filter(fx => {
         const k = (now - fx.start) / RESOLVE_MS;
         if (k >= 0.7 || still) fx.styles.restore();
@@ -201,7 +291,7 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
           sweepTimer = setTimeout(() => { sweepTimer = 0; surface?.kick(); }, Math.max(16, wait)) as unknown as number;
         }
       } else { sweepRow = null; aiMask.restore(); }
-      return more;
+      return still ? false : more;
     },
   });
   if (surface) panel.dataset.gpu = '';
@@ -257,7 +347,11 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
     panel.dataset.state = 'opening';
     clip([triggerInset(), full()], OPEN_MS);
     if (surface) { busy = true; hideContent(true); fly(false); }
-    timer = setTimeout(() => { timer = 0; delete panel.dataset.state; busy = false; hideContent(false); surface?.kick(); }, OPEN_MS * 0.55) as unknown as number;
+    timer = setTimeout(() => {
+      timer = 0; delete panel.dataset.state; busy = false; hideContent(false);
+      if (!reduced() && state.current.highlight && hlReady) { trailGlow = 0.52; trailLast = 0; }
+      surface?.kick();
+    }, OPEN_MS * 0.55) as unknown as number;
   };
   const close = () => {
     if (!isOpen) return;
@@ -265,6 +359,7 @@ export function commandPalette(panel: HTMLElement, options: CommandPaletteOption
     const refocus = panel.contains(document.activeElement);
     const done = () => {
       timer = 0; busy = false; isOpen = false; flight = null;
+      hlReady = false; trailGlow = 0; trailLast = 0;
       delete panel.dataset.state; delete panel.dataset.open;
       hideContent(false);
       place(false);

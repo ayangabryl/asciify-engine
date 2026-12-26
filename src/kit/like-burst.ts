@@ -31,7 +31,7 @@ export interface LikeBurstHandle extends KitHandle<LikeBurstOptions> {
 }
 
 const DEFAULTS = { kind: 'heart' as LikeMark, icon: 'svg', manage: true, outset: 40, layer: 'under' as 'over' | 'under' };
-const BURST_MS = 560, UNDO_MS = 300;
+const BURST_MS = 580, UNDO_MS = 320;
 const grey = (t: number) => { const v = Math.round(clamp(t) * 255); return `rgb(${v} ${v} ${v})`; };
 const outCubic = (t: number) => 1 - (1 - clamp(t)) ** 3;
 const inOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
@@ -54,33 +54,107 @@ function shape(pen: CanvasRenderingContext2D, kind: LikeMark, cx: number, cy: nu
   pen.closePath();
 }
 function fillShape(pen: CanvasRenderingContext2D, kind: LikeMark, cx: number, cy: number, s: number, alpha: number) {
-  const grad = pen.createRadialGradient(cx, cy - s * 0.1, 0, cx, cy, s * 0.62);
-  grad.addColorStop(0, '#fff'); grad.addColorStop(0.7, '#e6e6e6'); grad.addColorStop(1, '#8c8c8c');
-  pen.globalAlpha = alpha;
-  pen.fillStyle = grad; pen.shadowColor = '#bbb'; pen.shadowBlur = Math.max(2, s * 0.08);
+  // Crisp optical fill without muddy shadowBlur so the glyph field locks onto clean solid cores.
+  const grad = pen.createRadialGradient(cx - s * 0.12, cy - s * 0.14, 0, cx, cy, s * 0.65);
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(0.68, '#ededed');
+  grad.addColorStop(1, '#b8b8b8');
+  pen.globalAlpha = clamp(alpha);
+  pen.fillStyle = grad;
   shape(pen, kind, cx, cy, s); pen.fill();
-  pen.shadowBlur = 0; pen.globalAlpha = 1;
+  pen.globalAlpha = 1;
+}
+
+/** Crisp faceted 4-point diamond/kite shard — never a cheap flat circle. */
+function sparkShard(pen: CanvasRenderingContext2D, x: number, y: number, len: number, wid: number, angle: number, alpha: number) {
+  if (alpha <= 0.02 || len <= 0.4) return;
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const nx = -s * wid, ny = c * wid;
+  const fx = c * len, fy = s * len;
+  pen.globalAlpha = clamp(alpha);
+  pen.beginPath();
+  pen.moveTo(x + fx, y + fy);
+  pen.lineTo(x + nx, y + ny);
+  pen.lineTo(x - fx * 0.72, y - fy * 0.72);
+  pen.lineTo(x - nx, y - ny);
+  pen.closePath();
+  pen.fill();
 }
 
 /** One burst frame at `t` (0–1) round the icon box `b`. */
 export function burstFrame(pen: CanvasRenderingContext2D, kind: LikeMark, b: Box, t: number, seed: number) {
-  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, base = b.h, peak = base * 1.45, grow = springOut(t / 0.3), land = inOut(clamp((t - 0.42) / 0.3));
-  const size = land > 0 ? peak + (base - peak) * land : base * 0.7 + (peak - base * 0.7) * grow;
-  // The pop: one outline of the mark rolling out from 1.2x to 1.7x and fading.
-  const rt = clamp((t - 0.04) / 0.46);
-  if (rt > 0 && rt < 1) {
-    pen.strokeStyle = grey(0.8 * (1 - rt) ** 1.4); pen.lineWidth = 2.4 - 1.2 * rt; pen.lineJoin = 'round';
-    shape(pen, kind, cx, cy, base * (1.2 + 0.5 * outCubic(rt))); pen.stroke();
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, base = b.h, peak = base * 1.46;
+  const grow = springOut(t / 0.3), land = inOut(clamp((t - 0.42) / 0.3));
+  const size = land > 0 ? peak + (base - peak) * land : base * 0.66 + (peak - base * 0.66) * grow;
+
+  // 1. Crisp bright core ignition pop on impact: 4-point star flare collapsing cleanly into the springing mark.
+  const flareT = clamp(t / 0.24);
+  if (flareT < 1) {
+    const fEnv = Math.sin(Math.PI * flareT) * (1 - flareT * 0.35);
+    const arm = base * (0.45 + 0.68 * outCubic(flareT));
+    const core = base * (0.28 * (1 - flareT * 0.55));
+    pen.fillStyle = '#fff';
+    sparkShard(pen, cx, cy, arm, core * 0.42, 0, fEnv);
+    sparkShard(pen, cx, cy, arm, core * 0.42, Math.PI / 2, fEnv);
+    sparkShard(pen, cx, cy, arm * 0.64, core * 0.3, Math.PI / 4, fEnv * 0.75);
+    sparkShard(pen, cx, cy, arm * 0.64, core * 0.3, -Math.PI / 4, fEnv * 0.75);
+    pen.globalAlpha = 1;
   }
-  const sparks = 7;
+
+  // 2. Subtle concentric shockwave ring (crisp segmented glint arcs) + signature mark contour ripple.
+  const st = clamp((t - 0.02) / 0.42);
+  if (st > 0 && st < 1) {
+    const r = base * (0.58 + 1.18 * outCubic(st));
+    const segs = 12, span = (Math.PI * 2) / segs;
+    pen.strokeStyle = grey(0.74 * (1 - st) ** 1.65);
+    pen.lineWidth = Math.max(0.8, 2.1 * (1 - st * 0.7));
+    pen.lineCap = 'round';
+    for (let k = 0; k < segs; k++) {
+      const a0 = k * span + st * 0.45 + (seed % 7) * 0.1;
+      pen.beginPath(); pen.arc(cx, cy, r, a0, a0 + span * 0.56); pen.stroke();
+    }
+  }
+  const rt = clamp((t - 0.05) / 0.45);
+  if (rt > 0 && rt < 1) {
+    pen.strokeStyle = grey(0.86 * (1 - rt) ** 1.45); pen.lineWidth = Math.max(0.8, 2.5 - 1.5 * rt); pen.lineJoin = 'round';
+    shape(pen, kind, cx, cy, base * (1.16 + 0.62 * outCubic(rt))); pen.stroke();
+  }
+
+  // 3. Physical ballistic spark shards: exponential drag + subtle gravity + varied angular velocity.
+  const total = 12;
   pen.fillStyle = '#fff';
-  for (let i = 0; i < sparks; i++) {
-    const local = (t - 0.1 - hash(i, seed) * 0.05) / 0.5;
-    if (local <= 0 || local >= 1) continue;
-    const a = -Math.PI / 2 + ((i - (sparks - 1) / 2) / sparks) * Math.PI * 1.7 + (hash(seed + 1, i) - 0.5) * 0.3;
-    const d = base * (0.75 + (0.55 + hash(i, seed + 2) * 0.35) * outCubic(local)), r = 1.8 * (1 - local * 0.6);
-    pen.globalAlpha = 1 - local * local;
-    pen.beginPath(); pen.arc(cx + Math.cos(a) * d * 1.15, cy + Math.sin(a) * d * 0.85, r, 0, Math.PI * 2); pen.fill();
+  for (let i = 0; i < total; i++) {
+    const primary = i < 7;
+    const delay = (primary ? 0.05 : 0.11) + hash(i, seed) * 0.06;
+    const life = primary ? 0.68 : 0.54;
+    const u = (t - delay) / life;
+    if (u <= 0 || u >= 1) continue;
+    // Even perimeter distribution with slight celebratory upward bias + organic jitter.
+    const slot = primary ? i / 7 : (i - 7 + 0.5) / 5;
+    const a = -Math.PI / 2 + (slot - 0.5) * Math.PI * 1.88 + (hash(seed + 1, i) - 0.5) * 0.34;
+    const speed = base * ((primary ? 4.1 : 3.0) + hash(i, seed + 2) * (primary ? 2.1 : 1.7));
+    const drag = (primary ? 4.1 : 5.4) + hash(seed + 3, i) * 1.8;
+    const grav = base * (2.6 + hash(i, seed + 4) * 1.9);
+    // Exact analytical integration of dv/dt = -drag*v + g: explosive launch, smooth exponential drag, subtle gravity arc.
+    const expD = Math.exp(-drag * u);
+    const invD = (1 - expD) / drag;
+    const vx0 = Math.cos(a) * speed * 1.12;
+    const vy0 = Math.sin(a) * speed * 0.94 - base * 0.35;
+    const px = cx + vx0 * invD;
+    const py = cy + vy0 * invD + (grav / drag) * (u - invD);
+    // Instantaneous velocity & angular spin blend: velocity-aligned streak early, tumbling diamond late.
+    const vx = vx0 * expD;
+    const vy = vy0 * expD + (grav / drag) * (1 - expD);
+    const velAngle = Math.atan2(vy, vx);
+    const omega = (hash(i, seed + 5) > 0.5 ? 1 : -1) * (6.5 + hash(seed + 6, i) * 8.5);
+    const spinAngle = a + omega * u;
+    const align = Math.exp(-u * 4.5);
+    const angle = velAngle * align + spinAngle * (1 - align);
+    const baseLen = (primary ? 3.5 : 2.3) * (1 - u * 0.58);
+    const stretch = 1 + clamp(Math.hypot(vx, vy) / Math.max(1, base * 4.5), 0, 1.35);
+    const len = baseLen * stretch;
+    const wid = Math.max(0.85, baseLen * (0.48 / Math.sqrt(stretch)));
+    sparkShard(pen, px, py, len, wid, angle, (1 - u ** 1.7) * (primary ? 1 : 0.85));
   }
   pen.globalAlpha = 1;
   fillShape(pen, kind, cx, cy, size, 1 - clamp((t - 0.72) / 0.28));
@@ -95,8 +169,8 @@ export function likeBurst(button: HTMLElement, options: LikeBurstOptions = {}): 
   let pressed = button.getAttribute('aria-pressed') === 'true', effects: { kind: 'burst' | 'undo'; start: number; seed: number }[] = [];
   let timers: number[] = [], surface: Surface | null = null;
   const look = (): GlyphFieldOptions => ({
-    mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
-    cellSize: 4, cellAspect: 0.62, glyphScale: 0.92, ...state.current.look,
+    mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 600,
+    cellSize: 4, cellAspect: 0.62, glyphScale: 0.98, blend: 'off', sample: 'point', shade: 0, contrast: 1.18, ...state.current.look,
   });
 
   surface = mountSurface({
@@ -108,7 +182,8 @@ export function likeBurst(button: HTMLElement, options: LikeBurstOptions = {}): 
     kit: state,
     reducedMotion: () => state.current.reducedMotion,
     onFail: () => { surface = null; },
-    paint: ({ pen, w, now, box }) => {
+    paint: ({ pen, w, now, still, box }) => {
+      if (still) { effects = []; return false; }
       const b = box(icon()), kind = state.current.kind;
       effects = effects.filter(effect => {
         const t = (now - effect.start) / (effect.kind === 'burst' ? BURST_MS : UNDO_MS);
@@ -117,10 +192,16 @@ export function likeBurst(button: HTMLElement, options: LikeBurstOptions = {}): 
         pen.save();
         if (effect.kind === 'burst') burstFrame(pen, kind, b, t, effect.seed);
         else {
-          const cx = b.x + b.w / 2, cy = b.y + b.h / 2 + 3 * outCubic(t), s = b.h * (1 + 0.12 * outCubic(t));
-          fillShape(pen, kind, cx, cy, s, (1 - t) ** 1.4);
+          const cx = b.x + b.w / 2, cy = b.y + b.h / 2 + 4 * outCubic(t), s = b.h * (1 + 0.1 * outCubic(t));
+          fillShape(pen, kind, cx, cy, s, (1 - t) ** 1.45);
+          // Directional top-to-bottom dissolve so the mark loosens cleanly under gravity.
           pen.fillStyle = '#000';
-          for (let y = cy - s / 2; y < cy + s / 2; y += 3) for (let x = cx - s / 2; x < cx + s / 2; x += 2) if (hash(x, y) < t * 1.15) pen.fillRect(x, y, 2, 3);
+          for (let y = cy - s / 2; y < cy + s / 2; y += 3) {
+            const rowBias = (y - (cy - s / 2)) / Math.max(1, s);
+            for (let x = cx - s / 2; x < cx + s / 2; x += 2) {
+              if (hash(x, y) * 0.72 + (1 - rowBias) * 0.28 < t * 1.18) pen.fillRect(x, y, 2, 3);
+            }
+          }
         }
         pen.restore();
         return true;
@@ -151,7 +232,7 @@ export function likeBurst(button: HTMLElement, options: LikeBurstOptions = {}): 
       styles.restore();
       // It fades up as it springs from 0.7x, so the hand-over from characters to the crisp icon has no hard cut.
       if (el !== button && typeof el.animate === 'function') el.animate({ opacity: ['0', '1'], scale: ['.7', '1'] }, { duration: 220, easing: 'cubic-bezier(.34, 1.42, .64, 1)' });
-    }, BURST_MS * 0.62) as unknown as number);
+    }, BURST_MS * 0.6) as unknown as number);
     surface.kick();
   };
   const undo = () => {

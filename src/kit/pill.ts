@@ -52,9 +52,9 @@ const glyphAt = (theme: 'light' | 'dark', glyph: string, at = 0.5) => {
 const ramp = (bands: readonly (readonly [number, string])[]) =>
   Array.from({ length: 96 }, (_, i) => bands.find(([edge]) => i / 95 < edge)![1]).join('');
 const RAMP = { light: ramp(BANDS.light), dark: ramp(BANDS.dark) };
-const SPIN = ['◐', '◓', '◑', '◒'], TWINKLE = ['✧', '·', '✧', '✦', '✧', '✦'];
+const SPIN = ['◐', '◓', '◑', '◒'], TWINKLE = ['✧', '·', '✧', '✦', '✧', '✦'], ROLL_DOTS = ['·', '•', '○', '●', '○', '•'];
 /** Square cells sampled exactly, so a glyph never spills into the next cell. */
-const CELL = 12, BREATH = 2200, SPIN_MS = 130, BLINK = 640, ROLL = 460, ROLL_STAGGER = 70, SHEEN_MS = 720, TONE = 240;
+const CELL = 12, BREATH = 2100, SPIN_MS = 115, BLINK = 640, ROLL = 440, ROLL_STAGGER = 68, SHEEN_MS = 680, TONE = 240;
 
 const mix = (a: number[], b: number[], k: number) => a.map((v, i) => v + (b[i] - v) * k);
 /** `hue` at full saturation, scaled so its luminance (the field's tone) is `tone`. */
@@ -104,7 +104,7 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
   const styles = styleKeeper();
   const tones = new Map<HTMLElement, { from: PillTone; to: PillTone; at: number }>();
   const sheens = new Map<HTMLElement, number>();
-  const rolls = new Map<HTMLElement, { at: number; changed: boolean[] }>();
+  const rolls = new Map<HTMLElement, { at: number; changed: boolean[]; up: boolean }>();
   const counts = new Map<HTMLElement, { text: string; live: HTMLElement; digits: HTMLElement }>();
   const undo: (() => void)[] = [];
   const kind = (el: HTMLElement) => (el.dataset.count !== undefined ? 'count' : pillTone(el, state.current.tone) === 'new' ? 'new' : 'status');
@@ -113,14 +113,22 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
     for (const el of pills) {
       const next = pillTone(el, state.current.tone), seen = tones.get(el);
       if (!seen) tones.set(el, { from: next, to: next, at: -1e6 });
-      else if (seen.to !== next) tones.set(el, { from: seen.to, to: next, at: now });
+      else if (seen.to !== next) {
+        tones.set(el, { from: seen.to, to: next, at: now });
+        if (next === 'red' && surface && !surface.still()) {
+          const dot = el.querySelector<HTMLElement>('[data-dot]');
+          if (dot && typeof dot.animate === 'function') {
+            dot.animate([{ translate: '0' }, { translate: '-2px 0' }, { translate: '2px 0' }, { translate: '-1px 0' }, { translate: '0' }], { duration: 240, easing: 'cubic-bezier(.36, .07, .19, .97)' });
+          }
+        }
+      }
     }
   };
   read();
   const theme = () => (surface?.dark() ?? (host ? isDark(host) : true) ? 'dark' : 'light');
   const look = (): GlyphFieldOptions => ({
-    mark: 'glyph', charset: RAMP[theme()], font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
-    cellSize: CELL, cellAspect: 1, glyphScale: 1, color: 'source', saturation: 1, shade: 0, ...state.current.look,
+    mark: 'glyph', charset: RAMP[theme()], font: '"Geist Mono", ui-monospace, monospace', fontWeight: 600,
+    cellSize: CELL, cellAspect: 1, glyphScale: 1, blend: 'off', sample: 'point', color: 'source', saturation: 1, shade: 0, ...state.current.look,
   });
   const cellOf = () => {
     const { cellSize = CELL, cellAspect = 1 } = look(), ratio = Math.min(2, globalThis.devicePixelRatio || 1), device = Math.max(2, Math.round(cellSize * ratio));
@@ -198,51 +206,76 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
           const dot = placed[i].dot;
           if (!dot) return;
           const tone = tones.get(el)!, since = now - tone.at, mixed = still ? 1 : easeOut(since / TONE);
-          if (mixed < 1) busy = true;
+          if (mixed < 1 && !still) busy = true;
           const color = mix(palette[tone.from], palette[tone.to], mixed), live = !still && isLive(el);
           const col = Math.floor((dot.x + dot.w / 2) / cw);
-          const rest = t === 'light' ? 0.55 : 0.7, swing = t === 'light' ? 0.35 : 0.25;
+          const rest = t === 'light' ? 0.55 : 0.7, swing = t === 'light' ? 0.34 : 0.25;
           let level = tone.to === 'neutral' ? at('○') : tone.to === 'amber' && isLive(el) ? at('◐') : at('●', rest);
           if (tone.to === 'red' && !still && since < BLINK) {
             // A failure blinks the dot open twice as it lands.
             busy = true;
             if (Math.floor(since / (BLINK / 4)) % 2 === 0) level = at('○');
           } else if (live && tone.to === 'amber') {
-            // Syncing: a half-filled dot turns clockwise.
+            // Syncing: a crisp clockwise quarter-spinner with smooth intra-quarter rotational energy.
             busy = true;
-            level = at(SPIN[Math.floor((now + i * 90) / SPIN_MS) % 4]);
+            const rawStep = (now + i * 90) / SPIN_MS;
+            const step = ((Math.floor(rawStep) % 4) + 4) % 4;
+            const frac = rawStep - Math.floor(rawStep);
+            level = at(SPIN[step], 0.34 + 0.54 * (0.5 - 0.5 * Math.cos(frac * Math.PI * 2)));
           } else if (live) {
-            // Live: the dot breathes, deepening and brightening within its own glyph.
+            // Live: organic asymmetric heartbeat inhalation & smooth settle within its own glyph band.
             busy = true;
-            level = at('●', rest - swing * Math.cos(((now + i * 500) / BREATH) * Math.PI * 2));
+            const ph = (((now + i * 500) / BREATH) % 1 + 1) % 1;
+            const swell = Math.sin(Math.PI * ph ** 0.78) ** 1.35;
+            level = at('●', Math.min(0.98, Math.max(0.06, rest - swing + 2 * swing * swell)));
+          } else if (tone.to === 'green' && !still && since >= 0 && since < TONE * 1.25) {
+            // Crisp tactile settle pulse when a status pill transitions to online green.
+            busy = true;
+            const crest = Math.sin(Math.PI * Math.min(1, since / (TONE * 1.25)));
+            level = at('●', Math.min(0.98, rest + swing * 0.85 * crest));
           }
           if (col >= first && col <= last) put(col, row, color, level);
         } else if (what === 'new') {
-          // A sparkle leads the label and twinkles when the pointer arrives.
+          // A sparkle leads the label, twinkles on arrival, and sends a crisp optical sheen across the pill's lane.
           const dot = placed[i].dot;
           if (!dot) return;
           const p = Math.max(0, (now - (sheens.get(el) ?? -1e6)) / SHEEN_MS), col = Math.floor((dot.x + dot.w / 2) / cw);
-          if (p < 1 && !still) busy = true;
-          if (col >= first && col <= last) put(col, row, palette.new, at(p < 1 && !still ? TWINKLE[Math.floor(p * TWINKLE.length)] : '✦'));
+          const active = p < 1 && !still;
+          if (active) busy = true;
+          if (col >= first && col <= last) put(col, row, palette.new, at(active ? TWINKLE[Math.min(TWINKLE.length - 1, Math.floor(p * TWINKLE.length))] : '✦'));
+          if (active && last > first) {
+            const sweep = first + (last - first) * easeOut(p, 2.2);
+            const env = Math.sin(Math.PI * p) * (1 - p * 0.35);
+            for (let c = first; c <= last; c++) {
+              if (c === col) continue;
+              const dist = Math.abs(c - sweep);
+              if (dist > 1.45) continue;
+              const glint = Math.exp(-(dist * dist) / 0.55) * env;
+              // Stay strictly inside the theme-contrasting sparkle bands ('✧' / '✦') so sheen stays crisp on both light and dark solid pills.
+              if (glint > 0.28) put(c, row, palette.new, at(glint > 0.72 ? '✦' : '✧', 0.5));
+            }
+          }
         } else {
           const roll = rolls.get(el), digits = counts.get(el)?.digits.children;
           if (!digits) return;
           const k = roll ? (now - roll.at) / (ROLL + ROLL_STAGGER * 2) : 1;
           if (k >= 1 || still) { for (const d of digits) { (d as HTMLElement).style.opacity = ''; (d as HTMLElement).style.translate = ''; } return; }
           busy = true;
+          const dir = roll!.up ? 1 : -1;
           [...digits].forEach((node, j) => {
             if (!roll!.changed[j]) return;
             const digit = node as HTMLElement, g = box(digit), p = (now - roll!.at - j * ROLL_STAGGER) / ROLL;
-            // The real digit steps aside while its cell turns through the dots, then settles back in.
-            const back = easeOut((p - 0.72) / 0.28);
-            digit.style.opacity = String(back); digit.style.translate = `0 ${(back - 1) * 3}px`;
-            if (p <= 0 || p >= 0.78) return;
+            // The real digit steps aside while its cell turns through the dots, then lands with critically-damped directional travel.
+            const back = easeOut((p - 0.68) / 0.32, 3);
+            digit.style.opacity = String(back); digit.style.translate = `0 ${((back - 1) * 4 * dir).toFixed(2)}px`;
+            if (p <= 0 || p >= 0.76) return;
             const c = Math.min(last, Math.max(first, Math.floor((g.x + g.w / 2) / cw)));
-            put(c, row, palette.neutral, at(['·', '•', '○', '●'][Math.floor(p * 9) % 4]));
+            const idx = Math.floor(easeOut(p / 0.76, 1.5) * 9) % ROLL_DOTS.length;
+            put(c, row, palette.neutral, at(ROLL_DOTS[idx]));
           });
         }
       });
-      return busy;
+      return !still && busy;
     },
   });
 
@@ -306,7 +339,11 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
     const target = event.target as Node | null, now = pills.find(p => target && p.contains(target)) ?? null;
     if (now === under) return;
     under = now;
-    if (now && kind(now) === 'new' && state.current.sheen) sheen(now);
+    if (now && kind(now) === 'new' && state.current.sheen) {
+      // Zero jitter on rapid hover crossings: let an active sheen crest finish before restarting.
+      const prev = sheens.get(now) ?? -1e6;
+      if (kitNow(state) - prev > SHEEN_MS * 0.35) sheen(now);
+    }
   }
   function out() { under = null; }
   const count = (value: number | string, el?: HTMLElement) => {
@@ -315,12 +352,15 @@ export function pill(target: HTMLElement | Iterable<HTMLElement>, options: PillO
     const next = String(value), entry = counts.get(target);
     if (!entry) { target.textContent = next; return; }
     if (next === entry.text) return;
+    const prevNum = Number(entry.text.replace(/[^\d.-]/g, ''));
+    const nextNum = Number(next.replace(/[^\d.-]/g, ''));
+    const up = Number.isFinite(prevNum) && Number.isFinite(nextNum) ? nextNum >= prevNum : next >= entry.text;
     const n = Math.max(next.length, entry.text.length), a = entry.text.padStart(n, ' '), b = next.padStart(n, ' ');
     const still = surface?.still() ?? true;
     entry.text = next;
     entry.live.textContent = next;
     entry.digits.replaceChildren(...digitSpans(b));
-    rolls.set(target, { at: still ? -1e6 : kitNow(state), changed: [...b].map((c, i) => c !== a[i]) });
+    rolls.set(target, { at: still ? -1e6 : kitNow(state), changed: [...b].map((c, i) => c !== a[i]), up });
     surface?.kick();
   };
   const refresh = () => { read(kitNow(state)); surface?.kick(); };

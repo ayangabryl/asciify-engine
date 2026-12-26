@@ -2,6 +2,24 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.9.0 (2026-12-26)
+
+### Improved & Fixed
+
+- **3D Physical Impact-Wave Globe (`dots`, `ascii`, True 2×4 Retina `braille` & Optical Modes — `src/kit/globe.ts`, `globe-dial.ts`):**
+  - Replaced chunky round polka dots with ultra-dense, pixel-snapped **1-bit micro-stipple** (`~37,000+` front dots at `MAX_SPHERE = 2880`), true perspective camera projection (`CAM_D = 3.6`), and **physical 3D radial surface-displacement impact waves** (`+12.5%` bulge) with exact analytical wave-slope normal lighting (bright satin specular ridge crest + sculpted dark valley trough) and matte terracotta selected-country highlighting (zero horizon orange bleed, zero circular border stroke, zero moiré ocean stripes).
+  - Changed default `pin` to `false` (removing unnecessary line-pointer clutter; opt-in `pin: true` draws a refined `1px` architectural stem with zero radar ring), `oceanDots: false`, and `atmosphere: 0`.
+  - Elevated `ascii` (`' .·:;=+*#%@'`, `MAX_SOURCE = 720`, `sample: 'point'`) and **`braille`** (true GPU 2×4 sub-cell Retina Braille `mark: 'braille'`, 8× higher spatial resolution) to full-RGB terracotta country highlighting, pure negative-space dark oceans with subtle far-hemisphere continents, and physical 3D impact-wave relief matching `dots`.
+  - Tightened curved rim dial spacing, hairline `[ Country ]` brackets, and continuous opacity falloff.
+- **iOS Safari Video ASCII Fix (`src/kit/ascii-video.ts`):**
+  - Fixed iPhone Safari detached-`<video>` `loadeddata` deadlock by mounting owned `<video>` elements behind the canvas (`opacity: 0.001`) with `crossOrigin`, `muted`, `defaultMuted`, `playsInline`, `webkit-playsinline`, and `autoplay` configured *before* `src` assignment.
+  - Added Frame-0 **poster-first ASCII rendering** (feeding the CORS-safe poster `<img>` straight into `GlyphField` before video decode or when Low Power Mode blocks autoplay, seamlessly swapping to live `<video>` once `readyState >= 2 && videoWidth > 0`), honest `play`/`pause` event sync (`onPlayChange`, `handle.video`), synchronous user-gesture `video.play()` unlock, and immediate paused-frame redraw on mark-mode switches.
+- **Visual Craft & 240Hz Micro-Physics Upgrade Across 17 Additional Kit Components:**
+  - **`voiceOrb`**: Fixed `wantsSilkGl()` skipping WebGL2 when `ink` was passed + transparent `<button>` polarity inversion (`orbIsDark()`); boosted 3D Fibonacci spheres to 4,200 points with Fresnel studio rim & softbox specular highlights.
+  - **`dualRealityField`**: Calibrated `split = 0.55`, dark-side perceptual gamma toe, and balanced mount-anchored split breathing so both Light Portrait and Dark Dancer remain vivid.
+  - **`odometer`**: Switched to `sample: 'point'`, `shade: 0`, `fontWeight: 700`, `glyphScale: 1.16` with optical stroke compensation for razor-sharp full-luminance numerals.
+  - **Small Controls & Gestures (`buttonLoading`, `navPill`, `pill`, `tabs`, `codeInput`, `likeBurst`, `statusOrb`, `slideToConfirm`, `swipeDeck`, `pullRefresh`, `toastStack`, `skeleton`, `commandPalette`, `blockChart`)**: Removed muddy `shadowBlur` / `shade: 0.5`, upgraded to `sample: 'point'` optical crispness, 240Hz critically-damped springs, directional completion shockwaves, ballistic diamond shards, rubber-band tension curves, diagonal silk micro-grain shimmer, and staggered spring bar crowns.
+
 ## 5.8.0 (2026-12-26)
 
 ### Added

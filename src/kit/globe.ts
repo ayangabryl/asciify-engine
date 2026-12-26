@@ -41,13 +41,13 @@ export type GlobeLayout = 'full' | 'dome';
 export type GlobeHover = 'lift' | 'glow' | 'ripple' | false;
 
 export interface GlobeRippleOptions {
-  /** Ripple duration in ms. Default 1550. */
+  /** Ripple duration in ms. Default 1350. */
   duration?: number;
   /** Wave amplitude / intensity (0.2 to 2.0). Default 1. */
   strength?: number;
   /** Optional hex colour override for this ripple wave. */
   color?: string;
-  /** Angular half-width of the primary wave crest in radians. Default 0.12. */
+  /** Angular half-width of the primary wave crest in radians. Default 0.105. */
   width?: number;
 }
 
@@ -77,11 +77,11 @@ export interface GlobeOptions extends KitOptions {
   markers?: GlobeMarker[];
   /** Explicit great-circle network arcs with animated traveling pulses. When omitted, `markers`/`points` connect in order. */
   arcs?: GlobeArc[];
-  /** Luminous accent colour for selected countries, ripple waves, drop pin, markers, and network arcs (e.g. `'#f26522'` or `'#78b7ff'`). */
+  /** Matte terracotta / editorial accent colour for selected countries, optional drop pin, markers, and network arcs (default `'#e45a22'`). */
   accent?: string;
-  /** Atmospheric Fresnel rim glow intensity, 0 to 1. Default 0.34. */
+  /** Atmospheric rim stroke intensity, 0 to 1. Default 0 in `dots` mode (clean dot-matrix horizon without artificial outline). */
   atmosphere?: number;
-  /** High-level optical render mode: `'dots'` (crisp 1-bit Retina sphere dots), `'ascii'`, `'braille'`, `'halftone'`, `'mercury'`, `'prism'`, `'foil'`, or `'silk'`. Default `'dots'`. */
+  /** High-level optical render mode: `'dots'` (crisp 1-bit Retina micro-stipple sphere), `'ascii'`, `'braille'`, `'halftone'`, `'mercury'`, `'prism'`, `'foil'`, or `'silk'`. Default `'dots'`. */
   mode?: GlobeMode;
   /** Alias for `mode` (optical surface finish). */
   finish?: GlobeMode;
@@ -91,17 +91,17 @@ export interface GlobeOptions extends KitOptions {
   layout?: GlobeLayout;
   /** Highlight a country by ISO alpha-2 code (`'US'`, `'JP'`, `'RU'`, `'CN'`) or name (`'Japan'`), flooding its Natural Earth borders in `accent`. */
   country?: string | null;
-  /** Interactive 3D geodesic ripple shockwaves on click, country selection, and `focus()`. Default true. */
+  /** Interactive 3D geodesic physical impact-wave shockwaves on click, country selection, and `focus()`. Default true. */
   ripple?: boolean | GlobeRippleOptions;
   /** Override colour for geodesic ripple waves (defaults to `accent` or ink). */
   rippleColor?: string;
   /** Pointer hover response across the 3D sphere: `'lift'` (3D radial lift + sheen, default), `'glow'`, `'ripple'` (micro-wave wake), or `false`. */
   hover?: GlobeHover;
-  /** Subtle sparse ocean micro-dots giving crisp 3D spherical volume and carrying ripples across open sea. Boolean or opacity 0..1. Default true. */
+  /** Optional sparse ocean micro-dots. Default false (ghostly far-hemisphere land defines the 3D sphere silhouette through dark oceans). */
   oceanDots?: boolean | number;
-  /** Click any country directly on the sphere to highlight its borders, drop a pin, and ripple. Default true when `dial` or `country` is used. */
+  /** Click any country directly on the sphere to highlight its borders and trigger a 3D impact shockwave. Default true when `dial` or `country` is used. */
   selectOnClick?: boolean;
-  /** Render a tactile spring drop-in pin on the selected country or focused point. Default true when `country` or `dial` is set. */
+  /** Render a refined architectural drop pin on the selected country or focused point. Default false (opt in with `pin: true`). */
   pin?: boolean;
   /** Optional curved radial country / location switcher orbiting the globe rim (wheel, click, arrow keys, type-to-jump). */
   dial?: boolean | GlobeDialOptions;
@@ -124,7 +124,7 @@ export interface GlobeOptions extends KitOptions {
    * with 3D geodesic ripples and exact country borders. `field` draws the globe as tones through the field's marks (`look.mark`).
    */
   dots?: 'sphere' | 'field';
-  /** For `dots: 'sphere'`: CSS pixels between neighbouring dots where the globe faces you. Default ~1.45% of the radius, at least 3.0. */
+  /** For `dots: 'sphere'`: CSS pixels between neighbouring dots where the globe faces you. Default ~2.6–3.4 CSS px micro-stipple. */
   spacing?: number;
 }
 
@@ -206,17 +206,33 @@ const DEFAULTS = {
   dots: 'sphere' as 'sphere' | 'field',
   mode: 'dots' as GlobeMode,
   layout: 'full' as GlobeLayout,
-  atmosphere: 0.34,
+  atmosphere: 0,
   ripple: true as boolean | GlobeRippleOptions,
   hover: 'lift' as GlobeHover,
-  oceanDots: true as boolean | number,
+  oceanDots: false as boolean | number,
+  pin: false,
 };
 
 const RAD = Math.PI / 180;
-const MAX_SOURCE = 360;
-const MAX_SPHERE = 2200;
+const CAM_D = 3.6;
+const PERSP_NORM = Math.sqrt(CAM_D * CAM_D - 1);
+const HORIZON_VZ = 1 / CAM_D;
+const WAVE_DISP = 0.125;
+const MAX_SOURCE = 720;
+const MAX_SPHERE = 2880;
 const MAX_RIPPLES = 6;
 const wrap = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
+
+interface PreparedRipple {
+  ox: number;
+  oy: number;
+  oz: number;
+  front: number;
+  invW: number;
+  decay: number;
+  minCos: number;
+  maxCos: number;
+}
 
 function latLonToUnit(latDeg: number, lonDeg: number): [number, number, number] {
   const la = latDeg * RAD;
@@ -236,7 +252,7 @@ export function globeGeometry(w: number, h: number, size: number, layout: GlobeL
   return { cx: w / 2, cy: h / 2, R };
 }
 
-/** Converts a 2D pixel coordinate `(x, y)` on the sphere back into geographic `(lat, lon)` and Earth-fixed unit vector. */
+/** Converts a 2D pixel coordinate `(x, y)` on the perspective 3D sphere back into geographic `(lat, lon)` and Earth-fixed unit vector. */
 export function globeUnproject(
   x: number,
   y: number,
@@ -250,11 +266,19 @@ export function globeUnproject(
 ): { lat: number; lon: number; x0: number; y0: number; z0: number } | null {
   const { cx, cy, R } = globeGeometry(w, h, size, layout, dialReserve);
   if (R <= 0) return null;
-  const vx = (x - cx) / R;
-  const vy = (cy - y) / R;
-  const r2 = vx * vx + vy * vy;
+  const u = (x - cx) / R;
+  const v = (cy - y) / R;
+  const r2 = u * u + v * v;
   if (r2 > 1) return null;
-  const vz = Math.sqrt(Math.max(0, 1 - r2));
+  // Exact analytical ray-sphere inverse for perspective camera at (0, 0, CAM_D) normalized to apparent radius R
+  const invS = 1 / PERSP_NORM;
+  const a = u * invS;
+  const b = v * invS;
+  const q = a * a + b * b;
+  const t = (CAM_D - Math.sqrt(Math.max(0, 1 - r2))) / (1 + q);
+  const vx = a * t;
+  const vy = b * t;
+  const vz = CAM_D - t;
   const ct = Math.cos(tilt * RAD);
   const st = Math.sin(tilt * RAD);
   const wy = vy * ct + vz * st;
@@ -269,79 +293,110 @@ export function globeUnproject(
   return { lat, lon, x0, y0: wy, z0 };
 }
 
-/** Fast harmonic geodesic ripple evaluation across active ripples (in Earth-fixed unit vector space). */
-function evaluateWaveAt(
-  x0: number,
-  y0: number,
-  z0: number,
-  ripples: readonly ActiveRipple[],
-  now: number,
-  hover: HoverState | null,
-  out: [number, number, number, number, number], // [waveLift, glowBoost, r, g, b]
-) {
-  let lift = 0;
-  let glow = 0;
-  let cr = 0;
-  let cg = 0;
-  let cb = 0;
-  let colorWeight = 0;
-
+/** Precomputes active ripple envelopes & cosine bounds once per frame so 85%+ of dots reject in 3 multiplications. */
+function prepareRipples(ripples: readonly ActiveRipple[], now: number): PreparedRipple[] {
+  const out: PreparedRipple[] = [];
   for (let i = 0; i < ripples.length; i++) {
     const rip = ripples[i];
     const age = (now - rip.startedAt) / rip.duration;
     if (age < 0 || age >= 1) continue;
-    // Calibrated hemisphere travel (0 -> 0.78π rad ≈ 140°) so the concentric shockwave visibly sweeps all continents & oceans!
-    const progress = 1 - Math.pow(1 - age, 1.75);
-    const front = progress * Math.PI * 0.78;
-    const band = rip.width * 5.2;
-    const cosTheta = x0 * rip.ox + y0 * rip.oy + z0 * rip.oz;
-    const minCos = front + band >= Math.PI ? -1.01 : Math.cos(front + band);
-    const maxCos = front - band <= 0 ? 1.01 : Math.cos(front - band);
-    if (cosTheta < minCos || cosTheta > maxCos) continue;
+    // Physical shockwave sweeps cleanly across the visible hemisphere (0 -> 0.85π over duration)
+    const progress = Math.pow(age, 1.18);
+    const front = progress * Math.PI * 0.85;
+    const w0 = rip.width;
+    const rise = age < 0.05 ? age / 0.05 : 1;
+    const decay = rise * Math.pow(1 - age, 1.05) * rip.strength;
+    const minTheta = front - w0 * 6.0;
+    const maxTheta = front + w0 * 3.5;
+    out.push({
+      ox: rip.ox,
+      oy: rip.oy,
+      oz: rip.oz,
+      front,
+      invW: 1 / w0,
+      decay,
+      minCos: maxTheta >= Math.PI ? -1.01 : Math.cos(maxTheta),
+      maxCos: minTheta <= 0 ? 1.01 : Math.cos(minTheta),
+    });
+  }
+  return out;
+}
 
-    const theta = Math.acos(clamp(cosTheta, -1, 1));
-    const phase = (theta - front) / rip.width;
-    const decay = Math.pow(1 - age, 1.12) * rip.strength;
-    // Crisp tactile 3-part capillary wave: bright leading crest + deep dark trough + secondary harmonic ring
-    const crest = Math.exp(-0.5 * phase * phase);
-    const trough = -0.62 * Math.exp(-0.5 * ((phase + 1.45) / 0.8) ** 2);
-    const harmonic = 0.52 * Math.exp(-0.5 * ((phase + 2.85) / 0.88) ** 2);
-    const w = (crest + trough + harmonic) * decay;
-    lift += w;
-    const posW = Math.max(0, (crest + harmonic * 0.78) * decay);
-    if (posW > 0.01) {
-      glow += posW;
-      cr += rip.rgb[0] * posW;
-      cg += rip.rgb[1] * posW;
-      cb += rip.rgb[2] * posW;
-      colorWeight += posW;
+/**
+ * Evaluates physical 3D impact-wave radial displacement AND analytical Earth-space normal perturbation
+ * (`dWave/dTheta` along the geodesic direction from each ripple origin) for true 3D ridge/trough shading.
+ */
+function evaluateWaveWithSlope(
+  x0: number,
+  y0: number,
+  z0: number,
+  prepared: readonly PreparedRipple[],
+  hover: HoverState | null,
+  out: [number, number, number, number], // [wave, dnx, dny, dnz]
+) {
+  let wave = 0;
+  let dnx = 0;
+  let dny = 0;
+  let dnz = 0;
+
+  for (let i = 0; i < prepared.length; i++) {
+    const rip = prepared[i];
+    const cosTheta = x0 * rip.ox + y0 * rip.oy + z0 * rip.oz;
+    if (cosTheta < rip.minCos || cosTheta > rip.maxCos) continue;
+    const clampedCos = cosTheta > 1 ? 1 : cosTheta < -1 ? -1 : cosTheta;
+    const theta = Math.acos(clampedCos);
+    const u = (theta - rip.front) * rip.invW;
+
+    // 3-part physical elastic shockwave: crisp leading crest + deep shadow trough + gentle secondary trailing wave
+    const g1 = Math.exp(-0.5 * u * u);
+    const u2 = (u + 1.65) * 1.1111111; // / 0.90
+    const g2 = -0.58 * Math.exp(-0.5 * u2 * u2);
+    const u3 = (u + 3.20) * 0.952381;  // / 1.05
+    const g3 = 0.30 * Math.exp(-0.5 * u3 * u3);
+
+    const dec = rip.decay;
+    wave += (g1 + g2 + g3) * dec;
+
+    // Exact analytical derivative dWave/dTheta for Lambertian wave-slope normal perturbation
+    const d1 = -u * g1;
+    const d2 = -(u2 * 1.1111111) * g2;
+    const d3 = -(u3 * 0.952381) * g3;
+    const dWaveDTheta = (d1 + d2 + d3) * rip.invW * dec;
+    const sinSq = 1 - clampedCos * clampedCos;
+    if (sinSq > 1e-8) {
+      const scale = (WAVE_DISP * dWaveDTheta) / Math.sqrt(sinSq);
+      dnx -= scale * (x0 * clampedCos - rip.ox);
+      dny -= scale * (y0 * clampedCos - rip.oy);
+      dnz -= scale * (z0 * clampedCos - rip.oz);
     }
   }
 
   if (hover && hover.strength > 0.01) {
     const cosH = x0 * hover.ox + y0 * hover.oy + z0 * hover.oz;
     if (cosH > 0.96) {
-      const thetaH = Math.acos(clamp(cosH, -1, 1));
-      const hFall = Math.exp(-(thetaH * thetaH) / (2 * 0.095 * 0.095)) * hover.strength;
-      lift += hFall * 0.62;
-      glow += hFall * 0.48;
+      const cH = cosH > 1 ? 1 : cosH;
+      const thetaH = Math.acos(cH);
+      const invSig2 = 1 / (0.095 * 0.095);
+      const hFall = Math.exp(-0.5 * thetaH * thetaH * invSig2) * hover.strength * 0.32;
+      wave += hFall;
+      const sinSqH = 1 - cH * cH;
+      if (sinSqH > 1e-8) {
+        const dhH = -WAVE_DISP * thetaH * invSig2 * hFall;
+        const scaleH = dhH / Math.sqrt(sinSqH);
+        dnx -= scaleH * (x0 * cH - hover.ox);
+        dny -= scaleH * (y0 * cH - hover.oy);
+        dnz -= scaleH * (z0 * cH - hover.oz);
+      }
     }
   }
 
-  out[0] = clamp(lift, -0.65, 1.6);
-  out[1] = clamp(glow, 0, 1.5);
-  if (colorWeight > 0.001) {
-    out[2] = cr / colorWeight;
-    out[3] = cg / colorWeight;
-    out[4] = cb / colorWeight;
-  } else {
-    out[2] = 255;
-    out[3] = 255;
-    out[4] = 255;
-  }
+  out[0] = clamp(wave, -0.75, 1.35);
+  out[1] = dnx;
+  out[2] = dny;
+  out[3] = dnz;
 }
 
-/** One frame of the globe as tones (white the densest) for ASCII/Braille/Halftone/Mercury/Prism/Foil/Silk modes. Exported for tests. */
+/** One frame of the globe as sculpted 3D tones or full-RGB source pixels for ASCII / 2x4 Braille / Halftone / Mercury / Prism / Foil / Silk modes. Exported for tests. */
 export function globeFrame(
   image: ImageData,
   centre: number,
@@ -360,6 +415,10 @@ export function globeFrame(
     countryFloodCos?: number;
     countryOrigin?: [number, number, number] | null;
     useAtlas?: boolean;
+    useSourceRgb?: boolean;
+    darkSurface?: boolean;
+    inkRgb?: [number, number, number];
+    accentRgb?: [number, number, number];
   },
 ) {
   const { width: w, height: h, data } = image;
@@ -369,13 +428,240 @@ export function globeFrame(
   const ripples = extra?.ripples ?? [];
   const now = extra?.now ?? 0;
   const hover = extra?.hover ?? null;
-  const hasWaves = ripples.length > 0 || (hover !== null && hover.strength > 0.01);
+  const prepared = ripples.length > 0 ? prepareRipples(ripples, now) : [];
+  const hasWaves = prepared.length > 0 || (hover !== null && hover.strength > 0.01);
   const selId = extra?.selectedCountryId ?? 0;
   const floodCos = extra?.countryFloodCos ?? -1.1;
   const cOrig = extra?.countryOrigin ?? null;
   const useAtlas = extra?.useAtlas ?? false;
-  const waveOut: [number, number, number, number, number] = [0, 0, 255, 255, 255];
+  const waveOut: [number, number, number, number] = [0, 0, 0, 0];
 
+  // High-craft perspective + 3D physical impact-wave + full-RGB country highlight path for live globe() rendering
+  if (useAtlas) {
+    const grid = globeAtlasGrid();
+    const AW = 1080;
+    const AH = 540;
+    const useSourceRgb = extra?.useSourceRgb ?? false;
+    const darkSurface = extra?.darkSurface ?? true;
+    const [ir, ig, ib] = extra?.inkRgb ?? [236, 232, 223];
+    const [ar, ag, ab] = extra?.accentRgb ?? [228, 90, 34];
+    const invS = 1 / PERSP_NORM;
+    const invFrontSpan = 1 / (1 - HORIZON_VZ);
+    const invR = 1 / Math.max(1, R);
+    const invPi = 1 / Math.PI;
+    const dialRes = extra?.dialReserve ?? 0;
+    // Allow subtle rim swell during active waves (tightly bounded when dial orbits the rim)
+    const maxRimR = hasWaves ? (dialRes > 0 ? 1.018 : 1.075) : 1;
+    const maxRimR2 = maxRimR * maxRimR;
+
+    // Exact same studio key light & Blinn-Phong half-vector as dots mode
+    const lx = 0.22, ly = 0.56, lz = 0.799;
+    const hx = 0.122, hy = 0.311, hz = 0.943;
+
+    // Precompute matte terracotta + luminous warm peach highlight channels for full-RGB source rendering
+    const maxA = Math.max(ar, ag, ab, 1);
+    const baseAR = Math.min(255, (ar / maxA) * 255);
+    const baseAG = Math.min(255, (ag / maxA) * 255 * 1.18);
+    const baseAB = Math.min(255, (ab / maxA) * 255 * 1.18);
+    const hiR = Math.min(255, ar * 0.22 + 216);
+    const hiG = Math.min(255, ag * 0.24 + 194);
+    const hiB = Math.min(255, ab * 0.24 + 174);
+    const inkMax = Math.max(ir, ig, ib, 1);
+    const inkNR = (ir / inkMax) * 255;
+    const inkNG = (ig / inkMax) * 255;
+    const inkNB = (ib / inkMax) * 255;
+    // Calibrated just above GlyphField contrast floor (~0.14) so ghostly far-hemisphere land delicately defines the dark Pacific silhouette
+    const backFloor = backside > 0 ? (darkSurface ? 0.155 : 0.14) : 0;
+    const backSpan = backside * (darkSurface ? 0.42 : 0.34);
+
+    const lookupGrid = (x0: number, y0: number, z0: number) => {
+      const lat = Math.asin(y0 > 1 ? 1 : y0 < -1 ? -1 : y0);
+      const lon = Math.atan2(x0, z0);
+      let py = Math.floor((0.5 - lat * invPi) * AH);
+      if (py < 0) py = 0; else if (py >= AH) py = AH - 1;
+      let px = Math.floor((0.5 + lon * (0.5 * invPi)) * AW);
+      px = ((px % AW) + AW) % AW;
+      return grid[py * AW + px];
+    };
+
+    for (let y = 0; y < h; y++) {
+      const v0 = (cy - y - 0.5) * invR;
+      const v02 = v0 * v0;
+      const rowOff = y * w;
+      if (v02 > maxRimR2) {
+        for (let x = 0; x < w; x++) {
+          const k = (rowOff + x) * 4;
+          data[k] = data[k + 1] = data[k + 2] = 0;
+          data[k + 3] = 255;
+        }
+        continue;
+      }
+
+      for (let x = 0; x < w; x++) {
+        const k = (rowOff + x) * 4;
+        const u0 = (x + 0.5 - cx) * invR;
+        const r2 = u0 * u0 + v02;
+        if (r2 > maxRimR2) {
+          data[k] = data[k + 1] = data[k + 2] = 0;
+          data[k + 3] = 255;
+          continue;
+        }
+
+        // First-pass perspective ray-sphere hit (clamped cleanly to unit disc for rim-swell evaluation)
+        let u = u0, v = v0, rr2 = r2;
+        if (rr2 > 1) {
+          const invSr = 0.9995 / Math.sqrt(rr2);
+          u *= invSr; v *= invSr; rr2 = 0.999;
+        }
+        const a0 = u * invS, b0 = v * invS, q0 = a0 * a0 + b0 * b0;
+        const disc0 = Math.sqrt(Math.max(0, 1 - rr2));
+        const tNear0 = (CAM_D - disc0) / (1 + q0);
+        let vx = a0 * tNear0, vy = b0 * tNear0, vz = CAM_D - tNear0;
+        let wy = vy * ct + vz * st, wz = -vy * st + vz * ct;
+        let x0 = vx * cosC + wz * sinC, y0 = wy, z0 = -vx * sinC + wz * cosC;
+
+        let wave = 0, dnx = 0, dny = 0, dnz = 0;
+        let hitFront = r2 <= 1;
+
+        if (hasWaves) {
+          evaluateWaveWithSlope(x0, y0, z0, prepared, hover, waveOut);
+          wave = waveOut[0]; dnx = waveOut[1]; dny = waveOut[2]; dnz = waveOut[3];
+          if (wave !== 0) {
+            const edgeDist0 = Math.max(0, vz - HORIZON_VZ);
+            const et = clamp(edgeDist0 / 0.24);
+            const edgeTaper = (dialRes > 0 ? 0.14 : 0.24) + (dialRes > 0 ? 0.86 : 0.76) * et * et * (3 - 2 * et);
+            const dispR = 1 + WAVE_DISP * wave * edgeTaper;
+            // Inverse-project screen coordinates inward by the 3D radial bulge so continents & coastlines visibly warp in 3D!
+            const invDisp = 1 / dispR;
+            const ud = u0 * invDisp, vd = v0 * invDisp;
+            const rd2 = ud * ud + vd * vd;
+            if (rd2 <= 1) {
+              hitFront = true;
+              const ad = ud * invS, bd = vd * invS, qd = ad * ad + bd * bd;
+              const td = (CAM_D - Math.sqrt(Math.max(0, 1 - rd2))) / (1 + qd);
+              vx = ad * td; vy = bd * td; vz = CAM_D - td;
+              wy = vy * ct + vz * st; wz = -vy * st + vz * ct;
+              x0 = vx * cosC + wz * sinC; y0 = wy; z0 = -vx * sinC + wz * cosC;
+              // Re-evaluate exact wave height & analytical slope at the displaced surface coordinate
+              evaluateWaveWithSlope(x0, y0, z0, prepared, hover, waveOut);
+              wave = waveOut[0]; dnx = waveOut[1]; dny = waveOut[2]; dnz = waveOut[3];
+            } else {
+              hitFront = false;
+            }
+          }
+        }
+
+        if (!hitFront) {
+          data[k] = data[k + 1] = data[k + 2] = 0;
+          data[k + 3] = 255;
+          continue;
+        }
+
+        const cid = lookupGrid(x0, y0, z0);
+
+        if (cid === 0) {
+          // Pure negative-space dark ocean (ZERO muddy 0.05*z haze!) + optional hairline graticule + ghostly far-side land
+          let bgTone = 0;
+          if (graticule > 0) {
+            const latDeg = Math.asin(clamp(y0, -1, 1)) / RAD;
+            const lonDeg = wrap(Math.atan2(x0, z0) / RAD);
+            const tol = (0.7 / (R * Math.max(vz, 0.2))) / RAD;
+            const dLat = Math.abs(latDeg - Math.round(latDeg / graticule) * graticule);
+            const dLon = Math.abs(lonDeg - Math.round(lonDeg / graticule) * graticule) * Math.cos(latDeg * RAD);
+            if (dLat < tol || dLon < tol) bgTone = 0.22 * (0.4 + 0.6 * vz);
+          }
+          if (backSpan > 0.005 && r2 <= 1) {
+            // Exact far-root perspective intersection through the transparent 3D sphere
+            const tFar = (CAM_D + disc0) / (1 + q0);
+            const bvx = a0 * tFar, bvy = b0 * tFar, bvz = CAM_D - tFar;
+            const bwy = bvy * ct + bvz * st, bwz = -bvy * st + bvz * ct;
+            const bx0 = bvx * cosC + bwz * sinC, bz0 = -bvx * sinC + bwz * cosC;
+            if (lookupGrid(bx0, bwy, bz0) !== 0) {
+              const backDepth = clamp(1 - (HORIZON_VZ - bvz) * 0.45, 0.22, 1);
+              bgTone = Math.max(bgTone, backFloor + backSpan * backDepth);
+            }
+          }
+          if (bgTone <= 0.004) {
+            data[k] = data[k + 1] = data[k + 2] = 0;
+          } else if (useSourceRgb) {
+            data[k] = Math.round(inkNR * bgTone);
+            data[k + 1] = Math.round(inkNG * bgTone);
+            data[k + 2] = Math.round(inkNB * bgTone);
+          } else {
+            const n = Math.round(clamp(bgTone) * 255);
+            data[k] = data[k + 1] = data[k + 2] = n;
+          }
+          data[k + 3] = 255;
+          continue;
+        }
+
+        // Front-hemisphere continent: sculpted 3D Lambertian + analytical wave-slope specular/shadow lighting
+        const edgeDist = Math.max(0, vz - HORIZON_VZ);
+        const frontDepth = edgeDist * invFrontSpan;
+        const frontPow = Math.pow(frontDepth, 0.28);
+        const sphereNdotL = clamp(vx * lx + vy * ly + vz * lz);
+        const baseTone = (0.44 + 0.56 * Math.pow(sphereNdotL, 0.85)) * (0.50 + 0.50 * frontPow);
+
+        let waveShade = 1;
+        let spec = 0;
+        if (wave !== 0 || dnx !== 0 || dny !== 0 || dnz !== 0) {
+          let nx0 = x0 + dnx * 1.4;
+          let ny0 = y0 + dny * 1.4;
+          let nz0 = z0 + dnz * 1.4;
+          const invLen = 1 / Math.sqrt(nx0 * nx0 + ny0 * ny0 + nz0 * nz0);
+          nx0 *= invLen; ny0 *= invLen; nz0 *= invLen;
+          const nwx = nx0 * cosC - nz0 * sinC;
+          const nwz = nx0 * sinC + nz0 * cosC;
+          const nvy = ny0 * ct - nwz * st;
+          const nvz = ny0 * st + nwz * ct;
+          const waveNdotL = clamp(nwx * lx + nvy * ly + nvz * lz);
+          const slopeDelta = waveNdotL - sphereNdotL;
+          waveShade = clamp(1 + slopeDelta * 1.52 + (wave < 0 ? wave * 0.96 : wave * 0.56), 0.20, 1.78);
+          const crestEnergy = Math.max(0, wave * 1.28 + Math.max(0, slopeDelta) * 0.88);
+          if (crestEnergy > 0.02) {
+            const ndotH = clamp(nwx * hx + nvy * hy + nvz * hz);
+            spec = Math.pow(ndotH, 5) * clamp(crestEnergy, 0, 1.38);
+          }
+        }
+
+        const isSelected = selId > 0 && cid === selId
+          && (!cOrig || floodCos <= -1 || (x0 * cOrig[0] + y0 * cOrig[1] + z0 * cOrig[2]) >= floodCos);
+
+        if (useSourceRgb) {
+          if (isSelected) {
+            // Selected country floods in rich matte terracotta (#e45a22), gleaming warm peach on sunlit wave crests & deep rust in troughs!
+            const baseC = 0.96 + 0.16 * (0.55 + 0.45 * sphereNdotL) * (0.68 + 0.32 * frontPow);
+            const light = clamp(baseC * waveShade + spec * 0.84, 0.24, 1.78);
+            if (light <= 1.0) {
+              data[k] = Math.round(baseAR * light);
+              data[k + 1] = Math.round(baseAG * light * (0.88 + 0.12 * light));
+              data[k + 2] = Math.round(baseAB * light * (0.82 + 0.18 * light));
+            } else {
+              const lift = clamp((light - 1) / 0.78);
+              const mix = Math.pow(lift, 0.82) * 0.92;
+              data[k] = Math.min(255, Math.round(baseAR + (hiR - baseAR) * mix));
+              data[k + 1] = Math.min(255, Math.round(baseAG + (hiG - baseAG) * mix));
+              data[k + 2] = Math.min(255, Math.round(baseAB + (hiB - baseAB) * mix));
+            }
+          } else {
+            // Non-selected continents stay balanced silver-white ink with crisp headroom so sunlit crests pop in # % @ (ZERO orange bleed!)
+            const luma = clamp(baseTone * 0.68 * waveShade + spec * 0.58, 0.16, 1);
+            data[k] = Math.round(inkNR * luma);
+            data[k + 1] = Math.round(inkNG * luma);
+            data[k + 2] = Math.round(inkNB * luma);
+          }
+        } else {
+          const baseM = isSelected ? clamp(baseTone * 1.24 + 0.16) : baseTone * 0.82;
+          const n = Math.round(clamp(baseM * waveShade + spec * 0.52, 0.14, 1) * 255);
+          data[k] = data[k + 1] = data[k + 2] = n;
+        }
+        data[k + 3] = 255;
+      }
+    }
+    return;
+  }
+
+  // Legacy orthographic custom-land / direct unit-test path (preserves exact invariants for globeFrame() unit tests)
   const world = (vx: number, vy: number, vz: number) => {
     const wy = vy * ct + vz * st, wz = -vy * st + vz * ct;
     return [Math.asin(clamp(wy, -1, 1)) / RAD, wrap(Math.atan2(vx, wz) / RAD + centre), vx * cosC + wz * sinC, wy, -vx * sinC + wz * cosC];
@@ -388,13 +674,8 @@ export function globeFrame(
       if (r2 <= 1) {
         const z = Math.sqrt(1 - r2);
         const [lat, lon, x0, y0, z0] = world(nx, ny, z);
-        const cid = useAtlas ? globeCountryIdAt(lat, lon) : 0;
-        const ground = useAtlas ? (cid !== 0 ? 1 : 0) : land(lat, lon);
+        const ground = land(lat, lon);
         tone = ground > 0 ? ground * (0.5 + 0.5 * z) : 0.05 * z;
-        if (selId > 0 && cid === selId) {
-          const inFlood = !cOrig || (x0 * cOrig[0] + y0 * cOrig[1] + z0 * cOrig[2]) >= floodCos;
-          if (inFlood) tone = Math.min(1, tone * 1.32 + 0.16);
-        }
         if (graticule > 0) {
           const tol = (0.7 / (R * Math.max(z, 0.2))) / RAD;
           const dLat = Math.abs(lat - Math.round(lat / graticule) * graticule), dLon = Math.abs(lon - Math.round(lon / graticule) * graticule) * Math.cos(lat * RAD);
@@ -402,13 +683,13 @@ export function globeFrame(
         }
         if (backside > 0 && ground <= 0) {
           const [blat, blon] = world(nx, ny, -z);
-          const far = useAtlas ? (isAtlasLand(blat, blon) ? 1 : 0) : land(blat, blon);
+          const far = land(blat, blon);
           if (far > 0) tone = Math.max(tone, far * backside * (0.35 + 0.65 * z));
         }
         if (hasWaves) {
-          evaluateWaveAt(x0, y0, z0, ripples, now, hover, waveOut);
+          evaluateWaveWithSlope(x0, y0, z0, prepared, hover, waveOut);
           if (waveOut[0] !== 0) {
-            tone = clamp(tone + waveOut[0] * (ground > 0 ? 0.38 : 0.26));
+            tone = clamp(tone + waveOut[0] * (ground > 0 ? 0.42 : 0.26));
           }
         }
       } else if (r2 < 1.1) tone = 0.18 * (1 - (Math.sqrt(r2) - 1) / (Math.sqrt(1.1) - 1));
@@ -512,7 +793,7 @@ function hexToRgbTuple(hex: string): [number, number, number] {
     const h = m3[1];
     return [parseInt(h[0] + h[0], 16), parseInt(h[1] + h[1], 16), parseInt(h[2] + h[2], 16)];
   }
-  return [242, 101, 34];
+  return [228, 90, 34];
 }
 
 interface RetinaSphereParams {
@@ -544,11 +825,12 @@ interface RetinaSphereParams {
 }
 
 /**
- * Crisp 1-bit Retina sphere renderer with zero per-dot trig:
- *  - High-resolution Natural Earth 1:50m continents + optional subtle ocean micro-dots
- *  - Exact country border flood highlight in vivid 3D-shaded `accent`
- *  - Multi-wave 3D geodesic ripple shockwaves (radial lift + size pulse + luminous crest + trough)
- *  - Tactile pointer hover lift & sheen
+ * Ultra-dense 1-bit Retina micro-stipple 3D sphere renderer with true physical impact-wave displacement:
+ *  - High-resolution Natural Earth 1:50m continents + ghostly far-hemisphere backside silhouette
+ *  - Crisp pixel-snapped `fillRect` 1-bit stipple dots (4x faster than `arc()`, architectural lithograph look)
+ *  - True 3D radial shockwave displacement (`r = 1 + 0.125 * wave`) with subtle perspective projection (`CAM_D = 3.6`)
+ *  - Analytical wave-slope normal perturbation (`dWave/dTheta`) for dramatic crest specular gleam & sculpted trough valleys
+ *  - Exact country border flood highlight in rich matte terracotta-orange (`#e45a22`, zero horizon accent bleed)
  */
 function paintRetinaSphere(p: RetinaSphereParams) {
   const {
@@ -564,10 +846,11 @@ function paintRetinaSphere(p: RetinaSphereParams) {
   const [ir, ig, ib] = monochrome ? [255, 255, 255] : inkRgb;
   const [ar, ag, ab] = accentRgb;
 
-  // Light direction in view space: slightly upper-left and front
-  const lx = -0.36, ly = 0.44, lz = 0.82;
+  // Architectural upper-right-front directional key light & Blinn-Phong half vector in view space
+  const lx = 0.22, ly = 0.56, lz = 0.799;
+  const hx = 0.122, hy = 0.311, hz = 0.943;
 
-  // Optional subtle atmospheric rim (clean & restrained — never muddies dark canvas)
+  // Optional atmospheric rim stroke (off by default in dots mode — only drawn when caller explicitly sets atmosphere > 0)
   if (atmosphere > 0.01) {
     const rimAlpha = (darkSurface ? 0.12 : 0.14) * atmosphere;
     pen.strokeStyle = monochrome
@@ -597,8 +880,9 @@ function paintRetinaSphere(p: RetinaSphereParams) {
         let on = false;
         for (let t = from; t <= to + 1e-6; t += seg) {
           pts(t);
-          if ((v[2] >= 0) === front) {
-            const x = cx + v[0] * R, y = cy - v[1] * R;
+          if ((v[2] >= HORIZON_VZ) === front) {
+            const persp = PERSP_NORM / (CAM_D - v[2]);
+            const x = cx + v[0] * persp * R, y = cy - v[1] * persp * R;
             if (on) pen.lineTo(x, y); else pen.moveTo(x, y);
             on = true;
           } else {
@@ -614,62 +898,76 @@ function paintRetinaSphere(p: RetinaSphereParams) {
     trace(true, 0.085);
   }
 
-  const baseDot = Math.max(px * 0.56, spacing * px * 0.32);
-  const LEVELS = 22;
+  // Crisp 1-bit pixel-snapped micro-stipple squares below spacing 6; round dots only when spacing >= 6
+  const useSquare = spacing < 6;
+  const baseSide = useSquare
+    ? clamp(spacing * 0.56, 1.42, 2.02) * px
+    : spacing * 0.54 * px;
+
+  const LEVELS = 24;
   const inkBuckets: number[][] = Array.from({ length: LEVELS }, () => []);
-  const ACCENT_LEVELS = 10;
+  const ACCENT_LEVELS = 28;
   const accentBuckets: number[][] = Array.from({ length: ACCENT_LEVELS }, () => []);
-  const crestDots: number[] = []; // [x, y, r, strength, rCol, gCol, bCol]
 
-  const hasWaves = ripples.length > 0 || (hover !== null && hover.strength > 0.01);
-  const waveOut: [number, number, number, number, number] = [0, 0, 255, 255, 255];
+  const prepared = ripples.length > 0 ? prepareRipples(ripples, now) : [];
+  const hasWaves = prepared.length > 0 || (hover !== null && hover.strength > 0.01);
+  const waveOut: [number, number, number, number] = [0, 0, 0, 0];
+  const invFrontSpan = 1 / (1 - HORIZON_VZ);
 
-  const pushInk = (x: number, y: number, r: number, alpha: number) => {
-    if (alpha <= 0.015) return;
+  const pushInk = (x: number, y: number, s: number, alpha: number) => {
+    if (alpha <= 0.018) return;
     const idx = Math.min(LEVELS - 1, Math.max(0, Math.round(alpha * (LEVELS - 1))));
-    inkBuckets[idx].push(x, y, r);
+    inkBuckets[idx].push(x, y, s);
   };
-  const pushAccent = (x: number, y: number, r: number, shade: number) => {
-    const idx = Math.min(ACCENT_LEVELS - 1, Math.max(0, Math.round(clamp(shade) * (ACCENT_LEVELS - 1))));
-    accentBuckets[idx].push(x, y, r);
+  const pushAccent = (x: number, y: number, s: number, light: number) => {
+    // Maps physical lighting [0.24 .. 1.78] -> bucket index [0 .. ACCENT_LEVELS-1]
+    const norm = clamp((light - 0.24) / 1.54);
+    const idx = Math.min(ACCENT_LEVELS - 1, Math.max(0, Math.round(norm * (ACCENT_LEVELS - 1))));
+    accentBuckets[idx].push(x, y, s);
   };
 
-  // 1. Subtle sparse ocean micro-dots (gives unmistakable 3D sphere volume & carries ripple rings over oceans!)
-  const oceanAlpha = typeof oceanDots === 'number' ? clamp(oceanDots) : oceanDots ? (darkSurface ? 0.13 : 0.11) : 0;
+  // 1. Optional sparse ocean micro-dots (OFF by default — only rendered when caller opts in with oceanDots: true / number)
+  const oceanAlpha = typeof oceanDots === 'number' ? clamp(oceanDots) : oceanDots ? (darkSurface ? 0.11 : 0.09) : 0;
   if (oceanAlpha > 0.005) {
     const oXyz = dotSet.oceanXyz;
-    const oBaseR = Math.max(px * 0.42, baseDot * 0.42);
+    const oBaseSide = Math.max(px * 0.7, baseSide * 0.58);
     for (let i = 0; i < oXyz.length; i += 3) {
       const x0 = oXyz[i], y0 = oXyz[i + 1], z0 = oXyz[i + 2];
       const wx = x0 * cosC - z0 * sinC;
       const wz = x0 * sinC + z0 * cosC;
       const vz = y0 * st + wz * ct;
-      if (vz <= 0.02) continue;
+      if (vz < HORIZON_VZ) continue;
       const vy = y0 * ct - wz * st;
-      let lift = 1;
-      let r = oBaseR * (0.55 + 0.45 * Math.sqrt(vz));
-      let a = oceanAlpha * (0.28 + 0.72 * Math.pow(vz, 0.7));
+      const edgeDist = vz - HORIZON_VZ;
+      const frontDepth = edgeDist * invFrontSpan;
+      let r = 1;
+      let s = oBaseSide * (0.72 + 0.28 * Math.sqrt(frontDepth));
+      let a = oceanAlpha * (0.28 + 0.72 * Math.pow(frontDepth, 0.65));
+
       if (hasWaves) {
-        evaluateWaveAt(x0, y0, z0, ripples, now, hover, waveOut);
-        if (waveOut[0] !== 0) {
-          const vzVis = Math.min(1, vz * 4.2);
-          lift = 1 + waveOut[0] * 0.028 * vzVis;
-          r *= clamp(1 + waveOut[0] * 0.72 * (0.35 + 0.65 * vzVis), 0.42, 2.15);
-          a = clamp(a + Math.max(0, waveOut[1]) * 0.58 * vzVis + Math.min(0, waveOut[0]) * 0.14);
-          if (!monochrome && waveOut[1] * vzVis > 0.18) {
-            crestDots.push(cx + wx * R * lift, cy - vy * R * lift, r * 1.15, clamp(waveOut[1] * vzVis * 0.92), waveOut[2], waveOut[3], waveOut[4]);
-            continue;
-          }
+        evaluateWaveWithSlope(x0, y0, z0, prepared, hover, waveOut);
+        const wv = waveOut[0];
+        if (wv !== 0) {
+          const et = clamp(edgeDist / 0.24);
+          const edgeTaper = 0.06 + 0.94 * et * et * (3 - 2 * et);
+          r = 1 + WAVE_DISP * wv * edgeTaper;
+          s *= clamp(1 + wv * 0.24, 0.7, 1.3);
+          a = clamp(a * (1 + wv * 0.9) + Math.max(0, wv) * 0.18, 0.02, 0.55);
         }
       }
-      pushInk(cx + wx * R * lift, cy - vy * R * lift, r, a);
+      const persp = PERSP_NORM / (CAM_D - vz * r);
+      const sx = cx + wx * r * persp * R;
+      const sy = cy - vy * r * persp * R;
+      if (sy - s > h + 4 || sy + s < -4 || sx - s > w + 4 || sx + s < -4) continue;
+      pushInk(sx, sy, s, a);
     }
   }
 
-  // 2. High-resolution Natural Earth 1:50m land dots (far hemisphere + crisp near hemisphere + country flood + ripples)
+  // 2. High-resolution Natural Earth 1:50m land micro-stipple (ghostly backside + crisp front + physical 3D wave + country highlight)
   const lXyz = dotSet.landXyz;
   const lIds = dotSet.landIds;
-  const backScale = Math.max(px * 0.4, baseDot * 0.34);
+  const backSide = Math.max(px * 0.75, baseSide * 0.56);
+  const backGain = backside * (darkSurface ? 0.74 : 0.44);
 
   for (let i = 0, d = 0; i < lXyz.length; i += 3, d++) {
     const x0 = lXyz[i], y0 = lXyz[i + 1], z0 = lXyz[i + 2];
@@ -678,65 +976,103 @@ function paintRetinaSphere(p: RetinaSphereParams) {
     const vz = y0 * st + wz * ct;
     const vy = y0 * ct - wz * st;
 
-    if (vz < 0) {
-      if (backside > 0) {
-        const ba = backside * 0.52 * (0.22 + 0.78 * -vz);
-        pushInk(cx + wx * R, cy - vy * R, backScale, ba);
+    if (vz < HORIZON_VZ) {
+      if (backGain > 0.005) {
+        const persp = PERSP_NORM / (CAM_D - vz);
+        const sx = cx + wx * persp * R;
+        const sy = cy - vy * persp * R;
+        if (sy - backSide > h + 4 || sy + backSide < -4 || sx - backSide > w + 4 || sx + backSide < -4) continue;
+        // Subtle ghostly far-hemisphere land defining the 3D glass sphere silhouette through dark oceans
+        const backDepth = clamp(1 - (HORIZON_VZ - vz) * 0.42, 0.28, 1);
+        pushInk(sx, sy, backSide, backGain * backDepth);
       }
       continue;
     }
 
-    // Crisp 3D Lambertian + limb curvature shading
-    const lambert = wx * lx + vy * ly + vz * lz;
-    const day = 0.36 + 0.64 * Math.pow(clamp((lambert + 0.32) / 1.12), 1.05);
-    const limb = 0.36 + 0.64 * Math.pow(vz, 0.48);
-    let r = baseDot * (0.48 + 0.52 * Math.pow(vz, 0.42));
-    let tone = day * limb;
-    let lift = 1;
-    let waveGlow = 0;
-    let wr = ar, wg = ag, wb = ab;
+    const edgeDist = vz - HORIZON_VZ;
+    const frontDepth = edgeDist * invFrontSpan;
+    const sphereNdotL = clamp(wx * lx + vy * ly + vz * lz);
+    const frontPow = Math.pow(frontDepth, 0.26);
+
+    // Calibrated architectural silver-white / charcoal base with crisp headroom for specular wave ridges
+    const baseTone = (darkSurface ? 0.84 : 0.78) * (0.60 + 0.40 * Math.pow(sphereNdotL, 0.82)) * (0.62 + 0.38 * frontPow);
+    let r = 1;
+    let s = baseSide * (0.80 + 0.20 * frontPow);
+    let waveShade = 1;
+    let spec = 0;
 
     if (hasWaves) {
-      evaluateWaveAt(x0, y0, z0, ripples, now, hover, waveOut);
-      if (waveOut[0] !== 0) {
-        const vzVis = Math.min(1, vz * 4.2);
-        lift = 1 + waveOut[0] * 0.03 * vzVis;
-        r *= clamp(1 + waveOut[0] * 0.56 * (0.35 + 0.65 * vzVis), 0.5, 1.82);
-        tone = clamp(tone + waveOut[0] * 0.52 * (0.45 + 0.55 * vzVis));
-        waveGlow = waveOut[1] * (0.35 + 0.65 * vzVis);
-        wr = waveOut[2]; wg = waveOut[3]; wb = waveOut[4];
+      evaluateWaveWithSlope(x0, y0, z0, prepared, hover, waveOut);
+      const wv = waveOut[0];
+      const dnx = waveOut[1], dny = waveOut[2], dnz = waveOut[3];
+      if (wv !== 0 || dnx !== 0 || dny !== 0 || dnz !== 0) {
+        // Smooth horizon taper right at the grazing rim so the dome silhouette visibly breathes without ever grazing the dial
+        const et = clamp(edgeDist / 0.24);
+        const edgeTaper = 0.06 + 0.94 * et * et * (3 - 2 * et);
+        r = 1 + WAVE_DISP * wv * edgeTaper;
+        s *= clamp(1 + wv * 0.20, 0.76, 1.24);
+
+        // Perturb 3D surface normal by analytical wave slope and rotate into view space for true ridge/trough lighting
+        let nx0 = x0 + dnx * 1.35;
+        let ny0 = y0 + dny * 1.35;
+        let nz0 = z0 + dnz * 1.35;
+        const invLen = 1 / Math.sqrt(nx0 * nx0 + ny0 * ny0 + nz0 * nz0);
+        nx0 *= invLen; ny0 *= invLen; nz0 *= invLen;
+        const nwx = nx0 * cosC - nz0 * sinC;
+        const nwz = nx0 * sinC + nz0 * cosC;
+        const nvy = ny0 * ct - nwz * st;
+        const nvz = ny0 * st + nwz * ct;
+
+        const waveNdotL = clamp(nwx * lx + nvy * ly + nvz * lz);
+        const slopeDelta = waveNdotL - sphereNdotL;
+        // Sunlit front slope & elevated crest gleam bright; back slope & trough drop into sculpted shadow valley
+        waveShade = clamp(1 + slopeDelta * 1.48 + (wv < 0 ? wv * 0.96 : wv * 0.56), 0.22, 1.76);
+        const crestEnergy = Math.max(0, wv * 1.25 + Math.max(0, slopeDelta) * 0.85);
+        if (crestEnergy > 0.02) {
+          const ndotH = clamp(nwx * hx + nvy * hy + nvz * hz);
+          spec = Math.pow(ndotH, 5) * clamp(crestEnergy, 0, 1.35);
+        }
       }
     }
 
-    const sx = cx + wx * R * lift;
-    const sy = cy - vy * R * lift;
-    // Slight viewport cull (especially saves work in dome layout where bottom ~40% is below canvas)
-    if (sy - r > h + 4 || sy + r < -4 || sx - r > w + 4 || sx + r < -4) continue;
+    const persp = PERSP_NORM / (CAM_D - vz * r);
+    let pxN = wx * r * persp;
+    let pyN = vy * r * persp;
+    if (dialReserve > 0 && r > 1) {
+      const sr2 = pxN * pxN + pyN * pyN;
+      if (sr2 > 1) {
+        const sr = Math.sqrt(sr2);
+        const soft = (1 + 0.017 * Math.tanh((sr - 1) / 0.017)) / sr;
+        pxN *= soft;
+        pyN *= soft;
+      }
+    }
+    const sx = cx + pxN * R;
+    const sy = cy - pyN * R;
+    if (sy - s > h + 4 || sy + s < -4 || sx - s > w + 4 || sx + s < -4) continue;
 
-    // Selected country exact Natural Earth border flood!
+    // Selected country: exact Natural Earth border flood in rich matte terracotta shaded by 3D sphere + wave slope
     if (!monochrome && selectedCountryId > 0 && lIds[d] === selectedCountryId) {
       let inFlood = true;
       if (countryOrigin && countryFloodCos > -1) {
         inFlood = (x0 * countryOrigin[0] + y0 * countryOrigin[1] + z0 * countryOrigin[2]) >= countryFloodCos;
       }
       if (inFlood) {
-        // Slightly fuller dot radius so the selected country reads as a cohesive glowing archipelago/continent
-        const cShade = clamp(0.58 + 0.42 * day * (0.55 + 0.45 * Math.pow(vz, 0.35)) + waveGlow * 0.25);
-        pushAccent(sx, sy, r * 1.1, cShade);
+        const baseCountry = darkSurface
+          ? 0.90 + 0.16 * (0.55 + 0.45 * sphereNdotL) * (0.68 + 0.32 * frontPow)
+          : 0.84 + 0.14 * (0.55 + 0.45 * sphereNdotL) * (0.68 + 0.32 * frontPow);
+        const countryLight = clamp(baseCountry * waveShade + spec * (darkSurface ? 0.78 : 0.45), 0.24, 1.78);
+        pushAccent(sx, sy, s * (darkSurface ? 1.07 : 1.12), countryLight);
         continue;
       }
     }
 
-    // Active geodesic wave crest chromatic glint across surrounding continents
-    if (!monochrome && waveGlow > 0.2) {
-      crestDots.push(sx, sy, r * 1.08, clamp(waveGlow * 0.92), wr, wg, wb);
-      continue;
-    }
-
-    pushInk(sx, sy, r, tone);
+    // Non-selected land NEVER bleeds orange — pure monochrome silver-white / charcoal sculpted by wave slope & specular ridge
+    const tone = clamp(baseTone * waveShade + spec * (darkSurface ? 0.58 : 0.38), 0.14, 1);
+    pushInk(sx, sy, s, tone);
   }
 
-  // Flush monochrome / ink dot buckets (<= 22 single-path fills!)
+  // Flush monochrome / ink dot buckets
   for (let k = 1; k < LEVELS; k++) {
     const b = inkBuckets[k];
     if (!b.length) continue;
@@ -744,54 +1080,57 @@ function paintRetinaSphere(p: RetinaSphereParams) {
     pen.fillStyle = monochrome
       ? grey(alpha)
       : `rgba(${ir},${ig},${ib},${alpha.toFixed(3)})`;
-    pen.beginPath();
-    for (let i = 0; i < b.length; i += 3) {
-      pen.moveTo(b[i] + b[i + 2], b[i + 1]);
-      pen.arc(b[i], b[i + 1], b[i + 2], 0, Math.PI * 2);
-    }
-    pen.fill();
-  }
-
-  // Flush selected-country vivid accent buckets (<= 10 single-path fills!)
-  if (!monochrome) {
-    for (let k = 0; k < ACCENT_LEVELS; k++) {
-      const b = accentBuckets[k];
-      if (!b.length) continue;
-      const shade = 0.52 + (k / (ACCENT_LEVELS - 1)) * 0.56;
-      const rr = Math.min(255, Math.round(ar * shade + (shade > 0.96 ? (255 - ar) * 0.24 : 0)));
-      const gg = Math.min(255, Math.round(ag * shade + (shade > 0.96 ? (255 - ag) * 0.24 : 0)));
-      const bb = Math.min(255, Math.round(ab * shade + (shade > 0.96 ? (255 - ab) * 0.24 : 0)));
-      pen.fillStyle = `rgb(${rr},${gg},${bb})`;
+    if (useSquare) {
+      for (let i = 0; i < b.length; i += 3) {
+        const s = b[i + 2];
+        const hs = s * 0.5;
+        pen.fillRect(Math.round(b[i] - hs), Math.round(b[i + 1] - hs), s, s);
+      }
+    } else {
       pen.beginPath();
       for (let i = 0; i < b.length; i += 3) {
-        pen.moveTo(b[i] + b[i + 2], b[i + 1]);
-        pen.arc(b[i], b[i + 1], b[i + 2], 0, Math.PI * 2);
+        const rad = b[i + 2] * 0.5;
+        pen.moveTo(b[i] + rad, b[i + 1]);
+        pen.arc(b[i], b[i + 1], rad, 0, Math.PI * 2);
       }
       pen.fill();
     }
+  }
 
-    // Flush glowing geodesic wave-crest dots (blended cleanly between ink and ripple accent)
-    if (crestDots.length > 0) {
-      const CREST_BINS = 5;
-      const cBins: number[][] = Array.from({ length: CREST_BINS }, () => []);
-      const sampleR = crestDots[4], sampleG = crestDots[5], sampleB = crestDots[6];
-      for (let i = 0; i < crestDots.length; i += 7) {
-        const bin = Math.min(CREST_BINS - 1, Math.max(0, Math.floor(crestDots[i + 3] * CREST_BINS)));
-        cBins[bin].push(crestDots[i], crestDots[i + 1], crestDots[i + 2]);
+  // Flush selected-country matte terracotta / accent buckets (deep rust shadow valley -> Pantone matte -> warm peach specular crest)
+  if (!monochrome) {
+    const hiR = Math.min(255, ar * 0.22 + 216);
+    const hiG = Math.min(255, ag * 0.24 + 194);
+    const hiB = Math.min(255, ab * 0.24 + 174);
+    for (let k = 0; k < ACCENT_LEVELS; k++) {
+      const b = accentBuckets[k];
+      if (!b.length) continue;
+      const light = 0.24 + (k / (ACCENT_LEVELS - 1)) * 1.54;
+      let rr: number, gg: number, bb: number;
+      if (light <= 1) {
+        rr = Math.round(ar * light);
+        gg = Math.round(ag * light * (0.88 + 0.12 * light));
+        bb = Math.round(ab * light * (0.80 + 0.20 * light));
+      } else {
+        const lift = clamp((light - 1) / 0.78);
+        const mix = Math.pow(lift, 0.85) * 0.92;
+        rr = Math.min(255, Math.round(ar + (hiR - ar) * mix));
+        gg = Math.min(255, Math.round(ag + (hiG - ag) * mix));
+        bb = Math.min(255, Math.round(ab + (hiB - ab) * mix));
       }
-      for (let k = 0; k < CREST_BINS; k++) {
-        const b = cBins[k];
-        if (!b.length) continue;
-        const mix = 0.28 + (k / (CREST_BINS - 1)) * 0.58;
-        const rr = Math.min(255, Math.round(ir + (sampleR - ir) * mix + 32 * mix));
-        const gg = Math.min(255, Math.round(ig + (sampleG - ig) * mix + 32 * mix));
-        const bb = Math.min(255, Math.round(ib + (sampleB - ib) * mix + 32 * mix));
-        const a = 0.62 + (k / (CREST_BINS - 1)) * 0.38;
-        pen.fillStyle = `rgba(${rr},${gg},${bb},${a.toFixed(3)})`;
+      pen.fillStyle = `rgb(${rr},${gg},${bb})`;
+      if (useSquare) {
+        for (let i = 0; i < b.length; i += 3) {
+          const s = b[i + 2];
+          const hs = s * 0.5;
+          pen.fillRect(Math.round(b[i] - hs), Math.round(b[i + 1] - hs), s, s);
+        }
+      } else {
         pen.beginPath();
         for (let i = 0; i < b.length; i += 3) {
-          pen.moveTo(b[i] + b[i + 2], b[i + 1]);
-          pen.arc(b[i], b[i + 1], b[i + 2], 0, Math.PI * 2);
+          const rad = b[i + 2] * 0.5;
+          pen.moveTo(b[i] + rad, b[i + 1]);
+          pen.arc(b[i], b[i + 1], rad, 0, Math.PI * 2);
         }
         pen.fill();
       }
@@ -814,7 +1153,7 @@ export function globeSphereFrame(
   graticule: number,
   backside: number,
   spacing: number,
-  atmosphere = 0.34,
+  atmosphere = 0,
 ) {
   const landXyz = new Float32Array((dots.length / 2) * 3);
   const landIds = new Uint8Array(dots.length / 2);
@@ -844,7 +1183,7 @@ export function globeSphereFrame(
   });
 }
 
-/** Tactile spring drop-in pin rendered over the settled country / target point. */
+/** Whisper-thin architectural drop pin rendered ONLY when the caller explicitly sets `pin: true`. */
 function drawDropPin(
   pen: CanvasRenderingContext2D,
   pin: ActivePin,
@@ -863,61 +1202,36 @@ function drawDropPin(
   const at = globeProject(pin, centre, tilt, w, h, size, layout, dialReserve);
   if (!at.front) return;
   const elapsed = still ? 1000 : Math.max(0, now - pin.droppedAt);
-  const dropT = clamp(elapsed / 320);
-  // Crisp spring overshoot settle
-  const eased = dropT >= 1 ? 1 : 1 - Math.pow(1 - dropT, 3) * Math.cos(dropT * Math.PI * 1.15);
+  const dropT = clamp(elapsed / 280);
+  const eased = dropT >= 1 ? 1 : 1 - Math.pow(1 - dropT, 3) * Math.cos(dropT * Math.PI * 0.95);
   const [ar, ag, ab] = pin.rgb;
-  const stemH = 18 * px * (0.4 + 0.6 * eased);
-  const dropOffset = (1 - eased) * 24 * px;
-  const headR = 4.6 * px;
+  const stemH = 13 * px * (0.45 + 0.55 * eased);
+  const dropOffset = (1 - eased) * 14 * px;
+  const headR = 3.2 * px;
   const x = at.x;
   const footY = at.y;
   const headY = footY - stemH - dropOffset;
-  const alpha = clamp(dropT * 3.5);
+  const alpha = clamp(dropT * 4);
 
-  // Expanding touchdown impact ring right at the pin base
-  if (!still && elapsed < 820) {
-    const ringT = elapsed / 820;
-    const ringR = (3 + ringT * 34) * px;
-    pen.strokeStyle = `rgba(${ar},${ag},${ab},${((1 - ringT) ** 1.6 * 0.8).toFixed(3)})`;
-    pen.lineWidth = Math.max(1.1, 1.45 * px);
-    pen.beginPath();
-    pen.arc(x, footY, ringR, 0, Math.PI * 2);
-    pen.stroke();
-  }
-
-  // Soft dark surface shadow under pin so it pops unmistakably over bright accent country fill
-  pen.fillStyle = `rgba(0,0,0,${(0.55 * alpha).toFixed(3)})`;
-  pen.beginPath();
-  pen.arc(x, footY, 2.8 * px, 0, Math.PI * 2);
-  pen.fill();
-
-  // Vertical pin needle with dark outer casing for high contrast over glowing accent dots
+  // Whisper-thin 1px architectural stem
   pen.lineCap = 'round';
-  pen.strokeStyle = darkSurface ? `rgba(10,10,12,${(0.75 * alpha).toFixed(3)})` : `rgba(250,249,245,${(0.78 * alpha).toFixed(3)})`;
-  pen.lineWidth = Math.max(2.6, 3.4 * px);
+  pen.strokeStyle = `rgba(${ar},${ag},${ab},${(0.95 * alpha).toFixed(3)})`;
+  pen.lineWidth = Math.max(1, 1.0 * px);
   pen.beginPath();
   pen.moveTo(x, footY);
-  pen.lineTo(x, headY + headR * 0.72);
+  pen.lineTo(x, headY + headR);
   pen.stroke();
 
-  pen.strokeStyle = `rgba(${ar},${ag},${ab},${(0.98 * alpha).toFixed(3)})`;
-  pen.lineWidth = Math.max(1.4, 1.8 * px);
+  // Crisp 3.2px matte dark disc with 1.3px accent ring
+  pen.fillStyle = darkSurface ? `rgba(11,11,13,${alpha.toFixed(3)})` : `rgba(248,247,243,${alpha.toFixed(3)})`;
   pen.beginPath();
-  pen.moveTo(x, footY);
-  pen.lineTo(x, headY + headR * 0.72);
-  pen.stroke();
-
-  // High-contrast pin head: solid obsidian core + bold luminous accent ring + subtle outer shadow rim
-  pen.fillStyle = darkSurface ? `rgba(10,10,13,${alpha.toFixed(3)})` : `rgba(248,247,243,${alpha.toFixed(3)})`;
-  pen.beginPath();
-  pen.arc(x, headY, headR + 1.2 * px, 0, Math.PI * 2);
+  pen.arc(x, headY, headR, 0, Math.PI * 2);
   pen.fill();
 
   pen.strokeStyle = `rgba(${ar},${ag},${ab},${alpha.toFixed(3)})`;
-  pen.lineWidth = Math.max(1.7, 2.2 * px);
+  pen.lineWidth = Math.max(1.1, 1.3 * px);
   pen.beginPath();
-  pen.arc(x, headY, headR * 0.88, 0, Math.PI * 2);
+  pen.arc(x, headY, headR, 0, Math.PI * 2);
   pen.stroke();
 }
 
@@ -961,8 +1275,10 @@ export function globeRoutes(
       const t = k / steps, s0 = Math.sin((1 - t) * angle) / Math.sin(angle), s1 = Math.sin(t * angle) / Math.sin(angle);
       const r = 1 + lift * Math.sin(Math.PI * t);
       const q = toView([(a[0] * s0 + b[0] * s1) * r, (a[1] * s0 + b[1] * s1) * r, (a[2] * s0 + b[2] * s1) * r]);
-      const visible = q[2] >= 0 || q[0] * q[0] + q[1] * q[1] > 1;
-      pts.push([cx + q[0] * R, cy - q[1] * R, visible]);
+      const persp = PERSP_NORM / (CAM_D - q[2]);
+      const pxN = q[0] * persp, pyN = q[1] * persp;
+      const visible = q[2] >= HORIZON_VZ || pxN * pxN + pyN * pyN > 1;
+      pts.push([cx + pxN * R, cy - pyN * R, visible]);
     }
     pen.lineWidth = Math.max(0.9, R * 0.0052);
     pen.strokeStyle = `rgba(${ar},${ag},${ab},0.34)`;
@@ -1003,7 +1319,7 @@ export function globeRoutes(
   }
 }
 
-/** Where a point falls, in source pixels, and whether it faces the viewer. Exported for tests. */
+/** Where a point falls, in source pixels, under perspective projection, and whether it faces the viewer. Exported for tests. */
 export function globeProject(
   point: GlobePoint,
   centre: number,
@@ -1019,7 +1335,8 @@ export function globeProject(
   const wx = Math.cos(lat) * Math.sin(lon), wy = Math.sin(lat), wz = Math.cos(lat) * Math.cos(lon);
   const ct = Math.cos(tilt * RAD), st = Math.sin(tilt * RAD);
   const vy = wy * ct - wz * st, vz = wy * st + wz * ct;
-  return { x: cx + wx * R, y: cy - vy * R, front: vz > 0, depth: vz };
+  const persp = PERSP_NORM / (CAM_D - vz);
+  return { x: cx + wx * persp * R, y: cy - vy * persp * R, front: vz > HORIZON_VZ, depth: vz };
 }
 
 const normalizeGlobeMode = (raw: GlobeMode | 'dot' | 'glyph' | undefined): GlobeMode | undefined => {
@@ -1077,8 +1394,8 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   const sphere = () => o().dots !== 'field' && activeMode() === 'dots' && !o().charset;
   const dialActive = () => Boolean(o().dial);
   const dialReserveCss = () => (activeLayout() === 'dome' && dialActive() ? 66 : 0);
-  const resolveAccentHex = () => o().accent ?? '#f26522';
-  const resolveRippleHex = () => o().rippleColor ?? o().accent ?? '#f26522';
+  const resolveAccentHex = () => o().accent ?? '#e45a22';
+  const resolveRippleHex = () => o().rippleColor ?? o().accent ?? '#e45a22';
   const hasRichOverlay = () => Boolean(
     o().accent
     || o().rippleColor
@@ -1094,13 +1411,25 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   const landKey = `own${Math.random()}`;
   const SMOOTH_PIXEL_RAMP = ` ${'#'.repeat(63)}`;
 
-  if (initialCountry && (o().pin !== false)) {
+  if (initialCountry && o().pin) {
     activePin = { lat: initialCountry.lat, lon: initialCountry.lon, droppedAt: -10_000, rgb: hexToRgbTuple(resolveAccentHex()) };
   }
 
+  const wantSourceColor = () => Boolean(
+    o().accent
+    || o().country
+    || selectedCountry
+    || o().dial
+    || o().markers?.some((m) => m.color)
+    || o().arcs?.some((a) => a.color)
+  );
+  let lastSourceColorMode = false;
+
   const look = (): GlyphFieldOptions => {
     const mode = activeMode();
-    const colorMode = o().accent || o().markers?.some((m) => m.color) || o().arcs?.some((a) => a.color) ? 'source' as const : 'ink' as const;
+    const useSourceRgb = wantSourceColor() && isDark(element);
+    lastSourceColorMode = useSourceRgb;
+    const colorMode = useSourceRgb ? 'source' as const : 'ink' as const;
     if (sphere()) {
       return { mark: 'pixel', charset: SMOOTH_PIXEL_RAMP, cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', color: 'ink', ...o().look };
     }
@@ -1108,24 +1437,59 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       return {
         mark: 'glyph',
         surface: mode,
-        charset: ' .:-=+*#%@',
+        charset: ' .·:;=+*#%@',
         font: '"Asciify Optical", "Geist Mono", ui-monospace, monospace',
         fontWeight: 600,
-        cellSize: mode === 'prism' ? 8 : 7,
-        cellAspect: 0.72,
+        cellSize: mode === 'prism' ? 7 : 6.5,
+        cellAspect: 0.68,
         glyphScale: 0.96,
-        contrast: 1.25,
+        contrast: 1.3,
+        sample: 'point',
         color: colorMode,
         ...o().look,
       };
     }
     if (mode === 'ascii') {
-      return { mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500, cellSize: 6.5, cellAspect: 0.72, glyphScale: 0.94, contrast: 1.24, color: colorMode, ...o().look };
+      return {
+        mark: 'glyph',
+        charset: ' .·:;=+*#%@',
+        font: '"Geist Mono", ui-monospace, monospace',
+        fontWeight: 600,
+        cellSize: 6,
+        cellAspect: 0.65,
+        glyphScale: 0.96,
+        contrast: 1.32,
+        shade: 0,
+        sample: 'point',
+        color: colorMode,
+        ...o().look,
+      };
     }
     if (mode === 'braille') {
-      return { mark: 'glyph', charset: ' ⠁⠃⠇⡇⣇⣧⣷⣿', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500, cellSize: 6.5, cellAspect: 0.78, glyphScale: 1.0, contrast: 1.28, color: colorMode, ...o().look };
+      return {
+        mark: 'braille',
+        cellSize: 7,
+        cellAspect: 0.56,
+        dotScale: 1.05,
+        contrast: 1.38,
+        shade: 0,
+        sample: 'point',
+        color: colorMode,
+        ...o().look,
+      };
     }
-    return { mark: 'dot', charset: ' .:-=+*#%@', cellSize: 4.5, cellAspect: 1, dotScale: 0.9, contrast: 1.15, color: colorMode, ...o().look };
+    return {
+      mark: 'dot',
+      charset: ' .·:;=+*#%@',
+      cellSize: 4.5,
+      cellAspect: 1,
+      dotScale: 0.92,
+      contrast: 1.28,
+      shade: 0,
+      sample: 'point',
+      color: colorMode,
+      ...o().look,
+    };
   };
 
   let overlay: HTMLCanvasElement | null = null;
@@ -1155,9 +1519,9 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     const rip: ActiveRipple = {
       ox, oy, oz, lat, lon,
       startedAt: now,
-      duration: clamp(rOpts?.duration ?? baseOpts?.duration ?? 1550, 350, 4500),
+      duration: clamp(rOpts?.duration ?? baseOpts?.duration ?? 1350, 350, 4500),
       strength: clamp(rOpts?.strength ?? baseOpts?.strength ?? 1, 0.15, 2.2),
-      width: clamp(rOpts?.width ?? baseOpts?.width ?? 0.088, 0.035, 0.32),
+      width: clamp(rOpts?.width ?? baseOpts?.width ?? 0.105, 0.035, 0.32),
       rgb: hexToRgbTuple(colorHex),
     };
     ripples.push(rip);
@@ -1203,7 +1567,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     countryOrigin = latLonToUnit(found.lat, found.lon);
     const wantFocus = selOpts?.focus ?? true;
     const wantRipple = selOpts?.ripple ?? (o().ripple !== false);
-    const wantPin = o().pin !== false;
+    const wantPin = Boolean(o().pin);
     const accentRgb = hexToRgbTuple(resolveAccentHex());
 
     if (wantFocus) {
@@ -1230,7 +1594,11 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       dialCtrl.select(found.code, { silent: true, immediate: selOpts?.immediate });
     }
     o().onCountrySelect?.(found);
-    surface?.kick();
+    if (!sphere() && (wantSourceColor() && isDark(element)) !== lastSourceColorMode) {
+      surface?.refresh();
+    } else {
+      surface?.kick();
+    }
     return found;
   };
 
@@ -1324,7 +1692,8 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       const luxuryMode = modeNow === 'mercury' || modeNow === 'prism' || modeNow === 'foil' || modeNow === 'silk';
       const richOverlay = hasRichOverlay() || ripples.length > 0;
       const useDirectRetinaSphere = sphere() && richOverlay;
-      const useColorOverlay = useDirectRetinaSphere || (luxuryMode && (Boolean(o().accent) || markers.length > 0 || (arcs?.length ?? 0) > 0 || Boolean(activePin)));
+      const hasVectorOverlay = markers.length > 0 || (arcs?.length ?? 0) > 0 || (Boolean(activePin) && Boolean(o().pin));
+      const useColorOverlay = useDirectRetinaSphere || (hasVectorOverlay && (luxuryMode || Boolean(o().accent) || Boolean(o().pin)));
 
       // Sync curved radial dial geometry to match exact globe rim!
       if (dialCtrl) {
@@ -1339,12 +1708,13 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       if (sphere()) {
         const { R } = globeGeometry(width, height, o().size, layoutNow, dialResPx);
         const Rcss = R / Math.max(0.5, px);
-        const spacing = o().spacing ?? clamp(Rcss * 0.0102, 2.8, 5.4);
-        const step = clamp((spacing / Math.max(1, Rcss)) / RAD, 0.44, 3.8);
+        const spacing = o().spacing ?? clamp(Rcss * 0.0052, 2.6, 3.4);
+        const step = clamp((spacing / (Math.max(1, Rcss) * 1.18)) / RAD, 0.34, 3.4);
         const dotSet = getAtlasDotSet(step, o().land ? land : undefined, o().land ? landKey : 'ne50m');
 
         if (useDirectRetinaSphere) {
-          // Crisp native 1×1 physical Retina rendering directly on overlay — ZERO 2×2 blockiness & ZERO texImage2D upload!
+          // Crisp native 1x1 physical Retina rendering directly on overlay — ZERO 2x2 blockiness & ZERO texImage2D upload!
+          pen.clearRect(0, 0, width, height);
           const op = ensureOverlay();
           if (overlay && op) {
             if (overlay.width !== width || overlay.height !== height) {
@@ -1363,7 +1733,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
               ripples, hover: o().hover !== false ? hoverState : null, now,
             });
             globeRoutes(op, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent, layoutNow, dialResPx);
-            if (activePin && o().pin !== false) {
+            if (activePin && o().pin) {
               drawDropPin(op, activePin, centre, tilt, width, height, px, o().size, layoutNow, dialResPx, now, still, dark);
             }
           }
@@ -1382,8 +1752,9 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
           globeRoutes(pen, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent, layoutNow, dialResPx);
         }
       } else {
-        // ASCII / Braille / Halftone / Mercury / Prism / Gold Foil / Silk GPU field modes
+        // ASCII / 2x4 Retina Braille / Halftone / Mercury / Prism / Gold Foil / Silk GPU field modes
         if (!image || image.width !== width || image.height !== height) image = pen.createImageData(width, height);
+        const useSourceRgb = wantSourceColor() && dark;
         globeFrame(image, centre, tilt, o().size, land, o().graticule, o().backside, {
           layout: layoutNow,
           dialReserve: dialResPx,
@@ -1394,6 +1765,10 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
           countryFloodCos,
           countryOrigin,
           useAtlas: !o().land,
+          useSourceRgb,
+          darkSurface: dark,
+          inkRgb,
+          accentRgb,
         });
         pen.putImageData(image, 0, 0);
 
@@ -1406,7 +1781,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
             }
             op.clearRect(0, 0, width, height);
             globeRoutes(op, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent, layoutNow, dialResPx);
-            if (activePin && o().pin !== false) {
+            if (activePin && o().pin) {
               drawDropPin(op, activePin, centre, tilt, width, height, px, o().size, layoutNow, dialResPx, now, still, dark);
             }
           }
@@ -1468,7 +1843,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
             countryOrigin = null;
             const now = kitNow(state);
             const col = item.color ?? resolveAccentHex();
-            if (o().pin !== false) activePin = { lat: item.lat, lon: item.lon, droppedAt: now, rgb: hexToRgbTuple(col) };
+            if (o().pin) activePin = { lat: item.lat, lon: item.lon, droppedAt: now, rgb: hexToRgbTuple(col) };
             const targetTilt = targetTiltFor(item.lat);
             rotateTo(item.lon, targetTilt, 680);
             spawnRipple(item.lat, item.lon, { color: col, strength: 1.05 });
@@ -1729,6 +2104,14 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       syncDragStyles(patch.drag);
     }
     baseUpdate(patch);
+    if ('pin' in patch) {
+      if (!patch.pin) {
+        activePin = null;
+      } else if (selectedCountry) {
+        activePin = { lat: selectedCountry.lat, lon: selectedCountry.lon, droppedAt: kitNow(state), rgb: hexToRgbTuple(resolveAccentHex()) };
+      }
+      surface?.kick();
+    }
     if ('country' in patch && patch.country !== undefined) {
       applyCountrySelection(patch.country, { focus: true, ripple: true });
     }

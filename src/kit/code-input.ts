@@ -26,7 +26,7 @@ export interface CodeInputHandle extends KitHandle<CodeInputOptions> {
 }
 
 const DEFAULTS = { length: 6, accept: 'digits' as const, cells: '[data-cell]' };
-const RESOLVE_MS = 300, ERROR_MS = 560, SUCCESS_MS = 700, SCALE = 2;
+const RESOLVE_MS = 290, ERROR_MS = 540, SUCCESS_MS = 740, SCALE = 2;
 const grey = (t: number) => { const v = Math.round(clamp(t) * 255); return `rgb(${v} ${v} ${v})`; };
 const outCubic = (t: number) => 1 - (1 - clamp(t)) ** 3;
 
@@ -80,7 +80,7 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
     return d;
   };
 
-  /** A character drawn once per cell size, white on black, for the field to resolve. */
+  /** A character drawn once per cell size, razor-crisp white on black, for the field to resolve. */
   const glyph = (ch: string, w: number, h: number, font: string) => {
     const key = `${ch}|${Math.round(w)}x${Math.round(h)}|${font}`;
     let c = art.get(key);
@@ -90,8 +90,8 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
       const pen = c.getContext('2d');
       if (pen) {
         pen.scale(2, 2);
-        pen.fillStyle = '#fff'; pen.shadowColor = '#fff'; pen.shadowBlur = 3;
-        pen.font = `600 ${Math.round(h * 0.6)}px ${font}`;
+        pen.fillStyle = '#fff';
+        pen.font = `700 ${Math.round(h * 0.6)}px ${font}`;
         pen.textAlign = 'center'; pen.textBaseline = 'middle';
         pen.fillText(ch, w / 2, h / 2 + 1);
       }
@@ -99,35 +99,61 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
     }
     return c;
   };
-  /** A character partway in: blocks of it arrive in a scattered order, jittering until they land. */
-  const digit = (pen: CanvasRenderingContext2D, ch: string, b: Box, k: number, step: number, index: number, font: string, alpha = 1, dx = 0, dy = 0, scale = 1) => {
+  /** A character partway in: blocks converge cleanly in a scattered shutter order and lock onto center. */
+  const digit = (pen: CanvasRenderingContext2D, ch: string, b: Box, k: number, step: number, index: number, font: string, alpha = 1, dx = 0, dy = 0, scale = 1, shear = 0) => {
     const c = glyph(ch, b.w, b.h, font);
-    pen.globalAlpha = alpha;
+    pen.globalAlpha = clamp(alpha);
     const w = b.w * scale, h = b.h * scale, ox = b.x + (b.w - w) / 2 + dx, oy = b.y + (b.h - h) / 2 + dy;
+    const settle = outCubic(k), j = (1 - settle) * 3.4;
     for (let y = 0; y < b.h; y += 4) for (let x = 0; x < b.w; x += 3) {
-      if (hash(x + index * 31, y) > k * 1.3 - 0.12) continue;
-      const j = (1 - k) * 3;
-      pen.drawImage(c, x * 2, y * 2, 6, 8, ox + x * scale + (hash(x, y + step) - 0.5) * j, oy + y * scale + (hash(y, x + step) - 0.5) * j, 3 * scale, 4 * scale);
+      if (hash(x + index * 31, y) > k * 1.32 - 0.1) continue;
+      const sx = shear ? (hash(y, index + 3) - 0.5) * shear : 0;
+      const sy = shear ? hash(x, index + 7) * shear * 0.5 : 0;
+      pen.drawImage(
+        c, x * 2, y * 2, 6, 8,
+        ox + x * scale + (hash(x, y + step) - 0.5) * j + sx,
+        oy + y * scale + (hash(y, x + step) - 0.5) * j + sy,
+        3 * scale, 4 * scale,
+      );
     }
     pen.globalAlpha = 1;
+  };
+  /** Crisp per-cell shutter flash & perimeter pulse as a digit locks into place. */
+  const shutterFlash = (pen: CanvasRenderingContext2D, b: Box, k: number) => {
+    // Crisp horizontal shutter scanline sweeping top-to-bottom as shards lock in.
+    if (k > 0.1 && k < 0.72) {
+      const sp = (k - 0.1) / 0.62;
+      const sy = b.y + 3 + (b.h - 6) * outCubic(sp);
+      pen.fillStyle = grey(0.72 * Math.sin(Math.PI * sp));
+      pen.fillRect(b.x + 3, sy - 1, Math.max(2, b.w - 6), 2);
+    }
+    // Expanding perimeter shutter pulse right at landing lock-in.
+    if (k > 0.54 && k < 1) {
+      const p = (k - 0.54) / 0.46;
+      const pad = 4.5 * outCubic(p), tone = 0.85 * (1 - p) ** 1.65;
+      pen.strokeStyle = grey(tone);
+      pen.lineWidth = Math.max(1, 2.2 * (1 - p * 0.65));
+      pen.beginPath();
+      pen.roundRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2, 6 + pad * 0.4);
+      pen.stroke();
+    }
   };
   const check = (pen: CanvasRenderingContext2D, cx: number, cy: number, c: number) => {
     if (c <= 0) return;
     const pts = [[cx - 20, cy + 1], [cx - 7, cy + 14], [cx + 21, cy - 14]], l1 = Math.hypot(13, 13), l2 = Math.hypot(28, 28);
     let left = c * (l1 + l2);
-    pen.strokeStyle = '#fff'; pen.lineWidth = 8; pen.lineCap = 'round'; pen.lineJoin = 'round'; pen.shadowColor = '#fff'; pen.shadowBlur = 4;
+    pen.strokeStyle = '#fff'; pen.lineWidth = 8; pen.lineCap = 'round'; pen.lineJoin = 'round';
     pen.beginPath(); pen.moveTo(pts[0][0], pts[0][1]);
     const a = Math.min(1, left / l1);
     pen.lineTo(pts[0][0] + (pts[1][0] - pts[0][0]) * a, pts[0][1] + (pts[1][1] - pts[0][1]) * a);
     left -= l1;
     if (left > 0) { const q = Math.min(1, left / l2); pen.lineTo(pts[1][0] + (pts[2][0] - pts[1][0]) * q, pts[1][1] + (pts[2][1] - pts[1][1]) * q); }
     pen.stroke();
-    pen.shadowBlur = 0;
   };
   const show = (cell: HTMLElement, on: boolean) => { cell.toggleAttribute('data-shown', on); digitStyles.set(digitOf(cell), 'opacity', on ? '1' : '0'); };
   const look = (): GlyphFieldOptions => ({
-    mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 500,
-    cellSize: 4, cellAspect: 0.62, glyphScale: 0.92, ...state.current.look,
+    mark: 'glyph', charset: ' .:-=+*#%@', font: '"Geist Mono", ui-monospace, monospace', fontWeight: 600,
+    cellSize: 4, cellAspect: 0.62, glyphScale: 0.98, blend: 'off', sample: 'point', shade: 0, contrast: 1.24, ...state.current.look,
   });
 
   surface = mountSurface({
@@ -141,41 +167,84 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
     onFail: () => { surface = null; digitStyles.restore(); cells().forEach(c => show(c, true)); },
     paint: ({ pen, w, h, now, still, box }) => {
       pen.setTransform(SCALE, 0, 0, SCALE, 0, 0);
-      const all = cells(), step = still ? 0 : Math.floor(now / 110), font = getComputedStyle(element).fontFamily || 'sans-serif';
+      const all = cells(), step = still ? 0 : Math.floor(now / 95), font = getComputedStyle(element).fontFamily || 'sans-serif';
       const since = now - okAt;
       if (phase === 'success') {
-        const t = still ? 1 : since / SUCCESS_MS, cx = w / 2, cy = h / 2;
+        const t = still ? 1 : clamp(since / SUCCESS_MS), cx = w / 2, cy = h / 2;
         all.forEach(c => show(c, false));
-        if (t < 0.55) {
-          // The digits are drawn in toward the middle, accelerating, and shrink as they arrive.
-          const q = (t / 0.55) ** 2;
-          okBoxes.forEach((b, i) => ok[i] && digit(pen, ok[i], b, 1, step, i, font, 1 - q ** 3, (cx - b.x - b.w / 2) * q, (cy - b.y - b.h / 2) * q, 1 - 0.65 * q));
+        const count = Math.max(1, okBoxes.length);
+        // Phase A + B: tactile radial completion wave sweeps left-to-right across all cells, then draws them into the center.
+        if (t < 0.68) {
+          okBoxes.forEach((b, i) => {
+            const start = count > 1 ? (i / (count - 1)) * 0.22 : 0;
+            const wt = clamp((t - start) / 0.24);
+            const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+            if (wt > 0 && wt < 1) {
+              const r = Math.min(b.w, b.h) * (0.28 + 0.58 * outCubic(wt));
+              pen.strokeStyle = grey(0.92 * (1 - wt) ** 1.5);
+              pen.lineWidth = Math.max(1, 2.6 * (1 - wt * 0.65));
+              pen.beginPath(); pen.arc(bcx, bcy, r, 0, Math.PI * 2); pen.stroke();
+            }
+            const qt = clamp((t - (0.14 + start * 0.65)) / 0.36);
+            if (qt < 1 && ok[i]) {
+              const q = qt * qt * qt;
+              const liftScale = 1 + (wt > 0 && wt < 1 ? 0.14 * Math.sin(Math.PI * wt) : 0) - 0.66 * q;
+              digit(pen, ok[i], b, 1, step, i, font, 1 - q ** 2.6, (cx - bcx) * q, (cy - bcy) * q, Math.max(0.25, liftScale));
+            }
+          });
         }
-        const rt = clamp((t - 0.45) / 0.55);
-        if (rt > 0 && rt < 1) { pen.strokeStyle = grey(0.55 * (1 - rt)); pen.lineWidth = 3; pen.beginPath(); pen.arc(cx, cy, 18 + 44 * outCubic(rt), 0, Math.PI * 2); pen.stroke(); }
-        check(pen, cx, cy + 1, house(clamp((t - 0.4) / 0.45)));
-        return t < 1;
+        // Phase C: crisp double-harmonic radial shockwave + precision check draw-in.
+        const rt = clamp((t - 0.46) / 0.54);
+        if (rt > 0 && rt < 1) {
+          pen.strokeStyle = grey(0.75 * (1 - rt) ** 1.5);
+          pen.lineWidth = Math.max(1, 3 * (1 - rt * 0.7));
+          pen.beginPath(); pen.arc(cx, cy, 16 + 44 * outCubic(rt), 0, Math.PI * 2); pen.stroke();
+          const rt2 = clamp((t - 0.54) / 0.46);
+          if (rt2 > 0 && rt2 < 1) {
+            pen.strokeStyle = grey(0.45 * (1 - rt2) ** 1.7);
+            pen.lineWidth = 1.5;
+            pen.beginPath(); pen.arc(cx, cy, 10 + 26 * outCubic(rt2), 0, Math.PI * 2); pen.stroke();
+          }
+        }
+        check(pen, cx, cy + 1, house(clamp((t - 0.44) / 0.42)));
+        return !still && t < 1;
       }
       let moving = false;
       const e = now - errAt;
       all.forEach((cell, i) => {
         const b = box(cell), ch = value[i];
-        if (e < ERROR_MS && err[i]) { show(cell, false); digit(pen, err[i], b, 1 - e / ERROR_MS, step, i, font); moving = true; return; }
+        if (e < ERROR_MS && err[i]) {
+          show(cell, false);
+          const ep = clamp(e / ERROR_MS);
+          // Crisp recoil fault-line flash on impact, followed by horizontal shear fracture dissolve.
+          if (e >= 0 && e < 110) {
+            const fp = e / 110;
+            pen.fillStyle = grey(0.85 * (1 - fp));
+            pen.fillRect(b.x + 2, b.y + b.h / 2 - 1, Math.max(2, b.w - 4), 2);
+          }
+          digit(pen, err[i], b, 1 - ep, step, i, font, (1 - ep) ** 1.25, 0, ep * ep * 4, 1, ep * 8);
+          if (!still) moving = true;
+          return;
+        }
         if (ch) {
           const k = still ? 1 : (now - resolve[i]) / RESOLVE_MS;
           show(cell, k >= 0.7);
           if (k >= 1) return;
-          moving = true;
-          if (k > 0) digit(pen, ch, b, k, step, i, font, k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1);
+          if (!still) moving = true;
+          if (k > 0) {
+            digit(pen, ch, b, k, step, i, font, k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1);
+            shutterFlash(pen, b, k);
+          }
           return;
         }
         show(cell, false);
         if (focused && i === value.length && e >= ERROR_MS) {
-          // The caret: a faint column of characters that breathes slowly instead of blinking.
-          const breath = still ? 0.6 : 0.5 - 0.5 * Math.cos((now / 1600) * Math.PI * 2);
-          pen.fillStyle = grey(0.2 + 0.26 * breath);
+          // The caret: a crisp breathing column of characters instead of a harsh cursor blink.
+          const ph = (((now / 1500) % 1) + 1) % 1;
+          const breath = still ? 0.65 : Math.sin(ph * Math.PI) ** 1.6;
+          pen.fillStyle = grey(0.28 + 0.52 * breath);
           pen.beginPath(); pen.roundRect(b.x + b.w / 2 - 1.5, b.y + b.h / 2 - 11, 3, 22, 1.5); pen.fill();
-          moving = true;
+          if (!still) moving = true;
         }
       });
       return moving;
@@ -204,11 +273,20 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
     if (phase !== 'idle') { phase = 'idle'; okAt = -1e9; }
     err = ''; errAt = -1e9;
     const next = cleanCode(raw, length(), state.current.accept), now = kitNow(state);
+    const list = cells(), quiet = reduced();
     let n = 0;
-    for (let i = 0; i < next.length; i++) if (next[i] !== value[i]) resolve[i] = reduced() ? -1e9 : now + stagger * n++;
+    for (let i = 0; i < next.length; i++) {
+      if (next[i] !== value[i]) {
+        const delay = stagger * n++;
+        resolve[i] = quiet ? -1e9 : now + delay;
+        if (!quiet && surface && list[i] && typeof list[i].animate === 'function') {
+          list[i].animate([{ scale: '1' }, { scale: '1.055', offset: 0.34 }, { scale: '1' }], { duration: 185, delay, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+        }
+      }
+    }
     value = next;
     sync();
-    if (next.length === length()) later(reduced() || !surface ? 0 : RESOLVE_MS + stagger * Math.max(0, n - 1) + 80, () => state.current.onComplete?.(next));
+    if (next.length === length()) later(quiet || !surface ? 0 : RESOLVE_MS + stagger * Math.max(0, n - 1) + 80, () => state.current.onComplete?.(next));
     stagger = 0;
   };
   const verify = (good: boolean) => {
@@ -225,7 +303,18 @@ export function codeInput(element: HTMLElement, options: CodeInputOptions = {}):
     phase = 'error';
     sync();
     if (!reduced() && typeof element.animate === 'function') {
-      element.animate([{ translate: '0' }, { translate: '-9px' }, { translate: '7px' }, { translate: '-4px' }, { translate: '2px' }, { translate: '0' }], { duration: 380, easing: 'ease-out' });
+      element.animate(
+        [
+          { translate: '0' },
+          { translate: '-8px 0', offset: 0.14 },
+          { translate: '7px 0', offset: 0.3 },
+          { translate: '-5px 0', offset: 0.48 },
+          { translate: '3px 0', offset: 0.68 },
+          { translate: '-1.5px 0', offset: 0.84 },
+          { translate: '0' },
+        ],
+        { duration: 320, easing: 'cubic-bezier(.36, .07, .19, .97)' },
+      );
     }
     const wrong = value;
     later(reduced() || !surface ? 0 : ERROR_MS, () => { if (err === wrong) { err = ''; value = ''; sync(); } });

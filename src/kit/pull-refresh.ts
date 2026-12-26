@@ -27,8 +27,12 @@ export interface PullRefreshHandle extends KitHandle<PullRefreshOptions> {
 
 const DEFAULTS = { threshold: 64 };
 /** The indicator is iOS-sized: a 26px ring; the content rests 48px down while it spins. */
-const RING = 11, STROKE = 4, REST = 48, POP_MS = 260, OPEN_MS = 240, MIN_SPIN = 600, CHECK_MS = 300, HOLD_MS = 320, REVEAL_MS = 760, HANDOVER = 0.3;
-const rubber = (raw: number) => 128 * (1 - Math.exp(-Math.max(0, raw) / 128));
+const RING = 11, STROKE = 4, REST = 48, POP_MS = 280, OPEN_MS = 240, MIN_SPIN = 600, CHECK_MS = 300, HOLD_MS = 320, REVEAL_MS = 760, HANDOVER = 0.3;
+/** Organic exponential rubber-band tension (`1 - exp(-d/k)`), scaled to the configured threshold so any threshold remains smoothly reachable. */
+const rubber = (raw: number, threshold: number) => {
+  const k = Math.max(96, threshold * 2.15);
+  return k * (1 - Math.exp(-Math.max(0, raw) / k));
+};
 
 interface Spring { x: number; v: number; to: number }
 /** Semi-implicit Euler in 240 Hz substeps; returns whether the spring is still moving. */
@@ -52,7 +56,7 @@ function drawCheck(pen: CanvasRenderingContext2D, x: number, y: number, size: nu
 
 /**
  * Pull to refresh: dragging the content down at the top draws a small ring of characters round in the gap, closing it at the
- * threshold with a small pop. Let go past it and the ring opens into a spinning arc while `onRefresh` runs, then draws a check and springs back.
+ * threshold with a crisp detent snap. Let go past it and the ring opens into an energetic optical comet while `onRefresh` runs, then draws a check and springs back.
  */
 export function pullRefresh(element: HTMLElement, options: PullRefreshOptions): PullRefreshHandle {
   const state = { current: { ...DEFAULTS, ...options } };
@@ -82,47 +86,102 @@ export function pullRefresh(element: HTMLElement, options: PullRefreshOptions): 
     paint: ({ pen, w, now, still, scale, box }) => {
       const dt = last ? Math.min(1 / 30, (now - last) / 1000) : 1 / 60;
       last = now;
-      let moving = held;
-      if (still) { d.x = d.to; d.v = 0; } else if (!held) moving = stepSpring(d, dt) || moving;
-      if (phase === 'refreshing') { spin += dt * 6.5; moving = true; }
-      if (phase === 'done' && now - at < CHECK_MS + 20) moving = true;
+      let moving = !still && held;
+      if (still) { d.x = d.to; d.v = 0; } else if (!held) moving = stepSpring(d, dt, 360, 0.84) || moving;
+      if (phase === 'refreshing' && !still) {
+        // Subtle orbital cadence modulation so the spinner carries crisp rotational energy rather than flat linear turning.
+        spin += dt * (6.8 + 1.35 * Math.sin(spin * 0.55));
+        moving = true;
+      }
+      if (phase === 'done' && !still && now - at < CHECK_MS + 20) moving = true;
       const node = content();
       if (node) styles.set(node, 'translate', `0 ${Math.max(0, d.x).toFixed(2)}px`);
       pen.setTransform(scale, 0, 0, scale, 0, 0);
       const o = state.current, gap = Math.max(0, d.x), q = clamp(gap / o.threshold), rest = Math.min(o.threshold, REST);
       // The ring grows in with the first part of the pull and shrinks away with the spring back, so it is never cut by the gap.
-      const size = phase === 'idle' || phase === 'pulling' ? smoothstep(0.1, 0.55, q) : clamp(gap / rest), cx = w / 2, cy = Math.min(gap, rest) / 2 + Math.max(0, gap - rest) * 0.25;
+      const size = phase === 'idle' || phase === 'pulling' ? smoothstep(0.08, 0.52, q) : clamp(gap / rest), cx = w / 2, cy = Math.min(gap, rest) / 2 + Math.max(0, gap - rest) * 0.25;
       if (phase === 'pulling' && q >= 1 && !armed) armed = now;
-      if (q < 1) armed = 0;
-      const pop = armed && !still && now - armed < POP_MS ? Math.sin(Math.PI * ((now - armed) / POP_MS)) * 0.14 : 0;
-      if (pop) moving = true;
+      // Hysteresis below 93% prevents jittery re-arming right on the threshold edge.
+      if (q < 0.93) armed = 0;
+      const popT = armed && !still ? clamp((now - armed) / POP_MS) : 1;
+      const pop = armed && !still && popT < 1 ? Math.sin(Math.PI * popT) * Math.exp(-popT * 1.45) * 0.24 : 0;
+      if (pop > 0.002) moving = true;
       if (gap > 0.5 && size > 0.01) {
         pen.save();
         pen.beginPath(); pen.rect(0, 0, w, gap); pen.clip();
         pen.translate(cx, cy); pen.scale(size * (1 + pop), size * (1 + pop));
         pen.lineWidth = STROKE; pen.lineCap = 'round';
         if (phase === 'idle' || phase === 'pulling') {
-          // The arc is drawn round with the pull; past the threshold it turns on with the extra distance.
-          const turn = -Math.PI / 2 + Math.max(0, gap - o.threshold) * 0.03;
-          pen.strokeStyle = `rgba(255,255,255,${0.55 + 0.45 * q})`;
-          pen.beginPath(); pen.arc(0, 0, RING, turn, turn + Math.PI * 2 * Math.max(0.02, q)); pen.stroke();
+          // The arc coils smoothly round with the pull, brightest at its leading tip; past threshold it locks and rotates cleanly.
+          const over = Math.max(0, gap - o.threshold);
+          const turn = -Math.PI / 2 + over * 0.032, total = Math.PI * 2 * Math.max(0.03, q);
+          const segs = Math.max(6, Math.round(18 * q));
+          for (let i = 0; i < segs; i++) {
+            const f = i / Math.max(1, segs - 1), a0 = turn + (i / segs) * total, a1 = turn + ((i + 1) / segs) * total + 0.03;
+            const lum = (0.36 + 0.64 * (f ** 0.7)) * (0.58 + 0.42 * q);
+            pen.strokeStyle = `rgba(255,255,255,${Math.min(1, lum)})`;
+            pen.beginPath(); pen.arc(0, 0, RING, a0, a1); pen.stroke();
+          }
+          // Crisp leading tip bead & threshold detent pulse ring the instant the pull crosses armed threshold.
+          const tipA = turn + total;
+          pen.fillStyle = `rgba(255,255,255,${0.65 + 0.35 * q})`;
+          pen.beginPath(); pen.arc(Math.cos(tipA) * RING, Math.sin(tipA) * RING, STROKE * 0.62, 0, Math.PI * 2); pen.fill();
+          if (armed && !still && popT < 1) {
+            const detR = RING * (1.06 + easeOut(popT) * 0.78);
+            const detA = (1 - popT) ** 1.55 * 0.78;
+            pen.strokeStyle = `rgba(255,255,255,${detA})`;
+            pen.lineWidth = Math.max(1.2, STROKE * (0.55 - 0.35 * popT));
+            pen.beginPath(); pen.arc(0, 0, detR, 0, Math.PI * 2); pen.stroke();
+            pen.lineWidth = STROKE;
+          }
         } else {
           const k = phase === 'done' && ok ? (still ? 1 : easeOut((now - at) / CHECK_MS)) : 0;
-          // The closed ring opens into a comet as the refresh starts, rather than switching to it.
-          const open = phase === 'refreshing' && !still ? easeOut((now - at) / OPEN_MS) : 1, n = 24, span = Math.PI * 2 * (1 - 0.22 * open);
-          for (let i = 0; i < n; i++) {
-            const a = spin - Math.PI / 2 + (i / n) * span, fade = 1 - open * 0.85 * (1 - i / (n - 1));
-            pen.strokeStyle = `rgba(255,255,255,${fade * (1 - k) * (phase === 'done' && !ok ? 0.4 : 1)})`;
-            pen.beginPath(); pen.arc(0, 0, RING, a, a + span / n + 0.02); pen.stroke();
+          // The closed ring opens into an energetic optical comet with subtle breathing arc length and a luminous head bead.
+          const open = phase === 'refreshing' && !still ? easeOut((now - at) / OPEN_MS) : 1;
+          const breath = still ? 0 : 0.08 * Math.sin(spin * 0.55);
+          const n = 28, span = Math.PI * 2 * clamp(1 - (0.26 + breath) * open, 0.56, 0.96);
+          const dim = (1 - k) * (phase === 'done' && !ok ? 0.4 : 1);
+          // Quiet opposing track whisper so the ring geometry reads crisply in ASCII cells at speed.
+          if (dim > 0.02) {
+            pen.strokeStyle = `rgba(255,255,255,${0.14 * dim})`;
+            pen.lineWidth = STROKE * 0.7;
+            pen.beginPath(); pen.arc(0, 0, RING, 0, Math.PI * 2); pen.stroke();
+            pen.lineWidth = STROKE;
           }
-          if (k > 0) drawCheck(pen, 0, 0, RING, k);
+          for (let i = 0; i < n; i++) {
+            const frac = i / (n - 1), a = spin - Math.PI / 2 + (i / n) * span;
+            const fade = 1 - open * 0.88 * (1 - frac ** 1.55);
+            pen.strokeStyle = `rgba(255,255,255,${fade * dim})`;
+            pen.beginPath(); pen.arc(0, 0, RING, a, a + span / n + 0.03); pen.stroke();
+          }
+          if (dim > 0.04) {
+            const headA = spin - Math.PI / 2 + span;
+            const hx = Math.cos(headA) * RING, hy = Math.sin(headA) * RING;
+            const glow = pen.createRadialGradient(hx, hy, 0.5, hx, hy, STROKE * 1.45);
+            glow.addColorStop(0, `rgba(255,255,255,${dim})`);
+            glow.addColorStop(0.55, `rgba(255,255,255,${0.48 * dim})`);
+            glow.addColorStop(1, 'rgba(255,255,255,0)');
+            pen.fillStyle = glow;
+            pen.beginPath(); pen.arc(hx, hy, STROKE * 1.45, 0, Math.PI * 2); pen.fill();
+          }
+          if (k > 0) {
+            if (!still && k < 1) {
+              const bloom = Math.sin(Math.PI * k) * 0.34;
+              const halo = pen.createRadialGradient(0, 0, RING * 0.4, 0, 0, RING * 1.55);
+              halo.addColorStop(0, `rgba(255,255,255,${bloom})`);
+              halo.addColorStop(1, 'rgba(255,255,255,0)');
+              pen.fillStyle = halo;
+              pen.beginPath(); pen.arc(0, 0, RING * 1.55, 0, Math.PI * 2); pen.fill();
+            }
+            drawCheck(pen, 0, 0, RING, k);
+          }
         }
         pen.restore();
       }
       fresh = fresh.filter(item => {
         if (!item.row.isConnected) { handOver(item, true); return false; }
         const k = still ? 1 : (now - item.start) / REVEAL_MS;
-        if (k < 0 || !Number.isFinite(k)) { moving = moving || Number.isFinite(k); return true; }
+        if (k < 0 || !Number.isFinite(k)) { moving = moving || (!still && Number.isFinite(k)); return true; }
         if (k >= HANDOVER) handOver(item);
         if (k >= 1) { handOver(item, true); return false; }
         const b = box(item.row);
@@ -139,8 +198,8 @@ export function pullRefresh(element: HTMLElement, options: PullRefreshOptions): 
         moving = true;
         return true;
       });
-      if (!moving) last = 0;
-      return moving;
+      if (still || !moving) last = 0;
+      return still ? false : moving;
     },
   });
 
@@ -228,7 +287,7 @@ export function pullRefresh(element: HTMLElement, options: PullRefreshOptions): 
       // A pointer that is no longer active (or a scripted one) cannot be captured; the pull still follows it.
       try { (element as HTMLElement & { setPointerCapture?: (id: number) => void }).setPointerCapture?.(event.pointerId); } catch { /* not capturable */ }
     }
-    d.x = d.to = rubber(raw - 6);
+    d.x = d.to = rubber(raw - 6, state.current.threshold);
     d.v = 0;
     kick();
   };

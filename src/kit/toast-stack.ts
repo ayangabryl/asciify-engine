@@ -46,19 +46,23 @@ const SWIPE_PX = 64, SWIPE_SPEED = 0.45;
 const EASE = 'cubic-bezier(.16, 1, .3, 1)';
 const CSS = `
 :where(.ascii-toasts){position:relative;margin:0;padding:0;list-style:none;min-height:52px}
-:where(.ascii-toast){position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 8px 8px 10px;border-radius:14px;background:var(--ascii-toast-bg,Canvas);color:var(--ascii-toast-ink,CanvasText);box-shadow:var(--ascii-toast-shadow,0 1px 2px rgb(0 0 0 / .06),0 10px 28px -10px rgb(0 0 0 / .22));z-index:calc(10 - var(--d,0));transform-origin:50% 0;translate:0 calc(var(--d,0) * -12px);scale:calc(1 - var(--d,0) * .05);touch-action:pan-y;transition:translate 380ms ${EASE},scale 380ms ${EASE},opacity 220ms ${EASE},transform 300ms ${EASE},filter 380ms ${EASE}}
+:where(.ascii-toast){position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 8px 8px 10px;border-radius:14px;background:var(--ascii-toast-bg,Canvas);color:var(--ascii-toast-ink,CanvasText);box-shadow:var(--ascii-toast-shadow,0 1px 2px rgb(0 0 0 / .06),0 10px 28px -10px rgb(0 0 0 / .22));z-index:calc(10 - var(--d,0));transform-origin:50% 0;translate:0 var(--ascii-y,calc(var(--d,0) * -12px));scale:var(--ascii-s,calc(1 - var(--d,0) * .05));touch-action:pan-y;transition:translate 380ms ${EASE},scale 380ms ${EASE},opacity 220ms ${EASE},transform 300ms ${EASE},filter 380ms ${EASE}}
+:where(.ascii-toasts[data-spring]) :where(.ascii-toast){transition:opacity 220ms ${EASE},transform 300ms ${EASE},filter 380ms ${EASE}}
 :where(.ascii-toast)::after{content:"";position:absolute;left:0;right:0;top:100%;height:10px}
 :where(.ascii-toast) > *{transition:opacity 200ms ${EASE}}
 :where(.ascii-toast[data-back]) > *{opacity:0}
 :where(.ascii-toasts:not([data-open])) :where(.ascii-toast[data-back]){filter:brightness(calc(1 - var(--d,0) * .04))}
 :where(.ascii-toasts:not([data-open])) :where(.ascii-toast[data-back]) > *{pointer-events:none}
-:where(.ascii-toasts[data-open]) :where(.ascii-toast){translate:0 calc(var(--d,0) * (-100% - 8px));scale:1}
+:where(.ascii-toasts[data-open]:not([data-spring])) :where(.ascii-toast){translate:0 calc(var(--d,0) * (-100% - 8px));scale:1}
 :where(.ascii-toasts[data-open]) :where(.ascii-toast[data-back]) > *{opacity:1}
 :where(.ascii-toast[data-forming]){animation:ascii-toast-in 420ms ${EASE} both}
+:where(.ascii-toasts[data-spring]) :where(.ascii-toast[data-forming]){animation:ascii-toast-fade 280ms ${EASE} both}
 :where(.ascii-toast[data-forming],.ascii-toast[data-gone]) > *{opacity:0;transition:none}
 :where(.ascii-toast[data-gone]){opacity:0;scale:.97;pointer-events:none}
 :where(.ascii-toast[data-swiping]){transition:translate 380ms ${EASE},scale 380ms ${EASE},opacity 220ms ${EASE}}
+:where(.ascii-toasts[data-spring]) :where(.ascii-toast[data-swiping]){transition:opacity 220ms ${EASE}}
 @keyframes ascii-toast-in{from{opacity:0;translate:0 14px}}
+@keyframes ascii-toast-fade{from{opacity:0}}
 :where(.ascii-toast-icon){display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:9px;background:rgb(128 128 128 / .14)}
 :where(.ascii-toast-text){display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 :where(.ascii-toast-title){overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
@@ -69,8 +73,20 @@ const CSS = `
 @media (prefers-reduced-motion:reduce){:where(.ascii-toast){transition:none}:where(.ascii-toast[data-forming]){animation:none}}
 `;
 
-interface Effect { start: number; ms: number; snap: HTMLCanvasElement; blocks: Block[]; order: Float32Array; form: boolean; node: HTMLElement; dir: number; throw: number }
-interface Item { id: number; node: HTMLElement; timer: ReturnType<typeof setTimeout> | 0; left: number; since: number; born: number }
+interface Spring { x: number; v: number; to: number }
+function stepStackSpring(s: Spring, dt: number, k: number, z: number, eps: number) {
+  const c = 2 * Math.sqrt(k) * z, n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+  for (let i = 0; i < n; i++) { s.v += (-k * (s.x - s.to) - c * s.v) * h; s.x += s.v * h; }
+  if (Math.abs(s.x - s.to) < eps && Math.abs(s.v) < eps * 12) { s.x = s.to; s.v = 0; return false; }
+  return true;
+}
+
+interface Effect {
+  start: number; ms: number; snap: HTMLCanvasElement; blocks: Block[]; order: Float32Array;
+  form: boolean; node: HTMLElement; dir: number; throw: number;
+  bounds: { x: number; y: number; w: number; h: number; r: number };
+}
+interface Item { id: number; node: HTMLElement; timer: ReturnType<typeof setTimeout> | 0; left: number; since: number; born: number; y: Spring; s: Spring }
 
 const luminance = (hex: string) => {
   const [r, g, b] = hexRgb(hex).map(v => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
@@ -132,7 +148,8 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
   const list = document.createElement('ol');
   const live = srOnly('', false);
   live.setAttribute('role', 'status');
-  let items: Item[] = [], effects: Effect[] = [], seq = 0, held = false, hover = false, focused = false, destroyed = false;
+  let items: Item[] = [], effects: Effect[] = [], seq = 0, held = false, hover = false, focused = false, destroyed = false, last = 0;
+  const stackH: Spring = { x: 52, v: 0, to: 52 };
   let surface: Surface | null = null;
   const holds: ReturnType<typeof setTimeout>[] = [];
   const look = (): GlyphFieldOptions => ({
@@ -164,6 +181,19 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     node.style.removeProperty('background-color');
     node.style.removeProperty('box-shadow');
   };
+  const applySpringVars = (item: Item) => {
+    item.node.style.setProperty('--ascii-y', `${item.y.x.toFixed(2)}px`);
+    item.node.style.setProperty('--ascii-s', item.s.x.toFixed(4));
+  };
+  const snapSprings = () => {
+    for (const item of items) {
+      item.y.x = item.y.to; item.y.v = 0;
+      item.s.x = item.s.to; item.s.v = 0;
+      applySpringVars(item);
+    }
+    stackH.x = stackH.to; stackH.v = 0;
+    list.style.setProperty('min-height', `${Math.max(52, Math.round(stackH.x))}px`);
+  };
   surface = mountSurface({
     host: container,
     look,
@@ -172,22 +202,75 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     ink: () => state.current.ink ?? '--ascii-ink-strong',
     kit: state,
     reducedMotion: () => state.current.reducedMotion,
-    onFail: () => { surface = null; effects = []; for (const item of items) formed(item.node); },
-    paint: ({ pen, now, scale, still, box }) => {
+    onFail: () => { surface = null; delete list.dataset.spring; effects = []; for (const item of items) formed(item.node); },
+    paint: ({ pen, now, scale, still }) => {
+      if (still) {
+        delete list.dataset.spring;
+        for (const fx of effects) if (fx.form) formed(fx.node);
+        effects = [];
+        snapSprings();
+        last = 0;
+        return false;
+      }
+      list.dataset.spring = '';
+      const dt = last ? Math.min(1 / 30, Math.max(0, (now - last) / 1000)) : 1 / 60;
+      last = now;
+      let springsMoving = false;
+      for (const item of items) {
+        if (item.node.dataset.gone !== undefined) continue;
+        const my = stepStackSpring(item.y, dt, 440, 0.8, 0.18);
+        const ms = stepStackSpring(item.s, dt, 420, 0.84, 0.0015);
+        applySpringVars(item);
+        if (my || ms) springsMoving = true;
+      }
+      if (stepStackSpring(stackH, dt, 380, 0.86, 0.25)) springsMoving = true;
+      list.style.setProperty('min-height', `${Math.max(52, Math.round(stackH.x))}px`);
       pen.setTransform(scale, 0, 0, scale, 0, 0);
       effects = effects.filter(fx => {
         const t = (now - fx.start) / fx.ms;
         if (fx.form && t >= 0.62) formed(fx.node);
         if (t >= 1) return false;
         if (fx.form) {
-          drawBlocks(pen, fx.snap, fx.blocks, fx.order, house(t) * 1.04, (b, away) => [(b.seed - 0.5) * 70 * away, (14 + hash(b.x, b.y) * 26) * away], 1 - clamp((t - 0.62) / 0.28));
+          const itemY = items.find(entry => entry.node === fx.node)?.y.x ?? 0;
+          const p = house(t);
+          pen.save();
+          if (Math.abs(itemY) > 0.05) pen.translate(0, itemY);
+          drawBlocks(
+            pen, fx.snap, fx.blocks, fx.order, p * 1.05,
+            (b, away) => [-(10 + b.seed * 18) * away, (8 + hash(b.x, b.y) * 10) * away],
+            1 - clamp((t - 0.62) / 0.28), 0.34,
+          );
+          // Crisp entrance optical shutter sweep gliding across the toast's leading edge (fills only, never strokes).
+          const b = fx.bounds;
+          if (b.w > 2 && b.h > 2 && t < 0.88) {
+            const sweepT = house(clamp(t / 0.78));
+            const sweepX = b.x + sweepT * b.w;
+            const bandW = Math.min(34, Math.max(14, b.w * 0.16));
+            const env = Math.sin(Math.PI * clamp(t / 0.88)) ** 0.72;
+            pen.beginPath();
+            pen.roundRect(b.x, b.y, b.w, b.h, Math.min(b.r, b.w / 2, b.h / 2));
+            pen.clip();
+            const curtain = pen.createLinearGradient(sweepX - bandW, 0, sweepX + 3, 0);
+            curtain.addColorStop(0, 'rgba(255,255,255,0)');
+            curtain.addColorStop(0.55, `rgba(255,255,255,${0.26 * env})`);
+            curtain.addColorStop(0.88, `rgba(255,255,255,${0.72 * env})`);
+            curtain.addColorStop(1, 'rgba(255,255,255,0)');
+            pen.fillStyle = curtain;
+            pen.fillRect(sweepX - bandW, b.y, bandW + 3, b.h);
+            // Razor-crisp shutter spine along the leading reveal edge.
+            pen.fillStyle = `rgba(255,255,255,${0.92 * env})`;
+            pen.fillRect(sweepX - 2, b.y, 2.5, b.h);
+          }
+          pen.restore();
         } else {
           const dir = fx.dir;
           drawBlocks(pen, fx.snap, fx.blocks, fx.order, 1 - (1 - (1 - t) ** 3) * 1.04, (b, away) => [dir * (14 + b.seed * 34 + Math.abs(fx.throw) * 0.5) * away, (hash(b.y, b.x) - 0.35) * 14 * away], 1 - clamp((t - 0.75) / 0.25));
         }
         return true;
       });
-      return effects.length > 0;
+      const more = effects.length > 0 || springsMoving;
+      if (!more) last = 0;
+      return more;
     },
   });
 
@@ -196,23 +279,37 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
 
   // Only a field that is drawing can gather a toast; a released or not yet mounted one shows it as it is.
   const motion = () => !!surface && surface.live && !surface.still();
-  // A toast on its way out keeps its place; the rest close up at once, so the stack moves while its characters drift.
+  // A toast on its way out keeps its place; the rest close up smoothly via spring stacking heights.
   const relayout = () => {
     const staying = items.filter(item => item.node.dataset.gone === undefined);
-    staying.forEach((item, i) => {
-      const depth = staying.length - 1 - i;
+    let fanOffset = 0, frontH = 52;
+    for (let idx = staying.length - 1; idx >= 0; idx--) {
+      const item = staying[idx], depth = staying.length - 1 - idx;
+      const h = item.node.offsetHeight || 52;
+      if (depth === 0) frontH = h;
       styles.set(item.node, '--d', String(depth));
       if (depth === 0) { item.node.dataset.front = ''; delete item.node.dataset.back; }
       else { item.node.dataset.back = ''; delete item.node.dataset.front; }
-    });
+      item.y.to = held ? -fanOffset : -depth * 12;
+      item.s.to = held ? 1 : Math.max(0.84, 1 - depth * 0.05);
+      fanOffset += h + 8;
+    }
+    stackH.to = staying.length ? (held ? Math.max(52, fanOffset - 8) : Math.max(52, frontH + Math.max(0, staying.length - 1) * 12)) : 52;
+    if (motion()) { list.dataset.spring = ''; surface?.kick(); }
+    else { delete list.dataset.spring; if (surface) snapSprings(); }
   };
   const effect = (node: HTMLElement, form: boolean, toss = 0) => {
     if (!surface) return;
     const w = surface.canvas.clientWidth || container.clientWidth + 48, h = surface.canvas.clientHeight || container.clientHeight + 48;
-    const snap = snapshot(node, w, h, surface.box), blocks = blocksOf(snap.rects), right = Math.max(1, ...blocks.map(b => b.x));
-    const dir = toss < 0 ? -1 : 1, edge = dir > 0 ? (b: Block) => b.x / right : (b: Block) => 1 - b.x / right;
-    const order = Float32Array.from(blocks, b => (form ? 0.3 * (b.x / right) + 0.7 * b.seed : 0.62 * edge(b) + 0.38 * b.seed));
-    effects.push({ start: kitNow(state), ms: form ? FORM_MS : DISSOLVE_MS, snap: snap.canvas, blocks, order, form, node, dir, throw: toss });
+    const snap = snapshot(node, w, h, surface.box), blocks = blocksOf(snap.rects);
+    const left = blocks.length ? Math.min(...blocks.map(b => b.x)) : 0;
+    const right = Math.max(left + 1, ...blocks.map(b => b.x));
+    const span = Math.max(1, right - left);
+    const dir = toss < 0 ? -1 : 1, edge = dir > 0 ? (b: Block) => (b.x - left) / span : (b: Block) => 1 - (b.x - left) / span;
+    const order = Float32Array.from(blocks, b => (form ? 0.76 * ((b.x - left) / span) + 0.24 * b.seed : 0.62 * edge(b) + 0.38 * b.seed));
+    const b = surface.box(node);
+    const r = parseFloat(getComputedStyle(node).borderTopLeftRadius) || 14;
+    effects.push({ start: kitNow(state), ms: form ? FORM_MS : DISSOLVE_MS, snap: snap.canvas, blocks, order, form, node, dir, throw: toss, bounds: { ...b, r } });
     surface.kick();
   };
 
@@ -227,6 +324,7 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     if (on === held) return;
     held = on;
     if (on) list.dataset.open = ''; else delete list.dataset.open;
+    relayout();
     for (const item of items) {
       if (on && item.timer) { clearTimeout(item.timer); item.timer = 0; item.left = Math.max(400, item.left - (kitNow(state) - item.since)); }
       if (!on) schedule(item);
@@ -310,12 +408,17 @@ export function toastStack(container: HTMLElement, options: ToastStackOptions = 
     if (over > 0) shown.slice(0, over).forEach(old => dismiss(old.id));
     const node = state.current.render ? state.current.render(toast, id) : defaultToast(toast, () => dismiss(id));
     node.dataset.toast = String(id);
-    const item: Item = { id, node, timer: 0, left: toast.duration ?? state.current.duration, since: 0, born: kitNow(state) };
+    const animate = motion();
+    const item: Item = {
+      id, node, timer: 0, left: toast.duration ?? state.current.duration, since: 0, born: kitNow(state),
+      y: { x: animate ? 16 : 0, v: 0, to: 0 },
+      s: { x: animate ? 0.96 : 1, v: 0, to: 1 },
+    };
     items.push(item);
     list.appendChild(node);
     relayout();
     live.textContent = toast.body ? `${toast.title}. ${toast.body}` : toast.title;
-    if (motion()) { node.dataset.forming = ''; clearFill(node); effect(node, true); } else surface?.kick();
+    if (animate) { node.dataset.forming = ''; clearFill(node); effect(node, true); } else surface?.kick();
     schedule(item);
     return id;
   };

@@ -130,13 +130,93 @@ describe('globe v2: geodesic ripples, country highlight, 2-axis drag & dial', ()
     expect(g.layout).toBe('dome');
     expect(g.country?.code).toBe('US');
     // Dial root is appended inside host
-    expect(host.children.some((c) => c.className === 'af-gdial')).toBe(true);
+    expect(host.children.some((c) => (c as unknown as { className?: string }).className === 'af-gdial')).toBe(true);
 
     g.setLayout('full');
     expect(g.layout).toBe('full');
 
     g.update({ dial: false });
-    expect(host.children.some((c) => c.className === 'af-gdial')).toBe(false);
+    expect(host.children.some((c) => (c as unknown as { className?: string }).className === 'af-gdial')).toBe(false);
+
+    g.destroy();
+    expect(canvases(host)).toHaveLength(0);
+  });
+
+  it('defaults to pin: false, oceanDots: false, atmosphere: 0, crisp 1-bit fillRect stipple, and supports pin: true opt-in', async () => {
+    const host = element();
+    host.rect = { left: 0, top: 0, width: 800, height: 500 };
+
+    const g = globe(as(host), {
+      layout: 'dome',
+      country: 'RU',
+      accent: '#e45a22',
+      speed: 0,
+    });
+    await flush();
+    run(16);
+
+    // Find overlay canvas (direct Retina sphere renders onto overlay canvas on first paint)
+    const overlayCanvas = host.children.find((c) => c.tagName === 'CANVAS' && c.dataset.asciiKit === undefined);
+    expect(overlayCanvas).toBeDefined();
+    const fillRectSpy = vi.fn();
+    const arcSpy = vi.fn();
+    const strokeSpy = vi.fn();
+    if (overlayCanvas?.ctx) {
+      overlayCanvas.ctx.fillRect = fillRectSpy;
+      overlayCanvas.ctx.arc = arcSpy;
+      overlayCanvas.ctx.stroke = strokeSpy;
+    }
+
+    // Trigger 3D physical impact shockwave mid-flight (320ms)
+    g.ripple(61.5, 90, { duration: 1350, strength: 1.05 });
+    run(320);
+
+    // Crisp 1-bit pixel-snapped fillRect used by default (zero arc() polka-dots, zero pin, zero rim stroke!)
+    expect(fillRectSpy.mock.calls.length).toBeGreaterThan(200);
+    expect(arcSpy.mock.calls.length).toBe(0);
+    expect(strokeSpy.mock.calls.length).toBe(0);
+
+    // Explicit pin: true opt-in renders the refined architectural pin cleanly
+    g.update({ pin: true });
+    run(32);
+    expect(arcSpy.mock.calls.length).toBeGreaterThan(0);
+
+    // Settle cleanly after ripple completes
+    run(1600);
+    g.destroy();
+    expect(canvases(host)).toHaveLength(0);
+  });
+
+  it('roundtrips perspective globeProject <-> globeUnproject at off-center coordinates', () => {
+    const proj = globeProject({ lat: 55.7, lon: 37.6 }, 90, 33.5, 1130, 720, 0.92, 'dome', 66);
+    expect(proj.front).toBe(true);
+    const back = globeUnproject(proj.x, proj.y, 90, 33.5, 1130, 720, 0.92, 'dome', 66);
+    expect(back).not.toBeNull();
+    expect(back!.lat).toBeCloseTo(55.7, 1);
+    expect(back!.lon).toBeCloseTo(37.6, 1);
+  });
+
+  it('uses true 2x4 Retina sub-cell braille mark and crisp ASCII ramp with full-RGB country highlight on dark surfaces', async () => {
+    const host = element();
+    host.rect = { left: 0, top: 0, width: 1130, height: 720 };
+    env.styles.set(host, { backgroundColor: 'rgb(9, 9, 11)', color: 'rgb(236, 232, 223)' });
+
+    mount.mockClear();
+    const g = globe(as(host), {
+      mode: 'braille',
+      layout: 'dome',
+      country: 'US',
+      accent: '#e45a22',
+      speed: 0,
+    });
+    await flush();
+    const brailleLook = mount.mock.calls[mount.mock.calls.length - 1]?.[1] as Record<string, unknown>;
+    expect(brailleLook).toMatchObject({ mark: 'braille', sample: 'point', color: 'source' });
+
+    env.field.update.mockClear();
+    g.setMode('ascii');
+    const asciiLook = env.field.update.mock.calls[env.field.update.mock.calls.length - 1]?.[0] as Record<string, unknown>;
+    expect(asciiLook).toMatchObject({ mark: 'glyph', charset: ' .·:;=+*#%@', sample: 'point', color: 'source' });
 
     g.destroy();
     expect(canvases(host)).toHaveLength(0);
