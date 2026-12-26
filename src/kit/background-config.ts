@@ -1,4 +1,5 @@
 import type { FieldMark, FieldPostOptions, GlyphFieldOptions } from '../field';
+import { FIELD_MARKS } from '../field/field-model';
 import { SHADER_HOVERS, SHADER_TAPS, type ShaderHover, type ShaderTap } from '../field/pointer-looks';
 import { background, type BackgroundClearRects, type BackgroundHandle, type BackgroundOptions, type BackgroundPreset } from './background';
 
@@ -36,7 +37,7 @@ export interface BackgroundConfig {
   click?: 'ring' | 'surface' | 'depth' | 'none' | ShaderTap | false;
   /** Unified click parameter overrides (plain numbers). */
   clickOptions?: Record<string, number>;
-  /** Characters, halftone dots, or any of the 21 `FIELD_MARKS`. */
+  /** Characters, halftone dots, or any of the 23 `FIELD_MARKS`. */
   mark?: FieldMark;
   /** GPU post-processing passes as plain JSON. */
   post?: Partial<FieldPostOptions>;
@@ -217,7 +218,7 @@ const STRINGS = ['accent', 'charset', 'font', 'text', 'poster', 'color', 'ink'] 
 const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback', 'depth', 'invert', 'globalLook', 'allowSoftware'] as const;
 const FINISH_CHOICES = ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain', 'mercury', 'prism', 'foil', 'silk'] as const;
 const CHOICES: Record<string, readonly string[]> = {
-  mark: ['glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk', 'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise'],
+  mark: FIELD_MARKS,
   texture: ['ramp', 'letters'],
   clearShape: ['oval', 'text'],
   finish: FINISH_CHOICES,

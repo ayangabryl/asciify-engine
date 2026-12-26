@@ -17,11 +17,13 @@ import {
   MCP_MARKS,
   MCP_PROMPTS,
   MCP_RECIPES,
+  MCP_SHADCN_ITEMS,
   MCP_SHADCN_REGISTRY,
   recommendAsciify,
   validateAsciify,
   type McpDocsProvider,
 } from './mcp';
+import { FIELD_MARKS } from './field/field-model';
 import { SHADER_PALETTES } from './kit/shader-palettes';
 import { CHARACTER_SETS } from './studio/characters';
 import { DITHER_ALGORITHMS, STUDIO_PALETTES } from './studio/model';
@@ -38,8 +40,8 @@ const memoryDocs: McpDocsProvider = {
   },
 };
 
-describe('asciify-engine/mcp pure v5.3 core', () => {
-  const handler = createMcpHandler({ version: '5.3.0', mode: 'http', docs: memoryDocs });
+describe('asciify-engine/mcp pure v5.3.1 core', () => {
+  const handler = createMcpHandler({ version: '5.3.1', mode: 'http', docs: memoryDocs });
 
   it('stays 100% pure & edge-safe (zero node: imports and zero bare external import literals)', () => {
     const src = readFileSync(resolve(__dirname, 'mcp.ts'), 'utf8');
@@ -60,10 +62,15 @@ describe('asciify-engine/mcp pure v5.3 core', () => {
     expect(MCP_FINISHES).toHaveLength(11);
     expect(MCP_CURSORS).toHaveLength(12);
     expect(MCP_CLICKS).toHaveLength(8);
-    expect(MCP_MARKS).toHaveLength(21);
+    expect(MCP_MARKS).toHaveLength(23);
+    expect([...MCP_MARKS]).toEqual([...FIELD_MARKS]);
+    expect(MCP_MARKS).toContain('braille');
+    expect(MCP_MARKS).toContain('octant');
     expect(MCP_COMPONENTS).toHaveLength(24);
-    expect(MCP_RECIPES).toHaveLength(16);
-    expect(MCP_PROMPTS).toHaveLength(6);
+    expect(MCP_SHADCN_ITEMS).toHaveLength(10);
+    expect(MCP_SHADCN_ITEMS).toContain('ascii-hero');
+    expect(MCP_RECIPES).toHaveLength(18);
+    expect(MCP_PROMPTS).toHaveLength(7);
     expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
     expect(Object.keys(SHADER_PALETTES)).toHaveLength(20);
 
@@ -84,14 +91,20 @@ describe('asciify-engine/mcp pure v5.3 core', () => {
     expect(MCP_COMPONENTS.find(c => c.id === 'dual-reality')).toMatchObject({ exportName: 'dualRealityField', entry: 'asciify-engine/components', category: 'Reveals' });
     expect(MCP_COMPONENTS.find(c => c.id === 'variable-copy')).toMatchObject({ exportName: 'variableCopyField', entry: 'asciify-engine/components', category: 'Typography' });
 
-    // No stale numbers in tool descriptions or initialize instructions
+    // No stale numbers in tool descriptions or initialize instructions; anti-hand-rolling creative rule leads instructions
     const init = await handler.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }) as { result: { instructions: string } };
-    expect(init.result.instructions).not.toMatch(/7 Retina|16 shader|23 character|20 flagship|12 recipes/);
+    expect(init.result.instructions).toMatch(/^Never hand-code a raw <canvas>/);
+    expect(init.result.instructions).toContain('defineBackground');
+    expect(init.result.instructions).toContain('mountCellProgram');
+    expect(init.result.instructions).toContain('createAsciiCanvas');
+    expect(init.result.instructions).toContain('23 GPU marks');
+    expect(init.result.instructions).toContain('10 shadcn registry items');
+    expect(init.result.instructions).not.toMatch(/7 Retina|16 shader|23 character|20 flagship|12 recipes|21 marks|9 shadcn/);
     expect(init.result.instructions).toContain('31 canonical character sets');
     expect(init.result.instructions).toContain('24 flagship UI components');
 
     for (const tool of CORE_MCP_TOOLS) {
-      expect(tool.description, tool.name).not.toMatch(/7 Retina|16 shader|23 character|20 components|20 flagship|12 recipes/);
+      expect(tool.description, tool.name).not.toMatch(/7 Retina|16 shader|23 character|20 components|20 flagship|12 recipes|21 marks|9 shadcn/);
     }
 
     const optsRes = await handler.handleRequest({
@@ -103,10 +116,13 @@ describe('asciify-engine/mcp pure v5.3 core', () => {
     const optsText = optsRes.result.content[0].text;
     expect(optsText).toContain('Backgrounds (25)');
     expect(optsText).toContain('Unified Finishes (11, all 25 backgrounds)');
+    expect(optsText).toContain('Field Marks (23');
     expect(optsText).toContain('Flagship UI Components (24)');
-    expect(optsText).toContain('Production Recipes (16');
+    expect(optsText).toContain('shadcn Registry Items (10');
+    expect(optsText).toContain('Production & Creative Recipes (18');
     expect(optsText).toContain('Character sets (31)');
     expect(optsText).toContain('OKLab Dither Engines (19)');
+    expect(optsText).toContain('mountCellProgram');
   });
 
   it('returns structuredContent + text on asciify_catalog, asciify_dither_svg, asciify_validate, and asciify_recommend', async () => {
@@ -124,14 +140,30 @@ describe('asciify-engine/mcp pure v5.3 core', () => {
       finishes: 11,
       hovers: 12,
       clicks: 8,
+      marks: 23,
       shaderPalettes: Object.keys(SHADER_PALETTES).length,
       unifiedPalettes: Object.keys(PALETTES).length,
       studioPalettes: Object.keys(STUDIO_PALETTES).length,
       charsets: Object.keys(CHARACTER_SETS).length,
       components: 24,
+      shadcnItems: 10,
       ditherEngines: 19,
-      recipes: 16,
+      recipes: 18,
+      prompts: 7,
     });
+    expect(parsedCat.creativeAuthoring).toMatchObject({
+      rule: expect.stringContaining('Never hand-code a raw <canvas>'),
+      hatches: expect.objectContaining({
+        paint2d: expect.stringContaining('defineBackground'),
+        customShader: expect.stringContaining('defineHover'),
+        liveCellProgram: expect.stringContaining('mountCellProgram'),
+        multiLayerEditor: expect.stringContaining('createAsciiCanvas'),
+      }),
+      recipes: expect.arrayContaining(['stateful-creative-paint', 'custom-hover-effect', 'live-cell-program']),
+    });
+    expect(parsedCat.marks).toContain('braille');
+    expect(parsedCat.marks).toContain('octant');
+    expect(parsedCat.shadcnItems).toContain('ascii-hero');
 
     // Palettes section includes SHADER_PALETTES + unified PALETTES + STUDIO_PALETTES
     const palRes = await handler.handleRequest({
@@ -262,7 +294,7 @@ describe('asciify-engine/mcp pure v5.3 core', () => {
   });
 
   it('validates configs and audits code for deprecated presets/hovers, removed APIs, and Remotion bugs', () => {
-    // Valid full config
+    // Valid full config including true 2x4 GPU marks ('braille', 'octant')
     const good = validateAsciify({
       config: {
         preset: 'shaderArcs',
@@ -272,11 +304,16 @@ describe('asciify-engine/mcp pure v5.3 core', () => {
         palette: 'nord', // unified PALETTES name
         charset: 'photo', // new canonical charset
         ditherAlgorithm: 'riemersma',
-        mark: 'blue-noise',
+        mark: 'octant',
       },
     });
     expect(good.valid).toBe(true);
     expect(good.errors).toEqual([]);
+
+    expect(validateAsciify({ config: { preset: 'halo', mark: 'braille' } }).valid).toBe(true);
+    const octantBg = generateBackgroundCode({ preset: 'shaderArcs', mark: 'octant', finish: 'hybrid', framework: 'react' });
+    expect(octantBg.ok).toBe(true);
+    if (octantBg.ok) expect(octantBg.text).toContain('mark="octant"');
 
     // Deprecated presets & hover
     const dep = validateAsciify({
@@ -449,5 +486,60 @@ describe('asciify-engine/mcp pure v5.3 core', () => {
     }) as { result: { messages: { content: { text: string } }[] } };
     expect(remotionPrompt.result.messages[0].content.text).toContain('shaderPrism');
     expect(remotionPrompt.result.messages[0].content.text).toContain('enableVideoRenderMode');
+  });
+
+  it('includes live-cell-program & stateful-creative-paint recipes, build-custom-creative-ascii prompt, and creative-first recommendations', async () => {
+    const liveRecipe = findRecipe('live-cell-program');
+    expect(liveRecipe?.code).toContain('mountCellProgram');
+    expect(liveRecipe?.code).toContain('evaluateCellFrame');
+    expect(liveRecipe?.code).toContain('asciify-engine/live');
+    expect(findRecipe(undefined, "Conway's Game of Life cellular automaton")?.id).toBe('live-cell-program');
+
+    const paintRecipe = findRecipe('stateful-creative-paint');
+    expect(paintRecipe?.code).toContain('defineBackground');
+    expect(paintRecipe?.code).toContain('paint(ctx');
+    expect(paintRecipe?.code).toContain('onHover');
+    expect(paintRecipe?.code).toContain('onClick');
+    expect(paintRecipe?.code).toContain("mark: 'octant'");
+    expect(findRecipe(undefined, 'persistent ink trails and particle bursts on click')?.id).toBe('stateful-creative-paint');
+
+    // Resource resolution for both new recipes
+    const liveRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 40,
+      method: 'resources/read',
+      params: { uri: 'asciify://recipe/live-cell-program' },
+    }) as { result: { contents: { text: string }[] } };
+    expect(liveRes.result.contents[0].text).toContain('mountCellProgram');
+
+    // Creative recommendation queries rank Asciify programmable hatches at #1
+    const creativeCases: [string, readonly string[]][] = [
+      ['custom hover effect', ['custom-hover-effect', 'stateful-creative-paint']],
+      ['custom click shockwave', ['custom-hover-effect', 'stateful-creative-paint']],
+      ['particle burst on click', ['stateful-creative-paint']],
+      ["Conway's Game of Life", ['live-cell-program']],
+      ['interactive ASCII game', ['live-cell-program']],
+      ['creative coding generative art', ['custom-hover-effect', 'stateful-creative-paint', 'live-cell-program']],
+      ['custom shader with braille GPU', ['custom-hover-effect', 'stateful-creative-paint']],
+      ['audio visualizer per-cell spectrum', ['live-cell-program']],
+      ['paint anything with octant GPU', ['stateful-creative-paint']],
+    ];
+    for (const [goal, expectedTop] of creativeCases) {
+      const rec = recommendAsciify({ goal });
+      expect(expectedTop, `goal: "${goal}" got #1=${rec.recommendations[0].id}`).toContain(rec.recommendations[0].id);
+    }
+
+    // build-custom-creative-ascii prompt resolves cleanly
+    const creativePrompt = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 41,
+      method: 'prompts/get',
+      params: { name: 'build-custom-creative-ascii', arguments: { concept: 'falling sand with octant GPU mark', approach: 'paint', finish: 'hybrid' } },
+    }) as { result: { messages: { content: { text: string } }[] } };
+    const promptText = creativePrompt.result.messages[0].content.text;
+    expect(promptText).toContain('Never hand-code a raw <canvas>');
+    expect(promptText).toContain('stateful-creative-paint');
+    expect(promptText).toContain('live-cell-program');
+    expect(promptText).toContain('falling sand with octant GPU mark');
   });
 });

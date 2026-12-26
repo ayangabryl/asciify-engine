@@ -56,9 +56,29 @@ describe('glyph field programs', () => {
     expect(FIELD_MARKS.indexOf('inlay')).toBe(17);
     expect(FIELD_MARKS.indexOf('bayer')).toBe(19);
     expect(FIELD_MARKS.indexOf('blue-noise')).toBe(20);
+    expect(FIELD_MARKS.indexOf('braille')).toBe(21);
+    expect(FIELD_MARKS.indexOf('octant')).toBe(22);
+    expect(FIELD_MARKS).toHaveLength(23);
     expect(cell).toContain('const float BAYER[16]=');
     expect(FIELD_COMPOSITE).toContain('float bayer8(ivec2 p)');
     expect(FIELD_COMPOSITE).toContain('float ign(vec2 p)');
+  });
+  it('encodes 2x4 sub-cell bitmasks for braille (21) and octant (22) in the cell pass and renders Retina dots and sub-blocks in the pixel pass', () => {
+    const cell = fieldCellShader(false);
+    const cellWithFx = fieldCellShader(false, [{ name: 'subcell-fx', params: {}, displace: 'at+=vec2(.01,0.);', shade: 'tone+=.15;', animate: false, depth: false, subscribe: () => () => {} }]);
+    for (const shader of [cell, cellWithFx]) {
+      expect(shader).toContain('if(uMark==21||uMark==22){');
+      expect(shader).toContain('uMark==21||uMark==22?float(subMask)/255.:');
+      expect(shader).toContain('subMask|=(1<<bit);');
+      expect(shader).toContain('vec2(2.,4.)');
+    }
+    expect(FIELD_COMPOSITE).toContain('else if(uMark==21){');
+    expect(FIELD_COMPOSITE).toContain('else if(uMark==22){');
+    expect(FIELD_COMPOSITE).toContain('disc(local,dc,r)');
+    expect(fieldCompositeShader(21)).toContain('const int uMark=21;');
+    expect(fieldCompositeShader(22)).toContain('const int uMark=22;');
+    expect(normalizeFieldSettings({ mark: 'braille' }).mark).toBe('braille');
+    expect(normalizeFieldSettings({ mark: 'octant' }).mark).toBe('octant');
   });
   it('generates every scene in its own branch of the cell pass, and keeps every scene a setting', () => {
     const cell = fieldCellShader(false);

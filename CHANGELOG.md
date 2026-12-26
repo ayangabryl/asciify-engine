@@ -2,6 +2,19 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.3.1 (2026-12-26)
+
+### Added & Improved
+
+- **True 2×4 Retina GPU Sub-Cell Marks (`FIELD_MARKS`: 21 → 23):**
+  - Documented and wired true 2×4 sub-cell Retina GPU **`'braille'`** and **`'octant'`** marks across `MCP_MARKS`, `asciify_validate`, `asciify_background_code`, `asciify_catalog`, `asciify_options`, and `skills/asciify-engine/references/glyph-field.md`.
+- **Creative Freedom AEO & Programmable Authoring in MCP (`asciify-engine/mcp`):**
+  - Added 2 creative authoring recipes (`MCP_RECIPES`: 16 → **18**): `live-cell-program` (`mountCellProgram` / `evaluateCellFrame` in `asciify-engine/live` for cellular automata, Game of Life, audio visualizers, ASCII clocks, Matrix rain, and interactive ASCII games) and `stateful-creative-paint` (`defineBackground({ paint(ctx, frame) })` + `onHover`/`onClick` for persistent ink trails, particle bursts, boids, and falling sand inheriting all 11 GPU finishes, 31 charsets, 23 GPU marks, and deterministic video).
+  - Added `build-custom-creative-ascii` prompt (`MCP_PROMPTS`: 6 → **7**), upgraded `asciify_recommend` to rank Asciify programmable hatches #1 for bespoke creative prompts, exposed `creativeAuthoring` and `shadcnItems` (**10**, including `ascii-hero`) in `asciify_catalog('all')`, and led MCP server `instructions` with the explicit Anti-Hand-Rolling Creative Rule.
+- **Agent Skill & Docs (`28` Skill Guides):**
+  - Added `skills/asciify-engine/references/live.md` documenting the complete `asciify-engine/live` API (`mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, `liveFrameToText`/`Ansi`/`AsciiGrid`, Game of Life, audio visualizers, and deterministic `.step(dt)` stepping).
+  - Upgraded `SKILL.md`, `agents/openai.yaml`, `references/make-your-own.md` (added Stateful/Persistent Hover & Click section, 3D `depth`/`normal`/`subject` guidance, and GSAP/Motion `.params` tweening), `references/components.md` (fixed shadcn count 9 → **10** with `ascii-hero`), `references/glyph-field.md` (21 → **23** GPU marks), `references/upgrading.md`, `README.md`, `AGENTS.md`, `context7.json`, `server.json`, and `package.json`.
+
 ## 5.3.0 (2026-12-26)
 
 ### Added

@@ -21,6 +21,7 @@ export const MCP_CLICKS = ['ring', 'surface', 'depth', 'liquid-glass', 'gold-blo
 export const MCP_MARKS = [
   'glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk',
   'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise',
+  'braille', 'octant',
 ] as const;
 export const MCP_DITHER_PATTERNS: readonly DitherPatternKind[] = ['bayer4', 'bayer8', 'blue-noise', 'halftone', 'lines', 'dots'] as const;
 /** Exact 19 Studio/OKLab dither engines (matches `DITHER_ALGORITHMS` excluding `'none'`). */
@@ -41,7 +42,21 @@ export const MCP_BACKGROUND_FRAMEWORKS = [
 ] as const;
 export type McpBackgroundFramework = (typeof MCP_BACKGROUND_FRAMEWORKS)[number];
 
-/** Verified shadcn registry items published at `https://asciify.org/r/<slug>.json`. */
+/** Exact 10 shadcn registry items published in `https://asciify.org/r/registry.json`. */
+export const MCP_SHADCN_ITEMS = [
+  'ascii-hero',
+  'asciify-background',
+  'asciify-globe',
+  'dither-gradient',
+  'dither-image',
+  'dither-pattern',
+  'dither-studio',
+  'silk-veil',
+  'wave-transition',
+  'wrapped-field',
+] as const;
+
+/** Verified shadcn registry lookup slugs for component codegen (`https://asciify.org/r/<slug>.json`). */
 export const MCP_SHADCN_REGISTRY: Readonly<Record<string, string>> = {
   'silk-veil': 'silk-veil',
   'wave-transition': 'wave-transition',
@@ -775,6 +790,164 @@ raf = requestAnimationFrame(tick);
 
 // Cleanup: cancelAnimationFrame(raf); field.destroy(); renderer.dispose();`,
   },
+  {
+    id: 'live-cell-program',
+    title: 'Live-Coded Per-Cell Generative Art, Cellular Automata, Audio Visualizers & ASCII Games (asciify-engine/live)',
+    tags: [
+      'live', 'cell', 'per-cell', 'mountCellProgram', 'evaluateCellFrame', 'game', 'game-of-life', 'conway',
+      'cellular-automaton', 'automaton', 'audio', 'visualizer', 'spectrum', 'clock', 'matrix', 'rain',
+      'creative-coding', 'generative', 'interactive', 'terminal', 'ansi', 'video', 'deterministic', 'step',
+    ],
+    summary: 'Invent ANY per-cell generative art, cellular automaton (Conway’s Game of Life), audio spectrum bar, ASCII clock, Matrix rain, or interactive canvas/terminal game using `mountCellProgram()` and `evaluateCellFrame()` from `asciify-engine/live` — with deterministic `{ time, frame, fps, pointer }` stepping and zero hand-rolled `<canvas>` boilerplate.',
+    notes: [
+      'Never hand-roll a raw `<canvas>` ASCII loop, DPR scaler, or pointer cell mapper — `mountCellProgram(canvas, main, options)` handles HiDPI canvas sizing, FPS throttling, `prefers-reduced-motion`, and pointer grid coordinates (`pointer.x`, `pointer.y`, `pointer.pressed`).',
+      'Your `main(coord, ctx)` receives `coord = { x, y, index, u, v }` and `ctx = { cols, rows, time, frame, fps, pointer }` and returns a single character or `{ char, color, background }`.',
+      'Drive deterministic video or Remotion frames via `handle.step(1 / fps)`, hot-swap code without losing state via `handle.setProgram(nextMain)`, or run headlessly in Node/Workers/terminals via `evaluateCellFrame()` + `liveFrameToText()` / `liveFrameToAnsi()` / `liveFrameToAsciiGrid()`.',
+      'Five starter `LIVE_PRESETS` (`waves`, `plasma`, `spiral`, `rain`, `orbit`) ship ready to inspect or fork.',
+    ],
+    code: `${imp('{ mountCellProgram, evaluateCellFrame, liveFrameToAnsi, liveFrameToAsciiGrid }', 'asciify-engine/live')}
+
+// 1. Stateful interactive Conway's Game of Life (click & drag to paint living cells)
+function createGameOfLife() {
+  let cols = 0, rows = 0, lastFrame = -1;
+  let grid = new Uint8Array(0), next = new Uint8Array(0);
+
+  const stepWorld = (c: number, r: number) => {
+    if (c !== cols || r !== rows) {
+      cols = c; rows = r;
+      grid = new Uint8Array(c * r); next = new Uint8Array(c * r);
+      for (let i = 0; i < grid.length; i++) grid[i] = ((i * 2654435761) >>> 29) === 0 ? 1 : 0;
+      return;
+    }
+    for (let y = 0; y < r; y++) {
+      for (let x = 0; x < c; x++) {
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (dx || dy) n += grid[((y + dy + r) % r) * c + ((x + dx + c) % c)];
+        }
+        const alive = grid[y * c + x];
+        next[y * c + x] = alive ? (n === 2 || n === 3 ? 1 : 0) : (n === 3 ? 1 : 0);
+      }
+    }
+    [grid, next] = [next, grid];
+  };
+
+  return ({ x, y, index }: { x: number; y: number; index: number }, ctx: { cols: number; rows: number; frame: number; pointer: { x: number; y: number; pressed: boolean } }) => {
+    if (ctx.frame !== lastFrame) { stepWorld(ctx.cols, ctx.rows); lastFrame = ctx.frame; }
+    if (ctx.pointer.pressed && Math.hypot(x - ctx.pointer.x, y - ctx.pointer.y) < 2.2) grid[index] = 1;
+    return grid[index] ? { char: '█', color: '#38bdf8' } : { char: '·', color: '#1e293b' };
+  };
+}
+
+const live = mountCellProgram(canvasEl, createGameOfLife(), {
+  cellSize: 14,
+  fps: 24,
+  background: '#08090c',
+});
+
+// Deterministic single-frame advance (for video / Remotion / snapshots):
+// live.pause();
+// const frame0 = live.step(1 / 24);
+// Hot-swap to another program without losing canvas mount:
+// live.setProgram(({ u, v }, { time }) => ' .:-=+*#%@'[Math.floor((Math.sin(u * 10 + time * 2) * 0.5 + 0.5) * 9)]);
+
+// 2. Pure headless deterministic evaluation (Node / Workers / CLI / Remotion)
+const headlessFrame = evaluateCellFrame(
+  ({ u, v }, { time }) => ({
+    char: ' .:-=+*#%@'[Math.floor((Math.sin(u * 12 + time * 3) * Math.cos(v * 8 - time) * 0.5 + 0.5) * 9)],
+    color: '#f3ba32',
+  }),
+  80,
+  24,
+  { time: 1.5, frame: 45, fps: 30 },
+);
+const ansi = liveFrameToAnsi(headlessFrame);
+const grid = liveFrameToAsciiGrid(headlessFrame); // pass to gridToSvg() / rasterizeGrid() / encodePng()
+// Cleanup: live.destroy();`,
+  },
+  {
+    id: 'stateful-creative-paint',
+    title: 'Stateful Hover & Click Art (Persistent Ink Trails, Particle Bursts, Boids & Falling Sand) on All 11 GPU Finishes',
+    tags: [
+      'stateful', 'persistent', 'creative', 'creative-coding', 'paint', 'custom-hover', 'custom-click',
+      'hover', 'click', 'particle', 'particles', 'burst', 'trail', 'trails', 'ink', 'boids', 'flocking',
+      'sand', 'falling-sand', 'physics', 'defineBackground', 'onHover', 'onClick', 'braille', 'octant', 'gpu', 'video',
+    ],
+    summary: 'Build stateful, persistent hover & click interactive art (permanent ink trails, click particle bursts, flocking boids, falling sand) with zero GLSL using `defineBackground({ paint(ctx, frame) })` + `onHover`/`onClick` — automatically inheriting all 11 GPU finishes (`mercury`, `hybrid`, `bayer`, `grain`, `silk`, …), all 31 charsets, all 23 GPU marks (including true 2×4 Retina GPU `braille` & `octant`), and deterministic Remotion video.',
+    notes: [
+      'Never hand-roll a raw `<canvas>` ASCII, dither, or shader renderer: paint your persistent particles, trails, boids, or falling sand onto standard Canvas2D inside `defineBackground({ paint(ctx, frame) })`.',
+      '`paint(ctx, frame)` receives `{ width, height, time, dt, pointer: { x, y, active }, clicks: [{ x, y, age }], settings }`; pair with `onHover(({ uvX, uvY, active }) => ...)` and `onClick(({ uvX, uvY }) => ...)` on `background()` for stateful emitters.',
+      'Your painted art automatically runs through Asciify’s WebGL2 pipeline with ALL 11 finishes (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), ALL 31 `CHARACTER_SETS`, ALL 23 GPU marks (including true 2×4 Retina GPU `mark: "braille"` and `mark: "octant"`), clear zones, `prefers-reduced-motion`, and deterministic `frame`/`fps`/`seed` Remotion video.',
+      'Set `color: "source"` on `defineBackground` to carry your exact painted RGB hues into the GPU field, or keep default `color: "ink"` to grade luminance through any `SHADER_PALETTES` + `finish`.',
+    ],
+    code: `${imp('{ background, defineBackground }', 'asciify-engine/backgrounds')}
+
+interface Spark { x: number; y: number; vx: number; vy: number; life: number; size: number }
+interface InkDot { x: number; y: number; r: number; alpha: number }
+
+const sparks: Spark[] = [];
+const inkTrail: InkDot[] = [];
+
+// 1. Define a reusable zero-GLSL stateful 2D painter background
+const creativePaint = defineBackground({
+  id: 'creative-particle-ink',
+  name: 'Particle Ink',
+  color: 'ink', // or 'source' to preserve painted RGB hues directly
+  paint(ctx, { width, height, dt }) {
+    // Persistent slow fade keeps ink trails glowing on the field
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+    ctx.fillRect(0, 0, width, height);
+
+    // Draw persistent pointer ink strokes
+    for (let i = inkTrail.length - 1; i >= 0; i--) {
+      const d = inkTrail[i];
+      d.alpha -= dt * 0.25;
+      if (d.alpha <= 0) { inkTrail.splice(i, 1); continue; }
+      ctx.fillStyle = \`rgba(255, 255, 255, \${d.alpha})\`;
+      ctx.beginPath();
+      ctx.arc(d.x * width, d.y * height, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Integrate & draw click particle bursts with gravity
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.life -= dt * 0.9;
+      if (p.life <= 0) { sparks.splice(i, 1); continue; }
+      p.vy += dt * 0.45;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      ctx.fillStyle = \`rgba(255, 255, 255, \${Math.min(1, p.life)})\`;
+      ctx.beginPath();
+      ctx.arc(p.x * width, p.y * height, p.size * p.life, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
+});
+
+// 2. Mount on ANY of the 11 GPU finishes, 31 charsets & 23 GPU marks (incl. 2×4 GPU braille/octant)
+const bg = background(stageEl, creativePaint, {
+  finish: 'hybrid',          // plain | ascii | hybrid | grain | gradient | bayer | halftone | mercury | prism | foil | silk
+  mark: 'octant',            // true 2×4 Retina GPU octant (or 'braille' | 'glyph' | 'bayer' | 'blue-noise' | ...)
+  palette: 'thermal-violet',
+  hover: 'fluid',
+  click: 'gold-bloom',
+  onHover({ uvX, uvY, active }) {
+    if (active) inkTrail.push({ x: uvX, y: uvY, r: 9, alpha: 0.95 });
+  },
+  onClick({ uvX, uvY }) {
+    for (let i = 0; i < 28; i++) {
+      const angle = (i / 28) * Math.PI * 2 + (i % 3) * 0.14;
+      const speed = 0.18 + (i % 5) * 0.08;
+      sparks.push({ x: uvX, y: uvY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 0.18, life: 1, size: 7 });
+    }
+  },
+});
+
+// Upgrade finish/mark live with zero remount (and works deterministically in Remotion with frame/fps/seed):
+// bg.update({ finish: 'mercury', mark: 'braille', palette: 'thermal-prism' });
+// Cleanup: bg.destroy();`,
+  },
 ] as const;
 
 export interface McpPromptDef {
@@ -843,6 +1016,16 @@ export const MCP_PROMPTS: readonly McpPromptDef[] = [
       { name: 'pipeline', description: 'remotion (default) or hyperframes.' },
     ],
   },
+  {
+    name: 'build-custom-creative-ascii',
+    title: 'Invent any custom ASCII, dither, shader, hover, click, or live-coded creative experience',
+    description: 'Guides the agent to invent bespoke creative coding art, stateful hover/click physics, cellular automata, audio visualizers, custom shaders, or interactive ASCII games using Asciify programmable hatches — never hand-rolling raw <canvas> loops.',
+    arguments: [
+      { name: 'concept', description: 'What you want to invent (e.g. "particle burst on click", "Game of Life", "persistent ink trail", "audio visualizer", "custom Voronoi shader", "ASCII game").', required: true },
+      { name: 'approach', description: 'Preferred creative hatch: auto (default), paint, shader, live, or canvas.' },
+      { name: 'finish', description: `Optional GPU finish (${MCP_FINISHES.join(', ')}) or GPU mark (glyph, braille, octant, ...).` },
+    ],
+  },
 ] as const;
 
 export const MCP_ONE_PROMPT_SETUP =
@@ -898,8 +1081,8 @@ const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, destructiveHint: fal
 export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_catalog',
-    title: 'Asciify complete v5.3 catalog',
-    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, and ${MCP_RECIPES.length} real-world recipes. Filter with \`section\` to stay concise.`,
+    title: 'Asciify complete v5.3.1 catalog',
+    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -990,7 +1173,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_validate',
     title: 'Validate Asciify config and code',
-    description: 'Validates Asciify configs (preset IDs + deprecated replacements like aurora/rain/voidWell, all 11 finishes, all 12 hovers + deprecated rake, all 8 clicks, unified palettes, all 31 canonical charsets, all 19 OKLab dither engines, all 21 marks) and scans code snippets for removed APIs (ART_STYLE_PRESETS, CHARSET_SEQUENCES, LIVING_STYLE_PRESETS) or non-deterministic Remotion mistakes (missing frame/fps or allowSoftware/enableVideoRenderMode). Returns `{ valid, errors, warnings, suggestions }` in text and `structuredContent`.',
+    description: `Validates Asciify configs (preset IDs + deprecated replacements like aurora/rain/voidWell, all ${MCP_FINISHES.length} finishes, all ${MCP_CURSORS.length} hovers + deprecated rake, all ${MCP_CLICKS.length} clicks, unified palettes, all ${CHARSET_COUNT} canonical charsets, all ${MCP_DITHER_ENGINES.length} OKLab dither engines, all ${MCP_MARKS.length} GPU marks including true 2×4 braille & octant) and scans code snippets for removed APIs (ART_STYLE_PRESETS, CHARSET_SEQUENCES, LIVING_STYLE_PRESETS) or non-deterministic Remotion mistakes (missing frame/fps or allowSoftware/enableVideoRenderMode). Returns \`{ valid, errors, warnings, suggestions }\` in text and \`structuredContent\`.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1002,8 +1185,8 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   },
   {
     name: 'asciify_recommend',
-    title: 'Recommend the best Asciify entry, preset & component',
-    description: 'Deterministic weighted recommender that takes a goal and optional constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`) and returns top-3 ranked Asciify choices with entry point, target preset/component/dither engine, gzip cost note, WebGL vs zero-WebGL note, next MCP tool call, and starter snippet in both text and `structuredContent`.',
+    title: 'Recommend the best Asciify entry, preset, component or creative authoring hatch',
+    description: 'Deterministic weighted recommender that takes a goal (from turnkey presets to custom creative coding: custom hover/click physics, particle bursts, persistent trails, Game of Life, ASCII games, audio visualizers, custom shaders, 2×4 GPU braille/octant, dithering, or Remotion video) and optional constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`) and returns top-3 ranked Asciify choices with entry point, target API/preset/component, gzip cost note, WebGL vs zero-WebGL note, next MCP tool call, and starter snippet in both text and `structuredContent`.',
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1099,7 +1282,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_options',
     title: 'What asciify-engine can do',
-    description: `Lists every valid option across asciify-engine: all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_RECIPES.length} production recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, built-in 3D shapes, and documentation topics.`,
+    description: `Lists every valid option across asciify-engine: all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. true 2×4 braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, live cell programming (asciify-engine/live), built-in 3D shapes, and documentation topics.`,
     annotations: READ_ONLY,
     inputSchema: { type: 'object', properties: {} },
   },
@@ -3103,6 +3286,66 @@ const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
     snippet: () => `const orb = voiceOrb(el, { style: 'moon', mode: 'dots', palette: 'thermal-violet' }); await orb.mic();`,
   },
   {
+    id: 'stateful-creative-paint',
+    title: 'Stateful Creative Paint & Hover/Click Physics (`defineBackground({ paint })` + `onHover`/`onClick`)',
+    entry: 'asciify-engine/backgrounds',
+    target: 'defineBackground({ paint(ctx, frame) }) + onHover/onClick + 11 GPU finishes & 23 marks (incl. 2×4 GPU braille & octant)',
+    gzipCost: '~8 KB gz WebGL2 field + zero-GLSL Canvas2D painter',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: [
+      'stateful', 'persistent', 'paint', 'creative', 'coding', 'custom', 'hover', 'click', 'particle', 'particles',
+      'burst', 'trail', 'trails', 'ink', 'boids', 'flocking', 'sand', 'falling', 'physics', 'anything', 'invent',
+      'bespoke', 'braille', 'octant', 'gpu', 'mark', '2x4', 'generative', 'interactive', 'draw', 'brush', 'canvas',
+    ],
+    why: 'Never hand-roll a raw `<canvas>` ASCII/dither loop — paint persistent trails, click particle bursts, boids, or falling sand on Canvas2D and inherit all 11 GPU finishes, 31 charsets, 23 GPU marks (incl. true 2×4 GPU `braille` & `octant`), clear zones, and deterministic Remotion video automatically.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'stateful-creative-paint' } }),
+    snippet: () => `const art = defineBackground({ id: 'ink', paint(ctx, { width, height, pointer }) { /* persistent 2D art */ } });\nbackground(el, art, { finish: 'hybrid', mark: 'octant', onHover, onClick });`,
+  },
+  {
+    id: 'custom-hover-effect',
+    title: 'Custom Hovers, Clicks & GLSL Shaders (`defineHover`, `defineClick`, `defineBackground({ shader })`)',
+    entry: 'asciify-engine/backgrounds',
+    target: 'defineHover() (11 zero-GLSL modes or GLSL) + defineClick() (9 modes or GLSL) + defineBackground({ shader })',
+    gzipCost: '~6 KB gz declarative or raw WebGL2 GLSL + 3D depth',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: [
+      'custom', 'hover', 'click', 'tap', 'shader', 'glsl', 'effect', 'bespoke', 'creative', 'coding',
+      'vortex', 'magnet', 'repel', 'lens', 'chromatic', 'burnish', 'relight', 'prism', 'shockwave',
+      'definehover', 'defineclick', 'definebackground', 'depth', 'braille', 'octant', 'gpu', 'mark', 'interactive',
+    ],
+    why: 'Author custom pointer hovers, click waves, and bespoke WebGL2 shaders declaratively (zero GLSL) or with raw GLSL + on-device 3D `depth`/`normal`/`subject`, across all 25 backgrounds, 11 GPU finishes, and 23 marks (incl. true 2×4 GPU `braille` & `octant`).',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'custom-hover-effect' } }),
+    snippet: () => `const hx = defineHover({ name: 'vortex', mode: 'vortex', radius: 0.28, tint: '#38bdf8' });\nconst cx = defineClick({ name: 'prism', mode: 'prism', speed: 1.2 });\nbackground(el, shaderArcs, { hover: hx, click: cx, mark: 'braille' });`,
+  },
+  {
+    id: 'live-cell-program',
+    title: 'Live-Coded Per-Cell Generative Art, Cellular Automata & ASCII Games (`asciify-engine/live`)',
+    entry: 'asciify-engine/live',
+    target: 'mountCellProgram() + evaluateCellFrame() + LIVE_PRESETS (deterministic time/frame/fps/pointer)',
+    gzipCost: '~2.4 KB gz (zero WebGL, Canvas2D + Node/Workers)',
+    runtime: 'zero-webgl',
+    zeroWebgl: true,
+    nodeCompatible: true,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: [
+      'live', 'cell', 'per', 'program', 'game', 'life', 'conway', 'cellular', 'automaton', 'automata',
+      'audio', 'visualizer', 'spectrum', 'bars', 'clock', 'matrix', 'rain', 'creative', 'coding',
+      'generative', 'ascii', 'interactive', 'terminal', 'ansi', 'step', 'deterministic', 'code', 'procedural',
+    ],
+    why: 'Write one `main(coord, ctx)` function returning a char or `{ char, color, background }` for Conway’s Game of Life, audio visualizers, ASCII clocks, Matrix rain, or interactive games — with automatic HiDPI canvas mounting, pointer cell coords, `.step(dt)` deterministic frames, and headless ANSI/SVG export.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'live-cell-program' } }),
+    snippet: () => `const live = mountCellProgram(canvasEl, ({ u, v }, { time, pointer }) => ({ char: ' .:-=+*#%@'[Math.floor((Math.sin(u * 10 + time) * 0.5 + 0.5) * 9)], color: '#38bdf8' }), { fps: 30 });`,
+  },
+  {
     id: 'kinetic-typography-primitives',
     title: 'Zero-WebGL Kinetic Typography (`decode`, `odometer`, `blockChart`)',
     entry: 'asciify-engine/components',
@@ -3136,8 +3379,15 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
     ...(rawC.nodeOnly === true ? { nodeOnly: true } : {}),
   };
 
-  const words = goal.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const goalLower = goal.toLowerCase();
+  const words = goalLower.split(/[^a-z0-9]+/).filter(Boolean);
   const fw = constraints.framework ?? '';
+
+  // Creative-intent phrase detection so agents building bespoke effects never miss Asciify's programmable hatches
+  const wantsLiveCell = /\b(game of life|cellular automat|ascii game|per[- ]cell|live[- ]cod|audio visualiz|spectrum bar|ascii clock|matrix rain|mountcellprogram)\b/.test(goalLower);
+  const wantsStatefulPaint = /\b(particle|burst on click|persistent|ink trail|falling sand|boids|flocking|paint anything|stateful|draw anything)\b/.test(goalLower);
+  const wantsCustomHoverClick = /\b(custom hover|custom click|custom tap|definehover|defineclick|bespoke hover|bespoke click)\b/.test(goalLower);
+  const wantsCustomShader = /\b(custom shader|custom glsl|creative coding|generative shader|write.*shader|braille gpu|octant gpu|gpu braille|gpu octant)\b/.test(goalLower);
 
   // Strict constraint filtering first
   let pool = [...RECOMMEND_CANDIDATES];
@@ -3157,6 +3407,15 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
       else if (cand.keywords.some(k => k.includes(w) || w.includes(k))) score += 3;
       if (hay.includes(w)) score += 1;
     }
+
+    if (wantsLiveCell && cand.id === 'live-cell-program') score += 28;
+    if (wantsStatefulPaint && cand.id === 'stateful-creative-paint') score += 28;
+    if (wantsStatefulPaint && cand.id === 'custom-hover-effect') score += 12;
+    if (wantsCustomHoverClick && cand.id === 'custom-hover-effect') score += 26;
+    if (wantsCustomHoverClick && cand.id === 'stateful-creative-paint') score += 18;
+    if (wantsCustomShader && cand.id === 'custom-hover-effect') score += 22;
+    if (wantsCustomShader && cand.id === 'stateful-creative-paint') score += 18;
+    if (wantsCustomShader && cand.id === 'live-cell-program') score += 14;
 
     if (constraints.video) {
       score += cand.videoCapable ? 10 : -4;
@@ -3272,6 +3531,18 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
       version: options.version,
       endpoint: options.mode === 'http' ? 'https://asciify.org/mcp' : 'stdio (npx -y asciify-engine mcp)',
       onePromptSetup: MCP_ONE_PROMPT_SETUP,
+      creativeAuthoring: {
+        rule: 'Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with Asciify programmable authoring hatches.',
+        hatches: {
+          paint2d: 'defineBackground({ id, paint(ctx, frame) }) + onHover/onClick (zero-GLSL Canvas2D stateful art automatically upgraded to all 11 GPU finishes, 31 charsets, 23 GPU marks incl. true 2×4 GPU braille & octant, and deterministic video)',
+          customShader: 'defineBackground({ id, shader, displace, params }) + defineHover() + defineClick() (11 hover + 9 click zero-GLSL modes, or raw WebGL2 GLSL with on-device 3D depth/normal/subject)',
+          statefulSimulation: 'defineBackground({ id, simulation }) (CPU+GPU grid memory for trails, waves, growth, embers, or sand)',
+          liveCellProgram: 'mountCellProgram() & evaluateCellFrame() in asciify-engine/live (per-cell generative art, Conway’s Game of Life, audio visualizers, clocks, Matrix rain, interactive ASCII games)',
+          multiLayerEditor: 'createAsciiCanvas() & createAsciiTimeline() in asciify-engine/canvas (multi-layer drawing, auto-joining box lines, flood fill, undo/redo, minimal grid diffs)',
+          liveSource: 'mountGlyphField({ source, live: true }) or defineBackground({ id, source, live: true }) (Three.js, R3F, video, or any custom canvas piped straight into GPU ASCII/dither)',
+        },
+        recipes: ['stateful-creative-paint', 'custom-hover-effect', 'live-cell-program', 'ascii-canvas-editor', 'threejs-live-field'],
+      },
       counts: {
         backgrounds: MCP_BACKGROUNDS.length,
         finishes: MCP_FINISHES.length,
@@ -3283,13 +3554,17 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         studioPalettes: STUDIO_PALETTE_COUNT,
         charsets: CHARSET_COUNT,
         components: MCP_COMPONENTS.length,
+        shadcnItems: MCP_SHADCN_ITEMS.length,
         ditherEngines: MCP_DITHER_ENGINES.length,
         recipes: MCP_RECIPES.length,
+        prompts: MCP_PROMPTS.length,
       },
       finishes: MCP_FINISHES,
       hovers: MCP_CURSORS,
       cursors: MCP_CURSORS,
       clicks: MCP_CLICKS,
+      marks: MCP_MARKS,
+      shadcnItems: MCP_SHADCN_ITEMS,
       shaderPalettes: Object.keys(SHADER_PALETTES),
       unifiedPalettes: Object.keys(PALETTES),
       studioPalettes: Object.keys(STUDIO_PALETTES),
@@ -3417,10 +3692,12 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           `Studio Palettes (${STUDIO_PALETTE_COUNT}): ${Object.keys(STUDIO_PALETTES).join(', ')}.`,
           `Unified Hovers (${MCP_CURSORS.length}): ${MCP_CURSORS.join(', ')}.`,
           `Unified Clicks (${MCP_CLICKS.length}): ${MCP_CLICKS.join(', ')}.`,
-          `Field Marks (${MCP_MARKS.length}): ${MCP_MARKS.join(', ')}.`,
-          `Custom Authoring: defineHover(), defineClick(), defineBackground() (scene/simulation/shader/paint/source), defineEffect(), plus createAsciiCanvas() in asciify-engine/canvas and deterministic video helpers in asciify-engine/video.`,
+          `Field Marks (${MCP_MARKS.length}, incl. true 2×4 GPU braille & octant): ${MCP_MARKS.join(', ')}.`,
+          `Custom Creative Authoring (never hand-roll <canvas> loops): defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), defineEffect(), mountCellProgram() & evaluateCellFrame() in asciify-engine/live, createAsciiCanvas() in asciify-engine/canvas, and deterministic video helpers in asciify-engine/video.`,
           `Flagship UI Components (${MCP_COMPONENTS.length}): ${MCP_COMPONENTS.map(c => `${c.id} (${c.exportName})`).join(', ')}.`,
-          `Production Recipes (${MCP_RECIPES.length}, asciify_recipe): ${MCP_RECIPES.map(r => r.id).join(', ')}.`,
+          `shadcn Registry Items (${MCP_SHADCN_ITEMS.length}, https://asciify.org/r/<name>.json): ${MCP_SHADCN_ITEMS.join(', ')}.`,
+          `Production & Creative Recipes (${MCP_RECIPES.length}, asciify_recipe): ${MCP_RECIPES.map(r => r.id).join(', ')}.`,
+          `Built-in Prompts (${MCP_PROMPTS.length}): ${MCP_PROMPTS.map(p => p.name).join(', ')}.`,
           `Zero-WebGL SVG Dither Patterns (asciify_dither_svg): ${MCP_DITHER_PATTERNS.join(', ')}.`,
           `OKLab Dither Engines (${MCP_DITHER_ENGINES.length}): ${MCP_DITHER_ENGINES.join(', ')}.`,
           `Character sets (${sets.length}):\n${sets.map(s => `- ${s}`).join('\n')}`,
@@ -3454,8 +3731,8 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
       {
         uriTemplate: 'asciify://recipe/{id}',
         name: 'recipe',
-        title: 'Asciify Production Recipe',
-        description: `Read any of the ${MCP_RECIPES.length} verified Asciify production recipes as Markdown (e.g. footer-wordmark, shader-background, remotion-video, hyperframes-ffmpeg-pipeline, threejs-live-field).`,
+        title: 'Asciify Production & Creative Recipe',
+        description: `Read any of the ${MCP_RECIPES.length} verified Asciify production & creative authoring recipes as Markdown (e.g. stateful-creative-paint, live-cell-program, custom-hover-effect, footer-wordmark, shader-background, remotion-video, hyperframes-ffmpeg-pipeline, threejs-live-field).`,
         mimeType: 'text/markdown',
       },
       {
@@ -3472,7 +3749,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
     const docTopics = await options.docs.listTopics();
     return [
       { uri: 'asciify://skill', name: 'SKILL.md', title: 'Asciify Engine Agent Skill', description: 'Complete map of asciify-engine entries, design rules, backgrounds, components, video pipelines, and workflows.', mimeType: 'text/markdown' },
-      { uri: 'asciify://catalog', name: 'catalog.json', title: 'Asciify v5.3 Structured Catalog', description: `JSON catalog of all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
+      { uri: 'asciify://catalog', name: 'catalog.json', title: 'Asciify v5.3.1 Structured Catalog', description: `JSON catalog of all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
       ...docTopics.filter(t => t !== 'skill').map(t => ({
         uri: `asciify://docs/${t}`,
         name: `${t}.md`,
@@ -3607,6 +3884,21 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         }],
       };
     }
+    if (name === 'build-custom-creative-ascii') {
+      const concept = typeof args.concept === 'string' && args.concept.trim() ? args.concept.trim() : 'interactive generative ASCII art';
+      const approach = typeof args.approach === 'string' && args.approach.trim() ? args.approach.trim() : 'auto';
+      const finish = typeof args.finish === 'string' && args.finish.trim() ? args.finish.trim() : 'hybrid';
+      return {
+        description: def.description,
+        messages: [{
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Never hand-code a raw <canvas> ASCII, dither, or shader loop. Call asciify_recommend with goal "${concept}", then read the matching creative recipe via asciify_recipe ("stateful-creative-paint" for persistent trails/particles/boids/sand on GPU finishes, "custom-hover-effect" for defineHover/defineClick/defineBackground GLSL shaders + 3D depth, "live-cell-program" for per-cell Game of Life/audio visualizers/clocks/games in asciify-engine/live, or "ascii-canvas-editor" for multi-layer drawing in asciify-engine/canvas). Preferred approach: "${approach}"; target GPU finish/mark: "${finish}" (all 11 finishes & 23 GPU marks incl. true 2×4 braille & octant supported). Validate the final code with asciify_validate.`,
+          },
+        }],
+      };
+    }
     const client = typeof args.client === 'string' && args.client.trim() ? args.client.trim() : 'all';
     return {
       description: def.description,
@@ -3646,7 +3938,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
               version: options.version,
             },
             instructions:
-              `Complete Asciify Engine v5.3 server: ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, zero-GLSL or GLSL custom authoring (defineHover, defineClick, defineBackground), drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), multi-layer ASCII editor (asciify-engine/canvas), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
+              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v5.3.1 programmable creative server: ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
           });
         }
         case 'ping':

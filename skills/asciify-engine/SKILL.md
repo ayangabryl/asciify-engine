@@ -1,18 +1,18 @@
 ---
 name: asciify-engine
-description: "Complete ASCII art, perceptual OKLab dithering, WebGL2 shader backgrounds, and deterministic programmatic video engine (`asciify-engine` v5.3). Use whenever a user asks for ASCII art, braille, block art, Unicode 16.0 octants, Kanji/Katakana shape art, box-drawing diagrams/tables/trees (`fixDiagram`), FIGlet banners, or terminal/CLI/asciinema art; dithering and halftones (Floyd-Steinberg, Atkinson, Bayer 2x2-16x16, Void-and-Cluster Blue Noise, Riemersma Hilbert curve, OKLab linear-light perceptual dithering, halftone, stipple, engraving, risograph, zero-WebGL SVG/CSS dither tiles); WebGL2 shader and interactive hero backgrounds (25 curated backgrounds, 11 Retina and luxury optical finishes: plain, ascii, hybrid, grain, gradient, bayer, halftone, mercury, prism, foil, silk; 12 unified hovers, 8 clicks, custom defineHover/defineClick/defineBackground); programmatic video and motion graphics (Remotion useCurrentFrame, Hyperframes, Motion Canvas, FFmpeg frame sequences, deterministic frame/fps/time/seed rendering, SwiftShader/Lambda support); or web UI components and editors in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), Next.js, shadcn registry (npx shadcn@latest add https://asciify.org/r/...), Vue, Svelte, Astro, interactive multi-layer ASCII canvas editors (asciify-engine/canvas), Three.js/R3F live fields, and pure-Node/Edge/Cloudflare Workers headless rendering."
+description: "Programmable creative engine (`asciify-engine` v5.3.1) for building ANYTHING you imagine in ASCII, perceptual OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded per-cell art, interactive editors, and deterministic video — never hand-roll raw `<canvas>` loops. Covers creative authoring (`defineBackground({ paint | shader | simulation | source })`, `defineHover`/`defineClick` + 3D `depth`, `mountCellProgram` in `asciify-engine/live` for Game of Life/audio visualizers/ASCII games, `createAsciiCanvas` in `/canvas`); image/GIF/video/3D conversion to ASCII, Braille, Unicode 16.0 octants, Kanji, FIGlet banners, or box diagrams (`fixDiagram`); 19 OKLab dither engines + SVG/CSS tiles; 25 WebGL2 backgrounds across 11 finishes, 23 GPU marks (incl. true 2x4 GPU `braille` & `octant`), 12 hovers, 8 clicks; deterministic Remotion/Hyperframes/FFmpeg video (`/video`, `renderBackgroundFrame`); React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`), Next.js, 10 shadcn items (incl. `ascii-hero`), Vue, Svelte, Astro, Three.js, CLI, and MCP."
 metadata:
-  tested-engine: "5.3.0"
+  tested-engine: "5.3.1"
   updated: "2026-12-26"
 ---
 
-# Asciify Engine (v5.3)
+# Asciify Engine (v5.3.1)
 
-Published npm package `asciify-engine` (zero dependencies, **19** tree-shaken entries; tested **5.3.0**). Verify installed version/types before newer options.
+Published npm package `asciify-engine` (zero dependencies, **19** tree-shaken entries; tested **5.3.1**). Build **anything you imagine** in ASCII, OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic video — presets for instant craft, programmable hatches for unlimited freedom.
 
-- **MCP**: Hosted Streamable HTTP `https://asciify.org/mcp` · Local stdio `npx -y asciify-engine mcp` (adds image/GIF/video/3D/FIGlet)
-- **shadcn**: `npx shadcn@latest add https://asciify.org/r/<name>.json` (**9** components; `https://asciify.org/r/registry.json`)
-- **Skill**: `https://asciify.org/skill` · `npx skills add ayangabryl/asciify-engine --skill asciify-engine`
+- **MCP**: Hosted Streamable HTTP `https://asciify.org/mcp` (13 tools, 18 recipes, 7 prompts) · Local stdio `npx -y asciify-engine mcp` (16 tools, adds local media/3D/FIGlet/frames)
+- **shadcn**: `npx shadcn@latest add https://asciify.org/r/<name>.json` (**10** components incl. `ascii-hero`; `https://asciify.org/r/registry.json`)
+- **Skill**: `https://asciify.org/skill` · `npx skills add ayangabryl/asciify-engine --skill asciify-engine` (**28** guides)
 - **Live**: [components](https://asciify.org/components) · [backgrounds](https://asciify.org/backgrounds) · [looks](https://asciify.org/looks) · [editor](https://asciify.org/editor) · [docs](https://asciify.org/docs/api)
 
 ```sh
@@ -48,7 +48,7 @@ export function LandingHero() {
 }
 ```
 
-Copy-install **9** Tailwind/React components (`asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, `wrapped-field`): `npx shadcn@latest add https://asciify.org/r/silk-veil.json`.
+Copy-install **10** Tailwind/React components (`ascii-hero`, `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, `wrapped-field`): `npx shadcn@latest add https://asciify.org/r/ascii-hero.json`.
 
 ### 3. Remotion / Hyperframes / FFmpeg deterministic video (`asciify-engine/video`)
 
@@ -70,18 +70,30 @@ export const Scene = () => {
 
 **19** OKLab / linear-light γ 2.2 / serpentine / Riemersma / Blue-Noise / Bayer / Halftone algorithms run identically across Node (`ditherPixels` in `/headless`), zero-WebGL Canvas2D (`ditherImage({ algorithm })` in `/components`), Studio CPU & WebGL2 GPU (11 GPU-accelerated), CLI (`--dither <algorithm>`), plus 1.5 KB SVG/CSS tiles (`ditherPatternSvg`). Guide: [dither.md](references/dither.md).
 
+## Never hand-roll `<canvas>` ASCII, dither, or shader loops
+
+Presets give instant craft; these **4 programmable hatches** let you invent *anything* while automatically inheriting HiDPI sizing, clear zones, `prefers-reduced-motion`, all **11** GPU finishes, **31** charsets, **23** GPU marks (incl. true 2×4 GPU `braille` & `octant`), and deterministic video:
+
+| Want to invent… | Programmable Hatch | Guide |
+| --- | --- | --- |
+| Persistent trails, click particle bursts, boids, falling sand, or 2D art upgraded to GPU ASCII/dither | `defineBackground({ id, paint(ctx, frame) })` + `onHover`/`onClick` (`/backgrounds`) | [make-your-own.md](references/make-your-own.md#2b-stateful--persistent-hover--click-effects-trails-particles-boids-falling-sand) |
+| Custom GLSL shader, bespoke hover/click physics, or 3D `depth`/`normal`/`subject` effect | `defineBackground({ shader })` + `defineHover()`/`defineClick()` (`/backgrounds`, `/field`) | [make-your-own.md](references/make-your-own.md), [effect-recipes.md](references/effect-recipes.md) |
+| Per-cell generative art, Conway's Game of Life, audio visualizer, clock, Matrix rain, or ASCII game | `mountCellProgram()` / `evaluateCellFrame()` (`asciify-engine/live`) | [live.md](references/live.md) |
+| Multi-layer ASCII drawing editors, auto-joining box diagrams, maps, or frame timelines | `createAsciiCanvas()` / `createAsciiTimeline()` (`asciify-engine/canvas`) | [headless.md](references/headless.md) |
+
 ## Task Router — Read Only What Applies
 
 | User request | Entry / CLI | Reference |
 | --- | --- | --- |
+| Live-coded per-cell art, Game of Life, audio visualizers, clocks, Matrix rain, ASCII games | `/live` | [live.md](references/live.md) |
+| Custom hovers, clicks, stateful paint/particles, 3D depth shaders, 5-mode `defineBackground` | `/backgrounds`, `/field` | [make-your-own.md](references/make-your-own.md), [effect-recipes.md](references/effect-recipes.md) |
 | Remotion, Hyperframes, Motion Canvas, FFmpeg, Lambda/SwiftShader, deterministic video | `/video`, `/react`, `/headless`, `bg` | [video-frameworks.md](references/video-frameworks.md) |
 | Dithering (Floyd-Steinberg, Atkinson, Riemersma, Blue Noise, Bayer 2–16, Halftone, OKLab, SVG tiles) | `/headless`, `/components`, `/studio`, `--dither` | [dither.md](references/dither.md) |
 | Convert an attached/linked image, GIF, video, 3D model, or `.cast` recording | `asciify-engine` CLI | [convert-attachments.md](references/convert-attachments.md), [cli.md](references/cli.md) |
 | Website design rules (ink tokens, clear zones, density, living vs still, accessibility) | `/kit`, `/components`, `/backgrounds` | [applying-asciify.md](references/applying-asciify.md), [design-matching.md](references/design-matching.md) |
-| **24 flagship UI, AI, shader, reveal & media components** + **9 shadcn registry items** | `/components`, `/react` | [components.md](references/components.md), [kit.md](references/kit.md) |
-| **25 curated WebGL2 backgrounds** (11 finishes, 12 hovers, 8 clicks, JSON/`<asciify-background>`) | `/backgrounds`, `/react`, `/kit` | [kit.md](references/kit.md#backgrounds), [applying-asciify.md](references/applying-asciify.md#9-backgrounds) |
-| Custom hovers, clicks, or 5-mode backgrounds (`defineHover`, `defineClick`, `defineBackground`, `defineEffect`) | `/backgrounds`, `/field` | [make-your-own.md](references/make-your-own.md), [effect-recipes.md](references/effect-recipes.md) |
-| Low-level GPU glyph field, `<asciify-field>`, `worker: true`, Three.js `live: true`, `calibrateCharset`, `seek()` | `/field` | [glyph-field.md](references/glyph-field.md) |
+| **24 flagship UI, AI, shader, reveal & media components** + **10 shadcn registry items** | `/components`, `/react` | [components.md](references/components.md), [kit.md](references/kit.md) |
+| **25 curated WebGL2 backgrounds** (11 finishes, 23 marks, 12 hovers, 8 clicks, `<asciify-background>`) | `/backgrounds`, `/react`, `/kit` | [kit.md](references/kit.md#backgrounds), [applying-asciify.md](references/applying-asciify.md#9-backgrounds) |
+| Low-level GPU glyph field, 23 marks (incl. 2×4 GPU `braille`/`octant`), `<asciify-field>`, `worker: true`, Three.js | `/field` | [glyph-field.md](references/glyph-field.md) |
 | Live HTML UI (`elementSource`), React hooks (`useAsciify`, `<Asciify>`), custom kit primitives | `/kit`, `/react` | [kit.md](references/kit.md#react-438), [kit.md](references/kit.md#elementsource-433-experimental) |
 | Headless Node/Edge/Workers pixels → ASCII / Octant / Kanji / SVG / PNG / GIF / `renderBackgroundFrame` | `/headless`, `/decode`, `/glyph-net` | [headless.md](references/headless.md) |
 | Interactive multi-layer ASCII art editor, smart box-joining painter, undo/redo, timeline | `/canvas` | [headless.md](references/headless.md), [components.md](references/components.md) |
@@ -96,19 +108,20 @@ export const Scene = () => {
 ## All 19 Tree-Shaken Entries
 
 - `asciify-engine` — Media quickstart + registries (`CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS`, `STUDIO_HOVER_IDS`).
-- `/backgrounds` — **25** backgrounds, `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground`/`Hover`/`Click`/`Effect`, 4 NCA fields, APF1 `mountProceduralHero`, WCAG 2.2 guardrails, 20 `SHADER_PALETTES` (4 WCAG AAA).
+- `/backgrounds` — **25** backgrounds, `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground` (5 modes: `paint`, `shader`, `simulation`, `source`, `scene`), `defineHover`/`Click`/`Effect`, 4 NCA fields, APF1 `mountProceduralHero`, WCAG 2.2 guardrails, 20 `SHADER_PALETTES` (4 WCAG AAA).
 - `/components` — **24** flagship components (`silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `spatialRelight`, `foveatedAscii`, `livingStill`, `materialArtDirector`, `glyphLightField`, `flowLockedAscii`, `dualRealityField`, `variableCopyField`, `infiniteAsciiCanvas`, `globe`, `voiceOrb`, `streamText`, `thinking`, `wordmark`, `odometer`, `blockChart`, `decode`).
 - `/react` — `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `preloadBackground`.
 - `/video` — `enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`.
-- `/field` — `mountGlyphField`, `<asciify-field>`, `worker: true` (shader hovers/clicks + 11 finishes), `live: true`, `seek()`, `renderFrame()`, `resume()`, `calibrateCharset`, `defineFieldEffect`.
+- `/live` — `mountCellProgram`, `evaluateCellFrame`, `liveFrameToText`/`Ansi`/`AsciiGrid`, `LIVE_PRESETS`.
+- `/field` — `mountGlyphField`, `<asciify-field>`, **23** GPU marks (incl. true 2×4 GPU `braille` & `octant`), `worker: true`, `live: true`, `seek()`, `renderFrame()`, `resume()`, `calibrateCharset`, `defineFieldEffect`.
 - `/canvas` — `createAsciiCanvas` (multi-layer, smart box-joining, flood fill, undo/redo), `diffAsciiGrids`, `createAsciiTimeline`.
-- `/headless` — `toAsciiGrid`, `toBlockGrid` (incl. Unicode 16.0 `'octant'`), `toUnicodeShapeGrid`, `gridToAnsi`/`Svg`/`Html`, `gridsToAnimatedSvg`, `measureGlyphs`, `createAsciiGpu`, plus pure-Node `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner`.
+- `/headless` — `toAsciiGrid`, `toBlockGrid` (incl. `'octant'`), `toUnicodeShapeGrid`, `gridToAnsi`/`Svg`/`Html`, `gridsToAnimatedSvg`, `measureGlyphs`, `createAsciiGpu`, `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner`.
 - `/studio` — **51** `STUDIO_STYLES`, **19** OKLab dither engines (11 GPU), curves, warps, layered projects, PNG/GIF/MP4/WebM export.
-- `/kit`, `/glyph-net`, `/hover`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/mcp`, `/core` — Full kit, `autoTone`/`glyphNet`, 19 studio hovers + 10 motions, 3D models, image decoders, CJK diagrams, DEC 2026 / `.cast`, live loop, MCP core, Canvas 2D core.
+- `/kit`, `/glyph-net`, `/hover`, `/model`, `/decode`, `/diagram`, `/terminal`, `/mcp`, `/core` — Full kit, `autoTone`/`glyphNet`, 19 studio hovers + 10 motions, 3D models, image decoders, CJK diagrams, DEC 2026 / `.cast`, MCP core, Canvas 2D core.
 
-## 25 Curated Backgrounds (Unified Finishes, Hovers & Clicks)
+## 25 Curated Backgrounds (Unified Finishes, Marks, Hovers & Clicks)
 
-All **25** share identical `hover`/`cursor` (12 built-in or `defineHover`), `click`/`tap` (8 built-in or `defineClick`), `hoverOptions`, `clickOptions`, **11** finishes (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **21** marks, **31** `CHARACTER_SETS`, `palette`, `post`, `depth`, `clear`, `audio`/`bpm`, and `time`/`frame`/`fps`/`seed`:
+All **25** share identical `hover`/`cursor` (12 built-in or `defineHover`), `click`/`tap` (8 built-in or `defineClick`), `hoverOptions`, `clickOptions`, **11** finishes (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **23** GPU marks (incl. true 2×4 GPU `braille` & `octant`), **31** `CHARACTER_SETS`, `palette`, `post`, `depth`, `clear`, `audio`/`bpm`, `onHover`, `onClick`, and `time`/`frame`/`fps`/`seed`:
 
 - **Shaders (7)**: `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderTopo`, `shaderZine`, `shaderGrain`
 - **Atmospheric (8)**: `halo`, `swell`, `drift`, `caustics`, `contour`, `mesh`, `constellation`, `cascade`
@@ -119,6 +132,6 @@ Avoid retired v3/v4 presets (`aurora`, `dna`, `fire`, `rain`, `stars`, `wave`, e
 
 ## Rules, Catalogs & Verification
 
-- **No catalog contradictions**: Root `asciify-engine` exports v5 `CHARSETS` (**31** canonical `CHARACTER_SETS`), `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS` (12), and `STUDIO_HOVER_IDS` (19). Use the **51 `STUDIO_STYLES`** for `/studio` and **88 looks** in [looks.md](references/looks.md). Only legacy v3 `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESETS` (and old `artStyle` shortcuts other than `'classic'`) are removed — never import them or nonexistent helpers like `createRecorder`.
-- **Theme, lifecycle & contrast**: Map `--ascii-ink` / `--ascii-ink-strong` for quiet UI grounds and protect copy with `clear` + frosted veil ([applying-asciify.md](references/applying-asciify.md#3-text-over-a-field-clear-zone-plus-frosted-veil)); use `SHADER_PALETTES` (incl. 4 WCAG AAA palettes) for full-color heroes. Always call `destroy()` on unmount, keep one rendering owner per surface, cap video processing at 720–960 px / 24–30 fps unless measured higher, honour `prefers-reduced-motion`, and run [applying-asciify.md](references/applying-asciify.md#10-checklist-before-you-finish) before finishing.
-- **Upgrading & layered HTML heroes**: Release history (v2.0–v5.3.0) lives in [upgrading.md](references/upgrading.md). Layered media HTML hero template: [layered-hero.md](references/layered-hero.md) with [HTML](examples/layered-hero.html), [CSS](examples/layered-hero.css), and [JS](examples/layered-hero.js).
+- **No catalog contradictions**: Root `asciify-engine` exports v5 `CHARSETS` (**31** canonical `CHARACTER_SETS`), `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS` (12), and `STUDIO_HOVER_IDS` (19). Use **51 `STUDIO_STYLES`** for `/studio` and **88 looks** in [looks.md](references/looks.md). Legacy v3 `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESETS` remain removed — never import them.
+- **Theme, lifecycle & contrast**: Map `--ascii-ink` / `--ascii-ink-strong` for quiet UI grounds and protect copy with `clear` + frosted veil ([applying-asciify.md](references/applying-asciify.md#3-text-over-a-field-clear-zone-plus-frosted-veil)); use `SHADER_PALETTES` (incl. 4 WCAG AAA palettes) for full-color heroes. Always call `destroy()` on unmount, keep one rendering owner per surface, cap video at 720–960 px / 24–30 fps unless measured higher, honour `prefers-reduced-motion`, and run [applying-asciify.md](references/applying-asciify.md#10-checklist-before-you-finish).
+- **Upgrading & layered HTML heroes**: Release history (v2.0–v5.3.1): [upgrading.md](references/upgrading.md). Layered media HTML hero template: [layered-hero.md](references/layered-hero.md) with [HTML](examples/layered-hero.html), [CSS](examples/layered-hero.css), and [JS](examples/layered-hero.js).

@@ -88,13 +88,13 @@ describe('asciify-engine stdio MCP server', () => {
     expect(data.counts.shaderPalettes).toBe(Object.keys(SHADER_PALETTES).length);
     expect(data.counts.charsets).toBe(Object.keys(CHARACTER_SETS).length);
     expect(data.counts.components).toBe(24);
-    expect(data.counts.recipes).toBe(16);
+    expect(data.counts.recipes).toBe(18);
     expect(MCP_BACKGROUNDS).toHaveLength(25);
     expect(MCP_COMPONENTS).toHaveLength(24);
     expect(MCP_FINISHES).toHaveLength(11);
     expect(MCP_CURSORS).toHaveLength(12);
     expect(MCP_CLICKS).toHaveLength(8);
-    expect(MCP_RECIPES).toHaveLength(16);
+    expect(MCP_RECIPES).toHaveLength(18);
   });
 
   it('renders deterministic background frames locally via asciify_background_frame (text, svg, json, png, file output)', async () => {

@@ -548,7 +548,8 @@ void main(){
   float rawTone=tone;
   float surfInkAmt=clamp(spot,0.,1.);
   tone*=1.-uVignette*smoothstep(.35,1.05,length((uv-.5)*vec2(min(aspect,1.8),1.)*2.));
-  if(uClearMapOn>0.)tone*=1.-uClearMapOn*smoothstep(0.,1.,keep);
+  float subAtt=1.-uVignette*smoothstep(.35,1.05,length((uv-.5)*vec2(min(aspect,1.8),1.)*2.));
+  if(uClearMapOn>0.){float cm=1.-uClearMapOn*smoothstep(0.,1.,keep);tone*=cm;subAtt*=cm;}
   if(uClear.z>0.){
     // Clear zone: the field fades out around content so text above it stays readable.
     vec2 half_=uClear.zw*.5*vec2(aspect,1.),q=(uv-uClear.xy-uClear.zw*.5)*vec2(aspect,1.);
@@ -556,6 +557,7 @@ void main(){
     if(uClearShape>.5){vec2 e=abs(q)-half_;dz=length(max(e,0.))+min(max(e.x,e.y),0.);}
     else dz=(length(q/max(half_,vec2(1e-4)))-1.)*min(half_.x,half_.y);
     float keepZone=smoothstep(0.,uClearFeather,dz);
+    subAtt*=keepZone;
     tone=calm*keepZone+(tone-calm)*mix(keepZone,1.,uClearPointer);
   }
   // Blend: a shade between two characters takes the upper one in the share of cells a 4x4 Bayer pattern gives it.
@@ -604,23 +606,75 @@ void main(){
       index=at<word.y?word.x+at:0.;
     }
   }
+  int subMask=0;
+  float subInkTone=tone,subGlowTone=tone;
+  if(uMark==21||uMark==22){
+    // True 2x4 Retina sub-cell bitmask for Braille (21) and Unicode 16.0 Octant (22):
+    // samples 8 sub-cell centers around sampleAt and propagates all hovers, pulses, taps, effects, vignette and clear zones.
+    vec2 cu=uCell/uResolution;
+    float subDelta=tone-calm*subAtt;
+    float subLod=max(0.,uLod-1.5);
+    float sv[8];
+    vec3 sc[8];
+    float subLo8=1.,subHi8=0.,subSum8=0.;
+    for(int sy=0;sy<4;sy++)for(int sx=0;sx<2;sx++){
+      int bit=sy*2+sx;
+      vec2 sp=sampleAt+((vec2(float(sx),float(sy))+.5)/vec2(2.,4.)-.5)*cu;
+      vec3 c8=rgb;
+      float rawSub=calm;
+      if(uScene==0){
+        vec2 ss=sp*uSourceMap.xy+uSourceMap.zw;
+        bool inside8=!(ss.x<0.||ss.y<0.||ss.x>1.||ss.y>1.);
+        c8=inside8?textureLod(uSource,ss,subLod).rgb:vec3(0.);
+        rawSub=transfer(dot(c8,vec3(.2126,.7152,.0722)));
+      } else if(uScene!=3){
+        c8=generated(sp,aspect);
+        rawSub=transfer(dot(c8,vec3(.2126,.7152,.0722)));
+      }
+      float st=clamp(rawSub*subAtt+subDelta,0.,1.);
+      sv[bit]=st;sc[bit]=c8;
+      subLo8=min(subLo8,st);subHi8=max(subHi8,st);subSum8+=st;
+    }
+    // Edge-adaptive 4x4 Bayer threshold on the 2x4 sub-cell grid: silky 16-level shading on gradients, razor-sharp strokes on edges.
+    float spread=uBlend>.5?1.:mix(.92,.3,smoothstep(.18,.55,subHi8-subLo8));
+    int bayerCol=int(mod(cell.x,2.))*2;
+    vec3 litRgb=vec3(0.);
+    float litCount=0.,litToneSum=0.;
+    for(int sy=0;sy<4;sy++)for(int sx=0;sx<2;sx++){
+      int bit=sy*2+sx;
+      float bayerTh=(BAYER[sy*4+bayerCol+sx]+.5)/16.;
+      float th=mix(.44,bayerTh,spread);
+      if(sv[bit]>th){
+        subMask|=(1<<bit);
+        litRgb+=sc[bit];
+        litToneSum+=sv[bit];
+        litCount+=1.;
+      }
+    }
+    if(litCount>0.){
+      if(uScene==0)rgb=litRgb/litCount;
+      subInkTone=litToneSum/litCount;
+      subGlowTone=max(tone,subSum8*.125);
+    }
+  }
   vec3 hue=rgb/max(max(rgb.r,rgb.g),max(rgb.b,.03));
   hue=mix(vec3(dot(hue,vec3(.2126,.7152,.0722))),hue,uSaturation);
-  vec3 base=uRampCount>1.5?rampAt(tone):uInk;
-  vec3 ink=mix(base*mix(1.,.3+.7*tone,uRampCount>1.5?0.:uShade),clamp(hue*(.38+.62*tone),0.,1.),uSourceColor);
+  float inkTone=uMark==21||uMark==22?subInkTone:tone;
+  vec3 base=uRampCount>1.5?rampAt(inkTone):uInk;
+  vec3 ink=mix(base*mix(1.,.3+.7*inkTone,uRampCount>1.5?0.:uShade),clamp(hue*(.38+.62*inkTone),0.,1.),uSourceColor);
   // Scatter, text and inlay carry the tone in the ink's strength, which the pixel pass reads back as opacity or tile shade.
   if(uOrder>1.5||(uOrder>.5&&uMark==0)||uMark==17)ink=mix(base,hue,uSourceColor)*tone;
   vec3 lifted=uHighlightAuto>.5?ink/max(max(ink.r,ink.g),max(ink.b,.06)):uHighlight;
   ink=mix(ink,lifted,wake*.7);
-  if(spot>0.)ink=mix(ink,clamp(rgb/max(max(rgb.r,rgb.g),max(rgb.b,.08))*(.45+.55*tone),0.,1.),spot);
+  if(spot>0.)ink=mix(ink,clamp(rgb/max(max(rgb.r,rgb.g),max(rgb.b,.08))*(.45+.55*inkTone),0.,1.),spot);
   float underAlpha=max(uBackground.a,min(1.,max(glow.r,max(glow.g,glow.b))));
   vec3 under=min(uBackground.rgb*uBackground.a+glow,vec3(underAlpha));
-  // Glyphs keep their atlas index, exact in 8 bits; the other marks keep the tone, and empty where the charset is blank.
-  outInk=vec4(ink,uMark==0||uMark==17?index/255.:uMark==1?(tone>.003?tone:0.):index>0.?max(tone,1./255.):0.);
+  // Glyphs keep their atlas index, exact in 8 bits; braille and octant keep their 2x4 bitmask; other marks keep tone.
+  outInk=vec4(ink,uMark==21||uMark==22?float(subMask)/255.:uMark==0||uMark==17?index/255.:uMark==1?(tone>.003?tone:0.):index>0.?max(tone,1./255.):0.);
   float surfClearMask=uStoreTone>.5?(1.-uVignette*smoothstep(.35,1.05,length((uv-.5)*vec2(min(aspect,1.8),1.)*2.)))*(uClearMapOn>0.?1.-uClearMapOn*smoothstep(0.,1.,keep):1.):1.;
   outUnder=uStoreTone>.5?vec4(tone,surfClearMask,clamp(surfDelta*.5+.5,0.,1.),surfInkAmt):vec4(under,underAlpha);
   // Highlights carry most of the light, as a lens blooms: the tone squared, so mid tones glow a little and shadows not at all.
-  float lit=outInk.a>0.?tone*tone:0.;
+  float lit=outInk.a>0.?subGlowTone*subGlowTone:0.;
   outGlow=vec4(ink*lit,lit);
 }`;
 
@@ -845,6 +899,35 @@ vec4 drawAt(vec2 frag){
       float th=texelFetch(uBlueNoise,ivec2(cell)&127,0).r;
       float g=uDotScale>=.98?0.:max(1.,floor(min(uPitch.x,uPitch.y)*(1.-uDotScale)+.5));
       coverage=tone>th?(g>0.?box(p,vec2(0.),uPitch-g):1.):0.;
+    } else if(uMark==21){
+      // Braille: true 2x4 Retina sub-cell dot bitmask unpacked from ink.a (0..255).
+      int mask=int(floor(tone*255.+.5));
+      float r=min(uPitch.x*.25,uPitch.y*.125)*.76*clamp(uDotScale,.4,1.35);
+      coverage=0.;
+      for(int sy=0;sy<4;sy++)for(int sx=0;sx<2;sx++){
+        if(((mask>>(sy*2+sx))&1)!=0){
+          vec2 dc=(vec2(float(sx)+.5,float(sy)+.5)/vec2(2.,4.))*uPitch;
+          coverage=max(coverage,disc(local,dc,r));
+        }
+      }
+    } else if(uMark==22){
+      // Octant: true 2x4 Retina Unicode 16.0 solid sub-block bitmask unpacked from ink.a (0..255), with seam-free analytical sub-cell coverage.
+      int mask=int(floor(tone*255.+.5));
+      vec2 subSz=uPitch*vec2(.5,.25);
+      vec2 pxLo=local-.5,pxHi=local+.5;
+      coverage=0.;
+      for(int sy=0;sy<4;sy++){
+        float y0=sy==0?-1.:float(sy)*subSz.y,y1=sy==3?uPitch.y+1.:float(sy+1)*subSz.y;
+        float oy=max(0.,min(pxHi.y,y1)-max(pxLo.y,y0));
+        if(oy<=0.)continue;
+        for(int sx=0;sx<2;sx++){
+          if(((mask>>(sy*2+sx))&1)==0)continue;
+          float x0=sx==0?-1.:subSz.x,x1=sx==1?uPitch.x+1.:subSz.x;
+          float ox=max(0.,min(pxHi.x,x1)-max(pxLo.x,x0));
+          coverage+=ox*oy;
+        }
+      }
+      coverage=clamp(coverage,0.,1.);
     } else if(uMark==7){
       // Dither: a fine 64-level 8x8 Bayer screen at about five dots a cell, lit where the cell's tone passes the threshold.
       ivec2 b=ivec2(floor(frag/max(1.,floor(side/5.))));

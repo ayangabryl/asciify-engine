@@ -210,3 +210,14 @@ Additive and backward-compatible. Highlights:
 - **CLI & Agent Discoverability**:
   - Added `asciify-engine bg <preset>` (deterministic MP4/WebM/GIF/PNG/SVG/frame-sequence/`-f raw-rgba` FFmpeg pipes), `asciify-engine compress <video-or-gif>`, `--octant`, `--seed`, `--time`, `--palette`, `--finish`, and all 19 `--dither` algorithms ([cli.md](cli.md)).
   - Added Official MCP Registry manifest (`server.json`), `smithery.yaml`, repo-root `AGENTS.md`, updated `context7.json`, shadcn registry docs (`https://asciify.org/r/<name>.json`), and new skill references `video-frameworks.md` and `dither.md`.
+
+## 5.3.1: True 2×4 Retina GPU `braille`/`octant` marks, creative-freedom AEO & `live.md`
+
+Additive and backward-compatible. Positions `asciify-engine` as the programmable creative engine where developers and coding agents can invent *anything* in ASCII, OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic video without hand-rolling raw `<canvas>` loops:
+
+- **23 GPU Marks (`FIELD_MARKS` 21 → 23)**: Added true 2×4 sub-cell Retina GPU **`'braille'`** and **`'octant'`** marks in `mountGlyphField` / `background()` — sampling 8 subpixels per cell natively in WebGL2 with zero font dependency ([glyph-field.md](glyph-field.md)).
+- **Live-Coding Reference ([live.md](live.md), 28th skill guide)**: Complete documentation for `asciify-engine/live` (`mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, `liveFrameToText`/`Ansi`/`AsciiGrid`, Conway's Game of Life, audio spectrum visualizers, and deterministic `.step(dt)` frames).
+- **MCP Creative Authoring Upgrade (`asciify-engine/mcp`)**:
+  - Added 2 creative authoring recipes (`16 → 18`): `live-cell-program` (`asciify-engine/live`) and `stateful-creative-paint` (`defineBackground({ paint })` + `onHover`/`onClick` inheriting all 11 GPU finishes, 31 charsets, and 23 GPU marks).
+  - Added `build-custom-creative-ascii` MCP prompt (`6 → 7`), exposed `creativeAuthoring` in `asciify_catalog('all')`, updated `asciify_recommend` to rank programmable hatches #1 for bespoke creative prompts, updated `MCP_MARKS` to **23** (`braille`, `octant`), and updated the shadcn registry count to **10** (including `ascii-hero`).
+- **Docs & Registry Polish**: Added stateful/persistent hover & click painting, 3D `depth`/`normal`/`subject` guidance, and GSAP/Motion `.params` tweening to [make-your-own.md](make-your-own.md), added `ascii-hero` to [components.md](components.md), and refreshed `SKILL.md`, `openai.yaml`, `README.md`, `AGENTS.md`, `context7.json`, and `server.json`.

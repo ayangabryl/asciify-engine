@@ -13,13 +13,54 @@ Build components in the host project's own framework, tokens, and lifecycle. In 
 
 ## Install via shadcn Registry (React + Tailwind)
 
-Nine ready-to-customize React components are hosted as a standard shadcn registry (`https://asciify.org/r/registry.json`):
+Ten ready-to-customize React components are hosted as a standard shadcn registry (`https://asciify.org/r/registry.json`):
 
 ```sh
+npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 npx shadcn@latest add https://asciify.org/r/silk-veil.json
 ```
 
-Available registry items (`https://asciify.org/r/<name>.json`): `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, and `wrapped-field`.
+Available registry items (`https://asciify.org/r/<name>.json`, **10** total):
+
+| Registry item | Install command | Purpose |
+| --- | --- | --- |
+| `ascii-hero` | `npx shadcn@latest add https://asciify.org/r/ascii-hero.json` | Turnkey `<AsciiHero>` section with all 25 GPU backgrounds, 11 finishes, 23 GPU marks, 12 hovers, 8 clicks, `autoClear`, and deterministic Remotion `frame`/`fps` |
+| `asciify-background` | `npx shadcn@latest add https://asciify.org/r/asciify-background.json` | Full-bleed interactive WebGL2/CPU background with clear zones |
+| `asciify-globe` | `npx shadcn@latest add https://asciify.org/r/asciify-globe.json` | Interactive 3D dotted/ASCII/optical globe with markers & arcs |
+| `dither-gradient` | `npx shadcn@latest add https://asciify.org/r/dither-gradient.json` | 64-level Bayer 8×8 ambient dither glow panel |
+| `dither-image` | `npx shadcn@latest add https://asciify.org/r/dither-image.json` | Dual-mode GPU mark & zero-WebGL 19-engine OKLab photo dithering |
+| `dither-pattern` | `npx shadcn@latest add https://asciify.org/r/dither-pattern.json` | Zero-WebGL pure SVG/CSS tileable dither background (SSR-safe) |
+| `dither-studio` | `npx shadcn@latest add https://asciify.org/r/dither-studio.json` | 19-algorithm photographic OKLab dither canvas |
+| `silk-veil` | `npx shadcn@latest add https://asciify.org/r/silk-veil.json` | Content-aware 3D depth-mask image generation & portrait reveal veil |
+| `wave-transition` | `npx shadcn@latest add https://asciify.org/r/wave-transition.json` | Zero-shift optical wave view/slide transition |
+| `wrapped-field` | `npx shadcn@latest add https://asciify.org/r/wrapped-field.json` | Audio/BPM-reactive editorial shader plate across all 11 finishes |
+
+## ascii-hero: ASCII & Shader Hero (React + shadcn)
+Category: Shaders
+
+Prompt:
+“Build a turnkey React / Next.js hero section with Asciify `<AsciiHero>` (or `npx shadcn@latest add https://asciify.org/r/ascii-hero.json`): any of the 25 curated GPU backgrounds across all 11 optical finishes and 23 GPU marks (including true 2×4 GPU `braille` & `octant`), automatic headline `autoClear` protection, and deterministic `frame`/`fps` support for Remotion.”
+
+```tsx
+'use client';
+import { AsciiHero } from 'asciify-engine/react';
+
+export function LandingHero() {
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}
+    >
+      <h1>Living type behind every pixel.</h1>
+    </AsciiHero>
+  );
+}
+```
 
 ## silk-veil: Silk Veil
 Category: Reveals

@@ -22,10 +22,13 @@ export type FieldScene = typeof FIELD_SCENES[number];
  * `tick` lays a smooth wash in the ink under a fine screen of short upright ticks stepped by an 8x8 Bayer screen, a printed glow.
  * `bayer` draws one gapped square a cell, empty, half or full by an 8x8 (64-level) ordered threshold (`dotScale` sets the square's share of the cell).
  * `blue-noise` draws a pattern-free 1-bit perceptual dither per cell using a 128×128 Void-and-Cluster blue noise tile with no repeating grid artifacts.
- * Every mark but `dot` leaves empty the cells the charset would leave blank.
+ * `braille` samples an exact 2×4 Retina sub-cell Braille dot bitmask per cell (8 anti-aliased dots per cell, `dotScale` tunes dot radius), giving 8× sub-cell spatial resolution on the GPU.
+ * `octant` samples an exact 2×4 Retina sub-cell Unicode 16.0 Octant solid block bitmask per cell (8 flush sub-blocks per cell), giving 8× sub-cell block resolution with zero seams.
+ * Every mark but `dot`, `braille` and `octant` leaves empty the cells the charset would leave blank.
  */
 export const FIELD_MARKS = ['glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk',
-  'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise'] as const;
+  'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise',
+  'braille', 'octant'] as const;
 export type FieldMark = typeof FIELD_MARKS[number];
 /**
  * Composable GPU surface finishes for every field & background preset:

@@ -1,25 +1,35 @@
-# Asciify Engine — Agent Quick Guide (`asciify-engine` v5.3)
+# Asciify Engine — Agent Quick Guide (`asciify-engine` v5.3.1)
 
-This repo is the published npm package `asciify-engine` (zero runtime dependencies, 19 tree-shaken entry points). Full skill router and references live in [`skills/asciify-engine/SKILL.md`](skills/asciify-engine/SKILL.md).
+This repo is the published npm package `asciify-engine` (zero runtime dependencies, **19** tree-shaken entry points, **28** skill reference guides). Full skill router and references live in [`skills/asciify-engine/SKILL.md`](skills/asciify-engine/SKILL.md).
 
-## 6 Primary Entry Points
+## Anti-Hand-Rolling Creative Rule
+
+**Never hand-code a raw `<canvas>` ASCII, dither, or shader loop.** Use presets for instant craft, OR invent *anything* you imagine with Asciify's programmable authoring hatches (inheriting HiDPI scaling, clear zones, `prefers-reduced-motion`, all 11 GPU finishes, 31 charsets, 23 GPU marks incl. true 2×4 GPU `braille` & `octant`, and deterministic video):
+
+- **Stateful 2D Canvas paint (`defineBackground({ paint(ctx, frame) })` + `onHover`/`onClick`)**: persistent ink trails, click particle bursts, flocking boids, falling sand — automatically upgraded to all 11 GPU finishes & 23 GPU marks.
+- **Custom GLSL shaders & pointer physics (`defineBackground({ shader })`, `defineHover()`, `defineClick()`)**: 11 hover + 9 click declarative zero-GLSL modes, OR raw WebGL2 GLSL with on-device 3D `depth`/`normal`/`subject` and live `.params` tweening.
+- **Per-cell live-coding (`mountCellProgram()` / `evaluateCellFrame()` in `asciify-engine/live`)**: Conway's Game of Life, audio spectrum visualizers, ASCII clocks, Matrix rain, interactive ASCII games, and `.step(dt)` deterministic frames.
+- **Multi-layer ASCII drawing & animation (`createAsciiCanvas()` / `createAsciiTimeline()` in `asciify-engine/canvas`)**: layers, smart box-joining lines, flood fill, undo/redo, minimal grid diffs, SVG/ANSI export.
+
+## Primary Entry Points
 
 | Entry | Use for |
 | --- | --- |
 | `asciify-engine/react` | Drop-in `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `preloadBackground` |
-| `asciify-engine/backgrounds` | All 25 curated WebGL2 backgrounds (`background()`, `mountBackground()`, `<asciify-background>`), 11 finishes, 12 hovers, 8 clicks, custom `defineBackground`/`defineHover`/`defineClick` |
+| `asciify-engine/backgrounds` | All 25 curated WebGL2 backgrounds (`background()`, `mountBackground()`, `<asciify-background>`), 11 finishes, 23 GPU marks, 12 hovers, 8 clicks, custom `defineBackground` (5 modes: `paint`, `shader`, `simulation`, `source`, `scene`), `defineHover`, `defineClick` |
 | `asciify-engine/components` | All 24 flagship UI, AI, reveal, shader & dither components (`silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `globe`, `voiceOrb`, `streamText`, `thinking`, etc.) |
+| `asciify-engine/live` | Per-cell live-coding (`mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, `liveFrameToText`/`Ansi`/`AsciiGrid`) for cellular automata, audio visualizers, clocks, and interactive ASCII games |
 | `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `renderVideoFrameSequence`, `createDeterministicClock`) |
 | `asciify-engine/headless` | Pure-Node / Edge zero-DOM pipeline (`toAsciiGrid`, `toBlockGrid` incl. Unicode 16.0 `'octant'`, `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner`, `gridToSvg`) |
 | `asciify-engine/studio` | 51 render styles, 19 OKLab dither engines (CPU + 11 GPU-accelerated with bit-aligned parity), tonal curves, layered projects, deterministic PNG/GIF/MP4/WebM export |
 
-Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-level `mountGlyphField`), `/kit`, `/hover`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/mcp`, `/core`, and root `asciify-engine`.
+Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-level `mountGlyphField`), `/kit`, `/hover`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/mcp`, `/core`, and root `asciify-engine`.
 
 ## MCP Server & shadcn Registry
 
-- **Hosted Streamable HTTP MCP (zero install)**: `https://asciify.org/mcp` (10 tools: catalog, recipes, background codegen, SVG dither tiles, CJK/emoji diagram repair & builders, docs)
-- **Local stdio MCP**: `npx -y asciify-engine mcp` (adds `asciify_image` and `asciify_text` for local image/GIF/video/3D/FIGlet conversion)
-- **shadcn Registry**: `npx shadcn@latest add https://asciify.org/r/<name>.json` (`asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, `wrapped-field`)
+- **Hosted Streamable HTTP MCP (zero install)**: `https://asciify.org/mcp` (**13 tools**, **18 recipes**, **7 prompts**: catalog, creative & production recipes, background/component codegen, validator, recommender, SVG dither tiles, CJK/emoji diagram repair & builders, docs)
+- **Local stdio MCP**: `npx -y asciify-engine mcp` (**16 tools** total — adds `asciify_image`, `asciify_text`, and `asciify_background_frame`)
+- **shadcn Registry (**10** items)**: `npx shadcn@latest add https://asciify.org/r/<name>.json` (`ascii-hero`, `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, `wrapped-field`)
 
 ## Deterministic Video Rules (Remotion / Hyperframes / Lambda)
 
@@ -28,23 +38,25 @@ Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-l
 3. For dynamic string presets (`preset="shaderArcs"`), pair `preloadBackground(name)` with Remotion's `delayRender()` / `continueRender()` to eliminate Frame-0 blank flashes (or import the preset object directly).
 4. For zero-browser / serverless renders, call `renderBackgroundFrame()` + `ditherPixels()` + `encodePng()` from `asciify-engine/headless`, or run `npx asciify-engine bg <preset> --fps 30 --frames 150 --width 1920 --height 1080 -o out.mp4`.
 
-## Canonical v5.3 Counts (Source of Truth)
+## Canonical v5.3.1 Counts (Source of Truth)
 
 | Capability | Count | Canonical Symbol / Location |
 | --- | --- | --- |
-| Tree-shaken entry points | **19** | `package.json` `exports` (includes `./video`) |
+| Tree-shaken entry points | **19** | `package.json` `exports` (includes `./video`, `./live`, `./canvas`) |
 | Curated backgrounds | **25** | `BACKGROUND_GROUPS` (7 shaders, 8 atmospheric, 5 editorial, 5 simulations) |
 | Retina & luxury finishes | **11** | `FIELD_SURFACES` (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`) |
 | Unified field hovers / Studio hovers | **12** / **19** | `FIELD_HOVER_IDS` / `STUDIO_HOVER_IDS` |
 | Unified field clicks / taps | **8** | `FIELD_TAPS` (excl. `none`) |
-| GPU field marks | **21** | `FIELD_MARKS` |
+| GPU field marks | **23** | `FIELD_MARKS` (incl. true 2×4 Retina GPU `'braille'` & `'octant'`) |
 | Character sets | **31** | `CHARACTER_SETS` / `CHARSETS` (`resolveCharset()`) |
 | Studio render styles | **51** | `STUDIO_STYLES` |
 | Curated Studio looks | **88** | `skills/asciify-engine/references/looks.md` |
-| Flagship components / shadcn items | **24** / **9** | `skills/asciify-engine/references/components.md` / `https://asciify.org/r/registry.json` |
+| Flagship components / shadcn items | **24** / **10** | `skills/asciify-engine/references/components.md` / `https://asciify.org/r/registry.json` (incl. `ascii-hero`) |
 | OKLab dither engines (GPU fast-path) | **19** (**11** GPU) | `DITHER_ALGORITHMS` (excl. `none`) |
 | Bundled FIGlet fonts | **31** | `BANNER_FONTS` / `STUDIO_TEXT_FONTS` (`resolveFigletFont()`) |
 | Shader palettes (WCAG AAA) | **20** (**4** AAA) | `SHADER_PALETTES` |
+| MCP recipes / prompts / tools | **18** / **7** / **13** (**16** stdio) | `src/mcp.ts`, `src/cli/mcp.ts` |
+| Agent skill reference guides | **28** | `skills/asciify-engine/references/*.md` (incl. `live.md`) |
 
 ## Agent Guardrails
 

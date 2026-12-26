@@ -1,8 +1,8 @@
 # Make your own: backgrounds, hovers, interactions and characters
 
-Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "make it react when I click", "draw it in our own symbols". Since **5.2.0** (and unified across every finish and deterministic video clock in **5.3.0**), `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` work **both declaratively with zero GLSL** and with **full WebGL2 GLSL or 2D Canvas `paint()`** — across **all 25 built-in backgrounds**, **all 11 Retina & luxury optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **deterministic video rendering (`time`, `frame`, `fps`, `seed`)**, `mountGlyphField`, and React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`).
+Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "persistent ink trails or particle bursts on click", "draw it in our own symbols", or "live-code Game of Life / an audio visualizer". Since **5.2.0** (unified across all 11 finishes, 23 GPU marks incl. true 2×4 GPU `braille` & `octant`, and deterministic video clocks in **5.3.0–5.3.1**), `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` work **both declaratively with zero GLSL** and with **full WebGL2 GLSL or 2D Canvas `paint()`** — across **all 25 built-in backgrounds**, **all 11 Retina & luxury optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **all 23 GPU marks**, **deterministic video rendering (`time`, `frame`, `fps`, `seed`)**, `mountGlyphField`, and React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`). For pure per-cell generative art, cellular automata, audio visualizers, or ASCII games, see [live.md](live.md).
 
-Before inventing, check the built-ins: **25 presets** (7 full-color shaders `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderGrain`, `shaderTopo`, `shaderZine` + `topographic`, `ribbon`, `zine`, `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), **12 unified hovers** (`trail`, `fluid`, `lantern`, `loupe`, `reveal`, `gravity`, `ripple`, `scatter`, `liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`), **8 unified clicks** (`ring`, `surface`, `depth`, `liquid-glass`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`), **11 finishes**, **31 canonical `CHARACTER_SETS`**, and `hoverOptions`/`clickOptions` live tuning. A built-in with `hoverOptions` / `clickOptions` is often closer to the ask than new code.
+Before inventing, check the built-ins: **25 presets** (7 full-color shaders `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderGrain`, `shaderTopo`, `shaderZine` + `topographic`, `ribbon`, `zine`, `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), **12 unified hovers** (`trail`, `fluid`, `lantern`, `loupe`, `reveal`, `gravity`, `ripple`, `scatter`, `liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`), **8 unified clicks** (`ring`, `surface`, `depth`, `liquid-glass`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`), **11 finishes**, **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`), **31 canonical `CHARACTER_SETS`**, and `hoverOptions`/`clickOptions` live tuning. A built-in with `hoverOptions` / `clickOptions` is often closer to the ask than new code.
 
 ## What you can design without a new engine version
 
@@ -29,6 +29,8 @@ The last row is the general case: if you can draw it on a canvas, with 2D, WebGL
 | Motion that remembers and reacts (trails, growth, fluid, things that spread) | A simulation in JavaScript | `defineBackground({ simulation })` |
 | A new pointer response on any background or component | A hover | `defineHover({ displace, shade })`, then `cursor: myHover` (or `look: { effects: [myHover] }` on a component) |
 | Something that is not a background at all | A canvas you paint | `mountGlyphField(target, { source: canvas, live: true })`, section 6 |
+| Per-cell generative art, Game of Life, audio visualizer, or ASCII game | A live cell program | `mountCellProgram()` / `evaluateCellFrame()` in `asciify-engine/live` ([live.md](live.md)) |
+| Persistent hover ink trails, click particle bursts, boids, or falling sand | Stateful `paint()` + `onHover`/`onClick` | `defineBackground({ id, paint(ctx, frame) })`, section 2b |
 | A response to clicks or your own events | `press` in a simulation, or `tap`, or `handle.field?.pulse()` | see Interaction |
 | Different letters, symbols or a brand typeface | A charset and font | `charset`, `font`, `texture` |
 
@@ -75,7 +77,10 @@ const bloom = defineClick({
 background(hero, drift, { hover: spotlight, click: bloom });
 ```
 
-Inputs: `uv` (the cell, 0 to 1 from the top left), `cell` (column and row), `cellUv` (one cell in `uv`), `aspect` (width over height), `time` (seconds; stands still under reduced motion), `pointer` and `pointerOn` (0 to 1, eases in and out), `velocity` / `pointerSpeed` (the pointer's motion, `uv` per second), `pressed` (0 to 1 while held), `motion` (0 under reduced motion), `color` (in `shade`), and `hash(vec2)`, `noise(vec2)`, `fbm(vec2)`, all 0 to 1. Presses: `tapAt(i)` (`x, y, age, strength` of the last four), `tapCount`, `tapWave(i, uv, speed, width)`. The picture at any point: `source(p)`, `sourceBlur(p, blur)`. With `depth: true`: `depth`, `subject`, `normal`, `depthAt(p)`.
+Inputs: `uv` (the cell, 0 to 1 from the top left), `cell` (column and row), `cellUv` (one cell in `uv`), `aspect` (width over height), `time` (seconds; stands still under reduced motion), `pointer` and `pointerOn` (0 to 1, eases in and out), `velocity` / `pointerSpeed` (the pointer's motion, `uv` per second), `pressed` (0 to 1 while held), `motion` (0 under reduced motion), `color` (in `shade`), and `hash(vec2)`, `noise(vec2)`, `fbm(vec2)`, all 0 to 1. Presses: `tapAt(i)` (`x, y, age, strength` of the last four), `tapCount`, `tapWave(i, uv, speed, width)`. The picture at any point: `source(p)`, `sourceBlur(p, blur)`.
+
+- **On-device 3D depth, normal & subject guidance (`depth: true`)**: pass `depth: true` on `defineHover`, `defineClick`, `defineBackground`, or `mountGlyphField` and your GLSL automatically receives `depth` (monocular 3D depth from `SpatialUNetV2`), `subject` (foreground mask), `normal` (3D surface normal `vec3`), and `depthAt(p)` — with zero external ML dependencies, on photos and live video alike.
+- **Zero-recompile live `.params` tweening (GSAP / Motion)**: mutating `myHover.params.radius = 0.34` or tweening `gsap.to(myHover.params, { strength: 1.4, duration: 0.5 })` updates GPU uniforms directly and triggers a redraw without recompiling GLSL.
 
 A click of your own on any background: pass the effect as `tap` and it replaces the preset's ring.
 
@@ -142,6 +147,61 @@ The three ready-made ones are the reference implementations: `gravityHover()`, `
 5. **Stateful JS `simulation`** (section 3 below — runs on both GPU and CPU fallback).
 
 Limits to tell the user about: a GLSL `shader` background has no CPU fallback (where a visitor has no GPU, give it a `poster`).
+
+## 2b. Stateful / Persistent Hover & Click Effects (Trails, Particles, Boids, Falling Sand)
+
+Pure GLSL fragment shaders are stateless between frames. When you want **persistent trails, click particle bursts, flocking boids, falling sand, or physics with memory** — and still want Asciify's **11 GPU finishes**, **31 charsets**, **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`), clear zones, and deterministic video — combine `defineBackground({ paint(ctx, frame) })` with `onHover` and `onClick`:
+
+```ts
+import { background, defineBackground } from 'asciify-engine/backgrounds';
+
+const trail: { x: number; y: number; alpha: number }[] = [];
+const sparks: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
+
+export const particleInk = defineBackground({
+  id: 'particle-ink',
+  name: 'Particle Ink',
+  color: 'ink', // or 'source' to preserve your painted RGB hues verbatim
+  paint(ctx, { width, height, dt }) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.08)'; // soft persistence decay instead of hard clear
+    ctx.fillRect(0, 0, width, height);
+
+    for (let i = trail.length - 1; i >= 0; i--) {
+      const p = trail[i];
+      p.alpha -= dt * 0.3;
+      if (p.alpha <= 0) { trail.splice(i, 1); continue; }
+      ctx.fillStyle = `rgba(255, 255, 255, ${p.alpha})`;
+      ctx.beginPath(); ctx.arc(p.x * width, p.y * height, 8, 0, Math.PI * 2); ctx.fill();
+    }
+
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.life -= dt * 0.9;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      s.vy += dt * 0.45; s.x += s.vx * dt; s.y += s.vy * dt;
+      ctx.fillStyle = `rgba(255, 255, 255, ${s.life})`;
+      ctx.beginPath(); ctx.arc(s.x * width, s.y * height, 7 * s.life, 0, Math.PI * 2); ctx.fill();
+    }
+  },
+});
+
+const bg = background(hero, particleInk, {
+  finish: 'hybrid',          // swap live across all 11 finishes (mercury, grain, bayer, silk, ...)
+  mark: 'octant',            // true 2×4 Retina GPU octant (or 'braille' | 'glyph' | 'bayer' | ...)
+  palette: 'thermal-violet',
+  hover: 'fluid',
+  click: 'gold-bloom',
+  onHover({ uvX, uvY, active }) { if (active) trail.push({ x: uvX, y: uvY, alpha: 0.95 }); },
+  onClick({ uvX, uvY }) {
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      sparks.push({ x: uvX, y: uvY, vx: Math.cos(a) * 0.28, vy: Math.sin(a) * 0.28 - 0.15, life: 1 });
+    }
+  },
+});
+```
+
+`onHover` receives `{ x, y, uvX, uvY, active }` and `onClick` receives `{ x, y, uvX, uvY, event }`. Because `defineBackground({ paint })` also handles `time`/`frame`/`fps`, the exact same stateful scene can step deterministically in Remotion or Playwright frame capture.
 
 ## 3. A background of your own, as a simulation
 
