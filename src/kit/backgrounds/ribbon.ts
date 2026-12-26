@@ -135,6 +135,6 @@ export const ribbon = scenePreset({
     markOf(s, 'glyph') === 'dot'
       ? { contrast: 1.05 }
       : s.texture === 'letters'
-        ? lettersLook(s, null)
+        ? lettersLook(s)
         : { contrast: 1.06, brightness: -0.04 },
 });

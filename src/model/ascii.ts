@@ -22,14 +22,14 @@ export interface ModelGridOptions extends Omit<ModelRenderOptions, 'width' | 'he
 /** How light maps onto the ramp for models: about linear in light, as classic 3D ASCII renderers do. */
 export const MODEL_GAMMA = 0.55;
 
-const LAYOUT: Record<BlockMode, [number, number]> = { braille: [2, 4], half: [1, 2], quad: [2, 2], sextant: [2, 3] };
+const LAYOUT: Record<BlockMode, [number, number]> = { braille: [2, 4], half: [1, 2], quad: [2, 2], sextant: [2, 3], octant: [2, 4] };
 
 /**
  * The size in pixels a model is drawn at for a grid, and the pixels' height over width: two pixels each way for every part
  * the converter reads of a cell (3 × 5 parts in shape mode, one in tone mode, the dots or blocks of the sub-cell modes).
  */
 export function modelPixelSize(columns: number, rows: number, cellAspect: number, mode: ModelGridOptions['mode'] = 'shape'): [width: number, height: number, pixelAspect: number] {
-  const [sx, sy] = mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant' ? LAYOUT[mode] : mode === 'tone' ? [1, 1] : [3, 5];
+  const [sx, sy] = mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant' || mode === 'octant' ? LAYOUT[mode] : mode === 'tone' ? [1, 1] : [3, 5];
   return [columns * sx * 2, rows * sy * 2, (cellAspect * sx) / sy];
 }
 
@@ -40,7 +40,7 @@ export function modelToGrid(model: AsciiModel, options: ModelGridOptions = {}): 
   const mode = options.mode ?? 'shape';
   const [width, height, pixelAspect] = modelPixelSize(columns, rows, cellAspect, mode);
   const pixels = renderModel(model, { ...options, width, height, pixelAspect, background: null });
-  if (mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant') {
+  if (mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant' || mode === 'octant') {
     return toBlockGrid(pixels, { columns, rows, mode, cellAspect, color: !!options.color, background: options.background, dither: options.dither === true ? 'diffuse' : options.dither });
   }
   return toAsciiGrid(pixels, { ...options, columns, rows, cellAspect, mode, gamma: options.gamma ?? MODEL_GAMMA });

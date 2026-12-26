@@ -1,0 +1,453 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  CORE_MCP_TOOLS,
+  createMcpHandler,
+  findRecipe,
+  generateBackgroundCode,
+  generateComponentCode,
+  MCP_BACKGROUND_FRAMEWORKS,
+  MCP_BACKGROUNDS,
+  MCP_CLICKS,
+  MCP_COMPONENTS,
+  MCP_CURSORS,
+  MCP_DITHER_ENGINES,
+  MCP_FINISHES,
+  MCP_MARKS,
+  MCP_PROMPTS,
+  MCP_RECIPES,
+  MCP_SHADCN_REGISTRY,
+  recommendAsciify,
+  validateAsciify,
+  type McpDocsProvider,
+} from './mcp';
+import { SHADER_PALETTES } from './kit/shader-palettes';
+import { CHARACTER_SETS } from './studio/characters';
+import { DITHER_ALGORITHMS, STUDIO_PALETTES } from './studio/model';
+import { PALETTES } from './taxonomy';
+
+const memoryDocs: McpDocsProvider = {
+  async listTopics() {
+    return ['skill', 'components', 'kit', 'glyph-field', 'headless'];
+  },
+  async readTopic(topic) {
+    if (topic === 'skill') return '# Asciify Engine\nSee [components](references/components.md).';
+    if (topic === 'components') return '# Components\nUse `streamText`, `spatialRelight`, `luxuryField`.';
+    return null;
+  },
+};
+
+describe('asciify-engine/mcp pure v5.3 core', () => {
+  const handler = createMcpHandler({ version: '5.3.0', mode: 'http', docs: memoryDocs });
+
+  it('stays 100% pure & edge-safe (zero node: imports and zero bare external import literals)', () => {
+    const src = readFileSync(resolve(__dirname, 'mcp.ts'), 'utf8');
+    expect(src).not.toMatch(/from\s+['"]node:/);
+    // Matches the zero-dependency scanner in tsup.config.ts
+    const bareImportMatches = [...src.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'./][^"']*)["']/g)];
+    expect(bareImportMatches.map(m => m[0])).toEqual([]);
+  });
+
+  it('eliminates every stale count and matches engine canonical sources of truth 1-to-1', async () => {
+    // Dither engines match DITHER_ALGORITHMS (excluding 'none') exactly
+    const canonicalDithers = DITHER_ALGORITHMS.filter(d => d !== 'none');
+    expect(new Set(MCP_DITHER_ENGINES)).toEqual(new Set(canonicalDithers));
+    expect(MCP_DITHER_ENGINES).toHaveLength(19);
+
+    // Canonical counts
+    expect(MCP_BACKGROUNDS).toHaveLength(25);
+    expect(MCP_FINISHES).toHaveLength(11);
+    expect(MCP_CURSORS).toHaveLength(12);
+    expect(MCP_CLICKS).toHaveLength(8);
+    expect(MCP_MARKS).toHaveLength(21);
+    expect(MCP_COMPONENTS).toHaveLength(24);
+    expect(MCP_RECIPES).toHaveLength(16);
+    expect(MCP_PROMPTS).toHaveLength(6);
+    expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
+    expect(Object.keys(SHADER_PALETTES)).toHaveLength(20);
+
+    // No stale "7 finishes" or "7 Retina finishes" anywhere in background/component/tool/resource metadata
+    const fluid = MCP_BACKGROUNDS.find(b => b.id === 'fluid');
+    expect(fluid?.summary).toContain('11 finishes');
+    expect(fluid?.summary).not.toContain('7 finishes');
+
+    const ditherGlow = MCP_COMPONENTS.find(c => c.id === 'dither-glow');
+    expect(ditherGlow?.keyOptions).toEqual(['lights', 'colors', 'base', 'motion', 'follow', 'pointer', 'layer']);
+
+    const ditherImg = MCP_COMPONENTS.find(c => c.id === 'dither-image');
+    expect(ditherImg?.keyOptions).toEqual(expect.arrayContaining(['algorithm', 'palette', 'colorSpace', 'linear', 'scale', 'amount', 'threshold', 'mark', 'tones', 'reveal']));
+
+    // 4 new flagship components present with exact exports & categories
+    expect(MCP_COMPONENTS.find(c => c.id === 'spatial-relight')).toMatchObject({ exportName: 'spatialRelight', entry: 'asciify-engine/components', category: 'Media' });
+    expect(MCP_COMPONENTS.find(c => c.id === 'luxury-field')).toMatchObject({ exportName: 'luxuryField', entry: 'asciify-engine/components', category: 'Shaders' });
+    expect(MCP_COMPONENTS.find(c => c.id === 'dual-reality')).toMatchObject({ exportName: 'dualRealityField', entry: 'asciify-engine/components', category: 'Reveals' });
+    expect(MCP_COMPONENTS.find(c => c.id === 'variable-copy')).toMatchObject({ exportName: 'variableCopyField', entry: 'asciify-engine/components', category: 'Typography' });
+
+    // No stale numbers in tool descriptions or initialize instructions
+    const init = await handler.handleRequest({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }) as { result: { instructions: string } };
+    expect(init.result.instructions).not.toMatch(/7 Retina|16 shader|23 character|20 flagship|12 recipes/);
+    expect(init.result.instructions).toContain('31 canonical character sets');
+    expect(init.result.instructions).toContain('24 flagship UI components');
+
+    for (const tool of CORE_MCP_TOOLS) {
+      expect(tool.description, tool.name).not.toMatch(/7 Retina|16 shader|23 character|20 components|20 flagship|12 recipes/);
+    }
+
+    const optsRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'asciify_options', arguments: {} },
+    }) as { result: { content: { text: string }[] } };
+    const optsText = optsRes.result.content[0].text;
+    expect(optsText).toContain('Backgrounds (25)');
+    expect(optsText).toContain('Unified Finishes (11, all 25 backgrounds)');
+    expect(optsText).toContain('Flagship UI Components (24)');
+    expect(optsText).toContain('Production Recipes (16');
+    expect(optsText).toContain('Character sets (31)');
+    expect(optsText).toContain('OKLab Dither Engines (19)');
+  });
+
+  it('returns structuredContent + text on asciify_catalog, asciify_dither_svg, asciify_validate, and asciify_recommend', async () => {
+    const catRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: { name: 'asciify_catalog', arguments: { section: 'all' } },
+    }) as { result: { content: { text: string }[]; structuredContent?: Record<string, unknown> } };
+    expect(catRes.result.structuredContent).toBeDefined();
+    const parsedCat = JSON.parse(catRes.result.content[0].text);
+    expect(catRes.result.structuredContent).toEqual(parsedCat);
+    expect(parsedCat.counts).toMatchObject({
+      backgrounds: 25,
+      finishes: 11,
+      hovers: 12,
+      clicks: 8,
+      shaderPalettes: Object.keys(SHADER_PALETTES).length,
+      unifiedPalettes: Object.keys(PALETTES).length,
+      studioPalettes: Object.keys(STUDIO_PALETTES).length,
+      charsets: Object.keys(CHARACTER_SETS).length,
+      components: 24,
+      ditherEngines: 19,
+      recipes: 16,
+    });
+
+    // Palettes section includes SHADER_PALETTES + unified PALETTES + STUDIO_PALETTES
+    const palRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: { name: 'asciify_catalog', arguments: { section: 'palettes' } },
+    }) as { result: { structuredContent?: Record<string, unknown> } };
+    expect(palRes.result.structuredContent).toHaveProperty('palettes');
+    expect(palRes.result.structuredContent).toHaveProperty('unifiedPalettes');
+    expect(palRes.result.structuredContent).toHaveProperty('studioPalettes');
+
+    const ditherRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: { name: 'asciify_dither_svg', arguments: { kind: 'bayer8', ink: '#ffffff', paper: '#000000' } },
+    }) as { result: { content: { text: string }[]; structuredContent?: { svg: string; dataUri: string } } };
+    expect(ditherRes.result.structuredContent?.svg).toContain('<svg ');
+    expect(ditherRes.result.structuredContent?.dataUri).toContain('data:image/svg+xml,');
+    expect(JSON.parse(ditherRes.result.content[0].text)).toEqual(ditherRes.result.structuredContent);
+
+    const valRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: { name: 'asciify_validate', arguments: { config: { preset: 'shaderArcs', finish: 'hybrid', hover: 'liquid-glass', click: 'gold-bloom' } } },
+    }) as { result: { content: { text: string }[]; structuredContent?: { valid: boolean; errors: string[] } } };
+    expect(valRes.result.structuredContent?.valid).toBe(true);
+    expect(valRes.result.structuredContent?.errors).toEqual([]);
+    expect(JSON.parse(valRes.result.content[0].text)).toEqual(valRes.result.structuredContent);
+
+    const recRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 14,
+      method: 'tools/call',
+      params: { name: 'asciify_recommend', arguments: { goal: 'zero webgl dithered photo card', constraints: { zeroWebgl: true, lightMode: true } } },
+    }) as { result: { content: { text: string }[]; structuredContent?: { recommendations: { rank: number; runtime: string }[] } } };
+    expect(recRes.result.structuredContent?.recommendations).toHaveLength(3);
+    expect(recRes.result.content[0].text).toContain('Top 3 Asciify Recommendations');
+  });
+
+  it('generates clean v5.3 background code across all 11 frameworks with canonical hover/click & video options', () => {
+    expect(MCP_BACKGROUND_FRAMEWORKS).toEqual([
+      'react', 'nextjs', 'remotion', 'hyperframes', 'vanilla', 'vue', 'svelte', 'astro', 'html', 'web-component', 'shadcn',
+    ]);
+
+    // React uses <AsciiHero> + canonical hover/click (NOT useEffect/useRef + cursor/tap)
+    const reactOut = generateBackgroundCode({
+      preset: 'shaderArcs',
+      finish: 'hybrid',
+      palette: 'thermal-violet',
+      hover: 'liquid-glass',
+      click: 'gold-bloom',
+      hoverOptions: { radius: 0.3, strength: 1.2 },
+      clickOptions: { speed: 1.1 },
+      mark: 'glyph',
+      post: { bloom: 0.25, grain: 0.1 },
+      depth: true,
+      framework: 'react',
+    });
+    expect(reactOut.ok).toBe(true);
+    if (reactOut.ok) {
+      expect(reactOut.text).toContain("from 'asciify-engine/react'");
+      expect(reactOut.text).toContain('<AsciiHero');
+      expect(reactOut.text).toContain('hover="liquid-glass"');
+      expect(reactOut.text).toContain('click="gold-bloom"');
+      expect(reactOut.text).toContain('hoverOptions={{"radius":0.3,"strength":1.2}}');
+      expect(reactOut.text).toContain('post={{"bloom":0.25,"grain":0.1}}');
+      expect(reactOut.text).toContain('depth');
+      expect(reactOut.text).not.toContain('useEffect');
+      expect(reactOut.text).not.toContain('"cursor":');
+      expect(reactOut.text).not.toContain('"tap":');
+      expect(reactOut.text).toContain('"hover": "liquid-glass"');
+      expect(reactOut.text).toContain('"click": "gold-bloom"');
+    }
+
+    // Next.js includes 'use client' + <AsciiBackground> when clear: false
+    const nextOut = generateBackgroundCode({ preset: 'topographic', finish: 'silk', clear: false, framework: 'nextjs' });
+    expect(nextOut.ok).toBe(true);
+    if (nextOut.ok) {
+      expect(nextOut.text).toContain("'use client';");
+      expect(nextOut.text).toContain('<AsciiBackground');
+    }
+
+    // Remotion deterministic composition
+    const remotionOut = generateBackgroundCode({ preset: 'shaderArcs', finish: 'hybrid', seed: 99, framework: 'remotion' });
+    expect(remotionOut.ok).toBe(true);
+    if (remotionOut.ok) {
+      expect(remotionOut.text).toContain('useCurrentFrame');
+      expect(remotionOut.text).toContain('useVideoConfig');
+      expect(remotionOut.text).toContain('enableVideoRenderMode()');
+      expect(remotionOut.text).toContain('preloadBackground("shaderArcs")');
+      expect(remotionOut.text).toContain('delayRender');
+      expect(remotionOut.text).toContain('frame={frame}');
+      expect(remotionOut.text).toContain('fps={fps}');
+      expect(remotionOut.text).toContain('seed={99}');
+      expect(remotionOut.text).toContain('allowSoftware');
+      expect(remotionOut.text).toContain('preserveDrawingBuffer');
+    }
+
+    // Hyperframes pipeline
+    const hyperOut = generateBackgroundCode({ preset: 'shaderRibbon', finish: 'grain', fps: 60, frame: 12, framework: 'hyperframes' });
+    expect(hyperOut.ok).toBe(true);
+    if (hyperOut.ok) {
+      expect(hyperOut.text).toContain('createVideoBackground');
+      expect(hyperOut.text).toContain('renderBackgroundFrame');
+      expect(hyperOut.text).toContain('asciify-engine bg shaderRibbon');
+    }
+
+    // Shadcn
+    const shadcnOut = generateBackgroundCode({ preset: 'halo', finish: 'foil', framework: 'shadcn' });
+    expect(shadcnOut.ok).toBe(true);
+    if (shadcnOut.ok) {
+      expect(shadcnOut.text).toContain('npx shadcn@latest add https://asciify.org/r/hero-background.json');
+      expect(shadcnOut.text).toContain('<AsciiHero');
+    }
+
+    // Vue, Svelte, Astro, HTML, Web Component, Vanilla
+    for (const fw of ['vue', 'svelte', 'astro', 'html', 'web-component', 'vanilla'] as const) {
+      const out = generateBackgroundCode({ preset: 'fluid', finish: 'mercury', frame: 5, fps: 30, time: 0.5, seed: 7, framework: fw });
+      expect(out.ok, fw).toBe(true);
+      if (out.ok) {
+        expect(out.text, fw).toContain('fluid');
+        expect(out.text, fw).toContain('mercury');
+      }
+    }
+  });
+
+  it('validates configs and audits code for deprecated presets/hovers, removed APIs, and Remotion bugs', () => {
+    // Valid full config
+    const good = validateAsciify({
+      config: {
+        preset: 'shaderArcs',
+        finish: 'mercury',
+        hover: 'silk-fold',
+        click: 'gold-bloom',
+        palette: 'nord', // unified PALETTES name
+        charset: 'photo', // new canonical charset
+        ditherAlgorithm: 'riemersma',
+        mark: 'blue-noise',
+      },
+    });
+    expect(good.valid).toBe(true);
+    expect(good.errors).toEqual([]);
+
+    // Deprecated presets & hover
+    const dep = validateAsciify({
+      config: { preset: 'aurora', hover: 'rake', click: 'none', palette: ['#000', '#fff'], charset: ' .:-=+*#%@' },
+    });
+    expect(dep.valid).toBe(true);
+    expect(dep.warnings.some(w => w.includes('aurora'))).toBe(true);
+    expect(dep.warnings.some(w => w.includes('rake'))).toBe(true);
+    expect(dep.suggestions.some(s => s.includes('mesh'))).toBe(true);
+    expect(dep.suggestions.some(s => s.includes('silk-fold'))).toBe(true);
+
+    // Invalid config entries
+    const bad = validateAsciify({
+      config: {
+        preset: 'doesNotExist',
+        finish: 'glossy',
+        hover: 'teleport',
+        click: 'explode',
+        palette: 'not-a-palette',
+        ditherAlgorithm: 'sierra-two-row',
+      },
+    });
+    expect(bad.valid).toBe(false);
+    expect(bad.errors.length).toBeGreaterThanOrEqual(6);
+    expect(bad.suggestions.some(s => s.includes('sierra'))).toBe(true);
+
+    // Removed APIs in code
+    const removed = validateAsciify({
+      code: `import { ART_STYLE_PRESETS, CHARSET_SEQUENCES, LIVING_STYLE_PRESETS } from 'asciify-engine';\nbackground(el, voidWell, { hover: 'rake' });`,
+    });
+    expect(removed.valid).toBe(false);
+    expect(removed.errors.some(e => e.includes('ART_STYLE_PRESETS'))).toBe(true);
+    expect(removed.errors.some(e => e.includes('CHARSET_SEQUENCES'))).toBe(true);
+    expect(removed.errors.some(e => e.includes('LIVING_STYLE_PRESETS'))).toBe(true);
+    expect(removed.warnings.some(w => w.includes('voidWell'))).toBe(true);
+    expect(removed.warnings.some(w => w.includes('rake'))).toBe(true);
+
+    // Non-deterministic Remotion code flagged
+    const badRemotion = validateAsciify({
+      code: `import { AbsoluteFill } from 'remotion';\nimport { AsciiBackground } from 'asciify-engine/react';\nexport const Scene = () => <AbsoluteFill><AsciiBackground preset="shaderArcs" /></AbsoluteFill>;`,
+    });
+    expect(badRemotion.valid).toBe(false);
+    expect(badRemotion.errors.some(e => e.includes('frame'))).toBe(true);
+    expect(badRemotion.warnings.some(w => w.includes('allowSoftware'))).toBe(true);
+
+    // Valid palette="aurora" does NOT false-positive as deprecated preset "aurora"
+    const auroraPalette = validateAsciify({
+      code: `import { AsciiHero } from 'asciify-engine/react';\nexport const Hero = () => <AsciiHero preset="shaderArcs" palette="aurora" finish="hybrid" />;`,
+    });
+    expect(auroraPalette.valid).toBe(true);
+    expect(auroraPalette.warnings).toEqual([]);
+
+    // Deterministic Remotion code passes cleanly
+    const goodRemotion = validateAsciify({
+      code: `import { useCurrentFrame, useVideoConfig } from 'remotion';\nimport { AsciiBackground, preloadBackground } from 'asciify-engine/react';\nimport { enableVideoRenderMode } from 'asciify-engine/video';\nenableVideoRenderMode();\nexport const Scene = () => { const frame = useCurrentFrame(); const { fps } = useVideoConfig(); return <AsciiBackground preset="shaderArcs" frame={frame} fps={fps} allowSoftware />; };`,
+    });
+    expect(goodRemotion.valid).toBe(true);
+    expect(goodRemotion.errors).toEqual([]);
+    expect(goodRemotion.warnings).toEqual([]);
+  });
+
+  it('generates verified code for all 24 components plus ascii-hero and emits exact shadcn commands', () => {
+    for (const comp of MCP_COMPONENTS) {
+      for (const fw of ['react', 'nextjs', 'vanilla', 'shadcn'] as const) {
+        const res = generateComponentCode({ component: comp.id, framework: fw });
+        expect(res.ok, `${comp.id} (${fw})`).toBe(true);
+        if (res.ok) {
+          expect(res.text).toContain(comp.id);
+          if (fw === 'nextjs') expect(res.text).toContain("'use client';");
+          if (MCP_SHADCN_REGISTRY[comp.id]) {
+            expect(res.text).toContain(`npx shadcn@latest add https://asciify.org/r/${MCP_SHADCN_REGISTRY[comp.id]}.json`);
+          }
+        }
+      }
+    }
+
+    // Lookup by exportName & ascii-hero alias
+    const byExport = generateComponentCode({ component: 'spatialRelight', framework: 'react' });
+    expect(byExport.ok).toBe(true);
+    if (byExport.ok) expect(byExport.text).toContain('spatialRelight');
+
+    const heroAlias = generateComponentCode({ component: 'ascii-hero', framework: 'shadcn' });
+    expect(heroAlias.ok).toBe(true);
+    if (heroAlias.ok) {
+      expect(heroAlias.text).toContain('npx shadcn@latest add https://asciify.org/r/ascii-hero.json');
+      expect(heroAlias.text).toContain('<AsciiHero');
+    }
+
+    const unknown = generateComponentCode({ component: 'nonexistent-widget' });
+    expect(unknown.ok).toBe(false);
+  });
+
+  it('returns deterministic top-3 recommendations tailored to constraints', () => {
+    const remotionRec = recommendAsciify({ goal: '60fps deterministic ascii background video', constraints: { video: true, framework: 'remotion' } });
+    expect(remotionRec.recommendations).toHaveLength(3);
+    expect(remotionRec.recommendations[0].id).toBe('remotion-video-background');
+    expect(remotionRec.recommendations[0].nextToolCall.tool).toBe('asciify_background_code');
+
+    const nodeRec = recommendAsciify({ goal: 'render frames to ffmpeg on server', constraints: { nodeOnly: true, video: true } });
+    expect(nodeRec.recommendations[0].id).toBe('pure-node-video-pipeline');
+    for (const r of nodeRec.recommendations) {
+      expect(['node-and-edge', 'zero-webgl']).toContain(r.runtime);
+    }
+
+    const zeroGlPhoto = recommendAsciify({ goal: 'dither a portrait photo with atkinson', constraints: { zeroWebgl: true, lightMode: true } });
+    expect(zeroGlPhoto.recommendations[0].id).toBe('zero-webgl-oklab-dither-image');
+    expect(zeroGlPhoto.recommendations[0].why).toContain('editorial-ink');
+    for (const r of zeroGlPhoto.recommendations) {
+      expect(['zero-webgl', 'node-and-edge']).toContain(r.runtime);
+    }
+  });
+
+  it('exposes resources/templates/list and resolves asciify://recipe/{id} and asciify://preset/{id}', async () => {
+    const tmplRes = await handler.handleRequest({ jsonrpc: '2.0', id: 20, method: 'resources/templates/list' }) as {
+      result: { resourceTemplates: { uriTemplate: string }[] };
+    };
+    const templates = tmplRes.result.resourceTemplates.map(t => t.uriTemplate);
+    expect(templates).toEqual(['asciify://docs/{topic}', 'asciify://recipe/{id}', 'asciify://preset/{id}']);
+
+    const recipeRead = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'resources/read',
+      params: { uri: 'asciify://recipe/remotion-video' },
+    }) as { result: { contents: { mimeType: string; text: string }[] } };
+    expect(recipeRead.result.contents[0].mimeType).toBe('text/markdown');
+    expect(recipeRead.result.contents[0].text).toContain('enableVideoRenderMode');
+
+    const presetRead = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 22,
+      method: 'resources/read',
+      params: { uri: 'asciify://preset/shaderArcs' },
+    }) as { result: { contents: { mimeType: string; text: string }[] } };
+    expect(presetRead.result.contents[0].mimeType).toBe('application/json');
+    const presetSpec = JSON.parse(presetRead.result.contents[0].text);
+    expect(presetSpec.id).toBe('shaderArcs');
+    expect(presetSpec.supportedFinishes).toHaveLength(11);
+    expect(presetSpec.starterConfig.hover).toBe('ripple');
+
+    // Unknown recipe/preset returns JSON-RPC error -32002
+    const missing = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 23,
+      method: 'resources/read',
+      params: { uri: 'asciify://preset/notReal' },
+    }) as { error: { code: number } };
+    expect(missing.error.code).toBe(-32002);
+  });
+
+  it('includes the 3 new video/3D recipes and 2 new prompts', async () => {
+    expect(findRecipe('remotion-video')?.code).toContain('enableVideoRenderMode');
+    expect(findRecipe('hyperframes-ffmpeg-pipeline')?.code).toContain('renderBackgroundFrame');
+    expect(findRecipe('threejs-live-field')?.code).toContain('mountGlyphField');
+    expect(findRecipe(undefined, 'three.js canvas to live ascii field')?.id).toBe('threejs-live-field');
+
+    const ditherPrompt = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 30,
+      method: 'prompts/get',
+      params: { name: 'add-dither-effect', arguments: { target: 'portrait', algorithm: 'riemersma' } },
+    }) as { result: { messages: { content: { text: string } }[] } };
+    expect(ditherPrompt.result.messages[0].content.text).toContain('riemersma');
+
+    const remotionPrompt = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 31,
+      method: 'prompts/get',
+      params: { name: 'add-remotion-ascii', arguments: { preset: 'shaderPrism', finish: 'silk', fps: '60' } },
+    }) as { result: { messages: { content: { text: string } }[] } };
+    expect(remotionPrompt.result.messages[0].content.text).toContain('shaderPrism');
+    expect(remotionPrompt.result.messages[0].content.text).toContain('enableVideoRenderMode');
+  });
+});

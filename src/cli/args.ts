@@ -1,9 +1,11 @@
 import { distance } from './style';
+import { DITHER_ALGORITHMS, type DitherAlgorithm } from '../studio/model';
 
 /* The command line: flags in, settings out. No dependencies. */
 
-export type CliMode = 'shape' | 'tone' | 'braille' | 'half' | 'quad' | 'sextant';
-export type CliFormat = 'text' | 'ansi' | 'svg' | 'html' | 'json' | 'png' | 'gif' | 'mp4' | 'webm' | 'module';
+export type CliMode = 'shape' | 'tone' | 'braille' | 'half' | 'quad' | 'sextant' | 'octant';
+export type CliFormat = 'text' | 'ansi' | 'svg' | 'html' | 'json' | 'png' | 'gif' | 'mp4' | 'webm' | 'module' | 'raw-rgba';
+export type CliDither = 'diffuse' | 'ordered' | false | DitherAlgorithm;
 
 export interface CliOptions {
   /** The first input; `inputs` holds them all. */
@@ -19,7 +21,7 @@ export interface CliOptions {
   color: boolean | null;
   colorDepth: 'truecolor' | '256' | null;
   light: boolean | null;
-  dither: 'diffuse' | 'ordered' | false | null;
+  dither: CliDither | null;
   contrast: number | null;
   brightness: number | null;
   gamma: number | null;
@@ -34,7 +36,7 @@ export interface CliOptions {
   flip: 'h' | 'v' | 'hv' | null;
   /** x, y, width, height: pixels, or fractions of the picture when all are 1 or less. */
   crop: [number, number, number, number] | null;
-  // Animation.
+  // Animation & deterministic timing.
   fps: number | null;
   frames: number | null;
   loop: boolean | null;
@@ -43,6 +45,14 @@ export interface CliOptions {
   start: number | null;
   /** One frame of an animation or video, from 0. */
   frame: number | null;
+  /** Explicit deterministic timestamp in seconds (backgrounds & video frames). */
+  time: number | null;
+  /** Deterministic PRNG seed (backgrounds & video frames). */
+  seed: number | null;
+  /** Palette name or hex stops (backgrounds & OKLab dither). */
+  palette: string | null;
+  /** Surface finish name (backgrounds). */
+  finish: string | null;
   // 3D.
   spin: number | null;
   yaw: number | null;
@@ -74,17 +84,19 @@ export interface CliOptions {
 }
 
 
-const MODES: readonly CliMode[] = ['shape', 'tone', 'braille', 'half', 'quad', 'sextant'];
-const FORMATS: readonly CliFormat[] = ['text', 'ansi', 'svg', 'html', 'json', 'png', 'gif', 'mp4', 'webm', 'module'];
+const MODES: readonly CliMode[] = ['shape', 'tone', 'braille', 'half', 'quad', 'sextant', 'octant'];
+const FORMATS: readonly CliFormat[] = ['text', 'ansi', 'svg', 'html', 'json', 'png', 'gif', 'mp4', 'webm', 'module', 'raw-rgba'];
+const STUDIO_DITHER_SET = new Set<string>(DITHER_ALGORITHMS.filter(a => a !== 'none'));
 
 export class CliError extends Error {}
 
 /** Every flag the command reads, for "did you mean". */
 const FLAGS = [
   '--help', '--version', '--skill', '--fix', '--output', '--format', '--width', '--columns', '--height', '--rows', '--cell-aspect', '--mode', '--shape', '--tone',
-  '--braille', '--half', '--quad', '--sextant', '--charset', '--color', '--colour', '--no-color', '--no-colour', '--mono', '--256', '--truecolor',
-  '--light', '--dark', '--dither', '--contrast', '--brightness', '--gamma', '--invert', '--net', '--auto', '--relief', '--threshold', '--flip', '--crop', '--start', '--frame', '--fps',
-  '--frames', '--loop', '--no-loop', '--once', '--still', '--spin', '--yaw', '--pitch', '--zoom', '--fov', '--up', '--shade', '--paint', '--outline',
+  '--braille', '--half', '--quad', '--sextant', '--octant', '--charset', '--color', '--colour', '--no-color', '--no-colour', '--mono', '--256', '--truecolor',
+  '--light', '--dark', '--dither', '--palette', '--finish', '--contrast', '--brightness', '--gamma', '--invert', '--net', '--auto', '--relief', '--threshold', '--flip', '--crop',
+  '--start', '--frame', '--time', '--seed', '--fps', '--frames', '--loop', '--no-loop', '--once', '--still',
+  '--spin', '--yaw', '--pitch', '--zoom', '--fov', '--up', '--shade', '--paint', '--outline',
   '--font-size', '--title', '--background', '--bg', '--ink', '--dark-ink', '--text', '--font', '--webcam', '--camera',
 ];
 
@@ -106,7 +118,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
   const o: CliOptions = {
     input: null, inputs: [], output: null, format: null, width: null, height: null, cellAspect: null, mode: 'shape', charset: null,
     color: null, colorDepth: null, light: null, dither: null, contrast: null, brightness: null, gamma: null, invert: false, net: false, auto: false, threshold: null, relief: false, flip: null, crop: null,
-    fps: null, frames: null, loop: null, still: false, start: null, frame: null,
+    fps: null, frames: null, loop: null, still: false, start: null, frame: null, time: null, seed: null, palette: null, finish: null,
     spin: null, yaw: null, pitch: null, zoom: null, fov: null, up: null, shade: null, paint: null, outline: null,
     fontSize: null, title: null, background: null, ink: null, ramp: null, darkInk: null,
     text: null, font: null, webcam: false, help: false, version: false, skill: false, fix: false,
@@ -156,7 +168,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         if (!MODES.includes(m)) throw new CliError(`--mode is one of ${MODES.join(', ')}.`);
         o.mode = m; break;
       }
-      case '--shape': case '--tone': case '--braille': case '--half': case '--quad': case '--sextant': o.mode = arg.slice(2) as CliMode; break;
+      case '--shape': case '--tone': case '--braille': case '--half': case '--quad': case '--sextant': case '--octant': o.mode = arg.slice(2) as CliMode; break;
       case '-c': case '--charset': o.charset = value(arg); break;
       case '--color': case '--colour': o.color = true; break;
       case '--no-color': case '--no-colour': case '--mono': o.color = false; break;
@@ -165,10 +177,14 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--light': o.light = true; break;
       case '--dark': o.light = false; break;
       case '--dither': {
-        const d = value(arg);
-        if (d !== 'diffuse' && d !== 'ordered' && d !== 'none' && d !== 'false') throw new CliError('--dither is diffuse, ordered or none.');
-        o.dither = d === 'none' || d === 'false' ? false : d; break;
+        const d = value(arg).trim().toLowerCase();
+        if (d === 'none' || d === 'false') { o.dither = false; break; }
+        if (d === 'diffuse' || d === 'ordered') { o.dither = d; break; }
+        if (STUDIO_DITHER_SET.has(d)) { o.dither = d as DitherAlgorithm; break; }
+        throw new CliError(`--dither is diffuse, ordered, none, or an OKLab algorithm (${[...STUDIO_DITHER_SET].join(', ')}).`);
       }
+      case '--palette': o.palette = value(arg); break;
+      case '--finish': o.finish = value(arg); break;
       case '--contrast': o.contrast = number(arg, 0, 3); break;
       case '--brightness': o.brightness = number(arg, -1, 1); break;
       case '--gamma': o.gamma = number(arg, 0.1, 5); break;
@@ -189,6 +205,8 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       }
       case '--start': o.start = seconds(arg, value(arg)); break;
       case '--frame': o.frame = Math.round(number(arg, 0, 1e7)); break;
+      case '--time': o.time = number(arg, 0, 1e7); break;
+      case '--seed': o.seed = Math.round(number(arg, -1e9, 1e9)); break;
       case '--fps': o.fps = number(arg, 0.1, 120); break;
       case '--frames': o.frames = Math.round(number(arg, 1, 10000)); break;
       case '--loop': o.loop = true; break;

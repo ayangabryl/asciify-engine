@@ -7,6 +7,7 @@ import type {
   FieldMark,
   FieldPostOptions,
   FieldSource,
+  GlyphField,
   GlyphFieldOptions,
   HoverOptions,
 } from '../../field';
@@ -15,21 +16,24 @@ import {
   type BackgroundAudio,
   type BackgroundClick,
   type BackgroundHover,
+  type BackgroundOptions,
   type BackgroundPreset,
   type BackgroundRun,
   type BackgroundSettings,
 } from '../background';
-import { defineEffect, mountSurface, type PaintFrame } from '../core';
+import { defineEffect, isDark, mountSurface, type PaintFrame } from '../core';
 import { SHADER_PALETTES, resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import type { WrappedFinish } from '../wrapped-field';
-import { mountCpuField, wantsCpuField } from './cpu';
+import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
 import {
   FIELD_GRAPHITE,
   LETTERS,
   SCENE_GRAPHITE,
+  deterministicOptions,
   dotCells,
   glyphCells,
   hoverOf,
+  lettersLook,
   markOf,
   mountField,
   ownsTap,
@@ -167,11 +171,23 @@ export type BackgroundSpec =
   | PaintBackgroundSpec
   | SourceBackgroundSpec;
 
-function applyPresetDefaults(s: BackgroundSettings, defaults: SharedCustomDefaults): BackgroundSettings {
+function defaultSingleInk(palette: SharedCustomDefaults['palette']): string | undefined {
+  return typeof palette === 'string' && !resolveShaderPalette(palette) ? palette : undefined;
+}
+
+function applyPresetDefaults(s: BackgroundSettings, defaults: SharedCustomDefaults, rawAudio?: BackgroundAudio): BackgroundSettings {
   const finish = s.finish ?? defaults.finish;
-  const ramp = s.ramp ?? (defaults.palette ? resolveShaderPalette(defaults.palette) ?? undefined : undefined);
+  let ramp = s.ramp;
+  if (!ramp && defaults.palette) {
+    const resolved = resolveShaderPalette(defaults.palette);
+    if (resolved) ramp = resolved;
+    else if (typeof defaults.palette === 'string' && finish && finish !== 'plain') {
+      ramp = singleColorToFiveStops(defaults.palette) ?? undefined;
+    }
+  }
   const hover = s.cursor === true && defaults.hover !== undefined ? defaults.hover : s.cursor;
   const tap = s.tap === undefined && defaults.click !== undefined ? (defaults.click === true ? undefined : defaults.click === 'none' ? false : defaults.click) : s.tap;
+  const audio = rawAudio === undefined && defaults.audio !== undefined ? defaults.audio : s.audio;
   return {
     ...s,
     cursor: hover,
@@ -184,20 +200,24 @@ function applyPresetDefaults(s: BackgroundSettings, defaults: SharedCustomDefaul
     ramp,
     mark: s.mark ?? defaults.mark,
     post: defaults.post || s.post ? { ...defaults.post, ...s.post } : undefined,
+    audio,
     depth: s.depth ?? defaults.depth,
   };
 }
 
 function wrapDefaults(preset: BackgroundPreset, defaults: SharedCustomDefaults): BackgroundPreset {
   const hasDefaults = defaults.hover !== undefined || defaults.click !== undefined || defaults.hoverOptions || defaults.clickOptions
-    || defaults.finish !== undefined || defaults.palette !== undefined || defaults.mark !== undefined || defaults.post !== undefined || defaults.depth !== undefined;
+    || defaults.finish !== undefined || defaults.palette !== undefined || defaults.mark !== undefined || defaults.post !== undefined || defaults.depth !== undefined || defaults.audio !== undefined;
   if (!hasDefaults) return preset;
+  const fallbackInk = defaultSingleInk(defaults.palette);
   return {
     ...preset,
+    ...(defaults.audio !== undefined ? { audio: defaults.audio } : {}),
     mount(context) {
       return preset.mount({
         ...context,
-        settings: () => applyPresetDefaults(context.settings(), defaults),
+        settings: () => applyPresetDefaults(context.settings(), defaults, (context.kit.current as BackgroundOptions | undefined)?.audio),
+        ink: dark => context.ink(dark) ?? fallbackInk,
       });
     },
   };
@@ -249,6 +269,8 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
   const charset = spec.charset ?? ' .·:-=+*#%@';
   const graphite = spec.graphite ?? FIELD_GRAPHITE;
 
+  const fallbackInk = defaultSingleInk(spec.palette);
+
   return {
     id,
     name,
@@ -257,40 +279,66 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
     speed: spec.speed ?? 1,
     cursor: spec.hover !== false && spec.hover !== 'none',
     opacity: spec.opacity,
+    ...(spec.audio !== undefined ? { audio: spec.audio } : {}),
     mount(context) {
       const { host } = context;
-      const getSettings = () => applyPresetDefaults(context.settings(), spec);
-      let timeSec = 0, lastNow = 0;
+      const getSettings = () => applyPresetDefaults(context.settings(), spec, (context.kit.current as BackgroundOptions | undefined)?.audio);
+      const getInk = (dark: boolean) => context.ink(dark) ?? fallbackInk;
+      const fixedTime = () => {
+        const s = getSettings();
+        if (s.time !== undefined) return s.time;
+        if (s.frame !== undefined) return s.frame / (s.fps ?? 60);
+        return undefined;
+      };
+      let lockedTime: number | undefined = fixedTime();
+      let timeSec = lockedTime ?? 0, lastNow = 0;
       const pointer = { x: 0.5, y: 0.5, active: false };
       let clicks: { x: number; y: number; born: number }[] = [];
+      let mountedDark: (() => boolean) | null = null;
 
       const look = (): GlyphFieldOptions => {
         const s = getSettings();
+        const dark = mountedDark ? mountedDark() : isDark(host);
         const surface = s.finish ?? 'plain';
-        const mark = markOf(s, spec.mark ?? 'glyph');
+        const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
+        const baseMark = shaderChars && (s.mark ?? spec.mark) === 'dot' ? 'glyph' : markOf(s, spec.mark ?? 'glyph');
+        const mark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' : baseMark;
         let ramp = s.ramp;
         if (!ramp && surface !== 'plain') {
-          const customInk = context.ink(true);
+          const customInk = getInk(dark);
           ramp = (customInk && singleColorToFiveStops(customInk)) || [...SHADER_PALETTES['thermal-violet']];
         }
+        const useLetters = s.texture === 'letters' && mark !== 'dot' && s.glyphOrder === undefined;
         return {
           color: spec.color ?? 'ink',
           shade: 0,
           background: 'transparent',
           levels: 'none',
-          blend: 'on',
+          blend: s.dither > 0 ? 'on' : 'on',
           maxPixelRatio: 2,
           hover: hoverOf(s, 'lantern'),
           ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark, charset: s.charset ?? charset, ...glyphCells(s) }),
+          ...(useLetters ? lettersLook(s) : {}),
           clear: clearOf(s, { padding: 0, feather: 0.3, shape: 'ellipse', pointer: 0.8 }),
           ramp: ramp ?? [],
           surface,
+          ...(s.accent ? { highlight: s.accent } : {}),
           ...(s.hoverOptions ? { hoverOptions: s.hoverOptions } : {}),
           ...(s.clickOptions ? { clickOptions: s.clickOptions } : {}),
           ...(s.post ? { post: s.post } : {}),
           ...(s.depth !== undefined ? { depth: s.depth } : {}),
+          ...(s.scope !== undefined ? { scope: s.scope } : {}),
+          ...(s.sample !== undefined ? { sample: s.sample } : {}),
+          ...(s.glyphOrder !== undefined ? { glyphOrder: s.glyphOrder } : {}),
+          ...(s.brightness !== undefined ? { brightness: s.brightness } : {}),
+          ...(s.contrast !== undefined ? { contrast: s.contrast } : {}),
+          ...(s.gamma !== undefined ? { gamma: s.gamma } : {}),
+          ...(s.invert !== undefined ? { invert: s.invert } : {}),
+          ...(s.saturation !== undefined ? { saturation: s.saturation } : {}),
+          ...(s.vignette !== undefined ? { vignette: s.vignette } : {}),
           ...(s.onClick ? { onClick: s.onClick } : {}),
           ...(s.onHover ? { onHover: s.onHover } : {}),
+          ...(deterministicOptions(s) as GlyphFieldOptions),
           ...pointerLook(s, spec.hover ?? true, s.effects ?? []),
           ...s.look,
         };
@@ -298,10 +346,11 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
 
       const paint = (frame: PaintFrame) => {
         const s = getSettings();
+        const fixed = lockedTime ?? fixedTime();
         const rawDt = lastNow ? Math.min(0.05, Math.max(0, frame.now - lastNow) / 1000) : 1 / 60;
         lastNow = frame.now;
-        const dt = frame.still ? 0 : rawDt * s.speed;
-        timeSec += dt;
+        const dt = fixed !== undefined || frame.still ? 0 : rawDt * s.speed;
+        timeSec = fixed !== undefined ? fixed : timeSec + dt;
         const now = frame.now;
         clicks = clicks.filter(c => now - c.born < 4000);
         const res = spec.paint(frame.pen, {
@@ -312,7 +361,7 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
           clicks: clicks.map(c => ({ x: c.x, y: c.y, age: (now - c.born) / 1000 })),
           settings: s,
         });
-        return frame.still ? false : res !== false;
+        return fixed !== undefined || frame.still ? false : res !== false;
       };
 
       const resSpec = spec.resolution;
@@ -321,8 +370,9 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
         : typeof resSpec === 'number'
           ? (w: number, h: number): [number, number] => [Math.max(16, Math.round(w * resSpec)), Math.max(16, Math.round(h * resSpec))]
           : (w: number, h: number): [number, number] => [Math.max(16, Math.min(480, Math.round(w * 0.5))), Math.max(16, Math.min(480, Math.round(h * 0.5)))];
-      const surface = wantsCpuField(context)
-        ? mountCpuField({ context: { ...context, settings: getSettings }, look, graphite: () => graphite, source: { resolution, paint } })
+      const cpuMode = wantsCpuField(context);
+      const surface = cpuMode
+        ? mountCpuField({ context: { ...context, settings: getSettings, ink: getInk }, look, graphite: () => graphite, source: { resolution, paint } })
         : mountSurface({
           host,
           kit: context.kit,
@@ -330,11 +380,12 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
           look,
           resolution,
           paint,
-          ink: dark => context.ink(dark) ?? (dark ? graphite.dark : graphite.light),
+          ink: dark => getInk(dark) ?? (dark ? graphite.dark : graphite.light),
           reducedMotion: context.reducedMotion,
           onFail: () => context.onFail(),
         });
       if (!surface) return null;
+      if (!cpuMode && 'dark' in surface) mountedDark = surface.dark;
 
       const onMove = (e: PointerEvent) => {
         const box = host.getBoundingClientRect();
@@ -362,12 +413,38 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
       host.addEventListener('pointerleave', onLeave);
       host.addEventListener('pointerdown', onDown);
 
+      const seek = (seconds: number) => {
+        lockedTime = Math.max(0, seconds);
+        timeSec = lockedTime;
+        if ('seek' in surface && typeof (surface as CpuField).seek === 'function') {
+          (surface as CpuField).seek!(lockedTime);
+          return;
+        }
+        (surface.field as (GlyphField & { seek?(s: number): void }) | null)?.seek?.(lockedTime);
+        surface.kick();
+      };
+
       return {
         get field() { return surface.field; },
         get canvas() { return surface.canvas; },
-        refresh: () => surface.refresh(),
-        play: () => { lastNow = 0; surface.play(); },
+        refresh: () => {
+          const fixed = fixedTime();
+          if (fixed !== undefined) { lockedTime = fixed; timeSec = fixed; }
+          else if (lockedTime !== undefined && getSettings().time === undefined && getSettings().frame === undefined) lockedTime = undefined;
+          surface.refresh();
+        },
+        play: () => { lockedTime = fixedTime(); lastNow = 0; surface.play(); },
         pause: () => surface.pause(),
+        seek,
+        renderFrame(seconds?: number) {
+          if (typeof seconds === 'number' && Number.isFinite(seconds)) { seek(seconds); return; }
+          if ('renderFrame' in surface && typeof (surface as CpuField).renderFrame === 'function') {
+            (surface as CpuField).renderFrame!();
+            return;
+          }
+          surface.kick();
+          surface.field?.redraw();
+        },
         destroy() {
           host.removeEventListener('pointermove', onMove);
           host.removeEventListener('pointerleave', onLeave);

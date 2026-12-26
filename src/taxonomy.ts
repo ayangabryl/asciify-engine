@@ -6,9 +6,9 @@ import { CHARACTER_SETS, type CharacterSetName } from './studio/characters';
  */
 
 export const CHARSET_GROUPS = Object.freeze({
-  classic: Object.freeze(['standard', 'asciify', 'detailed', 'minimal', 'bourke', 'terminal', 'letters'] as const),
-  blocks: Object.freeze(['blocks', 'braille', 'bars', 'quadrants'] as const),
-  geometric: Object.freeze(['dots', 'geometric', 'circuit', 'technical', 'math', 'stars'] as const),
+  classic: Object.freeze(['standard', 'asciify', 'detailed', 'minimal', 'bourke', 'terminal', 'letters', 'fish', 'mixed', 'photo'] as const),
+  blocks: Object.freeze(['blocks', 'braille', 'bars', 'quadrants', 'box'] as const),
+  geometric: Object.freeze(['dots', 'dotsSolid', 'lines', 'cross', 'diagonal', 'diamond', 'geometric', 'circuit', 'technical', 'math', 'stars'] as const),
   scripts: Object.freeze(['kanji', 'katakana', 'matrix', 'numbers', 'binary'] as const),
 });
 
@@ -18,7 +18,7 @@ export type CharsetGroupName = keyof typeof CHARSET_GROUPS;
 export const CHARSETS: typeof CHARACTER_SETS = CHARACTER_SETS;
 
 export const STYLE_GROUPS = Object.freeze({
-  glyphs: Object.freeze(['ascii', 'blocks', 'braille', 'lines', 'cross', 'diagonal', 'diamond', 'inlay'] as const),
+  glyphs: Object.freeze(['ascii', 'blocks', 'braille', 'lines', 'cross', 'diagonal', 'diamond', 'inlay', 'mixed', 'dots'] as const),
   dither: Object.freeze([
     'atkinson', 'floyd-steinberg', 'bayer2', 'bayer4', 'bayer8', 'bayer16',
     'blue-noise', 'riemersma', 'stucki', 'sierra', 'sierra-lite', 'burkes',
@@ -26,6 +26,9 @@ export const STYLE_GROUPS = Object.freeze({
   ] as const),
   print: Object.freeze(['stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'cmyk'] as const),
   mosaic: Object.freeze(['pixel', 'mosaic', 'hex', 'led', 'voxel', 'lego', 'disco'] as const),
+  optical: Object.freeze(['mercury', 'prism', 'foil', 'silk', 'foveated', 'intaglio'] as const),
+  line: Object.freeze(['topography', 'flow', 'truchet', 'schematic', 'sketch', 'neon', 'neongrid', 'lattice'] as const),
+  screen: Object.freeze(['keycap', 'isometric', 'thermal', 'cyanotype', 'duotone', 'warhol', 'lofi', 'comic', 'posterize', 'mezzotint', 'pixelsort', 'anaglyph', 'glitch'] as const),
 });
 
 export type StyleGroupName = keyof typeof STYLE_GROUPS;
@@ -36,12 +39,15 @@ export const STYLES: readonly StyleId[] = Object.freeze([
   ...STYLE_GROUPS.dither,
   ...STYLE_GROUPS.print,
   ...STYLE_GROUPS.mosaic,
+  ...STYLE_GROUPS.optical,
+  ...STYLE_GROUPS.line,
+  ...STYLE_GROUPS.screen,
 ]);
 
 export const HOVER_GROUPS = Object.freeze({
   ink: Object.freeze(['trail', 'lantern', 'dissolve', 'contour', 'etch', 'bleed'] as const),
-  physics: Object.freeze(['fluid', 'water', 'ripple', 'gravity', 'vortex', 'elastic', 'scatter', 'magnetic', 'repel', 'silk', 'smudge'] as const),
-  optics: Object.freeze(['loupe', 'lens', 'reveal', 'tilt', 'haze'] as const),
+  physics: Object.freeze(['fluid', 'water', 'ripple', 'gravity', 'vortex', 'elastic', 'scatter', 'magnetic', 'repel', 'silk', 'silk-fold', 'smudge'] as const),
+  optics: Object.freeze(['loupe', 'lens', 'reveal', 'tilt', 'haze', 'liquid-glass', 'gold-burnish', 'studio-light'] as const),
 });
 
 export type HoverGroupName = keyof typeof HOVER_GROUPS;
@@ -52,6 +58,22 @@ export const HOVERS: readonly UnifiedHoverId[] = Object.freeze([
   ...HOVER_GROUPS.physics,
   ...HOVER_GROUPS.optics,
 ]);
+
+/** The 12 interactive hover IDs supported by `mountGlyphField()` and `background()` (excluding `'none'`). */
+export const FIELD_HOVER_IDS = Object.freeze([
+  'fluid', 'lantern', 'trail', 'loupe', 'reveal',
+  'liquid-glass', 'gold-burnish', 'studio-light', 'silk-fold',
+  'gravity', 'ripple', 'scatter',
+] as const);
+export type FieldHoverId = (typeof FIELD_HOVER_IDS)[number];
+
+/** The 19 interactive hover IDs supported by Studio and `mountHover()` (excluding `'none'`). */
+export const STUDIO_HOVER_IDS = Object.freeze([
+  'trail', 'dissolve', 'contour', 'etch', 'ripple', 'bleed',
+  'water', 'silk', 'vortex', 'magnetic', 'scatter', 'elastic', 'lens', 'smudge',
+  'loupe', 'reveal', 'repel', 'tilt', 'haze',
+] as const);
+export type StudioHoverId = (typeof STUDIO_HOVER_IDS)[number];
 
 export const BACKGROUND_GROUPS = Object.freeze({
   shaders: Object.freeze(['shaderArcs', 'shaderThermal', 'shaderPrism', 'shaderRibbon', 'shaderTopo', 'shaderZine', 'shaderGrain'] as const),

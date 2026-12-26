@@ -3,11 +3,14 @@ import { ditherPatternCss, ditherPatternDataUri, ditherPatternSvg, type DitherPa
 import { isShaderPaletteName, SHADER_PALETTES } from './kit/shader-palettes';
 import { MODEL_SHAPES } from './model/shapes';
 import { CHARACTER_SETS } from './studio/characters';
+import { DITHER_ALGORITHMS, STUDIO_PALETTES } from './studio/model';
+import { PALETTES } from './taxonomy';
 
 /**
  * Pure, runtime-agnostic Model Context Protocol (MCP) server core for asciify-engine.
  * Runs identically in Node.js (`npx -y asciify-engine mcp` over stdio) and edge runtimes
- * (`https://asciify.org/mcp` Streamable HTTP on Cloudflare Workers), with zero external dependencies.
+ * (`https://asciify.org/mcp` Streamable HTTP on Cloudflare Workers), with zero external dependencies
+ * and zero `node:` imports.
  */
 
 export const MCP_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -15,11 +18,16 @@ export const MCP_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11
 export const MCP_FINISHES = ['plain', 'ascii', 'hybrid', 'grain', 'gradient', 'bayer', 'halftone', 'mercury', 'prism', 'foil', 'silk'] as const;
 export const MCP_CURSORS = ['trail', 'fluid', 'lantern', 'loupe', 'reveal', 'gravity', 'ripple', 'scatter', 'liquid-glass', 'gold-burnish', 'studio-light', 'silk-fold'] as const;
 export const MCP_CLICKS = ['ring', 'surface', 'depth', 'liquid-glass', 'gold-bloom', 'ink-drop', 'silk-sweep', 'glyph-decode'] as const;
+export const MCP_MARKS = [
+  'glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk',
+  'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise',
+] as const;
 export const MCP_DITHER_PATTERNS: readonly DitherPatternKind[] = ['bayer4', 'bayer8', 'blue-noise', 'halftone', 'lines', 'dots'] as const;
+/** Exact 19 Studio/OKLab dither engines (matches `DITHER_ALGORITHMS` excluding `'none'`). */
 export const MCP_DITHER_ENGINES = [
-  'floyd-steinberg', 'atkinson', 'jarvis', 'stucki', 'burkes', 'sierra', 'sierra-two-row', 'sierra-lite',
-  'riemersma', 'blue-noise', 'bayer2', 'bayer4', 'bayer8', 'bayer16', 'halftone', 'clustered-dot',
-  'white-noise', 'threshold', 'crosshatch',
+  'floyd-steinberg', 'atkinson', 'stucki', 'sierra', 'sierra-lite', 'burkes', 'jarvis', 'riemersma',
+  'bayer2', 'bayer4', 'bayer8', 'bayer16', 'blue-noise', 'noise', 'halftone',
+  'lines', 'vertical-lines', 'diagonal-lines', 'radial',
 ] as const;
 export const MCP_BANNER_FONTS = [
   'Standard', 'Slant', 'Small', 'Big', 'Banner', 'Block', 'Bubble', 'Digital', 'Doom', 'Lean',
@@ -27,6 +35,30 @@ export const MCP_BANNER_FONTS = [
   'Wavy', 'ANSI Shadow', 'Colossal', 'Banner3', 'Isometric1', 'Ghost', 'Graffiti', 'Larry 3D',
   'Ogre', 'Bloody', 'Cyberlarge',
 ] as const;
+
+export const MCP_BACKGROUND_FRAMEWORKS = [
+  'react', 'nextjs', 'remotion', 'hyperframes', 'vanilla', 'vue', 'svelte', 'astro', 'html', 'web-component', 'shadcn',
+] as const;
+export type McpBackgroundFramework = (typeof MCP_BACKGROUND_FRAMEWORKS)[number];
+
+/** Verified shadcn registry items published at `https://asciify.org/r/<slug>.json`. */
+export const MCP_SHADCN_REGISTRY: Readonly<Record<string, string>> = {
+  'silk-veil': 'silk-veil',
+  'wave-transition': 'wave-transition',
+  'wrapped-field': 'wrapped-field',
+  'hero-background': 'hero-background',
+  'ascii-hero': 'ascii-hero',
+  'dither-image': 'dither-image',
+  'dither-glow': 'dither-glow',
+  'ascii-globe': 'ascii-globe',
+  'ascii-compare': 'ascii-compare',
+  'text-decode': 'text-decode',
+  'glyph-odometer': 'glyph-odometer',
+  wordmark: 'wordmark',
+  'voice-field': 'voice-field',
+  'stream-text': 'stream-text',
+  thinking: 'thinking',
+};
 
 export interface McpBackgroundEntry {
   id: string;
@@ -48,19 +80,19 @@ export const MCP_BACKGROUNDS: readonly McpBackgroundEntry[] = [
   { id: 'shaderTopo', exportName: 'shaderTopo', name: 'Shader Topo', group: 'shaders', defaultFinish: 'hybrid', defaultPalette: 'thermal-violet', defaultCursor: 'fluid', summary: 'Full-color seismic contours rendered in any Asciify character set.' },
   { id: 'shaderZine', exportName: 'shaderZine', name: 'Shader Zine', group: 'shaders', defaultFinish: 'halftone', defaultPalette: 'thermal-violet', defaultCursor: 'ripple', summary: 'Kinetic orbital shader plates in halftone, Bayer dither, or glyphs.' },
   { id: 'topographic', exportName: 'topographic', name: 'Topographic', group: 'editorial', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Domain-warped elevation contours that bend with your cursor.' },
-  { id: 'ribbon', exportName: 'ribbon', name: 'Ribbon', group: 'editorial', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Sweeping liquid folds rendered in any character set or Retina finish.' },
+  { id: 'ribbon', exportName: 'ribbon', name: 'Ribbon', group: 'editorial', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Sweeping liquid folds rendered in any character set or unified finish.' },
   { id: 'zine', exportName: 'zine', name: 'Zine', group: 'editorial', defaultFinish: 'plain', defaultCursor: 'ripple', summary: '45° halftone moire orbitals in dots, Bayer, grain, or glyphs.' },
   { id: 'shockwave', exportName: 'shockwave', name: 'Shockwave', group: 'organic', defaultFinish: 'plain', defaultCursor: 'trail', summary: 'Wind streaks steered by the cursor; clicks send expanding rings.' },
   { id: 'estuary', exportName: 'estuary', name: 'Estuary', group: 'organic', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Advected currents of letters illuminated by pointer flow.' },
   { id: 'capillary', exportName: 'capillary', name: 'Capillary', group: 'organic', defaultFinish: 'plain', defaultCursor: 'trail', summary: 'Branching organic veins that light up where you touch.' },
-  { id: 'fluid', exportName: 'fluid', name: 'Fluid', group: 'organic', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Navier-Stokes liquid folds behind your cursor with all 7 finishes.' },
+  { id: 'fluid', exportName: 'fluid', name: 'Fluid', group: 'organic', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Navier-Stokes liquid folds behind your cursor with all 11 finishes.' },
   { id: 'swell', exportName: 'swell', name: 'Swell', group: 'ambient', defaultFinish: 'plain', defaultCursor: 'trail', summary: 'Dots or characters breathing in slow ocean swells.' },
   { id: 'drift', exportName: 'drift', name: 'Drift', group: 'ambient', defaultFinish: 'plain', defaultCursor: 'trail', summary: 'Quiet drifting field that parts cleanly around page content.' },
   { id: 'halo', exportName: 'halo', name: 'Halo', group: 'ambient', defaultFinish: 'plain', defaultCursor: 'lantern', summary: 'Seamless 360° luminous corona framed around your headline.' },
   { id: 'caustics', exportName: 'caustics', name: 'Caustics', group: 'ambient', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Refracted light filaments rippling across moving water.' },
   { id: 'contour', exportName: 'contour', name: 'Contour', group: 'geometric', defaultFinish: 'plain', defaultCursor: 'trail', summary: 'Architectural survey contour lines drifting across the canvas.' },
   { id: 'ripple', exportName: 'ripple', name: 'Ripple', group: 'geometric', defaultFinish: 'plain', defaultCursor: 'ripple', summary: 'Concentric interference rings radiating from your pointer.' },
-  { id: 'mesh', exportName: 'mesh', name: 'Mesh', group: 'geometric', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Smooth multi-lobe gradient mesh in characters or Retina grain.' },
+  { id: 'mesh', exportName: 'mesh', name: 'Mesh', group: 'geometric', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Smooth multi-lobe gradient mesh in characters or any unified finish.' },
   { id: 'interference', exportName: 'interference', name: 'Interference', group: 'geometric', defaultFinish: 'plain', defaultCursor: 'ripple', summary: 'Two overlapping wave grids generating kinetic moire bands.' },
   { id: 'constellation', exportName: 'constellation', name: 'Constellation', group: 'tech', defaultFinish: 'plain', defaultCursor: 'lantern', summary: 'Linked drifting nodes and delicate filaments on dark or light.' },
   { id: 'cascade', exportName: 'cascade', name: 'Cascade', group: 'tech', defaultFinish: 'plain', defaultCursor: 'trail', summary: 'Vertical rain streaks layered in three depth planes.' },
@@ -80,24 +112,28 @@ export interface McpComponentEntry {
 export const MCP_COMPONENTS: readonly McpComponentEntry[] = [
   { id: 'silk-veil', exportName: 'silkVeil', entry: 'asciify-engine/components', title: 'Silk Veil Reveal', category: 'Reveals', summary: 'Content-aware WebGL2 image-generation & portrait reveal veil with depth relighting, wake hover, and click ripples.', keyOptions: ['mode', 'contentAware', 'tint', 'hover', 'click', 'state'] },
   { id: 'wave-transition', exportName: 'waveTransition', entry: 'asciify-engine/components', title: 'Optical Wave Transition', category: 'Reveals', summary: 'Liquid GPU optical wave transition across hero slides, cards, or route views.', keyOptions: ['direction', 'palette', 'mark', 'duration'] },
-  { id: 'wrapped-field', exportName: 'wrappedField', entry: 'asciify-engine/components', title: 'Editorial Audio Shader Field', category: 'Shaders', summary: 'Audio-reactive full-color procedural shader plate in grain, ASCII, Bayer, or halftone.', keyOptions: ['style', 'finish', 'palette', 'audio', 'bpm'] },
-  { id: 'ascii-compare', exportName: 'compare', entry: 'asciify-engine/components', title: 'Photo to ASCII Lens', category: 'Media', summary: 'Draggable split-lens slider comparing an original image against its live GPU ASCII conversion.', keyOptions: ['position', 'look', 'ink'] },
-  { id: 'dither-image', exportName: 'ditherImage', entry: 'asciify-engine/components', title: 'OKLab Dither Image', category: 'Media', summary: 'Zero-WebGL OKLab-calibrated image dithering across 19 algorithms (Riemersma, Atkinson, Blue Noise, Bayer).', keyOptions: ['algorithm', 'palette', 'scale', 'gamma'] },
-  { id: 'ascii-globe', exportName: 'globe', entry: 'asciify-engine/components', title: '3D Character Globe', category: 'Media', summary: 'Interactive rotating 3D dotted/ASCII globe with markers, arcs, and drag-to-spin physics.', keyOptions: ['mode', 'markers', 'arcs', 'speed'] },
-  { id: 'hero-background', exportName: 'background', entry: 'asciify-engine/backgrounds', title: 'Interactive Hero Canvas', category: 'Shaders', summary: 'Full-viewport GPU background from any of the 25 presets with all 7 Retina finishes and headline clear zones.', keyOptions: ['finish', 'palette', 'charset', 'clear', 'cursor', 'tap'] },
-  { id: 'morph-hero', exportName: 'morphField', entry: 'asciify-engine/components', title: 'Sculptural 3D Morph', category: 'Reveals', summary: 'Live GPU glyph morph transitions between images, portraits, or 3D renders.', keyOptions: ['sources', 'duration', 'look'] },
-  { id: 'dither-glow', exportName: 'ditherGradient', entry: 'asciify-engine/components', title: 'Bayer Dither Gradient', category: 'Shaders', summary: 'Crisp Bayer & blue-noise dithered ambient lighting surfaces with pointer light response.', keyOptions: ['ramp', 'lights', 'scale'] },
-  { id: 'image-accordion', exportName: 'accordion', entry: 'asciify-engine/components', title: 'Editorial Photo Accordion', category: 'Media', summary: 'Multi-panel image accordion where closed strips render live ASCII and open panels reveal sharp photography.', keyOptions: ['images', 'active', 'look'] },
-  { id: 'video', exportName: 'asciiVideo', entry: 'asciify-engine/components', title: 'Live ASCII Video', category: 'Media', summary: '60fps GPU video-to-ASCII renderer with poster fallback and play/pause transport.', keyOptions: ['src', 'look', 'ink', 'poster'] },
-  { id: 'ascii-disintegrate', exportName: 'disintegrate', entry: 'asciify-engine/components', title: 'Disintegrate to Glyphs', category: 'Reveals', summary: 'Shatters and reforms a card or photo into drifting GPU characters on click.', keyOptions: ['duration', 'look'] },
-  { id: 'text-decode', exportName: 'decode', entry: 'asciify-engine/components', title: 'Kinetic Text Decode', category: 'Typography', summary: 'Editorial headline scramble decode in optical ASCII, blocks, or Braille with hover replay.', keyOptions: ['scramble', 'duration', 'replayOnHover', 'trigger'] },
+  { id: 'wrapped-field', exportName: 'wrappedField', entry: 'asciify-engine/backgrounds', title: 'Editorial Audio Shader Field', category: 'Shaders', summary: 'Audio-reactive full-color procedural shader plate across all 11 unified finishes (grain, hybrid, ascii, bayer, halftone, mercury, prism, foil, silk).', keyOptions: ['style', 'finish', 'palette', 'charset', 'audio', 'bpm'] },
+  { id: 'ascii-compare', exportName: 'compare', entry: 'asciify-engine/components', title: 'Photo to ASCII Lens', category: 'Media', summary: 'Draggable split-lens slider comparing an original image against its live GPU ASCII conversion.', keyOptions: ['image', 'position', 'look', 'onChange'] },
+  { id: 'dither-image', exportName: 'ditherImage', entry: 'asciify-engine/components', title: 'OKLab Dither Image', category: 'Media', summary: 'Dual-mode image dithering: zero-WebGL OKLab Canvas2D across all 19 dither engines when `algorithm` is set (floyd-steinberg, atkinson, riemersma, blue-noise, bayer2–16, halftone, lines, radial), OR WebGL2 `mark`/`tones`/`reveal` when `algorithm` is omitted.', keyOptions: ['src', 'algorithm', 'palette', 'colorSpace', 'linear', 'serpentine', 'scale', 'amount', 'threshold', 'mark', 'tones', 'reveal'] },
+  { id: 'ascii-globe', exportName: 'globe', entry: 'asciify-engine/components', title: '3D Character Globe', category: 'Media', summary: 'Interactive rotating 3D dotted/ASCII globe with markers, great-circle arcs, optical modes, and drag-to-spin physics.', keyOptions: ['mode', 'markers', 'arcs', 'speed', 'accent', 'atmosphere'] },
+  { id: 'hero-background', exportName: 'background', entry: 'asciify-engine/backgrounds', title: 'Interactive Hero Canvas', category: 'Shaders', summary: 'Full-viewport GPU background from any of the 25 presets with all 11 unified finishes, 12 hovers, 8 clicks, deterministic video frame/fps support, and headline clear zones.', keyOptions: ['finish', 'palette', 'charset', 'clear', 'hover', 'click', 'mark', 'post', 'depth', 'frame', 'fps', 'seed'] },
+  { id: 'morph-hero', exportName: 'morphField', entry: 'asciify-engine/components', title: 'Sculptural 3D Morph', category: 'Reveals', summary: 'Live GPU glyph morph transitions between images, portraits, or 3D renders.', keyOptions: ['sources', 'hold', 'transition', 'autoplay', 'fit', 'look'] },
+  { id: 'dither-glow', exportName: 'ditherGradient', entry: 'asciify-engine/components', title: 'Bayer Dither Gradient', category: 'Shaders', summary: 'Crisp 8×8 Bayer & tick-screen dithered ambient lighting surfaces with pointer light response.', keyOptions: ['lights', 'colors', 'base', 'motion', 'follow', 'pointer', 'layer'] },
+  { id: 'image-accordion', exportName: 'accordion', entry: 'asciify-engine/components', title: 'Editorial Photo Accordion', category: 'Media', summary: 'Multi-panel image accordion where closed strips render live ASCII and open panels reveal sharp photography.', keyOptions: ['images', 'open', 'duration', 'onChange', 'look'] },
+  { id: 'video', exportName: 'asciiVideo', entry: 'asciify-engine/components', title: 'Live ASCII Video', category: 'Media', summary: '60fps GPU video-to-ASCII renderer with optical flowLock temporal stability, poster fallback, and play/pause transport.', keyOptions: ['src', 'autoplay', 'poster', 'flowLock', 'color', 'look'] },
+  { id: 'ascii-disintegrate', exportName: 'disintegrate', entry: 'asciify-engine/components', title: 'Disintegrate to Glyphs', category: 'Reveals', summary: 'Shatters a card, row, or photo into drifting GPU characters and collapses cleanly.', keyOptions: ['duration', 'collapse', 'remove', 'host', 'look'] },
+  { id: 'text-decode', exportName: 'decode', entry: 'asciify-engine/components', title: 'Kinetic Text Decode', category: 'Typography', summary: 'Editorial headline scramble decode in optical ASCII or multilingual alphabets with scroll/hover replay.', keyOptions: ['scramble', 'cycle', 'duration', 'replayOnHover', 'trigger', 'settle'] },
   { id: 'wordmark', exportName: 'wordmark', entry: 'asciify-engine/components', title: 'Reactive Footer Wordmark', category: 'Typography', summary: 'Background-respecting transparent GPU wordmark whose fluid/trail hover reacts strictly over the font letterform area.', keyOptions: ['text', 'font', 'fontWeight', 'artHeight', 'assemble', 'ink', 'look'] },
-  { id: 'ascii-chart', exportName: 'blockChart', entry: 'asciify-engine/components', title: 'Character Block Chart', category: 'Typography', summary: 'Interactive bar chart drawn in whole-cell characters with pointer & keyboard scrubbing.', keyOptions: ['values', 'labels', 'onHover', 'ink', 'look'] },
-  { id: 'glyph-odometer', exportName: 'odometer', entry: 'asciify-engine/components', title: 'Glyph Odometer', category: 'Typography', summary: 'Mechanical rolling counter that spins changed digits through glyph drums into tabular numerals.', keyOptions: ['value', 'format', 'face', 'duration', 'stagger'] },
+  { id: 'ascii-chart', exportName: 'blockChart', entry: 'asciify-engine/components', title: 'Character Block Chart', category: 'Typography', summary: 'Interactive bar chart drawn in whole-cell characters with pointer & keyboard scrubbing.', keyOptions: ['values', 'labels', 'max', 'onHover', 'ink', 'look'] },
+  { id: 'glyph-odometer', exportName: 'odometer', entry: 'asciify-engine/components', title: 'Glyph Odometer', category: 'Typography', summary: 'Mechanical rolling counter that spins changed digits through glyph drums into tabular numerals.', keyOptions: ['value', 'format', 'face', 'duration', 'stagger', 'glyphs'] },
   { id: 'voice-field', exportName: 'voiceOrb', entry: 'asciify-engine/components', title: 'Voice & Audio Orb', category: 'AI Surfaces', summary: 'Self-contained WebGL2 3D geodesic & shader voice orb with 6 voice states and live mic / <audio> sync.', keyOptions: ['style', 'mode', 'palette', 'audio'] },
-  { id: 'ascii-dropzone', exportName: 'dropzone', entry: 'asciify-engine/components', title: 'Live Photo Dropzone', category: 'Media', summary: 'Drag-and-drop photo converter supporting PNG, JPEG, WebP, and iOS HEIC with ASCII/Original preview toggle.', keyOptions: ['onDrop', 'preview', 'look'] },
+  { id: 'ascii-dropzone', exportName: 'dropzone', entry: 'asciify-engine/components', title: 'Live Photo Dropzone', category: 'Media', summary: 'Drag-and-drop photo converter supporting PNG, JPEG, WebP, and iOS HEIC with ASCII/Photo preview toggle.', keyOptions: ['onImage', 'onError', 'preview', 'develop', 'look'] },
   { id: 'stream-text', exportName: 'streamText', entry: 'asciify-engine/components', title: 'AI Token Stream', category: 'AI Surfaces', summary: 'Agent-IDE phototypeset optical exposure streaming (ink, shutter, decode) with inlineCode chips and laser beam caret.', keyOptions: ['transition', 'inlineCode', 'headColor', 'caret', 'roll', 'stagger'] },
   { id: 'thinking', exportName: 'thinking', entry: 'asciify-engine/components', title: 'AI Reasoning Pulse', category: 'AI Surfaces', summary: 'Agent-IDE reasoning surface with full-width edge-feathered HiDPI optical field (pulse/matrix/spectrum/scan), specular label shimmer, and thought whispers.', keyOptions: ['label', 'indicator', 'thought', 'style', 'shimmer', 'accent', 'labels'] },
+  { id: 'spatial-relight', exportName: 'spatialRelight', entry: 'asciify-engine/components', title: '3D Spatial Relighting', category: 'Media', summary: 'On-device int8 SpatialUNetV2 3D depth, surface-normal parallax, and real-time cursor Phong/Fresnel relighting on any single photograph with zero external ML dependencies.', keyOptions: ['image', 'depthMap', 'parallax', 'light', 'rim', 'mark', 'lightColor', 'rimColor', 'breathe', 'resolution'] },
+  { id: 'luxury-field', exportName: 'luxuryField', entry: 'asciify-engine/components', title: 'Luxury Optical Material Field', category: 'Shaders', summary: 'Physically-based 3D beveled optical material typography (Liquid Mercury chrome, Prismatic Glass, 24K Gold Foil deboss, Kinetic Silk) at 120fps on WebGL2.', keyOptions: ['source', 'material', 'cellSize', 'theme', 'tint', 'intensity', 'interactive'] },
+  { id: 'dual-reality', exportName: 'dualRealityField', entry: 'asciify-engine/components', title: 'Dual-Reality Optical Illusion', category: 'Reveals', summary: 'Single transparent dual-polarity artwork that reveals Image A on a Light backdrop and Image B on a Dark backdrop, with interactive split curtain and standalone SVG/PNG export.', keyOptions: ['lightSource', 'darkSource', 'style', 'backdropMode', 'labels', 'lightLabel', 'darkLabel', 'polarity', 'splitView', 'interactive'] },
+  { id: 'variable-copy', exportName: 'variableCopyField', entry: 'asciify-engine/components', title: 'Variable-Font Readable Manifesto', category: 'Typography', summary: 'Real selectable prose whose per-letter continuous variable-font weight (wght 120–900) and calibrated opacity sculpts any photograph at 120fps, with HTML & PNG export.', keyOptions: ['source', 'text', 'cols', 'theme', 'color', 'fontFamily', 'interactive'] },
 ] as const;
 
 export interface McpRecipe {
@@ -113,6 +149,11 @@ const KW_IMPORT = ['imp', 'ort'].join('');
 const KW_FROM = ['fr', 'om'].join('');
 const imp = (what: string, mod: string) => `${KW_IMPORT} ${what} ${KW_FROM} '${mod}';`;
 const dynImp = (mod: string) => `${KW_IMPORT}('${mod}')`;
+
+const SHADER_PALETTE_COUNT = Object.keys(SHADER_PALETTES).length;
+const UNIFIED_PALETTE_COUNT = Object.keys(PALETTES).length;
+const STUDIO_PALETTE_COUNT = Object.keys(STUDIO_PALETTES).length;
+const CHARSET_COUNT = Object.keys(CHARACTER_SETS).length;
 
 export const MCP_RECIPES: readonly McpRecipe[] = [
   {
@@ -200,14 +241,14 @@ export function FooterWordmark({ brand = 'asciify', font = '"Fraunces", Georgia,
   },
   {
     id: 'shader-background',
-    title: 'Full-Color GPU Shader Background with Unified Retina Finishes & Clear Zone',
-    tags: ['background', 'shader', 'grain', 'hybrid', 'bayer', 'halftone', 'gradient', 'ascii', 'palette', 'hero', 'audio', 'kanji', 'braille'],
-    summary: 'Mount any of the 25 Asciify backgrounds with full-color multi-stop shader palettes, all 7 Retina per-pixel finishes (plain, ascii, hybrid, grain, gradient, bayer, halftone), any of the 23 character sets, headline clear-zone legibility, and optional audio sync.',
+    title: 'Full-Color GPU Shader Background with All 11 Unified Finishes & Clear Zone',
+    tags: ['background', 'shader', 'grain', 'hybrid', 'bayer', 'halftone', 'gradient', 'ascii', 'mercury', 'prism', 'foil', 'silk', 'palette', 'hero', 'audio', 'kanji', 'braille'],
+    summary: `Mount any of the ${MCP_BACKGROUNDS.length} Asciify backgrounds with full-color multi-stop palettes (${SHADER_PALETTE_COUNT} SHADER_PALETTES + ${UNIFIED_PALETTE_COUNT} unified PALETTES + ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), all ${MCP_FINISHES.length} unified finishes, all ${CHARSET_COUNT} character sets, headline clear-zone legibility, and optional audio sync.`,
     notes: [
-      'Every one of the 25 presets (7 shaders, 3 editorial, 4 organic sims, 4 ambient, 4 geometric, 3 tech) supports ALL 7 `finish` values equally at native Retina resolution (`gl_FragCoord.xy`) with zero coarse cell upscaling.',
-      'Use `clear: headingEl` (or CSS selector in `mountBackground`) so the background automatically softens behind hero typography and tracks scroll cleanly.',
-      'For single-color monochrome fields, set `finish: "plain"` with a hex `palette` (e.g. `"#f3ba32"` or `{ light: "#141413", dark: "#f4f3ef" }`). For rich darkroom shaders, set `finish: "grain" | "hybrid" | "gradient" | "bayer" | "halftone" | "ascii"` with any of the 16 `SHADER_PALETTES` (e.g. `"thermal-violet"`, `"thermal-prism"`, `"wrapped-solar"`, `"aurora"`).',
-      'Pass `audio: audioEl` (any `<audio>` element) or `bpm: 124` to drive shader energy cleanly in sync with music or tempo.',
+      `Every one of the ${MCP_BACKGROUNDS.length} presets supports ALL ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}) equally at native Retina resolution with zero coarse cell upscaling.`,
+      'Use `clear: headingEl` (or `<AsciiHero autoClear>` in React) so the background automatically softens behind hero typography and tracks scroll cleanly.',
+      `For single-color monochrome fields, set \`finish: "plain"\` with a hex \`palette\` (e.g. \`"#f3ba32"\` or \`{ light: "#141413", dark: "#f4f3ef" }\`). For rich multi-stop shaders, set any finish with any of the ${SHADER_PALETTE_COUNT} \`SHADER_PALETTES\`, ${UNIFIED_PALETTE_COUNT} unified \`PALETTES\`, or ${STUDIO_PALETTE_COUNT} \`STUDIO_PALETTES\`.`,
+      'Pass `audio: audioEl` (any `<audio>` element) or `audio: { bpm: 124 }` to drive shader energy cleanly in sync with music or tempo.',
     ],
     code: `${imp('{ background, shaderArcs }', 'asciify-engine/backgrounds')}
 // Swap shaderArcs for any preset: shaderThermal, shaderPrism, shaderRibbon, shaderGrain,
@@ -215,18 +256,18 @@ export function FooterWordmark({ brand = 'asciify', font = '"Fraunces", Georgia,
 // swell, drift, halo, caustics, contour, ripple, mesh, interference, constellation, cascade, wordField.
 
 const bg = background(heroEl, shaderArcs, {
-  finish: 'hybrid',          // 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone'
-  palette: 'thermal-violet', // any of the 16 SHADER_PALETTES, a 2-6 hex array, or single hex in plain mode
-  charset: 'braille',        // any of the 23 CHARACTER_SETS: 'standard', 'kanji', 'blocks', 'katakana', ...
-  cursor: 'fluid',           // 'trail' | 'fluid' | 'lantern' | 'gravity' | 'ripple' | 'scatter' | false
-  tap: 'ring',               // 'ring' | 'surface' | false
+  finish: 'hybrid',          // plain | ascii | hybrid | grain | gradient | bayer | halftone | mercury | prism | foil | silk
+  palette: 'thermal-violet', // any SHADER_PALETTES / PALETTES / STUDIO_PALETTES name, 2-6 hex array, or single hex
+  charset: 'braille',        // any of the ${CHARSET_COUNT} CHARACTER_SETS (standard, kanji, blocks, katakana, photo, ...)
+  hover: 'fluid',            // any of the 12 unified hovers or false
+  click: 'ring',             // any of the 8 unified clicks or false
   clear: heroCopyEl,         // keeps headline & CTA razor-readable (scroll-tracked automatically)
   // audio: audioElement,    // optional Web Audio reactive drive
-  // bpm: 120,               // optional tempo pulse without audio
+  // audio: { bpm: 120 },    // optional synthetic tempo pulse without audio
 });
 
 // Switch finishes, palettes, or charsets live with zero remount:
-bg.update({ finish: 'grain', palette: 'thermal-prism', charset: 'kanji' });
+bg.update({ finish: 'silk', palette: 'thermal-prism', charset: 'kanji' });
 
 // Always clean up on unmount:
 // bg.destroy();`,
@@ -235,43 +276,41 @@ bg.update({ finish: 'grain', palette: 'thermal-prism', charset: 'kanji' });
     id: 'hybrid-hero',
     title: 'Layered Hybrid / Grain Hero Section (Accessible HTML Headline + GPU Shader)',
     tags: ['hero', 'hybrid', 'layered', 'clear', 'headline', 'landing', 'section'],
-    summary: 'Production layered hero combining a full-bleed Retina hybrid or film-grain Asciify background with crisp, accessible HTML typography, automatic clear-zone protection, and zero layout shift.',
+    summary: 'Production layered hero combining a full-bleed Retina hybrid, film-grain, or luxury optical Asciify background with crisp accessible HTML typography via `<AsciiHero autoClear>` and zero layout shift.',
     notes: [
-      'Never bake hero headlines into canvas bitmaps — keep real `<h1>` and `<button>` elements above the canvas (`z-index: 2`) and pass `clear: copyRef.current` so Asciify optically calms the field behind your text.',
-      'Always set `position: relative; overflow: hidden; isolation: isolate` on the hero section.',
-      'Pair `finish: "hybrid"` (etching crisp ASCII/Braille/Kanji glyphs on top of smooth 35mm film grain) or `finish: "grain"` for an editorial studio look.',
+      'Never bake hero headlines into canvas bitmaps — keep real `<h1>` and `<button>` elements inside `<AsciiHero autoClear>` so Asciify optically calms the field behind your text.',
+      '`<AsciiHero>` sets `position: relative; overflow: hidden; isolation: isolate` automatically, cleans up cleanly under React StrictMode, and updates live without remounting WebGL.',
+      'Pair `finish="hybrid"` (etching crisp ASCII/Braille/Kanji glyphs on top of smooth 35mm film grain) or `finish="grain"` / `finish="silk"` for an editorial studio look.',
     ],
-    code: `// React ("use client") — Layered hybrid hero with scroll-tracked headline clear zone
-${imp('{ useEffect, useRef }', 'react')}
-${imp('{ background, topographic }', 'asciify-engine/backgrounds')}
+    code: `'use client';
+${imp('{ AsciiHero }', 'asciify-engine/react')}
 
 export function HybridHero() {
-  const heroRef = useRef<HTMLElement>(null);
-  const copyRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const hero = heroRef.current;
-    if (!hero) return;
-    const handle = background(hero, topographic, {
-      finish: 'hybrid',
-      palette: 'thermal-violet',
-      charset: 'braille',
-      cursor: 'fluid',
-      tap: 'ring',
-      clear: copyRef.current ?? undefined,
-    });
-    return () => handle.destroy();
-  }, []);
-
   return (
-    <section ref={heroRef} style={{ position: 'relative', minHeight: '86vh', overflow: 'hidden', isolation: 'isolate', background: '#0b0c10', color: '#f4f3ef', display: 'grid', placeItems: 'center', padding: '48px 24px' }}>
-      <div ref={copyRef} style={{ position: 'relative', zIndex: 2, maxWidth: '640px', textAlign: 'center' }}>
+    <AsciiHero
+      preset="topographic"
+      finish="hybrid"
+      palette="thermal-violet"
+      charset="braille"
+      hover="fluid"
+      click="ring"
+      autoClear
+      style={{
+        minHeight: '86vh',
+        background: '#0b0c10',
+        color: '#f4f3ef',
+        display: 'grid',
+        placeItems: 'center',
+        padding: '48px 24px',
+      }}
+    >
+      <div style={{ maxWidth: '640px', textAlign: 'center' }}>
         <h1 style={{ fontSize: 'clamp(40px, 5vw, 68px)', letterSpacing: '-0.04em', lineHeight: 1.04, margin: 0 }}>
           Living type behind every pixel.
         </h1>
         <p style={{ marginTop: 16, opacity: 0.78 }}>Retina GPU shaders and glyphs that part cleanly around your copy.</p>
       </div>
-    </section>
+    </AsciiHero>
   );
 }`,
   },
@@ -312,7 +351,7 @@ imgEl.onload = () => {
     notes: [
       '`streamText` with `transition: "ink"` (or `"shutter"` / `"decode"`) and `inlineCode: true` renders real selectable native DOM typography with a luminous pearl wavefront and precision `1.5px` laser beam caret — zero gibberish, zero highlight boxes, zero layout shift.',
       '`thinking` with `indicator` mounts a full-width edge-feathered HiDPI optical reasoning field (`pulse | matrix | spectrum | scan`), applies GPU-composited specular shimmer to `label` while thinking (stopping instantly when streaming begins), and supports live `reply.thought(line)` whispers.',
-      'Works cleanly with or without WebGL2 (`supported === true`) and respects `prefers-reduced-motion: reduce`.',
+      'Works cleanly with zero WebGL (`supported === true`) and respects `prefers-reduced-motion: reduce`.',
     ],
     code: `${imp('{ streamText, thinking }', 'asciify-engine/components')}
 
@@ -476,10 +515,10 @@ const snapshotJson = canvas.serialize();`,
     id: 'zero-webgl-dither',
     title: 'Zero-WebGL OKLab Dither Patterns (SVG/CSS) & 19-Engine Image Dithering',
     tags: ['dither', 'svg', 'css', 'oklab', 'bayer', 'blue-noise', 'atkinson', 'riemersma', 'halftone', 'ssr'],
-    summary: 'Pure CSS/SVG tileable dither patterns and OKLab-calibrated image dithering across 19 algorithms with zero WebGL contexts and full SSR compatibility.',
+    summary: 'Pure CSS/SVG tileable dither patterns and zero-WebGL OKLab Canvas2D image dithering across all 19 algorithms with zero WebGL contexts and full SSR compatibility.',
     notes: [
       'Use `ditherPatternCss()` for zero-cost CSS backgrounds, badges, dividers, and darkroom textures (0 GPU contexts, 0 animation frames).',
-      'Use `ditherImage()` when dithering real photographs with Riemersma Hilbert curve, Atkinson, Floyd-Steinberg, or 64×64 Blue Noise in OKLab perceptual space.',
+      'Pass `algorithm` to `ditherImage()` to engage the zero-WebGL OKLab Canvas2D path across all 19 algorithms (`atkinson`, `riemersma`, `blue-noise`, `floyd-steinberg`, `stucki`, `sierra`, `sierra-lite`, `burkes`, `jarvis`, `bayer2`–`bayer16`, `noise`, `halftone`, `lines`, `vertical-lines`, `diagonal-lines`, `radial`). Omit `algorithm` to use WebGL2 `mark`/`tones`/`reveal`.',
       'You can also call the `asciify_dither_svg` MCP tool directly to generate inline `<svg>` or CSS `data:` URIs on the spot.',
     ],
     code: `${imp('{ ditherPatternCss, ditherImage }', 'asciify-engine/components')}
@@ -494,12 +533,17 @@ const textureStyle = ditherPatternCss({
 });
 Object.assign(cardEl.style, textureStyle);
 
-// 2. OKLab photo dithering across 19 algorithms
+// 2. Zero-WebGL OKLab photo dithering across all 19 engines (linear-light + serpentine)
 const dithered = ditherImage(photoStageEl, {
   src: '/images/portrait.webp',
-  algorithm: 'atkinson', // or 'riemersma', 'blue-noise', 'floyd-steinberg', 'bayer8', ...
+  algorithm: 'atkinson', // floyd-steinberg | atkinson | riemersma | blue-noise | bayer8 | halftone | ...
   palette: ['#0b0c10', '#f4f3ef'],
+  colorSpace: 'oklab',
+  linear: true,
+  serpentine: true,
   scale: 2,
+  amount: 1,
+  threshold: 0.5,
 });`,
   },
   {
@@ -508,7 +552,7 @@ const dithered = ditherImage(photoStageEl, {
     tags: ['react', 'next', 'nextjs', 'ssr', 'use-client', 'hook', 'strictmode', 'AsciiHero', 'AsciiBackground', 'AsciiField'],
     summary: 'Zero-boilerplate `"use client"` React components (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`) and hooks (`useAsciiBackground`, `useAsciiField`, `useAsciify`) with StrictMode cleanup, SSR safety, and unified `hover`/`click`/`finish` props.',
     notes: [
-      '`asciify-engine/react` is pre-marked `"use client"`, only 2.0 KB gzipped, and imports React only as an optional peer dependency.',
+      '`asciify-engine/react` is pre-marked `"use client"`, only ~2.0 KB gzipped, and imports React only as an optional peer dependency.',
       'Use `<AsciiHero autoClear preset="shaderArcs" finish="hybrid" hover="liquid-glass" click="gold-bloom">` for instant full-bleed heroes with automatic headline clear zones, or `<AsciiBackground>` / `<AsciiField>` for arbitrary containers and media.',
       'Changing props updates the live GPU field through `.update()` without tearing down the WebGL context.',
     ],
@@ -538,46 +582,198 @@ export function PhotoField() {
   },
   {
     id: 'live-media-dropzone',
-    title: 'Interactive Photo Dropzone with iOS HEIC Support & ASCII/Original Toggle',
+    title: 'Interactive Photo Dropzone with iOS HEIC Support & ASCII/Photo Toggle',
     tags: ['dropzone', 'upload', 'heic', 'iphone', 'photo', 'media', 'export', 'png'],
-    summary: 'Drag-and-drop darkroom converter that accepts PNG, JPEG, WebP, and iOS HEIC/HEIF photos, lets users toggle between live ASCII and original photo preview, and exports crisp PNGs.',
+    summary: 'Drag-and-drop darkroom converter that accepts PNG, JPEG, WebP, and iOS HEIC/HEIF photos, lets users toggle between live ASCII and un-asciified photo preview, and exports crisp PNGs.',
     notes: [
       'Lazy-load `heic2any` only when a `.heic` / `.heif` file arrives so initial page bundles pay 0 KB for HEIC decoding.',
-      'Pass `preview: "ascii" | "original"` on `dropzone()` to let non-ASCII dropzone workflows use the exact same darkroom aperture.',
+      'Pass `preview: "ascii" | "photo"` on `dropzone()` and `onImage(item)` to receive decoded dimensions and image metadata.',
     ],
     code: `${imp('{ dropzone }', 'asciify-engine/components')}
 
 const dz = dropzone(zoneEl, {
-  preview: 'ascii', // 'ascii' | 'original'
+  preview: 'ascii', // 'ascii' | 'photo'
   look: { charset: 'braille', cellSize: 6 },
-  onDrop(item) {
+  onImage(item) {
     console.log('Loaded', item.name, item.width, item.height);
   },
 });
 
 // Toggle preview mode or export PNG:
-// dz.update({ preview: 'original' });`,
+// dz.update({ preview: 'photo' });`,
   },
   {
     id: 'cli-python-server',
     title: 'CLI, GitHub README Animated SVGs, CLI Splashes, Python & Edge Headless',
-    tags: ['cli', 'terminal', 'svg', 'readme', 'splash', 'python', 'pypi', 'node', 'edge', 'headless', '3d'],
-    summary: 'Convert images, GIFs, video, and 3D models to ASCII from the CLI, Python (`pip install asciify-engine`), or Node/Edge (`asciify-engine/headless`).',
+    tags: ['cli', 'terminal', 'svg', 'readme', 'splash', 'python', 'pypi', 'node', 'edge', 'headless', '3d', 'octant'],
+    summary: 'Convert images, GIFs, video, and 3D models to ASCII (including Unicode 16.0 Octants) from the CLI, Python (`pip install asciify-engine`), or Node/Edge (`asciify-engine/headless`).',
     notes: [
       'CLI (`npx asciify-engine`): exports plain text, ANSI, static/animated SVG (plays on GitHub READMEs!), HTML, JSON, PNG, GIF, MP4, WebM, and zero-dep CLI splash modules (`-o splash.mjs`).',
+      'Supports Unicode 16.0 2×4 solid Block Octants (`mode: "octant"`) in `toBlockGrid()` and CLI `--mode octant` for ultra-crisp 8-subpixel terminal rendering.',
       'Python: `pip install asciify-engine` provides identical shape-matching ASCII, Braille, block, dither, and banner rendering for Python agents & terminals.',
-      `Edge/Node: \`${imp('{ toAsciiGrid }', 'asciify-engine/headless')}\` is 4.7 kB gzipped with zero DOM dependencies.`,
+      `Edge/Node: \`${imp('{ toAsciiGrid, toBlockGrid }', 'asciify-engine/headless')}\` runs with zero DOM dependencies.`,
     ],
     code: `# 1. Animated SVG for GitHub READMEs or zero-dep CLI splash screen:
 npx asciify-engine logo.png --relief --tone -c standard --ink '#1d4d2b,#3ccf7e,#e8ffd9' -o splash.mjs
 npx asciify-engine loop.gif --color -o demo.svg
+npx asciify-engine photo.png --mode octant --color
 
 # 2. Python package:
 pip install asciify-engine
 
 # 3. Node / Cloudflare Worker / Edge headless API:
-${imp('{ toAsciiGrid }', 'asciify-engine/headless')}
-const grid = toAsciiGrid({ data: rgbaBytes, width, height }, { columns: 80, mode: 'shape' });`,
+${imp('{ toAsciiGrid, toBlockGrid }', 'asciify-engine/headless')}
+const grid = toAsciiGrid({ data: rgbaBytes, width, height }, { columns: 80, mode: 'shape' });
+const octantGrid = toBlockGrid({ data: rgbaBytes, width, height }, { columns: 80, mode: 'octant', color: true });`,
+  },
+  {
+    id: 'remotion-video',
+    title: 'Deterministic 60fps Remotion ASCII & Dither Composition',
+    tags: ['remotion', 'video', 'deterministic', 'frame', 'fps', 'lambda', 'render', 'mp4', 'dither', 'seed'],
+    summary: 'Render frame-accurate, bit-deterministic 60fps ASCII & dither compositions in Remotion (local Chromium and Remotion Lambda) with zero Frame-0 blank flash and optional pure-Node CPU rendering.',
+    notes: [
+      'Call `enableVideoRenderMode()` from `asciify-engine/video` once at module scope: it sets `allowSoftware: true` (SwiftShader / llvmpipe / Remotion Lambda), `preserveDrawingBuffer: true` (screenshot readback), and `disableAdaptiveDegradation: true` (locks 1.0× full resolution).',
+      'Always pair `preloadBackground(preset)` with Remotion’s `delayRender()` / `continueRender()` so string preset names mount synchronously on Frame 0 with zero blank frame.',
+      'Always pass `frame={frame}`, `fps={fps}`, and a fixed `seed={42}` (from `useCurrentFrame()` / `useVideoConfig()`) so parallel Remotion Lambda workers render bit-identical frames in any order.',
+      'For zero-WebGL / pure-Node server rendering or image overlays, use `renderBackgroundFrame()` and `ditherPixels()` from `asciify-engine/headless`.',
+    ],
+    code: `// Remotion composition (deterministic 60fps, Lambda & SwiftShader safe)
+${imp('{ useEffect, useState }', 'react')}
+${imp('{ AbsoluteFill, continueRender, delayRender, useCurrentFrame, useVideoConfig }', 'remotion')}
+${imp('{ AsciiBackground, preloadBackground }', 'asciify-engine/react')}
+${imp('{ enableVideoRenderMode }', 'asciify-engine/video')}
+
+// Enable SwiftShader/Lambda WebGL2, preserveDrawingBuffer, and disable adaptive downscaling:
+enableVideoRenderMode();
+
+export function AsciifyRemotionScene() {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const [readyHandle] = useState(() => delayRender('Preload Asciify shaderArcs preset'));
+
+  useEffect(() => {
+    preloadBackground('shaderArcs').then(() => continueRender(readyHandle));
+  }, [readyHandle]);
+
+  return (
+    <AbsoluteFill style={{ background: '#08090c' }}>
+      <AsciiBackground
+        preset="shaderArcs"
+        finish="hybrid"
+        palette="thermal-violet"
+        charset="braille"
+        frame={frame}
+        fps={fps}
+        seed={42}
+        allowSoftware
+        preserveDrawingBuffer
+        style={{ width: '100%', height: '100%' }}
+      />
+    </AbsoluteFill>
+  );
+}
+
+// Pure-Node / zero-WebGL deterministic frame generation (server-side / Lambda workers):
+// ${imp('{ renderBackgroundFrame, ditherPixels }', 'asciify-engine/headless')}
+// const pngBytes = renderBackgroundFrame('shaderArcs', {
+//   frame: 30, fps: 60, seed: 42, width: 1920, height: 1080,
+//   finish: 'hybrid', palette: 'thermal-violet', ditherAlgorithm: 'atkinson', format: 'png',
+// });`,
+  },
+  {
+    id: 'hyperframes-ffmpeg-pipeline',
+    title: 'Hyperframes & FFmpeg Pure-Node Headless Frame Sequence Pipeline',
+    tags: ['hyperframes', 'ffmpeg', 'video', 'node', 'headless', 'png', 'rgba', 'mp4', 'cli', 'pipeline', 'dither', 'frames'],
+    summary: 'Generate deterministic frame sequences for Hyperframes, Motion Canvas, or FFmpeg without a browser using pure-Node `renderBackgroundFrame()`, `ditherPixels()`, `encodePng()`, and the `asciify-engine bg` CLI.',
+    notes: [
+      'Pure-Node rendering via `renderBackgroundFrame()` supports all 25 presets, all 11 finishes, all 19 OKLab dither algorithms, and outputs `rgba`, `png`, `svg`, `text`, `ansi`, or `grid` with zero browser or WebGL requirement.',
+      'Pipe `format: "rgba"` buffers directly into `ffmpeg -f rawvideo -pix_fmt rgba` for zero-temp-file H.264/ProRes/WebM encoding, or write numbered PNGs with `encodePng()`.',
+      'For browser/Hyperframes GPU capture, pair `createVideoBackground()` with `renderVideoFrameSequence()` from `asciify-engine/video`.',
+    ],
+    code: `// 1. Pure-Node headless RGBA -> FFmpeg pipe (zero browser, zero WebGL)
+${imp('{ spawn }', 'node:child_process')}
+${imp('{ renderBackgroundFrame, ditherPixels, encodePng }', 'asciify-engine/headless')}
+
+const width = 1280, height = 720, fps = 30, totalFrames = 150;
+const ffmpeg = spawn('ffmpeg', [
+  '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', \`\${width}x\${height}\`, '-r', String(fps),
+  '-i', 'pipe:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', 'out.mp4',
+]);
+
+for (let frame = 0; frame < totalFrames; frame++) {
+  const rgba = renderBackgroundFrame('shaderArcs', {
+    frame,
+    fps,
+    seed: 42,
+    width,
+    height,
+    finish: 'hybrid',
+    palette: 'thermal-violet',
+    ditherAlgorithm: 'atkinson',
+    ditherColorSpace: 'oklab',
+    format: 'rgba',
+  });
+  if (!ffmpeg.stdin.write(rgba)) {
+    await new Promise<void>(resolve => ffmpeg.stdin.once('drain', resolve));
+  }
+}
+ffmpeg.stdin.end();
+
+// 2. CLI one-liners:
+// npx asciify-engine bg shaderArcs --finish hybrid --fps 30 --frames 150 -o out.mp4
+// npx asciify-engine bg shaderArcs --fps 30 --frames 150 --format raw-rgba | ffmpeg -f rawvideo -pix_fmt rgba -s 1280x720 -r 30 -i - out.mp4`,
+  },
+  {
+    id: 'threejs-live-field',
+    title: 'Live Three.js / React Three Fiber Canvas Piped into GPU Glyph Field',
+    tags: ['three', 'threejs', 'r3f', '3d', 'webgl', 'canvas', 'live', 'field', 'hover', 'finish', 'shader', 'video'],
+    summary: 'Pipe any live Three.js or React Three Fiber `<canvas>` directly into `mountGlyphField({ source: renderer.domElement, live: true })` with unified hovers, clicks, all 11 finishes, and deterministic frame capture.',
+    notes: [
+      'Pass `source: renderer.domElement` with `live: true` so WebGL2 uploads the Three.js canvas as a GPU texture each frame with zero CPU `readPixels()` stalls.',
+      'Keep the Three.js canvas offscreen (or `position: absolute; opacity: 0; pointer-events: none`) and render Asciify’s overlay `<canvas>` on top so every pointer hover (`liquid-glass`, `gold-burnish`, `fluid`, `silk-fold`) and click burst (`gold-bloom`, `ink-drop`) hits cleanly.',
+      'For Remotion / deterministic video capture of a Three.js scene, render Three.js at `t = frame / fps`, then call `field.seek(t)` with `allowSoftware: true` and `preserveDrawingBuffer: true`.',
+    ],
+    code: `${imp('* as THREE', 'three')}
+${imp('{ mountGlyphField }', 'asciify-engine/field')}
+
+// 1. Create a standard Three.js renderer (can stay detached / hidden)
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(960, 640);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 960 / 640, 0.1, 100);
+camera.position.z = 3.6;
+
+const knot = new THREE.Mesh(
+  new THREE.TorusKnotGeometry(0.95, 0.32, 180, 32),
+  new THREE.MeshStandardMaterial({ color: 0xf4f3ef, roughness: 0.25, metalness: 0.7 }),
+);
+scene.add(knot, new THREE.DirectionalLight(0xffffff, 2.4), new THREE.AmbientLight(0x404060, 0.8));
+
+// 2. Pipe the live Three.js <canvas> straight into Asciify's GPU Glyph Field
+const field = mountGlyphField(asciiCanvasEl, {
+  source: renderer.domElement,
+  live: true,
+  finish: 'hybrid',
+  charset: 'braille',
+  cellSize: 8,
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+  // Deterministic capture options (for Remotion / headless screenshots):
+  // allowSoftware: true,
+  // preserveDrawingBuffer: true,
+});
+
+let raf = 0;
+const tick = (ms: number) => {
+  const t = ms * 0.001;
+  knot.rotation.set(t * 0.45, t * 0.7, 0);
+  renderer.render(scene, camera);
+  // In deterministic video mode instead of rAF: field.seek(frame / fps);
+  raf = requestAnimationFrame(tick);
+};
+raf = requestAnimationFrame(tick);
+
+// Cleanup: cancelAnimationFrame(raf); field.destroy(); renderer.dispose();`,
   },
 ] as const;
 
@@ -601,13 +797,13 @@ export const MCP_PROMPTS: readonly McpPromptDef[] = [
   },
   {
     name: 'add-shader-background',
-    title: 'Add a full-color Retina shader or hybrid ASCII background',
-    description: 'Guides the agent to integrate one of the 25 Asciify GPU backgrounds with unified Retina finishes, palettes, character sets, and headline clear zones.',
+    title: 'Add a full-color unified shader or hybrid ASCII background',
+    description: `Guides the agent to integrate one of the ${MCP_BACKGROUNDS.length} Asciify GPU backgrounds with all ${MCP_FINISHES.length} unified finishes, palettes, character sets, and headline clear zones.`,
     arguments: [
-      { name: 'preset', description: 'One of the 25 preset IDs (default shaderArcs).'},
-      { name: 'finish', description: 'Retina finish: plain, ascii, hybrid, grain, gradient, bayer, or halftone.' },
-      { name: 'palette', description: 'One of the 16 SHADER_PALETTES or a hex color.' },
-      { name: 'charset', description: 'One of the 23 CHARACTER_SETS (e.g. braille, kanji, standard).' },
+      { name: 'preset', description: `One of the ${MCP_BACKGROUNDS.length} preset IDs (default shaderArcs).` },
+      { name: 'finish', description: `One of the ${MCP_FINISHES.length} unified finishes: ${MCP_FINISHES.join(', ')}.` },
+      { name: 'palette', description: `One of the ${SHADER_PALETTE_COUNT} SHADER_PALETTES, unified PALETTES, STUDIO_PALETTES, or a hex color.` },
+      { name: 'charset', description: `One of the ${CHARSET_COUNT} CHARACTER_SETS (e.g. braille, kanji, standard, photo).` },
     ],
   },
   {
@@ -626,15 +822,40 @@ export const MCP_PROMPTS: readonly McpPromptDef[] = [
       { name: 'client', description: 'Target client: claude-code, cursor, codex, vscode, windsurf, zed, or all.' },
     ],
   },
+  {
+    name: 'add-dither-effect',
+    title: 'Add OKLab photo dithering or zero-WebGL SVG dither textures',
+    description: 'Guides the agent to choose and implement zero-WebGL SVG/CSS dither patterns, 19-engine OKLab Canvas2D photo dithering (`ditherImage` with `algorithm`), or GPU Bayer/blue-noise surfaces.',
+    arguments: [
+      { name: 'target', description: 'What to dither: photo, background, card-texture, or video (default photo).' },
+      { name: 'algorithm', description: `One of the ${MCP_DITHER_ENGINES.length} OKLab dither engines (e.g. atkinson, riemersma, blue-noise, floyd-steinberg, bayer8, halftone).` },
+      { name: 'zeroWebgl', description: 'Set "true" to guarantee zero WebGL contexts.' },
+    ],
+  },
+  {
+    name: 'add-remotion-ascii',
+    title: 'Build a deterministic Remotion or Hyperframes ASCII video composition',
+    description: 'Guides the agent to wire deterministic frame-accurate ASCII & dither rendering in Remotion (`frame`/`fps`/`seed`, `enableVideoRenderMode()`, `preloadBackground` + `delayRender`) or Hyperframes/FFmpeg pure-Node pipelines.',
+    arguments: [
+      { name: 'preset', description: `One of the ${MCP_BACKGROUNDS.length} presets (default shaderArcs).` },
+      { name: 'finish', description: `One of the ${MCP_FINISHES.length} unified finishes (default hybrid).` },
+      { name: 'fps', description: 'Composition FPS (e.g. 30 or 60; default 60).' },
+      { name: 'pipeline', description: 'remotion (default) or hyperframes.' },
+    ],
+  },
 ] as const;
 
 export const MCP_ONE_PROMPT_SETUP =
-  'Connect the Asciify MCP server to my workspace: add the hosted Streamable HTTP endpoint https://asciify.org/mcp (or local stdio command `npx -y asciify-engine mcp` when you also need local image, GIF, video, 3D, or FIGlet conversion), then install the Asciify skill with `npx skills add ayangabryl/asciify-engine`. Verify the setup by calling `asciify_catalog`.';
+  'Connect the Asciify MCP server to my workspace: add the hosted Streamable HTTP endpoint https://asciify.org/mcp (or local stdio command `npx -y asciify-engine mcp` when you also need local image, GIF, video, 3D, background frame, or FIGlet conversion), then install the Asciify skill with `npx skills add ayangabryl/asciify-engine`. Verify the setup by calling `asciify_catalog`.';
 
 export type Json = Record<string, unknown>;
 export interface McpTextContent { type: 'text'; text: string }
 export interface McpImageContent { type: 'image'; data: string; mimeType: string }
-export interface McpToolResult { content: (McpTextContent | McpImageContent)[]; isError?: boolean }
+export interface McpToolResult {
+  content: (McpTextContent | McpImageContent)[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+}
 
 export interface McpToolAnnotations {
   title?: string;
@@ -650,6 +871,14 @@ export interface McpToolDef {
   description: string;
   inputSchema: Json;
   annotations?: McpToolAnnotations;
+}
+
+export interface McpResourceTemplate {
+  uriTemplate: string;
+  name: string;
+  title: string;
+  description: string;
+  mimeType: string;
 }
 
 export interface McpDocsProvider {
@@ -669,8 +898,8 @@ const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, destructiveHint: fal
 export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_catalog',
-    title: 'Asciify complete v5 catalog',
-    description: 'Returns the structured catalog of all 25 GPU backgrounds, 11 unified finishes (7 Retina + 4 luxury optical), 20 multi-stop shader palettes, 23 character sets, 20 flagship UI components, 12 unified hovers, 8 unified clicks, 19 OKLab dither engines, and 13 real-world recipes. Filter with `section` to stay concise.',
+    title: 'Asciify complete v5.3 catalog',
+    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, and ${MCP_RECIPES.length} real-world recipes. Filter with \`section\` to stay concise.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -680,14 +909,14 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
           enum: ['all', 'backgrounds', 'components', 'palettes', 'charsets', 'finishes', 'dither', 'recipes'],
           description: 'Catalog slice to return. Default "all" (summary) or name a specific section for full details.',
         },
-        query: { type: 'string', description: 'Optional keyword filter (e.g. "footer", "shader", "hybrid", "ai", "braille").' },
+        query: { type: 'string', description: 'Optional keyword filter (e.g. "footer", "shader", "hybrid", "remotion", "ai", "braille").' },
       },
     },
   },
   {
     name: 'asciify_recipe',
     title: 'Production Asciify recipe & code generator',
-    description: 'Returns complete, verified TypeScript/React/CSS production code and design rules for real-world Asciify use cases: `footer-wordmark`, `shader-background`, `hybrid-hero`, `silk-veil-reveal`, `ai-agent-ide`, `voice-orb`, `optical-wave-transition`, `custom-hover-effect` (`defineHover`/`defineClick`/`defineBackground`), `ascii-canvas-editor` (`createAsciiCanvas`), `zero-webgl-dither`, `react-nextjs-setup` (`<AsciiHero>`/`<AsciiBackground>`), `live-media-dropzone`, and `cli-python-server`. Accepts an exact `id` or a free-text `goal`.',
+    description: `Returns complete, verified TypeScript/React/CSS/Node production code and design rules for ${MCP_RECIPES.length} real-world Asciify use cases: ${MCP_RECIPES.map(r => `\`${r.id}\``).join(', ')}. Accepts an exact \`id\` or a free-text \`goal\`.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -699,7 +928,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
         },
         goal: {
           type: 'string',
-          description: 'Free-text description of what you are building (e.g. "footer wordmark that respects dark background with font hover" or "hybrid shader hero with kanji").',
+          description: 'Free-text description of what you are building (e.g. "deterministic 60fps remotion ascii background", "footer wordmark that respects dark background", or "threejs canvas to ascii").',
         },
       },
     },
@@ -707,31 +936,97 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_background_code',
     title: 'Generate & validate Asciify background code',
-    description: 'Validates any Asciify background configuration (any of the 25 presets, 11 unified finishes, 20 shader palettes or custom hex colors, 23 character sets, 12 hovers, 8 click effects, clear zone, and optional audio/BPM sync) and returns ready-to-paste Vanilla TS, React (`<AsciiHero>`/`<AsciiBackground>`), Next.js ("use client"), or Web Component code.',
+    description: `Validates any Asciify background configuration (all ${MCP_BACKGROUNDS.length} presets, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES + unified PALETTES/STUDIO_PALETTES or custom hex colors, ${CHARSET_COUNT} character sets, ${MCP_CURSORS.length} hovers, ${MCP_CLICKS.length} clicks, marks, GPU post passes, 3D depth, deterministic video frame/fps/time/seed, clear zone, and audio/BPM sync) and returns ready-to-paste code for React (<AsciiHero>/<AsciiBackground>), Next.js, Remotion, Hyperframes, Vanilla TS, Vue, Svelte, Astro, HTML, Web Component, or shadcn.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
       required: ['preset'],
       properties: {
-        preset: { type: 'string', description: `One of the 25 presets: ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.` },
-        finish: { type: 'string', enum: [...MCP_FINISHES], description: 'Unified finish across all 25 backgrounds: plain, ascii, hybrid, grain, gradient, bayer, halftone, mercury, prism, foil, or silk.' },
-        palette: { type: 'string', description: `One of the 20 SHADER_PALETTES (${Object.keys(SHADER_PALETTES).join(', ')}), a CSS hex color (#f3ba32), or comma-separated hex stops.` },
+        preset: { type: 'string', description: `One of the ${MCP_BACKGROUNDS.length} presets: ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.` },
+        finish: { type: 'string', enum: [...MCP_FINISHES], description: `Unified finish across all ${MCP_BACKGROUNDS.length} backgrounds: ${MCP_FINISHES.join(', ')}.` },
+        palette: { type: 'string', description: `Named palette (${SHADER_PALETTE_COUNT} SHADER_PALETTES: ${Object.keys(SHADER_PALETTES).join(', ')}; plus unified PALETTES & STUDIO_PALETTES), a CSS hex color (#f3ba32), or comma-separated hex stops.` },
         charset: { type: 'string', description: `Named character set (${Object.keys(CHARACTER_SETS).join(', ')}) or custom string.` },
-        hover: { type: 'string', enum: [...MCP_CURSORS, 'off'], description: 'Unified pointer hover reaction (same as `cursor`). Default preset own.' },
-        cursor: { type: 'string', enum: [...MCP_CURSORS, 'off'], description: 'Alias for `hover`. Default preset own.' },
-        click: { type: 'string', enum: [...MCP_CLICKS, 'off'], description: 'Unified click impulse (same as `tap`). Default ring.' },
-        tap: { type: 'string', enum: [...MCP_CLICKS, 'off'], description: 'Alias for `click`. Default ring.' },
+        hover: { type: 'string', enum: [...MCP_CURSORS, 'none', 'off'], description: 'Canonical unified pointer hover reaction. Default preset own.' },
+        cursor: { type: 'string', enum: [...MCP_CURSORS, 'none', 'off'], description: 'Legacy alias for `hover`. Prefer `hover`.' },
+        hoverOptions: { type: 'object', description: 'Optional numeric tuning overrides for the active hover (e.g. `{ radius: 0.28, strength: 1.2 }`).' },
+        click: { type: 'string', enum: [...MCP_CLICKS, 'none', 'off'], description: 'Canonical unified click impulse. Default ring.' },
+        tap: { type: 'string', enum: [...MCP_CLICKS, 'none', 'off'], description: 'Legacy alias for `click`. Prefer `click`.' },
+        clickOptions: { type: 'object', description: 'Optional numeric tuning overrides for the active click (e.g. `{ speed: 1.15, strength: 1.1 }`).' },
+        mark: { type: 'string', enum: [...MCP_MARKS], description: `Optional cell mark style (${MCP_MARKS.join(', ')}).` },
+        post: { type: 'object', description: 'Optional GPU post-processing passes (`{ bloom, grain, scanlines, chroma, curvature, vignette, glitch, dust, tint, tintAmount }`).' },
+        depth: { type: 'boolean', description: 'Enable on-device 3D depth guidance (`SpatialUNetV2`).' },
+        frame: numSchema('Deterministic frame index (paired with `fps`) for Remotion / video rendering.', 0),
+        fps: numSchema('Frame rate in FPS for deterministic `frame` mode (default 30 or 60).', 1, 240),
+        time: numSchema('Explicit deterministic simulation time in seconds (overrides `frame / fps`).', 0),
+        seed: numSchema('Deterministic PRNG / phase seed offset (e.g. 42).'),
         clear: { type: 'boolean', description: 'Include scroll-tracked clear-zone protection behind hero typography. Default true.' },
         audio: { type: 'boolean', description: 'Include Web Audio <audio> element binding.' },
-        bpm: numSchema('Optional tempo pulse (40-220 BPM) without microphone/audio.', 40, 220),
-        framework: { type: 'string', enum: ['react', 'nextjs', 'vanilla', 'web-component'], description: 'Target output framework. Default "react".' },
+        bpm: numSchema('Optional synthetic tempo pulse (40-220 BPM) via `audio: { bpm }`.', 40, 220),
+        framework: { type: 'string', enum: [...MCP_BACKGROUND_FRAMEWORKS], description: 'Target output framework. Default "react".' },
+      },
+    },
+  },
+  {
+    name: 'asciify_component_code',
+    title: 'Generate copy-paste code for any Asciify component',
+    description: `Generates verified, copy-paste code for all ${MCP_COMPONENTS.length} flagship Asciify UI components (plus \`ascii-hero\` alias) in React, Next.js, Vanilla TS, or shadcn, and emits the exact \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` command wherever a shadcn registry item exists.`,
+    annotations: READ_ONLY,
+    inputSchema: {
+      type: 'object',
+      required: ['component'],
+      properties: {
+        component: {
+          type: 'string',
+          description: `Component id or export name (${MCP_COMPONENTS.map(c => c.id).join(', ')}, plus 'ascii-hero').`,
+        },
+        framework: {
+          type: 'string',
+          enum: ['react', 'nextjs', 'vanilla', 'shadcn'],
+          description: 'Target output framework. Default "react".',
+        },
+      },
+    },
+  },
+  {
+    name: 'asciify_validate',
+    title: 'Validate Asciify config and code',
+    description: 'Validates Asciify configs (preset IDs + deprecated replacements like aurora/rain/voidWell, all 11 finishes, all 12 hovers + deprecated rake, all 8 clicks, unified palettes, all 31 canonical charsets, all 19 OKLab dither engines, all 21 marks) and scans code snippets for removed APIs (ART_STYLE_PRESETS, CHARSET_SEQUENCES, LIVING_STYLE_PRESETS) or non-deterministic Remotion mistakes (missing frame/fps or allowSoftware/enableVideoRenderMode). Returns `{ valid, errors, warnings, suggestions }` in text and `structuredContent`.',
+    annotations: READ_ONLY,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        config: { type: 'object', description: 'Asciify configuration object to validate.' },
+        code: { type: 'string', description: 'TypeScript/TSX/JS source snippet to audit for removed APIs, deprecations, or non-deterministic Remotion bugs.' },
+      },
+    },
+  },
+  {
+    name: 'asciify_recommend',
+    title: 'Recommend the best Asciify entry, preset & component',
+    description: 'Deterministic weighted recommender that takes a goal and optional constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`) and returns top-3 ranked Asciify choices with entry point, target preset/component/dither engine, gzip cost note, WebGL vs zero-WebGL note, next MCP tool call, and starter snippet in both text and `structuredContent`.',
+    annotations: READ_ONLY,
+    inputSchema: {
+      type: 'object',
+      required: ['goal'],
+      properties: {
+        goal: { type: 'string', description: 'What you are building (e.g. "zero-WebGL light-mode dithered photo card", "deterministic 60fps Remotion hero", "reactive footer brand wordmark").' },
+        constraints: {
+          type: 'object',
+          properties: {
+            zeroWebgl: { type: 'boolean', description: 'Require zero WebGL contexts (CSS/SVG/Canvas2D/DOM/pure Node only).' },
+            video: { type: 'boolean', description: 'Target deterministic video rendering (Remotion, Hyperframes, Motion Canvas, FFmpeg).' },
+            framework: { type: 'string', description: 'Target framework (react, nextjs, remotion, hyperframes, vue, svelte, astro, vanilla, node, python).' },
+            lightMode: { type: 'boolean', description: 'Prioritize light-mode / paper editorial legibility.' },
+            nodeOnly: { type: 'boolean', description: 'Must run purely in Node.js / Edge / Cloudflare Workers with zero DOM.' },
+          },
+        },
       },
     },
   },
   {
     name: 'asciify_dither_svg',
     title: 'Generate zero-WebGL SVG & CSS dither pattern',
-    description: 'Generates a pure, zero-WebGL tileable SVG dither pattern (bayer4, bayer8, blue-noise, halftone, lines, dots) plus ready-to-paste CSS background properties and data URI. Zero GPU cost, SSR-safe.',
+    description: 'Generates a pure, zero-WebGL tileable SVG dither pattern (bayer4, bayer8, blue-noise, halftone, lines, dots) plus ready-to-paste CSS background properties and data URI in text and `structuredContent`. Zero GPU cost, SSR-safe.',
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -804,7 +1099,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_options',
     title: 'What asciify-engine can do',
-    description: 'Lists every valid option across asciify-engine: all 25 backgrounds, 7 Retina finishes, 16 shader palettes, 23 character sets, 20 components, 12 recipes, 19 dither engines, banner fonts, built-in 3D shapes, and documentation topics.',
+    description: `Lists every valid option across asciify-engine: all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_RECIPES.length} production recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, built-in 3D shapes, and documentation topics.`,
     annotations: READ_ONLY,
     inputSchema: { type: 'object', properties: {} },
   },
@@ -823,7 +1118,10 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   },
 ];
 
-const textRes = (value: string): McpToolResult => ({ content: [{ type: 'text', text: value }] });
+const textRes = (value: string, structuredContent?: Record<string, unknown>): McpToolResult => ({
+  content: [{ type: 'text', text: value }],
+  ...(structuredContent ? { structuredContent } : {}),
+});
 const errorRes = (value: string): McpToolResult => ({ content: [{ type: 'text', text: value }], isError: true });
 
 const BG_ALIASES: Record<string, string> = {
@@ -837,6 +1135,100 @@ const BG_ALIASES: Record<string, string> = {
   'shader-zine': 'shaderZine',
   'shader-grain': 'shaderGrain',
 };
+
+const DEPRECATED_PRESETS: Readonly<Record<string, string>> = {
+  aurora: 'mesh (or shaderArcs with palette: "aurora")',
+  rain: 'cascade',
+  voidWell: 'halo',
+  void: 'halo',
+  facet: 'caustics',
+  halftone: 'drift with mark: "dot" (or any preset with finish: "halftone")',
+  noise: 'mesh',
+  veil: 'mesh',
+  stars: 'constellation',
+  dna: 'halo',
+  morph: 'mesh',
+  terrain: 'contour',
+  weave: 'interference',
+  fire: 'mesh',
+  wave: 'swell',
+  dune: 'contour',
+  circuit: 'constellation',
+  silk: 'mesh with finish: "silk"',
+  grid: 'interference',
+  pulse: 'ripple',
+  moire: 'interference',
+  etch: 'contour',
+};
+
+const DEPRECATED_PRESET_LOWER: Readonly<Record<string, { canonical: string; replacement: string }>> = Object.fromEntries(
+  Object.entries(DEPRECATED_PRESETS).map(([k, replacement]) => [k.toLowerCase(), { canonical: k, replacement }]),
+);
+
+const LEGACY_DITHER_REPLACEMENTS: Readonly<Record<string, string>> = {
+  'sierra-two-row': 'sierra',
+  'clustered-dot': 'halftone',
+  'white-noise': 'noise',
+  threshold: 'bayer2 (or lines)',
+  crosshatch: 'diagonal-lines',
+};
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length, n = b.length;
+  const dp = new Uint16Array(n + 1);
+  for (let j = 0; j <= n; j++) dp[j] = j;
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[n];
+}
+
+function closestCandidate(value: string, candidates: readonly string[], maxDist = 3): string | null {
+  const target = value.toLowerCase();
+  let best: string | null = null;
+  let bestDist = Infinity;
+  for (const cand of candidates) {
+    const d = levenshtein(target, cand.toLowerCase());
+    if (d < bestDist) {
+      bestDist = d;
+      best = cand;
+    }
+  }
+  return best && bestDist <= maxDist ? best : null;
+}
+
+const VALID_CSS_COLOR_RE = /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|--[\w-]+|var\(--[\w-]+(?:\s*,\s*[^)]+)?\)|(?:rgb|rgba|hsl|hsla|oklch|oklab|color)\([^)]+\)|transparent|currentColor)$/i;
+
+function isValidCssColor(value: string): boolean {
+  return VALID_CSS_COLOR_RE.test(value.trim());
+}
+
+function resolveBackgroundEntry(raw: string): McpBackgroundEntry | null {
+  const trimmed = raw.trim();
+  const canonicalId = BG_ALIASES[trimmed.toLowerCase()] ?? BG_ALIASES[trimmed] ?? trimmed;
+  return MCP_BACKGROUNDS.find(b => b.id.toLowerCase() === canonicalId.toLowerCase()) ?? null;
+}
+
+function formatRecipeMarkdown(recipe: McpRecipe): string {
+  return [
+    `# ${recipe.title}`,
+    recipe.summary,
+    '',
+    '## Key implementation rules',
+    ...recipe.notes.map(n => `- ${n}`),
+    '',
+    '## Code',
+    '```tsx',
+    recipe.code,
+    '```',
+  ].join('\n');
+}
 
 export function findRecipe(id?: string, goal?: string): McpRecipe | null {
   if (id) {
@@ -861,83 +1253,443 @@ export function findRecipe(id?: string, goal?: string): McpRecipe | null {
   return bestScore > 0 ? best : null;
 }
 
+function sanitizeNumberMap(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function sanitizePostMap(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const allowed = new Set(['bloom', 'bloomRadius', 'scanlines', 'grain', 'chroma', 'curvature', 'vignette', 'glitch', 'dust', 'tint', 'tintAmount', 'tintBlend']);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!allowed.has(k)) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    else if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function generateBackgroundCode(input: Json): { ok: true; text: string } | { ok: false; error: string } {
   const rawPreset = typeof input.preset === 'string' ? input.preset.trim() : '';
-  const canonicalId = BG_ALIASES[rawPreset] ?? rawPreset;
-  const bg = MCP_BACKGROUNDS.find(b => b.id.toLowerCase() === canonicalId.toLowerCase());
+  const bg = resolveBackgroundEntry(rawPreset);
   if (!bg) {
-    return { ok: false, error: `Unknown preset "${rawPreset}". Valid presets (${MCP_BACKGROUNDS.length}): ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.` };
+    const dep = DEPRECATED_PRESET_LOWER[rawPreset.toLowerCase()];
+    const depNote = dep ? ` Note: "${dep.canonical}" is deprecated — use ${dep.replacement}.` : '';
+    return { ok: false, error: `Unknown preset "${rawPreset}".${depNote} Valid presets (${MCP_BACKGROUNDS.length}): ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.` };
   }
+
   const finish = typeof input.finish === 'string' && (MCP_FINISHES as readonly string[]).includes(input.finish)
     ? input.finish as (typeof MCP_FINISHES)[number]
     : bg.defaultFinish;
+
   const rawPalette = typeof input.palette === 'string' ? input.palette.trim() : '';
   let paletteVal: string | string[] | undefined;
-  if (rawPalette) {
+  if (Array.isArray(input.palette)) {
+    const stops = input.palette.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map(s => s.trim()).slice(0, 6);
+    if (stops.length >= 2) paletteVal = stops;
+    else if (stops.length === 1) paletteVal = stops[0];
+  } else if (rawPalette) {
     if (isShaderPaletteName(rawPalette)) paletteVal = rawPalette;
     else if (rawPalette.includes(',')) paletteVal = rawPalette.split(',').map(s => s.trim()).filter(Boolean).slice(0, 6);
     else paletteVal = rawPalette;
   } else if (finish !== 'plain') {
     paletteVal = bg.defaultPalette ?? 'thermal-violet';
   }
+
   const charset = typeof input.charset === 'string' && input.charset.trim() ? input.charset.trim() : undefined;
   const rawHover = typeof input.hover === 'string' ? input.hover : typeof input.cursor === 'string' ? input.cursor : undefined;
-  const cursor = rawHover !== undefined
-    ? (rawHover === 'off' ? false : (MCP_CURSORS as readonly string[]).includes(rawHover) ? rawHover : bg.defaultCursor)
+  const hover: (typeof MCP_CURSORS)[number] | false = rawHover !== undefined
+    ? (rawHover === 'off' || rawHover === 'none' ? false : (MCP_CURSORS as readonly string[]).includes(rawHover) ? rawHover as (typeof MCP_CURSORS)[number] : bg.defaultCursor)
     : bg.defaultCursor;
+
   const rawClick = typeof input.click === 'string' ? input.click : typeof input.tap === 'string' ? input.tap : undefined;
-  const tap = rawClick === 'off'
+  const click: (typeof MCP_CLICKS)[number] | false = rawClick === 'off' || rawClick === 'none'
     ? false
     : rawClick && (MCP_CLICKS as readonly string[]).includes(rawClick)
-      ? rawClick
+      ? rawClick as (typeof MCP_CLICKS)[number]
       : 'ring';
+
+  const hoverOptions = sanitizeNumberMap(input.hoverOptions);
+  const clickOptions = sanitizeNumberMap(input.clickOptions);
+  const mark = typeof input.mark === 'string' && (MCP_MARKS as readonly string[]).includes(input.mark)
+    ? input.mark as (typeof MCP_MARKS)[number]
+    : undefined;
+  const post = sanitizePostMap(input.post);
+  const depth = typeof input.depth === 'boolean' ? input.depth : undefined;
+  const frame = typeof input.frame === 'number' && Number.isFinite(input.frame) ? Math.max(0, Math.floor(input.frame)) : undefined;
+  const fps = typeof input.fps === 'number' && Number.isFinite(input.fps) && input.fps > 0 ? Math.min(240, Math.round(input.fps)) : undefined;
+  const time = typeof input.time === 'number' && Number.isFinite(input.time) ? Math.max(0, input.time) : undefined;
+  const seed = typeof input.seed === 'number' && Number.isFinite(input.seed) ? input.seed : undefined;
+
   const clear = input.clear !== false;
   const audio = input.audio === true;
   const bpm = typeof input.bpm === 'number' && Number.isFinite(input.bpm) ? Math.max(40, Math.min(220, Math.round(input.bpm))) : undefined;
-  const framework = typeof input.framework === 'string' ? input.framework : 'react';
+  const framework = (typeof input.framework === 'string' && (MCP_BACKGROUND_FRAMEWORKS as readonly string[]).includes(input.framework)
+    ? input.framework
+    : 'react') as McpBackgroundFramework;
 
   const optsLines: string[] = [`finish: ${JSON.stringify(finish)}`];
   if (paletteVal !== undefined) optsLines.push(`palette: ${JSON.stringify(paletteVal)}`);
   if (charset) optsLines.push(`charset: ${JSON.stringify(charset)}`);
-  optsLines.push(`cursor: ${JSON.stringify(cursor)}`);
-  optsLines.push(`tap: ${JSON.stringify(tap)}`);
-  if (clear) optsLines.push(`clear: copyEl`);
-  if (audio) optsLines.push(`audio: audioEl`);
-  if (bpm) optsLines.push(`bpm: ${bpm}`);
+  optsLines.push(`hover: ${JSON.stringify(hover)}`);
+  optsLines.push(`click: ${JSON.stringify(click)}`);
+  if (hoverOptions) optsLines.push(`hoverOptions: ${JSON.stringify(hoverOptions)}`);
+  if (clickOptions) optsLines.push(`clickOptions: ${JSON.stringify(clickOptions)}`);
+  if (mark) optsLines.push(`mark: ${JSON.stringify(mark)}`);
+  if (post) optsLines.push(`post: ${JSON.stringify(post)}`);
+  if (depth !== undefined) optsLines.push(`depth: ${depth}`);
+  if (frame !== undefined) optsLines.push(`frame: ${frame}`);
+  if (fps !== undefined) optsLines.push(`fps: ${fps}`);
+  if (time !== undefined) optsLines.push(`time: ${time}`);
+  if (seed !== undefined) optsLines.push(`seed: ${seed}`);
+  if (clear) optsLines.push('clear: copyEl');
+  if (audio) optsLines.push('audio: audioEl');
+  else if (bpm) optsLines.push(`audio: { bpm: ${bpm} }`);
 
   const jsonConfig: Record<string, unknown> = {
     preset: bg.id,
     finish,
     ...(paletteVal !== undefined ? { palette: paletteVal } : {}),
     ...(charset ? { charset } : {}),
-    cursor,
-    tap,
+    hover,
+    click,
+    ...(hoverOptions ? { hoverOptions } : {}),
+    ...(clickOptions ? { clickOptions } : {}),
+    ...(mark ? { mark } : {}),
+    ...(post ? { post } : {}),
+    ...(depth !== undefined ? { depth } : {}),
+    ...(frame !== undefined ? { frame } : {}),
+    ...(fps !== undefined ? { fps } : {}),
+    ...(time !== undefined ? { time } : {}),
+    ...(seed !== undefined ? { seed } : {}),
+    ...(bpm && !audio ? { audio: { bpm } } : {}),
     ...(clear ? { clear: 'h1, .hero-copy', clearShape: 'text' } : {}),
   };
 
-  let snippet: string;
-  if (framework === 'web-component') {
-    const attrs = [
+  const jsxProp = (key: string, val: unknown): string => {
+    if (typeof val === 'string') return `${key}=${JSON.stringify(val)}`;
+    if (typeof val === 'boolean') return val ? key : `${key}={false}`;
+    return `${key}={${JSON.stringify(val)}}`;
+  };
+
+  const buildJsxProps = (extra: string[] = []): string[] => {
+    const props: string[] = [
+      jsxProp('preset', bg.id),
+      jsxProp('finish', finish),
+    ];
+    if (paletteVal !== undefined) props.push(jsxProp('palette', paletteVal));
+    if (charset) props.push(jsxProp('charset', charset));
+    props.push(jsxProp('hover', hover));
+    props.push(jsxProp('click', click));
+    if (hoverOptions) props.push(jsxProp('hoverOptions', hoverOptions));
+    if (clickOptions) props.push(jsxProp('clickOptions', clickOptions));
+    if (mark) props.push(jsxProp('mark', mark));
+    if (post) props.push(jsxProp('post', post));
+    if (depth !== undefined) props.push(jsxProp('depth', depth));
+    if (frame !== undefined) props.push(jsxProp('frame', frame));
+    if (fps !== undefined) props.push(jsxProp('fps', fps));
+    if (time !== undefined) props.push(jsxProp('time', time));
+    if (seed !== undefined) props.push(jsxProp('seed', seed));
+    if (bpm && !audio) props.push(`audio={{ bpm: ${bpm} }}`);
+    props.push(...extra);
+    return props;
+  };
+
+  const buildHtmlAttrs = (): string => {
+    const attrs: string[] = [
       `preset="${bg.id}"`,
       `finish="${finish}"`,
-      ...(typeof paletteVal === 'string' ? [`palette="${paletteVal}"`] : []),
-      ...(charset ? [`charset="${charset}"`] : []),
-      ...(cursor === false ? [`cursor="false"`] : [`cursor="${cursor}"`]),
-      ...(clear ? [`clear="h1, .hero-copy"`] : []),
-    ].join(' ');
-    snippet = `// Register once at startup:\n${imp('{ defineAsciifyBackground }', 'asciify-engine/backgrounds')}\ndefineAsciifyBackground();\n\n<!-- Use in HTML, Astro, Vue, Svelte, or CMS templates -->\n<section style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate">\n  <asciify-background ${attrs}></asciify-background>\n  <div class="hero-copy" style="position:relative;z-index:2">\n    <h1>Your headline</h1>\n  </div>\n</section>`;
-  } else if (framework === 'vanilla') {
-    snippet = `${imp(`{ background, ${bg.exportName} }`, 'asciify-engine/backgrounds')}\n\nconst heroEl = document.querySelector<HTMLElement>('.hero')!;\n${clear ? "const copyEl = heroEl.querySelector<HTMLElement>('.hero-copy') ?? undefined;\n" : ''}${audio ? "const audioEl = document.querySelector<HTMLAudioElement>('audio') ?? undefined;\n" : ''}const bg = background(heroEl, ${bg.exportName}, {\n  ${optsLines.join(',\n  ')},\n});\n\n// Cleanup:\n// bg.destroy();`;
-  } else {
-    const directive = framework === 'nextjs' ? `'use client';\n` : '';
-    const refDecls = [
-      `const hostRef = useRef<HTMLElement>(null);`,
-      ...(clear ? [`const copyRef = useRef<HTMLDivElement>(null);`] : []),
-      ...(audio ? [`const audioRef = useRef<HTMLAudioElement>(null);`] : []),
     ];
-    const reactOpts = optsLines
-      .map(l => l.replace('copyEl', 'copyRef.current ?? undefined').replace('audioEl', 'audioRef.current ?? undefined'));
-    snippet = `${directive}${imp('{ useEffect, useRef }', 'react')}\n${imp(`{ background, ${bg.exportName} }`, 'asciify-engine/backgrounds')}\n\nexport function ${bg.name.replace(/[^a-zA-Z0-9]/g, '')}Hero() {\n  ${refDecls.join('\n  ')}\n\n  useEffect(() => {\n    const el = hostRef.current;\n    if (!el) return;\n    const handle = background(el, ${bg.exportName}, {\n      ${reactOpts.join(',\n      ')},\n    });\n    return () => handle.destroy();\n  }, []);\n\n  return (\n    <section ref={hostRef} style={{ position: 'relative', minHeight: '80vh', overflow: 'hidden', isolation: 'isolate' }}>\n      ${audio ? '<audio ref={audioRef} src="/track.mp3" crossOrigin="anonymous" />\n      ' : ''}<div ${clear ? 'ref={copyRef} ' : ''}style={{ position: 'relative', zIndex: 2 }}>\n        <h1>Your headline</h1>\n      </div>\n    </section>\n  );\n}`;
+    if (typeof paletteVal === 'string') attrs.push(`palette="${paletteVal}"`);
+    else if (Array.isArray(paletteVal)) attrs.push(`palette='${JSON.stringify(paletteVal)}'`);
+    if (charset) attrs.push(`charset="${charset}"`);
+    attrs.push(hover === false ? 'hover="false"' : `hover="${hover}"`);
+    attrs.push(click === false ? 'click="false"' : `click="${click}"`);
+    if (hoverOptions) attrs.push(`hover-options='${JSON.stringify(hoverOptions)}'`);
+    if (clickOptions) attrs.push(`click-options='${JSON.stringify(clickOptions)}'`);
+    if (mark) attrs.push(`mark="${mark}"`);
+    if (post) attrs.push(`post='${JSON.stringify(post)}'`);
+    if (depth) attrs.push('depth="true"');
+    if (frame !== undefined) attrs.push(`frame="${frame}"`);
+    if (fps !== undefined) attrs.push(`fps="${fps}"`);
+    if (time !== undefined) attrs.push(`time="${time}"`);
+    if (seed !== undefined) attrs.push(`seed="${seed}"`);
+    if (bpm && !audio) attrs.push(`audio='${JSON.stringify({ bpm })}'`);
+    if (clear) attrs.push('clear="h1, .hero-copy" clear-shape="text"');
+    return attrs.join(' ');
+  };
+
+  const componentName = `${bg.name.replace(/[^a-zA-Z0-9]/g, '')}Hero`;
+  let fence = 'tsx';
+  let snippet: string;
+
+  if (framework === 'remotion') {
+    const remotionSeed = seed ?? 42;
+    const remotionProps = [
+      jsxProp('preset', bg.id),
+      jsxProp('finish', finish),
+      ...(paletteVal !== undefined ? [jsxProp('palette', paletteVal)] : []),
+      ...(charset ? [jsxProp('charset', charset)] : []),
+      ...(mark ? [jsxProp('mark', mark)] : []),
+      ...(post ? [jsxProp('post', post)] : []),
+      ...(depth !== undefined ? [jsxProp('depth', depth)] : []),
+      'frame={frame}',
+      'fps={fps}',
+      `seed={${remotionSeed}}`,
+      'allowSoftware',
+      'preserveDrawingBuffer',
+      "style={{ width: '100%', height: '100%' }}",
+    ];
+    snippet = `${imp('{ useEffect, useState }', 'react')}
+${imp('{ AbsoluteFill, continueRender, delayRender, useCurrentFrame, useVideoConfig }', 'remotion')}
+${imp('{ AsciiBackground, preloadBackground }', 'asciify-engine/react')}
+${imp('{ enableVideoRenderMode }', 'asciify-engine/video')}
+
+// Guarantee SwiftShader/Lambda WebGL2 support, screenshot readback, and 1.0x locked resolution:
+enableVideoRenderMode();
+
+export function ${componentName}Composition() {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const [readyHandle] = useState(() => delayRender('Preload Asciify ${bg.id}'));
+
+  useEffect(() => {
+    preloadBackground(${JSON.stringify(bg.id)}).then(() => continueRender(readyHandle));
+  }, [readyHandle]);
+
+  return (
+    <AbsoluteFill style={{ background: '#08090c' }}>
+      <AsciiBackground
+        ${remotionProps.join('\n        ')}
+      />
+    </AbsoluteFill>
+  );
+}`;
+  } else if (framework === 'hyperframes') {
+    fence = 'ts';
+    const targetFps = fps ?? 30;
+    const targetSeed = seed ?? 42;
+    snippet = `// Option A — Browser / Hyperframes deterministic WebGL2 capture
+${imp('{ createVideoBackground, enableVideoRenderMode, preloadBackground, renderVideoFrameSequence }', 'asciify-engine/video')}
+
+enableVideoRenderMode();
+await preloadBackground(${JSON.stringify(bg.id)});
+
+const videoBg = createVideoBackground(hostEl, ${JSON.stringify(bg.id)}, {
+  finish: ${JSON.stringify(finish)},
+  ${paletteVal !== undefined ? `palette: ${JSON.stringify(paletteVal)},\n  ` : ''}${charset ? `charset: ${JSON.stringify(charset)},\n  ` : ''}${mark ? `mark: ${JSON.stringify(mark)},\n  ` : ''}fps: ${targetFps},
+  seed: ${targetSeed},
+  allowSoftware: true,
+  preserveDrawingBuffer: true,
+});
+
+await renderVideoFrameSequence({
+  frames: ${targetFps * 5},
+  fps: ${targetFps},
+  target: videoBg,
+  async onFrame({ frame, toDataUrl }) {
+    const pngDataUrl = toDataUrl('image/png');
+    await saveFrame(frame, pngDataUrl);
+  },
+});
+videoBg.destroy();
+
+// Option B — Pure-Node zero-WebGL frame rendering (Hyperframes / FFmpeg pipe)
+${imp('{ renderBackgroundFrame }', 'asciify-engine/headless')}
+
+const pngBytes = renderBackgroundFrame(${JSON.stringify(bg.id)}, {
+  frame: ${frame ?? 0},
+  fps: ${targetFps},
+  seed: ${targetSeed},
+  width: 1280,
+  height: 720,
+  finish: ${JSON.stringify(finish)},
+  ${paletteVal !== undefined ? `palette: ${JSON.stringify(paletteVal)},\n  ` : ''}${charset ? `charset: ${JSON.stringify(charset)},\n  ` : ''}format: 'png',
+});
+
+// Option C — CLI direct MP4 / FFmpeg raw-RGBA stream:
+// npx asciify-engine bg ${bg.id} --finish ${finish}${typeof paletteVal === 'string' ? ` --palette ${paletteVal}` : ''} --fps ${targetFps} --frames ${targetFps * 5} -o out.mp4`;
+  } else if (framework === 'shadcn') {
+    fence = 'tsx';
+    const reactProps = buildJsxProps([
+      ...(clear ? ['autoClear'] : []),
+      "style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}",
+    ]);
+    snippet = `// 1. Install the shadcn registry component:
+// npx shadcn@latest add https://asciify.org/r/hero-background.json
+
+'use client';
+${imp('{ AsciiHero }', 'asciify-engine/react')}
+
+export function ${componentName}() {
+  return (
+    <AsciiHero
+      ${reactProps.join('\n      ')}
+    >
+      <h1>Your headline</h1>
+    </AsciiHero>
+  );
+}`;
+  } else if (framework === 'web-component') {
+    fence = 'html';
+    snippet = `<!-- Register once at startup -->
+<script type="module">
+  ${imp('{ defineAsciifyBackground }', 'asciify-engine/backgrounds')}
+  defineAsciifyBackground();
+</script>
+
+<!-- Drop into HTML, Astro, Vue, Svelte, or CMS templates -->
+<section style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate">
+  <asciify-background ${buildHtmlAttrs()}></asciify-background>
+  <div class="hero-copy" style="position:relative;z-index:2">
+    <h1>Your headline</h1>
+  </div>
+</section>`;
+  } else if (framework === 'html') {
+    fence = 'html';
+    snippet = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${bg.name} — Asciify</title>
+</head>
+<body style="margin:0;background:#08090c;color:#f4f3ef;font-family:system-ui,sans-serif">
+  <section style="position:relative;min-height:100vh;overflow:hidden;isolation:isolate;display:grid;place-items:center">
+    <asciify-background ${buildHtmlAttrs()} style="position:absolute;inset:0;width:100%;height:100%"></asciify-background>
+    <div class="hero-copy" style="position:relative;z-index:2;text-align:center">
+      <h1>Your headline</h1>
+    </div>
+  </section>
+  <script type="module">
+    ${imp('{ defineAsciifyBackground }', 'https://esm.sh/asciify-engine/backgrounds')}
+    defineAsciifyBackground();
+  </script>
+</body>
+</html>`;
+  } else if (framework === 'vue') {
+    fence = 'vue';
+    const vueOpts = optsLines.map(l => l.replace('copyEl', 'copyRef.value ?? undefined').replace('audioEl', 'audioRef.value ?? undefined'));
+    snippet = `<script setup lang="ts">
+${imp('{ onBeforeUnmount, onMounted, ref }', 'vue')}
+${imp(`{ background, ${bg.exportName}, type BackgroundHandle }`, 'asciify-engine/backgrounds')}
+
+const hostRef = ref<HTMLElement | null>(null);
+${clear ? 'const copyRef = ref<HTMLElement | null>(null);\n' : ''}${audio ? 'const audioRef = ref<HTMLAudioElement | null>(null);\n' : ''}let handle: BackgroundHandle | null = null;
+
+onMounted(() => {
+  if (!hostRef.value) return;
+  handle = background(hostRef.value, ${bg.exportName}, {
+    ${vueOpts.join(',\n    ')},
+  });
+});
+
+onBeforeUnmount(() => {
+  handle?.destroy();
+  handle = null;
+});
+</script>
+
+<template>
+  <section ref="hostRef" style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate">
+    ${audio ? '<audio ref="audioRef" src="/track.mp3" crossorigin="anonymous" />\n    ' : ''}<div ${clear ? 'ref="copyRef" ' : ''}class="hero-copy" style="position:relative;z-index:2">
+      <h1>Your headline</h1>
+    </div>
+  </section>
+</template>`;
+  } else if (framework === 'svelte') {
+    fence = 'svelte';
+    const svelteOpts = optsLines.map(l => l.replace('copyEl', 'copyEl ?? undefined').replace('audioEl', 'audioEl ?? undefined'));
+    snippet = `<script lang="ts">
+  ${imp('{ onMount }', 'svelte')}
+  ${imp(`{ background, ${bg.exportName} }`, 'asciify-engine/backgrounds')}
+
+  let hostEl: HTMLElement | null = null;
+  ${clear ? 'let copyEl: HTMLElement | null = null;\n  ' : ''}${audio ? 'let audioEl: HTMLAudioElement | null = null;\n  ' : ''}onMount(() => {
+    if (!hostEl) return;
+    const handle = background(hostEl, ${bg.exportName}, {
+      ${svelteOpts.join(',\n      ')},
+    });
+    return () => handle.destroy();
+  });
+</script>
+
+<section bind:this={hostEl} style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate">
+  ${audio ? '<audio bind:this={audioEl} src="/track.mp3" crossorigin="anonymous"></audio>\n  ' : ''}<div ${clear ? 'bind:this={copyEl} ' : ''}class="hero-copy" style="position:relative;z-index:2">
+    <h1>Your headline</h1>
+  </div>
+</section>`;
+  } else if (framework === 'astro') {
+    fence = 'astro';
+    snippet = `---
+// src/components/${componentName}.astro
+---
+<section data-asciify-hero style="position:relative;min-height:80vh;overflow:hidden;isolation:isolate">
+  <asciify-background ${buildHtmlAttrs()} style="position:absolute;inset:0;width:100%;height:100%"></asciify-background>
+  <div class="hero-copy" style="position:relative;z-index:2">
+    <slot><h1>Your headline</h1></slot>
+  </div>
+</section>
+
+<script>
+  ${imp('{ defineAsciifyBackground }', 'asciify-engine/backgrounds')}
+  defineAsciifyBackground();
+</script>`;
+  } else if (framework === 'vanilla') {
+    fence = 'ts';
+    snippet = `${imp(`{ background, ${bg.exportName} }`, 'asciify-engine/backgrounds')}
+
+const heroEl = document.querySelector<HTMLElement>('.hero')!;
+${clear ? "const copyEl = heroEl.querySelector<HTMLElement>('.hero-copy') ?? undefined;\n" : ''}${audio ? "const audioEl = document.querySelector<HTMLAudioElement>('audio') ?? undefined;\n" : ''}const bg = background(heroEl, ${bg.exportName}, {
+  ${optsLines.join(',\n  ')},
+});
+
+// Cleanup:
+// bg.destroy();`;
+  } else {
+    // react | nextjs — clean v5.3 <AsciiHero> / <AsciiBackground> from asciify-engine/react
+    const directive = framework === 'nextjs' ? `'use client';\n` : '';
+    const Tag = clear ? 'AsciiHero' : 'AsciiBackground';
+    const extraReactProps: string[] = [];
+    if (clear) extraReactProps.push('autoClear');
+    if (audio) extraReactProps.push('audio={audioEl}');
+    extraReactProps.push("style={{ position: 'relative', minHeight: '80vh', display: 'grid', placeItems: 'center' }}");
+    const reactProps = buildJsxProps(extraReactProps);
+
+    if (audio) {
+      snippet = `${directive}${imp('{ useState }', 'react')}
+${imp(`{ ${Tag} }`, 'asciify-engine/react')}
+
+export function ${componentName}() {
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
+
+  return (
+    <${Tag}
+      ${reactProps.join('\n      ')}
+    >
+      <audio ref={setAudioEl} src="/track.mp3" crossOrigin="anonymous" />
+      <h1>Your headline</h1>
+    </${Tag}>
+  );
+}`;
+    } else {
+      snippet = `${directive}${imp(`{ ${Tag} }`, 'asciify-engine/react')}
+
+export function ${componentName}() {
+  return (
+    <${Tag}
+      ${reactProps.join('\n      ')}
+    >
+      <h1>Your headline</h1>
+    </${Tag}>
+  );
+}`;
+    }
   }
 
   return {
@@ -946,7 +1698,7 @@ export function generateBackgroundCode(input: Json): { ok: true; text: string } 
       `# ${bg.name} (\`${bg.id}\`, group: ${bg.group})`,
       bg.summary,
       '',
-      '```tsx',
+      `\`\`\`${fence}`,
       snippet,
       '```',
       '',
@@ -956,6 +1708,1498 @@ export function generateBackgroundCode(input: Json): { ok: true; text: string } 
       '```',
     ].join('\n'),
   };
+}
+
+interface ComponentCodeSpec {
+  id: string;
+  title: string;
+  exportName: string;
+  entry: string;
+  shadcnSlug?: string;
+  vanilla: string;
+  react: string;
+}
+
+function toPascal(id: string): string {
+  return id.split(/[^a-zA-Z0-9]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join('');
+}
+
+function buildComponentCodeSpec(rawComponent: string): ComponentCodeSpec | null {
+  const q = rawComponent.trim().toLowerCase();
+  if (!q) return null;
+
+  if (q === 'ascii-hero' || q === 'asciihero') {
+    return {
+      id: 'ascii-hero',
+      title: 'AsciiHero Drop-In Section',
+      exportName: 'AsciiHero',
+      entry: 'asciify-engine/react',
+      shadcnSlug: MCP_SHADCN_REGISTRY['ascii-hero'],
+      vanilla: `${imp('{ background, shaderArcs }', 'asciify-engine/backgrounds')}
+
+const bg = background(heroEl, shaderArcs, {
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+  clear: heroCopyEl,
+});
+// Cleanup: bg.destroy();`,
+      react: `${imp('{ AsciiHero }', 'asciify-engine/react')}
+
+export function AsciifyHeroSection() {
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}
+    >
+      <h1>Living typography at 120fps.</h1>
+    </AsciiHero>
+  );
+}`,
+    };
+  }
+
+  const entry = MCP_COMPONENTS.find(c => c.id.toLowerCase() === q || c.exportName.toLowerCase() === q);
+  if (!entry) return null;
+  const shadcnSlug = MCP_SHADCN_REGISTRY[entry.id];
+  const compName = `${toPascal(entry.id)}Demo`;
+
+  const wrapUseAsciify = (
+    importLine: string,
+    mountExpr: string,
+    optsBlock: string,
+    tag = 'div',
+    children = '',
+    style = "{ position: 'relative', width: '100%', height: 420 }",
+  ) => `${imp('{ useAsciify }', 'asciify-engine/react')}
+${importLine}
+
+export function ${compName}() {
+  const [ref] = useAsciify(${mountExpr}, {
+${optsBlock}
+  });
+  return <${tag} ref={ref} style={${style}}>${children}</${tag}>;
+}`;
+
+  switch (entry.id) {
+    case 'hero-background':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ background, shaderArcs }', 'asciify-engine/backgrounds')}
+
+const bg = background(heroEl, shaderArcs, {
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  charset: 'braille',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
+  clear: heroCopyEl,
+});
+// Cleanup: bg.destroy();`,
+        react: `${imp('{ AsciiHero }', 'asciify-engine/react')}
+
+export function HeroBackgroundDemo() {
+  return (
+    <AsciiHero
+      preset="shaderArcs"
+      finish="hybrid"
+      palette="thermal-violet"
+      charset="braille"
+      hover="liquid-glass"
+      click="gold-bloom"
+      autoClear
+      style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}
+    >
+      <h1>Your headline</h1>
+    </AsciiHero>
+  );
+}`,
+      };
+    case 'silk-veil':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ silkVeil }', 'asciify-engine/components')}
+
+const veil = silkVeil(stageEl, {
+  mode: 'dots',
+  contentAware: true,
+  tint: 'auto',
+  hover: 'wake',
+  click: 'ripple',
+  state: 'generating',
+});
+// When ready: veil.refreshContent(); veil.setState('done'); veil.ripple(0.5, 0.5);
+// Cleanup: veil.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ silkVeil }', 'asciify-engine/components'),
+          'silkVeil',
+          `    mode: 'dots',
+    contentAware: true,
+    tint: 'auto',
+    hover: 'wake',
+    click: 'ripple',
+    state: 'done',`,
+          'div',
+          '\n      <img src="/portrait.webp" alt="Portrait" style={{ width: \'100%\', height: \'100%\', objectFit: \'cover\' }} />\n    ',
+        ),
+      };
+    case 'wave-transition':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ waveTransition }', 'asciify-engine/components')}
+
+const wave = waveTransition(stageEl, {
+  direction: 'horizontal',
+  palette: 'thermal-violet',
+  mark: 'dot',
+  duration: 720,
+});
+// Trigger swap: await wave.swap(() => renderNextSlide());
+// Cleanup: wave.destroy();`,
+        react: `${imp('{ useState }', 'react')}
+${imp('{ useAsciify }', 'asciify-engine/react')}
+${imp('{ waveTransition }', 'asciify-engine/components')}
+
+export function WaveTransitionDemo() {
+  const [slide, setSlide] = useState(0);
+  const [ref, handle] = useAsciify(waveTransition, {
+    direction: 'horizontal',
+    palette: 'thermal-violet',
+    mark: 'dot',
+    duration: 720,
+  });
+
+  return (
+    <div ref={ref} style={{ position: 'relative', height: 360 }}>
+      <button onClick={() => handle?.swap(() => setSlide(s => (s + 1) % 3))}>
+        Slide {slide + 1} — Next
+      </button>
+    </div>
+  );
+}`,
+      };
+    case 'wrapped-field':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ wrappedField }', 'asciify-engine/backgrounds')}
+
+const field = wrappedField(stageEl, {
+  style: 'topographic',
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  charset: 'braille',
+  bpm: 120,
+});
+// Cleanup: field.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ wrappedField }', 'asciify-engine/backgrounds'),
+          'wrappedField',
+          `    style: 'topographic',
+    finish: 'hybrid',
+    palette: 'thermal-violet',
+    charset: 'braille',
+    bpm: 120,`,
+        ),
+      };
+    case 'ascii-compare':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ compare }', 'asciify-engine/components')}
+
+const lens = compare(stageEl, {
+  image: '/photo.webp',
+  position: 50,
+  look: { charset: 'braille', cellSize: 6 },
+});
+// Cleanup: lens.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ compare }', 'asciify-engine/components'),
+          'compare',
+          `    image: '/photo.webp',
+    position: 50,
+    look: { charset: 'braille', cellSize: 6 },`,
+        ),
+      };
+    case 'dither-image':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ ditherImage }', 'asciify-engine/components')}
+
+// Zero-WebGL OKLab Canvas2D across all 19 dither engines (set \`algorithm\`):
+const dithered = ditherImage(stageEl, {
+  src: '/photo.webp',
+  algorithm: 'atkinson', // floyd-steinberg | atkinson | riemersma | blue-noise | bayer8 | halftone | ...
+  palette: ['#0b0c10', '#f4f3ef'],
+  colorSpace: 'oklab',
+  linear: true,
+  serpentine: true,
+  scale: 2,
+  amount: 1,
+  threshold: 0.5,
+});
+
+// Or omit \`algorithm\` for WebGL2 mode (\`mark: 'bayer'\`, \`tones\`, \`reveal: 'visible'\`).
+// Cleanup: dithered.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ ditherImage }', 'asciify-engine/components'),
+          'ditherImage',
+          `    src: '/photo.webp',
+    algorithm: 'atkinson',
+    palette: ['#0b0c10', '#f4f3ef'],
+    colorSpace: 'oklab',
+    linear: true,
+    scale: 2,
+    amount: 1,
+    threshold: 0.5,`,
+        ),
+      };
+    case 'ascii-globe':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ globe }', 'asciify-engine/components')}
+
+const g = globe(stageEl, {
+  mode: 'dots',
+  speed: 6,
+  markers: [
+    { lat: 37.77, lon: -122.42, label: 'San Francisco' },
+    { lat: 35.68, lon: 139.65, label: 'Tokyo' },
+  ],
+  arcs: [{ from: { lat: 37.77, lon: -122.42 }, to: { lat: 35.68, lon: 139.65 } }],
+});
+// Cleanup: g.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ globe }', 'asciify-engine/components'),
+          'globe',
+          `    mode: 'dots',
+    speed: 6,
+    markers: [
+      { lat: 37.77, lon: -122.42, label: 'San Francisco' },
+      { lat: 35.68, lon: 139.65, label: 'Tokyo' },
+    ],
+    arcs: [{ from: { lat: 37.77, lon: -122.42 }, to: { lat: 35.68, lon: 139.65 } }],`,
+        ),
+      };
+    case 'morph-hero':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ morphField }', 'asciify-engine/components')}
+
+const morph = morphField(stageEl, {
+  sources: ['/frame-1.webp', '/frame-2.webp'],
+  hold: 4200,
+  transition: 750,
+  look: { charset: 'braille', cellSize: 6 },
+});
+// Cleanup: morph.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ morphField }', 'asciify-engine/components'),
+          'morphField',
+          `    sources: ['/frame-1.webp', '/frame-2.webp'],
+    hold: 4200,
+    transition: 750,
+    look: { charset: 'braille', cellSize: 6 },`,
+        ),
+      };
+    case 'dither-glow':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ ditherGradient }', 'asciify-engine/components')}
+
+const glow = ditherGradient(stageEl, {
+  lights: [{ x: 0.5, y: 1.04, radius: 0.55, strength: 1, aspect: 0.5 }],
+  colors: ['#3a0f04', '#9c2f0c', '#ee5f1c', '#ffa65a', '#fff8ec'],
+  base: 0.14,
+  motion: 0.35,
+  follow: 0.05,
+  pointer: 0.4,
+  layer: 'under',
+});
+// Cleanup: glow.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ ditherGradient }', 'asciify-engine/components'),
+          'ditherGradient',
+          `    lights: [{ x: 0.5, y: 1.04, radius: 0.55, strength: 1, aspect: 0.5 }],
+    colors: ['#3a0f04', '#9c2f0c', '#ee5f1c', '#ffa65a', '#fff8ec'],
+    base: 0.14,
+    motion: 0.35,
+    follow: 0.05,
+    pointer: 0.4,
+    layer: 'under',`,
+          'section',
+          '\n      <h2>Printed ambient glow</h2>\n    ',
+        ),
+      };
+    case 'image-accordion':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ accordion }', 'asciify-engine/components')}
+
+const acc = accordion(stageEl, {
+  images: [
+    { src: '/a.webp', alt: 'Studio A', title: 'Frame 01' },
+    { src: '/b.webp', alt: 'Studio B', title: 'Frame 02' },
+    { src: '/c.webp', alt: 'Studio C', title: 'Frame 03' },
+  ],
+  open: 0,
+  look: { charset: 'standard', cellSize: 6 },
+});
+// Cleanup: acc.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ accordion }', 'asciify-engine/components'),
+          'accordion',
+          `    images: [
+      { src: '/a.webp', alt: 'Studio A', title: 'Frame 01' },
+      { src: '/b.webp', alt: 'Studio B', title: 'Frame 02' },
+      { src: '/c.webp', alt: 'Studio C', title: 'Frame 03' },
+    ],
+    open: 0,
+    look: { charset: 'standard', cellSize: 6 },`,
+        ),
+      };
+    case 'video':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ asciiVideo }', 'asciify-engine/components')}
+
+const vid = asciiVideo(stageEl, {
+  src: '/reel.mp4',
+  poster: '/poster.webp',
+  autoplay: true,
+  flowLock: true,
+  color: true,
+  look: { charset: 'braille', cellSize: 6 },
+});
+// Cleanup: vid.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ asciiVideo }', 'asciify-engine/components'),
+          'asciiVideo',
+          `    src: '/reel.mp4',
+    poster: '/poster.webp',
+    autoplay: true,
+    flowLock: true,
+    color: true,
+    look: { charset: 'braille', cellSize: 6 },`,
+        ),
+      };
+    case 'ascii-disintegrate':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ disintegrate }', 'asciify-engine/components')}
+
+deleteBtn.onclick = async () => {
+  await disintegrate(rowEl, {
+    duration: 620,
+    collapse: true,
+    remove: false,
+    look: { charset: 'standard', cellSize: 6 },
+  });
+};`,
+        react: `${imp('{ useRef, useState }', 'react')}
+${imp('{ disintegrate }', 'asciify-engine/components')}
+
+export function AsciiDisintegrateDemo() {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [gone, setGone] = useState(false);
+
+  if (gone) return null;
+  return (
+    <div ref={rowRef} style={{ padding: 16, border: '1px solid #2a2c34', borderRadius: 10 }}>
+      <span>Removable item</span>
+      <button
+        onClick={async () => {
+          if (rowRef.current) await disintegrate(rowRef.current, { duration: 620, collapse: true });
+          setGone(true);
+        }}
+      >
+        Remove
+      </button>
+    </div>
+  );
+}`,
+      };
+    case 'text-decode':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ decode }', 'asciify-engine/components')}
+
+const dec = decode(headlineEl, {
+  scramble: true,
+  duration: 850,
+  replayOnHover: true,
+  trigger: 'visible',
+});
+// Cleanup: dec.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ decode }', 'asciify-engine/components'),
+          'decode',
+          `    scramble: true,
+    duration: 850,
+    replayOnHover: true,
+    trigger: 'visible',`,
+          'h2',
+          'Living typography at 120fps',
+          "{ fontSize: 36, margin: 0 }",
+        ),
+      };
+    case 'wordmark':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ wordmark }', 'asciify-engine/components')}
+
+await document.fonts?.load('600 100px "Fraunces", Georgia, serif', 'asciify').catch(() => {});
+const wm = wordmark(footerEl, {
+  text: 'asciify',
+  font: '"Fraunces", Georgia, serif',
+  fontWeight: 600,
+  ink: { light: '#141413', dark: '#f4f3ef' },
+  look: { cellSize: 6, hover: 'fluid' },
+});
+// Cleanup: wm.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ wordmark }', 'asciify-engine/components'),
+          'wordmark',
+          `    text: 'asciify',
+    font: '"Fraunces", Georgia, serif',
+    fontWeight: 600,
+    ink: { light: '#141413', dark: '#f4f3ef' },
+    look: { cellSize: 6, hover: 'fluid' },`,
+          'div',
+          '',
+          "{ position: 'relative', width: '100%', aspectRatio: '1251 / 277', background: 'transparent' }",
+        ),
+      };
+    case 'ascii-chart':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ blockChart }', 'asciify-engine/components')}
+
+const chart = blockChart(stageEl, {
+  values: [34, 58, 82, 69, 94],
+  labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
+  onHover: (idx, value, label) => console.log(idx, label, value),
+});
+// Cleanup: chart.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ blockChart }', 'asciify-engine/components'),
+          'blockChart',
+          `    values: [34, 58, 82, 69, 94],
+    labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],`,
+          'div',
+          '',
+          "{ position: 'relative', width: '100%', height: 220 }",
+        ),
+      };
+    case 'glyph-odometer':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ odometer }', 'asciify-engine/components')}
+
+const counter = odometer(statEl, {
+  value: 4820,
+  format: v => Math.round(v).toLocaleString('en'),
+  face: 'text',
+  duration: 380,
+  stagger: 55,
+});
+// Update later: counter.set(5120);
+// Cleanup: counter.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ odometer }', 'asciify-engine/components'),
+          'odometer',
+          `    value: 4820,
+    face: 'text',
+    duration: 380,
+    stagger: 55,`,
+          'span',
+          '',
+          "{ fontSize: 44, fontVariantNumeric: 'tabular-nums' }",
+        ),
+      };
+    case 'voice-field':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ voiceOrb }', 'asciify-engine/components')}
+
+const orb = voiceOrb(stageEl, {
+  style: 'moon',
+  mode: 'dots',
+  palette: 'thermal-violet',
+});
+// await orb.mic(); // or orb.think(); orb.speak(0.6);
+// Cleanup: orb.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ voiceOrb }', 'asciify-engine/components'),
+          'voiceOrb',
+          `    style: 'moon',
+    mode: 'dots',
+    palette: 'thermal-violet',`,
+          'div',
+          '',
+          "{ position: 'relative', width: 280, height: 280 }",
+        ),
+      };
+    case 'ascii-dropzone':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ dropzone }', 'asciify-engine/components')}
+
+const dz = dropzone(zoneEl, {
+  preview: 'ascii', // 'ascii' | 'photo'
+  look: { charset: 'braille', cellSize: 6 },
+  onImage: item => console.log('Loaded', item.name, item.width, item.height),
+});
+// Cleanup: dz.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ dropzone }', 'asciify-engine/components'),
+          'dropzone',
+          `    preview: 'ascii',
+    look: { charset: 'braille', cellSize: 6 },`,
+          'div',
+          '',
+          "{ position: 'relative', width: '100%', height: 320, border: '1px dashed currentColor', borderRadius: 12 }",
+        ),
+      };
+    case 'stream-text':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ streamText }', 'asciify-engine/components')}
+
+const stream = streamText(bodyEl, {
+  transition: 'ink', // 'ink' | 'shutter' | 'decode'
+  inlineCode: true,
+  headColor: '#ffffff',
+  roll: 165,
+  stagger: 7,
+  caret: true,
+});
+stream.write('Verified \`verify.rs\` with zero allocations.');
+await stream.done();
+// Cleanup: stream.destroy();`,
+        react: `${imp('{ useEffect, useRef }', 'react')}
+${imp('{ streamText }', 'asciify-engine/components')}
+
+export function StreamTextDemo({ text = 'Verified \`verify.rs\` with zero allocations.' }: { text?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const handle = streamText(el, { transition: 'ink', inlineCode: true, headColor: '#ffffff', caret: true });
+    handle.write(text);
+    void handle.done();
+    return () => handle.destroy();
+  }, [text]);
+
+  return <div ref={ref} />;
+}`,
+      };
+    case 'thinking':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ thinking }', 'asciify-engine/components')}
+
+const reasoning = thinking(answerEl, {
+  label: labelEl,
+  indicator: ribbonEl,
+  thought: whisperEl,
+  style: 'pulse', // 'pulse' | 'matrix' | 'spectrum' | 'scan'
+  shimmer: true,
+  labels: { thinking: 'Reasoning', done: s => \`Thought for \${s}s\` },
+});
+reasoning.thought('Checking zero-copy verification path…');
+// Cleanup: reasoning.destroy();`,
+        react: `${imp('{ useEffect, useRef }', 'react')}
+${imp('{ thinking }', 'asciify-engine/components')}
+
+export function ThinkingDemo() {
+  const answerRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const indicatorRef = useRef<HTMLDivElement>(null);
+  const thoughtRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!answerRef.current) return;
+    const handle = thinking(answerRef.current, {
+      label: labelRef.current ?? undefined,
+      indicator: indicatorRef.current ?? undefined,
+      thought: thoughtRef.current ?? undefined,
+      style: 'pulse',
+      shimmer: true,
+    });
+    handle.thought('Inspecting shader uniforms and frame timing…');
+    return () => handle.destroy();
+  }, []);
+
+  return (
+    <div>
+      <span ref={labelRef}>Reasoning</span>
+      <div ref={indicatorRef} style={{ width: '100%', height: 36 }} />
+      <div ref={thoughtRef} style={{ opacity: 0.72, fontSize: 13 }} />
+      <div ref={answerRef} />
+    </div>
+  );
+}`,
+      };
+    case 'spatial-relight':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ spatialRelight }', 'asciify-engine/components')}
+
+// Runs on-device int8 SpatialUNetV2 3D depth + surface normals (zero external ML deps)
+const scene = spatialRelight(stageEl, {
+  parallax: 0.55,
+  light: 0.9,
+  rim: 0.65,
+  mark: 'dots', // 'none' | 'dots' | 'ascii' | 'engraving'
+  lightColor: '#fff5e6',
+  rimColor: '#7ec4ff',
+  breathe: true,
+});
+// Cleanup: scene.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ spatialRelight }', 'asciify-engine/components'),
+          'spatialRelight',
+          `    parallax: 0.55,
+    light: 0.9,
+    rim: 0.65,
+    mark: 'dots',
+    lightColor: '#fff5e6',
+    rimColor: '#7ec4ff',
+    breathe: true,`,
+          'div',
+          '\n      <img src="/portrait.webp" alt="Subject" style={{ width: \'100%\', height: \'100%\', objectFit: \'cover\' }} />\n    ',
+        ),
+      };
+    case 'luxury-field':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ luxuryField }', 'asciify-engine/components')}
+
+const luxury = luxuryField(stageEl, {
+  source: '/portrait.webp',
+  material: 'mercury', // 'mercury' | 'prism' | 'foil' | 'silk'
+  cellSize: 9,
+  theme: 'dark',
+  intensity: 1.15,
+  interactive: true,
+});
+// Switch live without recompile: luxury.setMaterial('foil');
+// Cleanup: luxury.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ luxuryField }', 'asciify-engine/components'),
+          'luxuryField',
+          `    source: '/portrait.webp',
+    material: 'mercury',
+    cellSize: 9,
+    theme: 'dark',
+    intensity: 1.15,
+    interactive: true,`,
+        ),
+      };
+    case 'dual-reality':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ dualRealityField }', 'asciify-engine/components')}
+
+const illusion = dualRealityField(stageEl, {
+  lightSource: '/light-subject.webp',
+  darkSource: '/dark-subject.webp',
+  style: 'optical', // 'optical' | 'ascii'
+  backdropMode: 'split', // 'split' | 'light' | 'dark' | 'checker'
+  labels: true,
+  lightLabel: 'Light mode',
+  darkLabel: 'Dark mode',
+  interactive: true,
+});
+// Export single dual-polarity artwork: illusion.exportPng() / illusion.exportSvg()
+// Cleanup: illusion.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ dualRealityField }', 'asciify-engine/components'),
+          'dualRealityField',
+          `    lightSource: '/light-subject.webp',
+    darkSource: '/dark-subject.webp',
+    style: 'optical',
+    backdropMode: 'split',
+    labels: true,
+    lightLabel: 'Light mode',
+    darkLabel: 'Dark mode',
+    interactive: true,`,
+        ),
+      };
+    case 'variable-copy':
+      return {
+        ...entry,
+        shadcnSlug,
+        vanilla: `${imp('{ variableCopyField }', 'asciify-engine/components')}
+
+const manifesto = variableCopyField(stageEl, {
+  source: '/portrait.webp',
+  text: 'ASCIIFY RENDERS LIGHT AS READABLE TYPOGRAPHY. ',
+  cols: 68,
+  theme: 'dark',
+  color: true,
+  interactive: true,
+});
+// Export selectable HTML or PNG: manifesto.exportHtml() / manifesto.exportPng()
+// Cleanup: manifesto.destroy();`,
+        react: wrapUseAsciify(
+          imp('{ variableCopyField }', 'asciify-engine/components'),
+          'variableCopyField',
+          `    source: '/portrait.webp',
+    text: 'ASCIIFY RENDERS LIGHT AS READABLE TYPOGRAPHY. ',
+    cols: 68,
+    theme: 'dark',
+    color: true,
+    interactive: true,`,
+        ),
+      };
+    default:
+      return null;
+  }
+}
+
+export function generateComponentCode(input: Json): { ok: true; text: string } | { ok: false; error: string } {
+  const raw = typeof input.component === 'string' ? input.component.trim() : '';
+  const spec = buildComponentCodeSpec(raw);
+  if (!spec) {
+    return {
+      ok: false,
+      error: `Unknown component "${raw}". Valid components (${MCP_COMPONENTS.length}): ${MCP_COMPONENTS.map(c => c.id).join(', ')} (plus 'ascii-hero' alias).`,
+    };
+  }
+  const framework = typeof input.framework === 'string' && ['react', 'nextjs', 'vanilla', 'shadcn'].includes(input.framework)
+    ? input.framework as 'react' | 'nextjs' | 'vanilla' | 'shadcn'
+    : 'react';
+
+  const shadcnCmd = spec.shadcnSlug ? `npx shadcn@latest add https://asciify.org/r/${spec.shadcnSlug}.json` : null;
+  const parts: string[] = [
+    `# ${spec.title} (\`${spec.id}\` · export \`${spec.exportName}\` from \`${spec.entry}\`)`,
+  ];
+
+  if (framework === 'shadcn') {
+    if (shadcnCmd) {
+      parts.push(
+        '',
+        '## Install via shadcn registry',
+        '```bash',
+        shadcnCmd,
+        '```',
+      );
+    } else {
+      parts.push(
+        '',
+        `> Note: No standalone shadcn registry JSON is published for \`${spec.id}\` yet — install \`npm install asciify-engine\` and drop this client component into \`components/asciify/${spec.id}.tsx\`.`,
+      );
+    }
+    parts.push('', '## Component usage', '```tsx', `'use client';\n${spec.react}`, '```');
+  } else if (framework === 'vanilla') {
+    parts.push('', '```ts', spec.vanilla, '```');
+    if (shadcnCmd) parts.push('', `shadcn CLI (for React/Next.js projects): \`${shadcnCmd}\``);
+  } else {
+    const code = framework === 'nextjs' ? `'use client';\n${spec.react}` : spec.react;
+    parts.push('', '```tsx', code, '```');
+    if (shadcnCmd) parts.push('', `Optional shadcn registry install: \`${shadcnCmd}\``);
+  }
+
+  return { ok: true, text: parts.join('\n') };
+}
+
+export interface AsciifyValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  suggestions: string[];
+}
+
+export function validateAsciify(input: Json): AsciifyValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const suggestions: string[] = [];
+
+  const config = input.config && typeof input.config === 'object' && !Array.isArray(input.config)
+    ? (input.config as Record<string, unknown>)
+    : null;
+  const code = typeof input.code === 'string' ? input.code : null;
+
+  if (!config && code === null) {
+    return {
+      valid: false,
+      errors: ['Provide `config` (object) and/or `code` (string) to validate.'],
+      warnings,
+      suggestions: ['Example: `{ "config": { "preset": "shaderArcs", "finish": "hybrid", "hover": "liquid-glass" } }`.'],
+    };
+  }
+
+  if (config) {
+    // 1. Preset
+    if (config.preset !== undefined) {
+      if (typeof config.preset !== 'string' || !config.preset.trim()) {
+        errors.push('`preset` must be a non-empty string preset ID.');
+      } else {
+        const raw = config.preset.trim();
+        const dep = DEPRECATED_PRESET_LOWER[raw.toLowerCase()];
+        if (dep) {
+          warnings.push(`Preset "${raw}" is deprecated.`);
+          suggestions.push(`Replace deprecated preset "${raw}" with ${dep.replacement}.`);
+        } else {
+          const hit = resolveBackgroundEntry(raw);
+          if (!hit) {
+            const near = closestCandidate(raw, MCP_BACKGROUNDS.map(b => b.id));
+            errors.push(`Unknown preset "${raw}". Valid presets (${MCP_BACKGROUNDS.length}): ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.`);
+            if (near) suggestions.push(`Did you mean preset "${near}"?`);
+          } else if (hit.id !== raw) {
+            suggestions.push(`Prefer canonical preset ID "${hit.id}" instead of "${raw}".`);
+          }
+        }
+      }
+    }
+
+    // 2. Finish / surface
+    const rawFinish = config.finish !== undefined ? config.finish : config.surface;
+    if (config.surface !== undefined && config.finish === undefined) {
+      suggestions.push('Prefer canonical `finish` over legacy alias `surface`.');
+    }
+    if (rawFinish !== undefined) {
+      if (typeof rawFinish !== 'string' || !(MCP_FINISHES as readonly string[]).includes(rawFinish)) {
+        errors.push(`Invalid finish ${JSON.stringify(rawFinish)}. Valid finishes (${MCP_FINISHES.length}): ${MCP_FINISHES.join(', ')}.`);
+        const near = typeof rawFinish === 'string' ? closestCandidate(rawFinish, MCP_FINISHES) : null;
+        if (near) suggestions.push(`Did you mean finish "${near}"?`);
+      }
+    }
+
+    // 3. Hover / cursor
+    const rawHover = config.hover !== undefined ? config.hover : config.cursor;
+    if (config.cursor !== undefined && config.hover === undefined) {
+      suggestions.push('Prefer canonical `hover` over legacy alias `cursor` (v5.2+).');
+    }
+    if (rawHover !== undefined && typeof rawHover !== 'boolean') {
+      if (typeof rawHover !== 'string') {
+        errors.push(`Invalid hover ${JSON.stringify(rawHover)}. Expected one of ${MCP_CURSORS.join(', ')}, "none", or false.`);
+      } else if (rawHover.toLowerCase() === 'rake') {
+        warnings.push('Hover "rake" is deprecated.');
+        suggestions.push('Replace deprecated hover "rake" with "silk-fold" (for backgrounds/fields) or "silk" (for Studio).');
+      } else if (rawHover === 'off') {
+        warnings.push('Hover value "off" is CLI/MCP shorthand; use "none" or `false` in runtime API configs.');
+        suggestions.push('Set `hover: false` or `hover: "none"` in runtime configs.');
+      } else if (rawHover !== 'none' && !(MCP_CURSORS as readonly string[]).includes(rawHover)) {
+        errors.push(`Unknown hover "${rawHover}". Valid field/background hovers (${MCP_CURSORS.length}): ${MCP_CURSORS.join(', ')}, plus "none" or false.`);
+        const near = closestCandidate(rawHover, MCP_CURSORS);
+        if (near) suggestions.push(`Did you mean hover "${near}"?`);
+      }
+    }
+
+    // 4. Click / tap
+    const rawClick = config.click !== undefined ? config.click : config.tap;
+    if (config.tap !== undefined && config.click === undefined) {
+      suggestions.push('Prefer canonical `click` over legacy alias `tap` (v5.2+).');
+    }
+    if (rawClick !== undefined && typeof rawClick !== 'boolean') {
+      if (typeof rawClick !== 'string') {
+        errors.push(`Invalid click ${JSON.stringify(rawClick)}. Expected one of ${MCP_CLICKS.join(', ')}, "none", or false.`);
+      } else if (rawClick === 'off') {
+        warnings.push('Click value "off" is CLI/MCP shorthand; use "none" or `false` in runtime API configs.');
+        suggestions.push('Set `click: false` or `click: "none"` in runtime configs.');
+      } else if (rawClick !== 'none' && !(MCP_CLICKS as readonly string[]).includes(rawClick)) {
+        errors.push(`Unknown click "${rawClick}". Valid clicks (${MCP_CLICKS.length}): ${MCP_CLICKS.join(', ')}, plus "none" or false.`);
+        const near = closestCandidate(rawClick, MCP_CLICKS);
+        if (near) suggestions.push(`Did you mean click "${near}"?`);
+      }
+    }
+
+    // 5. Palette
+    if (config.palette !== undefined) {
+      const pal = config.palette;
+      if (typeof pal === 'string') {
+        const trimmed = pal.trim();
+        if (!trimmed) {
+          errors.push('`palette` cannot be an empty string.');
+        } else if (!isShaderPaletteName(trimmed) && !isValidCssColor(trimmed)) {
+          const stops = trimmed.includes(',') ? trimmed.split(',').map(s => s.trim()).filter(Boolean) : [];
+          if (!(stops.length >= 2 && stops.length <= 6 && stops.every(isValidCssColor))) {
+            const allPaletteNames = [...new Set([...Object.keys(SHADER_PALETTES), ...Object.keys(PALETTES), ...Object.keys(STUDIO_PALETTES)])];
+            errors.push(`Unknown palette "${trimmed}". Pass a named palette (e.g. ${Object.keys(SHADER_PALETTES).slice(0, 8).join(', ')}, ...), a CSS color (#hex / var(--token)), or 2–6 hex stops.`);
+            const near = closestCandidate(trimmed, allPaletteNames);
+            if (near) suggestions.push(`Did you mean palette "${near}"?`);
+          }
+        }
+      } else if (Array.isArray(pal)) {
+        if (pal.length < 2 || pal.length > 6) {
+          errors.push(`Palette array must contain 2 to 6 color stops (got ${pal.length}).`);
+        } else if (!pal.every(c => typeof c === 'string' && isValidCssColor(c))) {
+          errors.push('Every entry in a `palette` array must be a valid CSS color string (hex, rgb/hsl/oklch, or CSS var).');
+        }
+      } else if (pal && typeof pal === 'object') {
+        const obj = pal as Record<string, unknown>;
+        if (obj.light === undefined && obj.dark === undefined) {
+          errors.push('Object `palette` must specify `light` and/or `dark` color strings.');
+        } else {
+          for (const key of ['light', 'dark'] as const) {
+            if (obj[key] !== undefined && (typeof obj[key] !== 'string' || !isValidCssColor(obj[key] as string))) {
+              errors.push(`\`palette.${key}\` must be a valid CSS color string.`);
+            }
+          }
+        }
+      } else {
+        errors.push('`palette` must be a named palette string, CSS color, 2–6 color stop array, or `{ light, dark }` object.');
+      }
+    }
+
+    // 6. Charset
+    if (config.charset !== undefined) {
+      if (typeof config.charset !== 'string' || config.charset.length === 0) {
+        errors.push('`charset` must be a named CHARACTER_SETS key or a custom ramp string (at least 2 characters).');
+      } else {
+        const cs = config.charset;
+        const keys = Object.keys(CHARACTER_SETS);
+        const exactMatch = keys.find(k => k.toLowerCase() === cs.toLowerCase() || k.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase() === cs.toLowerCase());
+        if (!exactMatch) {
+          if (cs.length < 2) {
+            errors.push(`Custom \`charset\` "${cs}" must contain at least 2 characters.`);
+          } else if (/^[a-zA-Z-]+$/.test(cs)) {
+            const near = closestCandidate(cs, keys, 2);
+            if (near) {
+              warnings.push(`Charset "${cs}" is not a built-in name and will be treated as a literal character ramp.`);
+              suggestions.push(`Did you mean named charset "${near}"?`);
+            }
+          }
+        } else if (exactMatch !== cs) {
+          suggestions.push(`Prefer canonical charset key "${exactMatch}" instead of "${cs}".`);
+        }
+      }
+    }
+
+    // 7. Dither algorithm (`ditherAlgorithm` or `algorithm`)
+    const rawDither = config.ditherAlgorithm !== undefined ? config.ditherAlgorithm : config.algorithm;
+    if (rawDither !== undefined) {
+      if (typeof rawDither !== 'string' || !(DITHER_ALGORITHMS as readonly string[]).includes(rawDither)) {
+        const legacy = typeof rawDither === 'string' ? LEGACY_DITHER_REPLACEMENTS[rawDither.toLowerCase()] : undefined;
+        errors.push(`Invalid ditherAlgorithm ${JSON.stringify(rawDither)}. Valid engines (${MCP_DITHER_ENGINES.length} + "none"): ${MCP_DITHER_ENGINES.join(', ')}.`);
+        if (legacy) {
+          suggestions.push(`Replace "${String(rawDither)}" with "${legacy}".`);
+        } else if (typeof rawDither === 'string') {
+          const near = closestCandidate(rawDither, MCP_DITHER_ENGINES);
+          if (near) suggestions.push(`Did you mean ditherAlgorithm "${near}"?`);
+        }
+      }
+    }
+
+    // 8. Mark
+    if (config.mark !== undefined) {
+      if (typeof config.mark !== 'string' || !(MCP_MARKS as readonly string[]).includes(config.mark)) {
+        errors.push(`Invalid mark ${JSON.stringify(config.mark)}. Valid marks (${MCP_MARKS.length}): ${MCP_MARKS.join(', ')}.`);
+      }
+    }
+
+    // 9. Numeric bounds
+    if (config.fps !== undefined && (typeof config.fps !== 'number' || !Number.isFinite(config.fps) || config.fps <= 0)) {
+      errors.push('`fps` must be a positive number (e.g. 24, 30, or 60).');
+    }
+    if (config.cellSize !== undefined && (typeof config.cellSize !== 'number' || !Number.isFinite(config.cellSize) || config.cellSize < 2 || config.cellSize > 96)) {
+      warnings.push('`cellSize` should normally be between 3 and 96 CSS px.');
+    }
+    if (config.bpm !== undefined && config.audio === undefined && config.preset !== undefined) {
+      warnings.push('`background()` takes `audio: { bpm: 120 }` rather than a top-level `bpm` key.');
+      suggestions.push(`Use \`audio: { bpm: ${String(config.bpm)} }\` on background() / <AsciiBackground>.`);
+    }
+  }
+
+  if (code !== null) {
+    // 1. Removed v5 APIs
+    if (/\bART_STYLE_PRESETS\b/.test(code)) {
+      errors.push('`ART_STYLE_PRESETS` was removed in asciify-engine v5.');
+      suggestions.push('Use `STYLES` / `STYLE_GROUPS` from `asciify-engine` or `StudioSettings.style`.');
+    }
+    if (/\bCHARSET_SEQUENCES\b/.test(code)) {
+      errors.push('`CHARSET_SEQUENCES` was removed in asciify-engine v5.');
+      suggestions.push('Use `CHARACTER_SETS` / `CHARSETS` from `asciify-engine/studio` or `asciify-engine`.');
+    }
+    if (/\bLIVING_STYLE_PRESETS\b/.test(code)) {
+      errors.push('`LIVING_STYLE_PRESETS` was removed in asciify-engine v5.');
+      suggestions.push('Use `livingStill` from `asciify-engine/components` or `background()` with unified `finish`.');
+    }
+    if (/\bsetEffectParams\b/.test(code)) {
+      errors.push('`setEffectParams` was removed in v5.2.');
+      suggestions.push('Mutate `customHover.params` directly or pass `hoverOptions` / `clickOptions` to `.update()`.');
+    }
+
+    // 2. Deprecated presets in code (preset="aurora", preset: 'rain', background(el, voidWell, ...))
+    for (const [depName, replacement] of Object.entries(DEPRECATED_PRESETS)) {
+      const propRe = new RegExp(`\\bpreset\\s*(?:=|:)\\s*['"]${depName}['"]`, 'g');
+      const callRe = new RegExp(`\\bbackground\\s*\\([^,]+,\\s*${depName}\\b`, 'g');
+      const importRe = new RegExp(`\\{[^}]*\\b${depName}\\b[^}]*\\}\\s*fr` + `om\\s*['"]asciify-engine`, 'g');
+      if (propRe.test(code) || callRe.test(code) || importRe.test(code)) {
+        warnings.push(`Deprecated preset "${depName}" detected in code.`);
+        suggestions.push(`Replace "${depName}" with ${replacement}.`);
+      }
+    }
+
+    // 3. Deprecated hover 'rake' in code
+    if (/\b(?:hover|cursor|effect)\s*(?:=|:)\s*['"]rake['"]/.test(code)) {
+      warnings.push('Deprecated hover "rake" detected in code.');
+      suggestions.push('Replace "rake" with "silk-fold" (backgrounds/fields) or "silk" (Studio).');
+    }
+
+    // 4. Non-deterministic Remotion mistakes
+    const usesRemotion = /['"]remotion['"]/.test(code) || /\buseCurrentFrame\s*\(/.test(code);
+    const usesVisualMount = /<(?:AsciiBackground|AsciiHero|AsciiField)\b/.test(code) || /\b(?:background|mountGlyphField)\s*\(/.test(code);
+    if (usesRemotion && usesVisualMount) {
+      const hasDeterministicClock = /\b(?:frame|time)\s*(?:=|:)/.test(code) || /\.seek\s*\(/.test(code);
+      if (!hasDeterministicClock) {
+        errors.push('Non-deterministic Remotion render: Asciify component/mount is missing `frame={frame}` (or `time`) prop.');
+        suggestions.push('Drive Asciify from `const frame = useCurrentFrame(); const { fps } = useVideoConfig();` and pass `frame={frame} fps={fps} seed={42}`.');
+      } else if (!/\bfps\s*(?:=|:)/.test(code) && /\bframe\s*(?:=|:)/.test(code)) {
+        warnings.push('Remotion snippet passes `frame` without `fps`; defaults to 30fps which may mismatch your composition.');
+        suggestions.push('Pass `fps={fps}` from `useVideoConfig()`.');
+      }
+
+      const hasSoftwareAllowance = /\ballowSoftware\b/.test(code) || /\benableVideoRenderMode\s*\(/.test(code);
+      if (!hasSoftwareAllowance) {
+        warnings.push('Remotion render is missing `allowSoftware` or `enableVideoRenderMode()` — headless Chromium / Remotion Lambda SwiftShader will skip WebGL2.');
+        suggestions.push('Call `enableVideoRenderMode()` from `asciify-engine/video` and pass `allowSoftware preserveDrawingBuffer`.');
+      }
+
+      if (/<(?:AsciiBackground|AsciiHero)\b[^>]*\bpreset\s*=\s*['"][^'"]+['"]/.test(code) && !/\bpreloadBackground\b/.test(code)) {
+        suggestions.push('Pair string `preset="..."` with `preloadBackground()` + Remotion `delayRender()` / `continueRender()` to eliminate Frame-0 blank flash.');
+      }
+    }
+
+    // 5. Legacy cursor/tap props in code
+    if (/\b(?:cursor|tap)\s*(?:=|:)/.test(code) && /asciify-engine/.test(code) && !/\bhover\s*(?:=|:)/.test(code)) {
+      suggestions.push('Prefer canonical `hover` and `click` props over legacy `cursor` / `tap` aliases.');
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    suggestions,
+  };
+}
+
+export interface RecommendConstraints {
+  zeroWebgl?: boolean;
+  video?: boolean;
+  framework?: string;
+  lightMode?: boolean;
+  nodeOnly?: boolean;
+}
+
+export interface AsciifyRecommendation {
+  rank: number;
+  id: string;
+  title: string;
+  score: number;
+  entry: string;
+  target: string;
+  gzipCost: string;
+  runtime: 'zero-webgl' | 'webgl2-with-cpu-fallback' | 'webgl2' | 'node-and-edge';
+  why: string;
+  nextToolCall: { tool: string; arguments: Record<string, unknown> };
+  snippet: string;
+}
+
+interface RecommendCandidate {
+  id: string;
+  title: string;
+  entry: string;
+  target: string;
+  gzipCost: string;
+  runtime: AsciifyRecommendation['runtime'];
+  zeroWebgl: boolean;
+  nodeCompatible: boolean;
+  videoCapable: boolean;
+  lightFriendly: boolean;
+  keywords: readonly string[];
+  why: string;
+  nextTool: (constraints: RecommendConstraints) => { tool: string; arguments: Record<string, unknown> };
+  snippet: (constraints: RecommendConstraints) => string;
+}
+
+const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
+  {
+    id: 'hero-shader-background',
+    title: 'Interactive GPU Hero & Shader Background (`<AsciiHero>` / `background()`)',
+    entry: 'asciify-engine/react',
+    target: 'shaderArcs / topographic / halo + 11 unified finishes',
+    gzipCost: '~2.0 KB gz React wrapper + tree-shaken preset',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: ['hero', 'background', 'shader', 'landing', 'banner', 'grain', 'hybrid', 'fluid', 'topographic', 'halo', 'hover', 'click', 'clear', 'headline', 'audio', 'bpm', 'gradient', 'mercury', 'silk', 'prism', 'foil'],
+    why: 'Full-bleed 120fps GPU background across all 25 presets, 11 unified finishes, 12 hovers, 8 clicks, automatic CPU 2D fallback, and scroll-tracked headline clear zones.',
+    nextTool: c => ({
+      tool: 'asciify_background_code',
+      arguments: {
+        preset: c.lightMode ? 'topographic' : 'shaderArcs',
+        finish: c.lightMode ? 'plain' : 'hybrid',
+        palette: c.lightMode ? 'editorial-ink' : 'thermal-violet',
+        framework: c.framework && (MCP_BACKGROUND_FRAMEWORKS as readonly string[]).includes(c.framework) ? c.framework : 'react',
+      },
+    }),
+    snippet: c => c.lightMode
+      ? `<AsciiHero preset="topographic" finish="plain" palette="editorial-ink" hover="fluid" click="ring" autoClear><h1>Headline</h1></AsciiHero>`
+      : `<AsciiHero preset="shaderArcs" finish="hybrid" palette="thermal-violet" hover="liquid-glass" click="gold-bloom" autoClear><h1>Headline</h1></AsciiHero>`,
+  },
+  {
+    id: 'remotion-video-background',
+    title: 'Deterministic Remotion ASCII & Dither Composition',
+    entry: 'asciify-engine/video',
+    target: 'enableVideoRenderMode() + preloadBackground() + <AsciiBackground frame fps seed />',
+    gzipCost: '~1.6 KB gz video helpers + React component',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: ['remotion', 'video', 'render', 'deterministic', 'frame', 'fps', 'lambda', 'mp4', 'composition', 'motion', 'animation', 'export', 'timeline', 'seed'],
+    why: 'Frame-accurate deterministic rendering driven by `useCurrentFrame()` and `useVideoConfig()`, with `enableVideoRenderMode()` for SwiftShader/Lambda and `preloadBackground()` + `delayRender()` for zero Frame-0 flash.',
+    nextTool: () => ({
+      tool: 'asciify_background_code',
+      arguments: { preset: 'shaderArcs', finish: 'hybrid', palette: 'thermal-violet', framework: 'remotion', seed: 42 },
+    }),
+    snippet: () => `enableVideoRenderMode();\n<AsciiBackground preset="shaderArcs" finish="hybrid" frame={frame} fps={fps} seed={42} allowSoftware preserveDrawingBuffer />`,
+  },
+  {
+    id: 'pure-node-video-pipeline',
+    title: 'Pure-Node Headless Frame Renderer & Hyperframes / FFmpeg Pipeline',
+    entry: 'asciify-engine/headless',
+    target: 'renderBackgroundFrame() + ditherPixels() + encodePng()',
+    gzipCost: '~12 KB gz pure-Node / zero-DOM',
+    runtime: 'node-and-edge',
+    zeroWebgl: true,
+    nodeCompatible: true,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: ['hyperframes', 'ffmpeg', 'video', 'node', 'headless', 'server', 'worker', 'cli', 'mp4', 'png', 'rgba', 'frames', 'deterministic', 'batch', 'ci', 'background', 'render'],
+    why: 'Renders all 25 backgrounds, 11 finishes, and 19 OKLab dither engines deterministically in pure Node.js with zero browser, zero DOM, and zero WebGL — ready to pipe raw RGBA straight into FFmpeg.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'hyperframes-ffmpeg-pipeline' } }),
+    snippet: () => `const png = renderBackgroundFrame('shaderArcs', { frame: 0, fps: 30, seed: 42, width: 1280, height: 720, finish: 'hybrid', ditherAlgorithm: 'atkinson', format: 'png' });`,
+  },
+  {
+    id: 'zero-webgl-dither-pattern',
+    title: 'Zero-WebGL Tileable SVG/CSS Dither Pattern',
+    entry: 'asciify-engine/components',
+    target: 'ditherPatternCss() / ditherPatternSvg() (bayer4, bayer8, blue-noise, halftone, lines, dots)',
+    gzipCost: '~1.2 KB gz (0 GPU contexts, SSR-safe)',
+    runtime: 'zero-webgl',
+    zeroWebgl: true,
+    nodeCompatible: true,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['dither', 'svg', 'css', 'pattern', 'texture', 'tile', 'bayer', 'blue-noise', 'halftone', 'card', 'badge', 'divider', 'ssr', 'light', 'lightweight', 'static', 'zero', 'background'],
+    why: 'Generates pure inline SVG and CSS `backgroundImage` data URIs with zero WebGL contexts, zero animation frames, and instant SSR rendering on both light and dark themes.',
+    nextTool: c => ({
+      tool: 'asciify_dither_svg',
+      arguments: { kind: 'blue-noise', ink: c.lightMode ? '#141413' : '#f4f3ef', paper: 'transparent', density: 0.25, scale: 2 },
+    }),
+    snippet: c => `const style = ditherPatternCss({ kind: 'blue-noise', ink: '${c.lightMode ? '#141413' : '#f4f3ef'}', paper: 'transparent', density: 0.25, scale: 2 });`,
+  },
+  {
+    id: 'zero-webgl-oklab-dither-image',
+    title: 'Zero-WebGL 19-Engine OKLab Photo Dithering (`ditherImage`)',
+    entry: 'asciify-engine/components',
+    target: 'ditherImage() with algorithm: atkinson | riemersma | blue-noise | floyd-steinberg | bayer8 | ...',
+    gzipCost: '~4.5 KB gz (Canvas2D, 0 WebGL contexts)',
+    runtime: 'zero-webgl',
+    zeroWebgl: true,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['dither', 'photo', 'image', 'picture', 'portrait', 'oklab', 'atkinson', 'riemersma', 'floyd', 'steinberg', 'bayer', 'blue-noise', 'halftone', 'retro', 'print', 'newspaper', 'card'],
+    why: 'Setting `algorithm` on `ditherImage()` runs perceptual OKLab linear-light dithering across all 19 studio engines on pure Canvas2D with zero WebGL contexts.',
+    nextTool: c => ({
+      tool: 'asciify_component_code',
+      arguments: { component: 'dither-image', framework: c.framework === 'nextjs' ? 'nextjs' : c.framework === 'vanilla' ? 'vanilla' : 'react' },
+    }),
+    snippet: c => `ditherImage(el, { src: '/photo.webp', algorithm: 'atkinson', palette: ${c.lightMode ? "['#f5f2eb', '#141413']" : "['#0b0c10', '#f4f3ef']"}, colorSpace: 'oklab', linear: true, scale: 2 });`,
+  },
+  {
+    id: 'footer-wordmark',
+    title: 'Background-Respecting Reactive Footer Wordmark (`wordmark`)',
+    entry: 'asciify-engine/components',
+    target: 'wordmark() with transparent background & font-area fluid hover',
+    gzipCost: '~6 KB gz + shared field',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['footer', 'wordmark', 'logo', 'brand', 'title', 'typography', 'hover', 'transparent', 'font', 'letter', 'editorial'],
+    why: 'Inherits your real page background with zero opaque box, tracks light/dark ink tokens, and triggers fluid/trail glyph physics strictly inside the rendered letterform strokes.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'footer-wordmark' } }),
+    snippet: () => `wordmark(el, { text: 'asciify', font: '"Fraunces", Georgia, serif', ink: { light: '#141413', dark: '#f4f3ef' }, look: { cellSize: 6, hover: 'fluid' } });`,
+  },
+  {
+    id: 'ai-agent-ide-surfaces',
+    title: 'Desktop Agent-IDE AI Token Stream & Reasoning Pulse (`streamText` + `thinking`)',
+    entry: 'asciify-engine/components',
+    target: 'streamText({ transition: "ink", inlineCode: true }) + thinking({ style: "pulse", shimmer: true })',
+    gzipCost: '~3.2 KB gz (zero WebGL, native DOM + HiDPI 2D)',
+    runtime: 'zero-webgl',
+    zeroWebgl: true,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['ai', 'agent', 'llm', 'chat', 'stream', 'token', 'reasoning', 'thinking', 'pulse', 'shimmer', 'ide', 'assistant', 'copilot', 'typing', 'response', 'prompt'],
+    why: 'Zero-WebGL native selectable typography with phototypeset optical exposure streaming, inline code chips, and an edge-feathered HiDPI reasoning indicator.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'ai-agent-ide' } }),
+    snippet: () => `const s = streamText(el, { transition: 'ink', inlineCode: true, caret: true }); s.write(chunk);`,
+  },
+  {
+    id: 'headless-ascii-and-octants',
+    title: 'Pure-Node / Edge Image-to-ASCII & Unicode 16.0 Octants (`asciify-engine/headless`)',
+    entry: 'asciify-engine/headless',
+    target: 'toAsciiGrid() / toBlockGrid({ mode: "octant" }) / gridToSvg() / gridToAnsi()',
+    gzipCost: '~4.7 KB gz (zero DOM, Node / Bun / Deno / Workers)',
+    runtime: 'node-and-edge',
+    zeroWebgl: true,
+    nodeCompatible: true,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: ['headless', 'node', 'edge', 'worker', 'cloudflare', 'cli', 'terminal', 'ansi', 'octant', 'braille', 'sextant', 'svg', 'readme', 'email', 'og', 'server', 'convert', 'image', 'ascii'],
+    why: 'Zero-DOM shape-matching ASCII and 2×4 Unicode 16.0 Octants / Braille / Sextants that run identically in Node, Cloudflare Workers, Deno, and Bun.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'cli-python-server' } }),
+    snippet: () => `const grid = toBlockGrid({ data: rgba, width, height }, { columns: 80, mode: 'octant', color: true });`,
+  },
+  {
+    id: 'ascii-canvas-editor',
+    title: 'Multi-Layer ASCII Canvas Editor & Animation Timeline (`asciify-engine/canvas`)',
+    entry: 'asciify-engine/canvas',
+    target: 'createAsciiCanvas() + createAsciiTimeline() + diffAsciiGrids()',
+    gzipCost: '~10.7 KB gz (zero DOM, zero WebGL, browser & Node)',
+    runtime: 'node-and-edge',
+    zeroWebgl: true,
+    nodeCompatible: true,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: ['canvas', 'editor', 'draw', 'drawing', 'paint', 'layers', 'undo', 'redo', 'box', 'diagram', 'tui', 'roguelike', 'map', 'timeline', 'animation', 'diff', 'grid'],
+    why: 'Headless multi-layer ASCII canvas with auto-joining box-drawing lines, flood fill, undo/redo checkpoints, minimal cell diffs, and animated SVG/ANSI export.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'ascii-canvas-editor' } }),
+    snippet: () => `const c = createAsciiCanvas(60, 20); c.drawRect(2, 1, 24, 7, { style: 'rounded' }); const svg = c.toSvg();`,
+  },
+  {
+    id: 'threejs-live-field',
+    title: 'Live Three.js / R3F Canvas to GPU ASCII Field (`mountGlyphField`)',
+    entry: 'asciify-engine/field',
+    target: 'mountGlyphField({ source: renderer.domElement, live: true })',
+    gzipCost: '~14 KB gz WebGL2 field',
+    runtime: 'webgl2',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: true,
+    lightFriendly: true,
+    keywords: ['three', 'threejs', 'r3f', '3d', 'mesh', 'glb', 'gltf', 'webgl', 'live', 'canvas', 'camera', 'scene', 'shader', 'video', 'postprocessing'],
+    why: 'Streams a live Three.js or R3F WebGL canvas straight into Asciify on the GPU with zero CPU readback stalls, full unified hover/click physics, and deterministic `seek()` capture.',
+    nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'threejs-live-field' } }),
+    snippet: () => `mountGlyphField(canvasEl, { source: renderer.domElement, live: true, finish: 'hybrid', hover: 'liquid-glass' });`,
+  },
+  {
+    id: 'silk-veil-and-spatial',
+    title: 'Content-Aware Image Reveal (`silkVeil`) & On-Device 3D Relighting (`spatialRelight`)',
+    entry: 'asciify-engine/components',
+    target: 'silkVeil() / spatialRelight() (on-device int8 SpatialUNetV2)',
+    gzipCost: '~11 KB gz (+ 24 KB lazy int8 spatial weights)',
+    runtime: 'webgl2-with-cpu-fallback',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['silk', 'veil', 'reveal', 'generate', 'generation', 'loading', 'image', 'portrait', '3d', 'depth', 'parallax', 'relight', 'lighting', 'normal', 'photo', 'ai'],
+    why: 'Turns any single photograph into a depth-aware reveal veil or 120fps 3D parallax relighting surface with zero external ML dependencies.',
+    nextTool: c => ({
+      tool: 'asciify_component_code',
+      arguments: { component: 'spatial-relight', framework: c.framework === 'nextjs' ? 'nextjs' : c.framework === 'vanilla' ? 'vanilla' : 'react' },
+    }),
+    snippet: () => `spatialRelight(el, { parallax: 0.55, light: 0.9, rim: 0.65, mark: 'dots' });`,
+  },
+  {
+    id: 'luxury-optical-field',
+    title: 'Luxury 3D Beveled Optical Material Typography (`luxuryField`)',
+    entry: 'asciify-engine/components',
+    target: 'luxuryField({ material: "mercury" | "prism" | "foil" | "silk" })',
+    gzipCost: '~10 KB gz WebGL2 PBR beveled glyph atlas',
+    runtime: 'webgl2',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['luxury', 'mercury', 'chrome', 'metal', 'prism', 'glass', 'crystal', 'foil', 'gold', 'emboss', 'paper', 'silk', 'satin', 'fashion', 'editorial', 'material', 'bevel', '3d'],
+    why: 'Physically-based Cook-Torrance chrome, Cauchy refractive glass, debossed 24K gold foil on cotton rag paper, and contour-flowing satin silk typography.',
+    nextTool: c => ({
+      tool: 'asciify_component_code',
+      arguments: { component: 'luxury-field', framework: c.framework === 'nextjs' ? 'nextjs' : c.framework === 'vanilla' ? 'vanilla' : 'react' },
+    }),
+    snippet: c => `luxuryField(el, { source: '/portrait.webp', material: '${c.lightMode ? 'foil' : 'mercury'}', theme: '${c.lightMode ? 'light' : 'dark'}' });`,
+  },
+  {
+    id: 'dual-reality-and-variable-copy',
+    title: 'Dual-Reality Light/Dark Illusion (`dualRealityField`) & Readable Manifesto (`variableCopyField`)',
+    entry: 'asciify-engine/components',
+    target: 'dualRealityField() / toDualRealityGrid() / variableCopyField()',
+    gzipCost: '~5.5 KB gz (zero WebGL Canvas2D + SVG/PNG/HTML export)',
+    runtime: 'zero-webgl',
+    zeroWebgl: true,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['dual', 'reality', 'illusion', 'light', 'dark', 'theme', 'toggle', 'split', 'variable', 'font', 'manifesto', 'prose', 'readable', 'copy', 'editorial', 'typography', 'photo'],
+    why: 'Zero-WebGL Canvas2D breakthroughs: a single transparent PNG/SVG that reveals two completely different images across light & dark modes, or readable variable-font prose sculpting any photo.',
+    nextTool: c => ({
+      tool: 'asciify_component_code',
+      arguments: { component: 'dual-reality', framework: c.framework === 'nextjs' ? 'nextjs' : c.framework === 'vanilla' ? 'vanilla' : 'react' },
+    }),
+    snippet: () => `dualRealityField(el, { lightSource: '/day.webp', darkSource: '/night.webp', backdropMode: 'split' });`,
+  },
+  {
+    id: 'voice-orb-and-transitions',
+    title: '3D Voice & Audio Orb (`voiceOrb`) & Optical Wave Transitions (`waveTransition`)',
+    entry: 'asciify-engine/components',
+    target: 'voiceOrb() / waveTransition()',
+    gzipCost: '~9 KB gz WebGL2',
+    runtime: 'webgl2',
+    zeroWebgl: false,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['voice', 'orb', 'audio', 'mic', 'microphone', 'speech', 'assistant', 'sphere', 'wave', 'transition', 'slide', 'route', 'page', 'wipe', 'swap'],
+    why: 'Self-contained 3D geodesic/shader voice orb with 6 states + live mic analysis, and zero-shift optical wave transitions between views or slides.',
+    nextTool: c => ({
+      tool: 'asciify_component_code',
+      arguments: { component: 'voice-field', framework: c.framework === 'nextjs' ? 'nextjs' : c.framework === 'vanilla' ? 'vanilla' : 'react' },
+    }),
+    snippet: () => `const orb = voiceOrb(el, { style: 'moon', mode: 'dots', palette: 'thermal-violet' }); await orb.mic();`,
+  },
+  {
+    id: 'kinetic-typography-primitives',
+    title: 'Zero-WebGL Kinetic Typography (`decode`, `odometer`, `blockChart`)',
+    entry: 'asciify-engine/components',
+    target: 'decode({ scramble: true }) / odometer() / blockChart()',
+    gzipCost: '~3.5 KB gz (DOM / minimal surface)',
+    runtime: 'zero-webgl',
+    zeroWebgl: true,
+    nodeCompatible: false,
+    videoCapable: false,
+    lightFriendly: true,
+    keywords: ['decode', 'scramble', 'headline', 'text', 'odometer', 'counter', 'number', 'metric', 'kpi', 'stat', 'chart', 'bar', 'data', 'dashboard', 'typography'],
+    why: 'Crisp accessible headline scramble decodes, rolling glyph odometers, and interactive character bar charts with minimal bundle footprint.',
+    nextTool: c => ({
+      tool: 'asciify_component_code',
+      arguments: { component: 'text-decode', framework: c.framework === 'nextjs' ? 'nextjs' : c.framework === 'vanilla' ? 'vanilla' : 'react' },
+    }),
+    snippet: () => `decode(h1El, { scramble: true, duration: 850, replayOnHover: true });`,
+  },
+];
+
+export function recommendAsciify(input: Json): { goal: string; constraints: RecommendConstraints; recommendations: AsciifyRecommendation[] } {
+  const goal = typeof input.goal === 'string' ? input.goal.trim() : '';
+  const rawC = input.constraints && typeof input.constraints === 'object' && !Array.isArray(input.constraints)
+    ? (input.constraints as Record<string, unknown>)
+    : {};
+  const constraints: RecommendConstraints = {
+    ...(rawC.zeroWebgl === true ? { zeroWebgl: true } : {}),
+    ...(rawC.video === true ? { video: true } : {}),
+    ...(typeof rawC.framework === 'string' && rawC.framework.trim() ? { framework: rawC.framework.trim().toLowerCase() } : {}),
+    ...(rawC.lightMode === true ? { lightMode: true } : {}),
+    ...(rawC.nodeOnly === true ? { nodeOnly: true } : {}),
+  };
+
+  const words = goal.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const fw = constraints.framework ?? '';
+
+  // Strict constraint filtering first
+  let pool = [...RECOMMEND_CANDIDATES];
+  if (constraints.nodeOnly) {
+    pool = pool.filter(c => c.nodeCompatible);
+  }
+  if (constraints.zeroWebgl) {
+    pool = pool.filter(c => c.zeroWebgl);
+  }
+  if (pool.length === 0) pool = [...RECOMMEND_CANDIDATES];
+
+  const scored = pool.map((cand, idx) => {
+    let score = 0;
+    const hay = `${cand.id} ${cand.title} ${cand.target} ${cand.why}`.toLowerCase();
+    for (const w of words) {
+      if (cand.keywords.includes(w)) score += 6;
+      else if (cand.keywords.some(k => k.includes(w) || w.includes(k))) score += 3;
+      if (hay.includes(w)) score += 1;
+    }
+
+    if (constraints.video) {
+      score += cand.videoCapable ? 10 : -4;
+    }
+    if (constraints.zeroWebgl && cand.zeroWebgl) {
+      score += 4;
+    }
+    if (constraints.nodeOnly && cand.nodeCompatible) {
+      score += 6;
+    }
+    if (constraints.lightMode && cand.lightFriendly) {
+      score += 2;
+      if (cand.id === 'dual-reality-and-variable-copy' || cand.id === 'zero-webgl-dither-pattern' || cand.id === 'zero-webgl-oklab-dither-image') {
+        score += 2;
+      }
+    }
+    if (fw === 'remotion' && cand.id === 'remotion-video-background') score += 16;
+    if ((fw === 'hyperframes' || fw === 'node') && cand.id === 'pure-node-video-pipeline') score += 14;
+    if (fw === 'node' && cand.nodeCompatible) score += 8;
+    if ((fw === 'react' || fw === 'nextjs') && cand.entry === 'asciify-engine/react') score += 3;
+
+    return { cand, score, idx };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+  const recommendations: AsciifyRecommendation[] = scored.slice(0, 3).map(({ cand, score }, i) => ({
+    rank: i + 1,
+    id: cand.id,
+    title: cand.title,
+    score,
+    entry: cand.entry,
+    target: cand.target,
+    gzipCost: cand.gzipCost,
+    runtime: cand.runtime,
+    why: constraints.lightMode
+      ? `${cand.why} Light-mode tip: pair with palette "editorial-ink" / "wcag-paper" or \`ink: { light: '#141413', dark: '#f4f3ef' }\`.`
+      : cand.why,
+    nextToolCall: cand.nextTool(constraints),
+    snippet: cand.snippet(constraints),
+  }));
+
+  return { goal, constraints, recommendations };
 }
 
 export interface CreateMcpHandlerOptions {
@@ -969,17 +3213,33 @@ export interface CreateMcpHandlerOptions {
 export function createMcpHandler(options: CreateMcpHandlerOptions) {
   const allTools: McpToolDef[] = [...CORE_MCP_TOOLS, ...(options.extraTools ?? [])];
 
-  const catalogPayload = (section = 'all', query = '') => {
+  const catalogPayload = (section = 'all', query = ''): Record<string, unknown> => {
     const q = query.trim().toLowerCase();
     const match = (s: string) => !q || s.toLowerCase().includes(q);
     if (section === 'backgrounds') {
-      return { finishes: MCP_FINISHES, cursors: MCP_CURSORS, backgrounds: MCP_BACKGROUNDS.filter(b => match(`${b.id} ${b.name} ${b.group} ${b.summary}`)) };
+      return {
+        finishes: MCP_FINISHES,
+        hovers: MCP_CURSORS,
+        cursors: MCP_CURSORS,
+        clicks: MCP_CLICKS,
+        backgrounds: MCP_BACKGROUNDS.filter(b => match(`${b.id} ${b.name} ${b.group} ${b.summary}`)),
+      };
     }
     if (section === 'components') {
-      return { components: MCP_COMPONENTS.filter(c => match(`${c.id} ${c.title} ${c.category} ${c.summary} ${c.exportName}`)) };
+      return {
+        components: MCP_COMPONENTS.filter(c => match(`${c.id} ${c.title} ${c.category} ${c.summary} ${c.exportName}`)).map(c => ({
+          ...c,
+          ...(MCP_SHADCN_REGISTRY[c.id] ? { shadcn: `npx shadcn@latest add https://asciify.org/r/${MCP_SHADCN_REGISTRY[c.id]}.json` } : {}),
+        })),
+      };
     }
     if (section === 'palettes') {
-      return { palettes: Object.fromEntries(Object.entries(SHADER_PALETTES).filter(([k]) => match(k))) };
+      return {
+        palettes: Object.fromEntries(Object.entries(SHADER_PALETTES).filter(([k]) => match(k))),
+        shaderPalettes: Object.fromEntries(Object.entries(SHADER_PALETTES).filter(([k]) => match(k))),
+        unifiedPalettes: Object.fromEntries(Object.entries(PALETTES).filter(([k]) => match(k))),
+        studioPalettes: Object.fromEntries(Object.entries(STUDIO_PALETTES).filter(([k]) => match(k))),
+      };
     }
     if (section === 'charsets') {
       return { charsets: Object.fromEntries(Object.entries(CHARACTER_SETS).filter(([k, v]) => match(`${k} ${v.label}`)).map(([k, v]) => [k, { label: v.label, chars: v.chars }])) };
@@ -999,7 +3259,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           foil: 'Blind-embossed cotton rag paper with anisotropic 24K champagne gold leaf.',
           silk: 'Structure-tensor contour-flowing satin ribbons with iridescent glyphs.',
         },
-        supportedAcross: 'All 25 backgrounds equally (7 shaders, 3 editorial, 4 organic sims, 4 ambient, 4 geometric, 3 tech).',
+        supportedAcross: `All ${MCP_BACKGROUNDS.length} backgrounds equally (7 shaders, 3 editorial, 4 organic sims, 4 ambient, 4 geometric, 3 tech).`,
       };
     }
     if (section === 'dither') {
@@ -1017,17 +3277,24 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         finishes: MCP_FINISHES.length,
         hovers: MCP_CURSORS.length,
         clicks: MCP_CLICKS.length,
-        shaderPalettes: Object.keys(SHADER_PALETTES).length,
-        charsets: Object.keys(CHARACTER_SETS).length,
+        marks: MCP_MARKS.length,
+        shaderPalettes: SHADER_PALETTE_COUNT,
+        unifiedPalettes: UNIFIED_PALETTE_COUNT,
+        studioPalettes: STUDIO_PALETTE_COUNT,
+        charsets: CHARSET_COUNT,
         components: MCP_COMPONENTS.length,
         ditherEngines: MCP_DITHER_ENGINES.length,
         recipes: MCP_RECIPES.length,
       },
       finishes: MCP_FINISHES,
+      hovers: MCP_CURSORS,
       cursors: MCP_CURSORS,
       clicks: MCP_CLICKS,
       shaderPalettes: Object.keys(SHADER_PALETTES),
+      unifiedPalettes: Object.keys(PALETTES),
+      studioPalettes: Object.keys(STUDIO_PALETTES),
       charsets: Object.keys(CHARACTER_SETS),
+      ditherEngines: MCP_DITHER_ENGINES,
       backgrounds: MCP_BACKGROUNDS.filter(b => match(`${b.id} ${b.name} ${b.group} ${b.summary}`)).map(({ id, name, group, defaultFinish }) => ({ id, name, group, defaultFinish })),
       components: MCP_COMPONENTS.filter(c => match(`${c.id} ${c.title} ${c.category} ${c.summary}`)).map(({ id, exportName, title, category }) => ({ id, exportName, title, category })),
       recipes: MCP_RECIPES.filter(r => match(`${r.id} ${r.title} ${r.tags.join(' ')}`)).map(({ id, title }) => ({ id, title })),
@@ -1043,7 +3310,8 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
       case 'asciify_catalog': {
         const section = typeof input.section === 'string' ? input.section : 'all';
         const query = typeof input.query === 'string' ? input.query : '';
-        return textRes(JSON.stringify(catalogPayload(section, query), null, 2));
+        const payload = catalogPayload(section, query);
+        return textRes(JSON.stringify(payload, null, 2), payload);
       }
       case 'asciify_recipe': {
         const id = typeof input.id === 'string' ? input.id : undefined;
@@ -1052,22 +3320,40 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         if (!recipe) {
           return errorRes(`No matching recipe. Available recipes: ${MCP_RECIPES.map(r => `${r.id} (${r.title})`).join('; ')}.`);
         }
-        return textRes([
-          `# ${recipe.title}`,
-          recipe.summary,
-          '',
-          '## Key implementation rules',
-          ...recipe.notes.map(n => `- ${n}`),
-          '',
-          '## Code',
-          '```tsx',
-          recipe.code,
-          '```',
-        ].join('\n'));
+        return textRes(formatRecipeMarkdown(recipe));
       }
       case 'asciify_background_code': {
         const out = generateBackgroundCode(input);
         return out.ok ? textRes(out.text) : errorRes(out.error);
+      }
+      case 'asciify_component_code': {
+        const out = generateComponentCode(input);
+        return out.ok ? textRes(out.text) : errorRes(out.error);
+      }
+      case 'asciify_validate': {
+        const result = validateAsciify(input);
+        return textRes(JSON.stringify(result, null, 2), result as unknown as Record<string, unknown>);
+      }
+      case 'asciify_recommend': {
+        if (typeof input.goal !== 'string' || !input.goal.trim()) {
+          return errorRes('Give `goal`, a short description of what you want to build.');
+        }
+        const rec = recommendAsciify(input);
+        const markdown = [
+          `# Top 3 Asciify Recommendations for: ${rec.goal}`,
+          ...rec.recommendations.flatMap(r => [
+            '',
+            `## ${r.rank}. ${r.title}`,
+            `- **Entry**: \`${r.entry}\` · **Target**: \`${r.target}\``,
+            `- **Footprint**: ${r.gzipCost} · **Runtime**: \`${r.runtime}\``,
+            `- **Why**: ${r.why}`,
+            `- **Next MCP call**: \`${r.nextToolCall.tool}(${JSON.stringify(r.nextToolCall.arguments)})\``,
+            '```tsx',
+            r.snippet,
+            '```',
+          ]),
+        ].join('\n');
+        return textRes(markdown, rec as unknown as Record<string, unknown>);
       }
       case 'asciify_dither_svg': {
         const kind = typeof input.kind === 'string' && (MCP_DITHER_PATTERNS as readonly string[]).includes(input.kind)
@@ -1085,7 +3371,8 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         const svg = ditherPatternSvg(opts);
         const dataUri = ditherPatternDataUri(opts);
         const css = ditherPatternCss(opts);
-        return textRes(JSON.stringify({ options: opts, svg, dataUri, css }, null, 2));
+        const payload = { options: opts, svg, dataUri, css };
+        return textRes(JSON.stringify(payload, null, 2), payload);
       }
       case 'asciify_fix_diagram': {
         if (typeof input.text !== 'string') return errorRes('Give `text`, the diagram.');
@@ -1122,17 +3409,20 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         const sets = Object.entries(CHARACTER_SETS).map(([name, set]) => `${name} (${set.label}): ${JSON.stringify(set.chars)}`);
         const docTopics = await options.docs.listTopics();
         return textRes([
-          `Asciify Engine v${options.version} (${options.mode === 'http' ? 'Hosted Streamable HTTP https://asciify.org/mcp — for local binary image/GIF/video/3D/FIGlet conversion run `npx -y asciify-engine mcp`' : 'Local stdio MCP'})`,
-          `Backgrounds (25): ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.`,
-          `Unified Finishes (11, all 25 backgrounds): ${MCP_FINISHES.join(', ')}.`,
-          `Shader Palettes (${Object.keys(SHADER_PALETTES).length}): ${Object.keys(SHADER_PALETTES).join(', ')}.`,
-          `Unified Hovers (12): ${MCP_CURSORS.join(', ')}.`,
-          `Unified Clicks (8): ${MCP_CLICKS.join(', ')}.`,
-          `Custom Authoring: defineHover(), defineClick(), defineBackground() (scene/simulation/shader/paint/source), defineEffect(), plus createAsciiCanvas() in asciify-engine/canvas.`,
-          `Flagship UI Components (20): ${MCP_COMPONENTS.map(c => `${c.id} (${c.exportName})`).join(', ')}.`,
-          `Production Recipes (asciify_recipe): ${MCP_RECIPES.map(r => r.id).join(', ')}.`,
+          `Asciify Engine v${options.version} (${options.mode === 'http' ? 'Hosted Streamable HTTP https://asciify.org/mcp — for local binary image/GIF/video/3D/background-frame/FIGlet conversion run `npx -y asciify-engine mcp`' : 'Local stdio MCP'})`,
+          `Backgrounds (${MCP_BACKGROUNDS.length}): ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.`,
+          `Unified Finishes (${MCP_FINISHES.length}, all ${MCP_BACKGROUNDS.length} backgrounds): ${MCP_FINISHES.join(', ')}.`,
+          `Shader Palettes (${SHADER_PALETTE_COUNT}): ${Object.keys(SHADER_PALETTES).join(', ')}.`,
+          `Unified Palettes (${UNIFIED_PALETTE_COUNT}): ${Object.keys(PALETTES).join(', ')}.`,
+          `Studio Palettes (${STUDIO_PALETTE_COUNT}): ${Object.keys(STUDIO_PALETTES).join(', ')}.`,
+          `Unified Hovers (${MCP_CURSORS.length}): ${MCP_CURSORS.join(', ')}.`,
+          `Unified Clicks (${MCP_CLICKS.length}): ${MCP_CLICKS.join(', ')}.`,
+          `Field Marks (${MCP_MARKS.length}): ${MCP_MARKS.join(', ')}.`,
+          `Custom Authoring: defineHover(), defineClick(), defineBackground() (scene/simulation/shader/paint/source), defineEffect(), plus createAsciiCanvas() in asciify-engine/canvas and deterministic video helpers in asciify-engine/video.`,
+          `Flagship UI Components (${MCP_COMPONENTS.length}): ${MCP_COMPONENTS.map(c => `${c.id} (${c.exportName})`).join(', ')}.`,
+          `Production Recipes (${MCP_RECIPES.length}, asciify_recipe): ${MCP_RECIPES.map(r => r.id).join(', ')}.`,
           `Zero-WebGL SVG Dither Patterns (asciify_dither_svg): ${MCP_DITHER_PATTERNS.join(', ')}.`,
-          `OKLab Dither Engines (19): ${MCP_DITHER_ENGINES.join(', ')}.`,
+          `OKLab Dither Engines (${MCP_DITHER_ENGINES.length}): ${MCP_DITHER_ENGINES.join(', ')}.`,
           `Character sets (${sets.length}):\n${sets.map(s => `- ${s}`).join('\n')}`,
           `Banner fonts (${MCP_BANNER_FONTS.length}): ${MCP_BANNER_FONTS.join(', ')}.`,
           `Built-in 3D shapes: ${MODEL_SHAPES.join(', ')}.`,
@@ -1152,11 +3442,37 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
     }
   }
 
+  function listResourceTemplates(): McpResourceTemplate[] {
+    return [
+      {
+        uriTemplate: 'asciify://docs/{topic}',
+        name: 'docs',
+        title: 'Asciify Reference Guide',
+        description: 'Read any Asciify Engine Markdown reference topic by name (e.g. components, glyph-field, kit, hero-finish, cli, headless, performance).',
+        mimeType: 'text/markdown',
+      },
+      {
+        uriTemplate: 'asciify://recipe/{id}',
+        name: 'recipe',
+        title: 'Asciify Production Recipe',
+        description: `Read any of the ${MCP_RECIPES.length} verified Asciify production recipes as Markdown (e.g. footer-wordmark, shader-background, remotion-video, hyperframes-ffmpeg-pipeline, threejs-live-field).`,
+        mimeType: 'text/markdown',
+      },
+      {
+        uriTemplate: 'asciify://preset/{id}',
+        name: 'preset',
+        title: 'Asciify Background Preset Spec',
+        description: `Read metadata, defaults, and starter config for any of the ${MCP_BACKGROUNDS.length} GPU background presets (e.g. shaderArcs, topographic, fluid, halo).`,
+        mimeType: 'application/json',
+      },
+    ];
+  }
+
   async function listResources() {
     const docTopics = await options.docs.listTopics();
     return [
-      { uri: 'asciify://skill', name: 'SKILL.md', title: 'Asciify Engine Agent Skill', description: 'Complete map of asciify-engine entries, design rules, backgrounds, components, and workflows.', mimeType: 'text/markdown' },
-      { uri: 'asciify://catalog', name: 'catalog.json', title: 'Asciify v5 Structured Catalog', description: 'JSON catalog of all 25 backgrounds, 7 Retina finishes, 16 shader palettes, 23 charsets, 20 components, and 12 production recipes.', mimeType: 'application/json' },
+      { uri: 'asciify://skill', name: 'SKILL.md', title: 'Asciify Engine Agent Skill', description: 'Complete map of asciify-engine entries, design rules, backgrounds, components, video pipelines, and workflows.', mimeType: 'text/markdown' },
+      { uri: 'asciify://catalog', name: 'catalog.json', title: 'Asciify v5.3 Structured Catalog', description: `JSON catalog of all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
       ...docTopics.filter(t => t !== 'skill').map(t => ({
         uri: `asciify://docs/${t}`,
         name: `${t}.md`,
@@ -1176,11 +3492,39 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
       if (!md) throw Object.assign(new Error('SKILL.md not available'), { code: -32002 });
       return { contents: [{ uri, mimeType: 'text/markdown', text: md }] };
     }
-    const match = /^asciify:\/\/docs\/([\w-]+)$/.exec(uri);
-    if (match) {
-      const md = await options.docs.readTopic(match[1]);
+    const docsMatch = /^asciify:\/\/docs\/([\w-]+)$/.exec(uri);
+    if (docsMatch) {
+      const md = await options.docs.readTopic(docsMatch[1]);
       if (!md) throw Object.assign(new Error(`Unknown docs resource: ${uri}`), { code: -32002 });
       return { contents: [{ uri, mimeType: 'text/markdown', text: md }] };
+    }
+    const recipeMatch = /^asciify:\/\/recipe\/([\w-]+)$/.exec(uri);
+    if (recipeMatch) {
+      const recipe = MCP_RECIPES.find(r => r.id.toLowerCase() === recipeMatch[1].toLowerCase());
+      if (!recipe) throw Object.assign(new Error(`Unknown recipe resource: ${uri}. Available: ${MCP_RECIPES.map(r => r.id).join(', ')}.`), { code: -32002 });
+      return { contents: [{ uri, mimeType: 'text/markdown', text: formatRecipeMarkdown(recipe) }] };
+    }
+    const presetMatch = /^asciify:\/\/preset\/([\w-]+)$/.exec(uri);
+    if (presetMatch) {
+      const bg = resolveBackgroundEntry(presetMatch[1]);
+      if (!bg) throw Object.assign(new Error(`Unknown preset resource: ${uri}. Available: ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.`), { code: -32002 });
+      const spec = {
+        ...bg,
+        defaultHover: bg.defaultCursor,
+        supportedFinishes: MCP_FINISHES,
+        supportedHovers: MCP_CURSORS,
+        supportedClicks: MCP_CLICKS,
+        starterConfig: {
+          preset: bg.id,
+          finish: bg.defaultFinish,
+          ...(bg.defaultPalette ? { palette: bg.defaultPalette } : {}),
+          hover: bg.defaultCursor,
+          click: 'ring',
+          clear: 'h1, .hero-copy',
+        },
+        shadcn: 'npx shadcn@latest add https://asciify.org/r/hero-background.json',
+      };
+      return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(spec, null, 2) }] };
     }
     throw Object.assign(new Error(`Unknown resource URI: ${uri}`), { code: -32002 });
   }
@@ -1214,7 +3558,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           role: 'user',
           content: {
             type: 'text',
-            text: `Call asciify_background_code with preset "${preset}", finish "${finish}", palette "${palette}", and charset "${charset}". Integrate it behind our hero section with scroll-tracked headline clear-zone protection and clean destroy() teardown.`,
+            text: `Call asciify_background_code with preset "${preset}", finish "${finish}", palette "${palette}", and charset "${charset}". Validate the final snippet with asciify_validate, integrate it behind our hero section with scroll-tracked headline clear-zone protection, and verify clean unmount teardown.`,
           },
         }],
       };
@@ -1228,6 +3572,37 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           content: {
             type: 'text',
             text: `Call asciify_recipe with id "ai-agent-ide" (and "voice-orb" / "silk-veil-reveal" if needed for "${surface}"). Build clean desktop agent-IDE surfaces (not CLI terminal chrome) using Asciify's phototypeset streamText({ transition: "ink", inlineCode: true }) and full-width edge-feathered thinking({ indicator, style: "pulse", shimmer: true }).`,
+          },
+        }],
+      };
+    }
+    if (name === 'add-dither-effect') {
+      const target = typeof args.target === 'string' && args.target.trim() ? args.target.trim() : 'photo';
+      const algorithm = typeof args.algorithm === 'string' && args.algorithm.trim() ? args.algorithm.trim() : 'atkinson';
+      const zeroWebgl = String(args.zeroWebgl ?? 'true').toLowerCase() !== 'false';
+      return {
+        description: def.description,
+        messages: [{
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call asciify_recommend with goal "dither ${target} with ${algorithm}" and constraints { zeroWebgl: ${zeroWebgl} }. For tileable CSS/SVG textures call asciify_dither_svg; for zero-WebGL OKLab photo dithering call asciify_component_code for "dither-image" using algorithm "${algorithm}", colorSpace: "oklab", and linear: true.`,
+          },
+        }],
+      };
+    }
+    if (name === 'add-remotion-ascii') {
+      const preset = typeof args.preset === 'string' && args.preset.trim() ? args.preset.trim() : 'shaderArcs';
+      const finish = typeof args.finish === 'string' && args.finish.trim() ? args.finish.trim() : 'hybrid';
+      const fps = typeof args.fps === 'string' && args.fps.trim() ? args.fps.trim() : '60';
+      const pipeline = typeof args.pipeline === 'string' && args.pipeline.trim() ? args.pipeline.trim() : 'remotion';
+      return {
+        description: def.description,
+        messages: [{
+          role: 'user',
+          content: {
+            type: 'text',
+            text: `Call asciify_background_code with preset "${preset}", finish "${finish}", framework "${pipeline}", fps ${fps}, and seed 42 (plus asciify_recipe with id "${pipeline === 'hyperframes' ? 'hyperframes-ffmpeg-pipeline' : 'remotion-video'}"). Ensure deterministic frame/fps control, enableVideoRenderMode(), preloadBackground() + delayRender(), and validate the final composition with asciify_validate.`,
           },
         }],
       };
@@ -1271,7 +3646,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
               version: options.version,
             },
             instructions:
-              'Complete Asciify Engine v5.2 server: 25 GPU backgrounds with 11 unified finishes (plain, ascii, hybrid, grain, gradient, bayer, halftone, mercury, prism, foil, silk), 12 unified hovers, 8 unified clicks, zero-GLSL or GLSL custom authoring (defineHover, defineClick, defineBackground), drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), multi-layer ASCII editor (asciify-engine/canvas), 20 shader palettes, 23 character sets, 20 flagship UI components (including background-respecting reactive footer wordmarks with font-area hovers, Silk Veil, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), zero-WebGL SVG dither generator, diagram/table/box/tree formatters, and full skill documentation. Call asciify_catalog or asciify_recipe before writing Asciify code.',
+              `Complete Asciify Engine v5.3 server: ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, zero-GLSL or GLSL custom authoring (defineHover, defineClick, defineBackground), drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), multi-layer ASCII editor (asciify-engine/canvas), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
           });
         }
         case 'ping':
@@ -1282,6 +3657,8 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           return ok(await callTool(String(params.name ?? ''), (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Json));
         case 'resources/list':
           return ok({ resources: await listResources() });
+        case 'resources/templates/list':
+          return ok({ resourceTemplates: listResourceTemplates() });
         case 'resources/read':
           return ok(await readResource(String(params.uri ?? '')));
         case 'prompts/list':
@@ -1302,6 +3679,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
     tools: allTools,
     handleRequest,
     listResources,
+    listResourceTemplates,
     readResource,
     catalogPayload,
   };

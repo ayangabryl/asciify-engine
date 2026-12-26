@@ -3,6 +3,7 @@ import type { TextMaskFrame } from './text-mask';
 import { INK_TRAIL_GLSL, densityHoverKind, isDensityHover } from './ink-trail';
 import type { AsciiFrame, AsciiOptions } from '../types';
 import { SURFACE_LIGHT_GLSL, type SurfaceRefraction } from './water-surface';
+import { isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
 
 /** A transparent hero renderer, not a replacement for the engine's effects. */
 export function supportsGlyphRenderer(options: AsciiOptions): boolean {
@@ -48,10 +49,11 @@ export function prepareGlyphAtlas(
   if (![width, height, dpr, cols, rows, maxTextureSize].every(value => Number.isFinite(value) && value > 0)) {
     throw new Error('Glyph atlas dimensions must be positive and finite.');
   }
-  const key = JSON.stringify([options.charset, options.customText, width, height, dpr, cols, rows, maxTextureSize, fontRevision, glyphScale]);
+  const resolvedCharset = resolveCharset(options.charset) ?? options.charset;
+  const key = JSON.stringify([resolvedCharset, options.customText, width, height, dpr, cols, rows, maxTextureSize, fontRevision, glyphScale]);
   if (previous?.key === key) return previous;
   // Each cell stores a whole glyph, including surrogate pairs and combining marks.
-  const glyphs = [...new Set([' ', ...graphemes(options.charset), ...graphemes(options.customText ?? '')])];
+  const glyphs = [...new Set([' ', ...graphemes(resolvedCharset), ...graphemes(options.customText ?? '')])];
   if (glyphs.length > 65_536) throw new Error('This character set exceeds the glyph texture capacity.');
   const cellWidth = width / cols, cellHeight = height / rows;
   // Match the published renderer's centered/middle text metrics, without its
@@ -342,12 +344,24 @@ export function createGlyphRenderer(canvas: HTMLCanvasElement, onError?: (error:
         if (atlasChanged) {
           atlasCanvas.width = nextPlan.atlasWidth; atlasCanvas.height = nextPlan.atlasHeight;
           atlasCtx.fillStyle = '#fff'; atlasCtx.textAlign = 'center'; atlasCtx.textBaseline = 'middle';
-          atlasCtx.font = `${nextPlan.fontSize * dpr}px "JetBrains Mono", monospace`;
+          const normalAtlasFont = `${nextPlan.fontSize * dpr}px "JetBrains Mono", monospace`;
+          const wideAtlasFont = `${Math.min(nextPlan.fontSize * dpr, nextPlan.cellWidth * dpr * 0.94)}px ${WIDE_FONT}`;
+          atlasCtx.font = normalAtlasFont;
           nextPlan.glyphs.forEach((glyph, index) => {
             if (index === 0) return;
-            const x = (index % nextPlan.atlasColumns) * nextPlan.tileWidth + nextPlan.padding + nextPlan.cellWidth * dpr * .5;
-            const y = Math.floor(index / nextPlan.atlasColumns) * nextPlan.tileHeight + nextPlan.padding + nextPlan.cellHeight * dpr * .5;
+            const tileX = (index % nextPlan.atlasColumns) * nextPlan.tileWidth;
+            const tileY = Math.floor(index / nextPlan.atlasColumns) * nextPlan.tileHeight;
+            const x = tileX + nextPlan.padding + nextPlan.cellWidth * dpr * .5;
+            const y = tileY + nextPlan.padding + nextPlan.cellHeight * dpr * .5;
+            const wide = isWideGlyph(glyph);
+            atlasCtx.save();
+            atlasCtx.beginPath();
+            atlasCtx.rect(tileX + 1, tileY + 1, nextPlan.tileWidth - 2, nextPlan.tileHeight - 2);
+            atlasCtx.clip();
+            if (wide) atlasCtx.font = wideAtlasFont;
             atlasCtx.fillText(glyph, x, y);
+            atlasCtx.restore();
+            if (wide) atlasCtx.font = normalAtlasFont;
           });
           gpu.activeTexture(gpu.TEXTURE2); gpu.bindTexture(gpu.TEXTURE_2D, atlasTexture);
           gpu.texImage2D(gpu.TEXTURE_2D, 0, gpu.RGBA, gpu.RGBA, gpu.UNSIGNED_BYTE, atlasCanvas);

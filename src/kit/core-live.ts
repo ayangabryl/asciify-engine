@@ -705,7 +705,10 @@ export function liveField(config: LiveConfig): Live {
     redraw() { real?.redraw(); },
     pulse(options) { real?.pulse(options); },
     play() { paused = false; real?.play(); },
+    resume() { paused = false; real?.resume(); },
     pause() { paused = true; real?.pause(); },
+    seek(seconds) { real?.seek(seconds); },
+    renderFrame(seconds) { real?.renderFrame(seconds); },
     resize() { real?.resize(); },
     destroy() { teardown(); },
   };

@@ -130,6 +130,6 @@ export const zine = scenePreset({
     markOf(s, 'dot') === 'dot'
       ? { contrast: 0.92, brightness: -0.06 }
       : s.texture === 'letters'
-        ? lettersLook(s, null)
+        ? lettersLook(s)
         : { contrast: 0.96, brightness: -0.05 },
 });

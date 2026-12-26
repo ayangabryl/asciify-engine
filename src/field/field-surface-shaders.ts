@@ -6,6 +6,10 @@ uniform int uSurfScene;
 uniform float uSurfScale;
 uniform vec4 uSurfClear, uSurfClearInfo;
 uniform vec4 uSurfPulse[4];
+uniform sampler2D uSurfClearMap;
+uniform float uSurfClearMapOn;
+uniform vec4 uSurfTone;
+uniform vec3 uSurfPointer;
 float sNoise(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
 float sFbm(vec2 p){float v=0.,a=.5;mat2 rot=mat2(.8,.6,-.6,.8);for(int i=0;i<5;i++){v+=a*sNoise(p);p=rot*p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
@@ -23,21 +27,41 @@ vec4 sampleSurfCubic(sampler2D tex,vec2 uv){
   return (textureLod(tex,vec2(t0.x,t0.y),0.)*s0.x+textureLod(tex,vec2(t1.x,t0.y),0.)*s1.x)*s0.y
        +(textureLod(tex,vec2(t0.x,t1.y),0.)*s0.x+textureLod(tex,vec2(t1.x,t1.y),0.)*s1.x)*s1.y;
 }
-// Smooth 3x3 B-spline hover wake read from uUnder.b (captures Lantern, Fluid, Trail, and custom hover effects cleanly).
-float sampleSurfWake(vec2 frag){
+// Smooth 3x3 B-spline read of cell-pass surface channels:
+// r = final post-effect cell tone, g = uClearMap * uVignette mask, b = signed hover/tap/fx delta (0.5 = 0), a = fxInk amount.
+vec4 sampleSurfUnder(vec2 frag){
   ivec2 sz=textureSize(uUnder,0);
   vec2 p=frag/uPitch-.5,i=floor(p),f=fract(p);
   vec2 w0=(1.-f)*(1.-f)*.5,w1=.5+f-f*f,w2=f*f*.5;
-  float sum=0.;
+  vec4 sum=vec4(0.);
   for(int dy=-1;dy<=1;dy++){
     float wy=dy==-1?w0.y:dy==0?w1.y:w2.y;
     for(int dx=-1;dx<=1;dx++){
       float wx=dx==-1?w0.x:dx==0?w1.x:w2.x;
       ivec2 cc=clamp(ivec2(i)+ivec2(dx,dy),ivec2(0),sz-1);
-      sum+=texelFetch(uUnder,cc,0).b*(wx*wy);
+      sum+=texelFetch(uUnder,cc,0)*(wx*wy);
     }
   }
   return clamp(sum,0.,1.);
+}
+vec3 sampleSurfInk(vec2 frag){
+  ivec2 sz=textureSize(uCells,0);
+  vec2 p=frag/uPitch-.5,i=floor(p),f=fract(p);
+  vec2 w0=(1.-f)*(1.-f)*.5,w1=.5+f-f*f,w2=f*f*.5;
+  vec3 sum=vec3(0.);
+  for(int dy=-1;dy<=1;dy++){
+    float wy=dy==-1?w0.y:dy==0?w1.y:w2.y;
+    for(int dx=-1;dx<=1;dx++){
+      float wx=dx==-1?w0.x:dx==0?w1.x:w2.x;
+      ivec2 cc=clamp(ivec2(i)+ivec2(dx,dy),ivec2(0),sz-1);
+      sum+=texelFetch(uCells,cc,0).rgb*(wx*wy);
+    }
+  }
+  return clamp(sum,0.,1.);
+}
+float sampleSurfWake(vec2 frag){
+  vec4 su=sampleSurfUnder(frag);
+  return clamp(max(abs((su.b-.5)*2.),su.a),0.,1.);
 }
 float generatedSurf(vec2 uv,float aspect){
   vec2 p=(uv-.5)*vec2(aspect,1.)*uSurfScale;
@@ -281,164 +305,193 @@ float generatedSurf(vec2 uv,float aspect){
 }`;
 
 export const FIELD_SURFACE_BODY = `
-  {
-    vec2 uv=frag/max(vec2(1.),uResolution);
-    float aspect=uResolution.x/max(1.,uResolution.y);
-    float rawVal=0.;
-    if(uSurfScene==0){
-      vec2 s=uv*uSurfSourceMap.xy+uSurfSourceMap.zw;
-      bool inside=!(s.x<0.||s.y<0.||s.x>1.||s.y>1.);
-      rawVal=inside?dot(sampleSurfCubic(uSurfSource,s).rgb,vec3(.2126,.7152,.0722)):0.;
-    } else if(uSurfScene!=3){
-      rawVal=generatedSurf(uv,aspect);
+vec4 evalSurface(vec2 frag){
+  vec4 c=(uSurface<=2||uSurface>=7)?drawAt(frag):vec4(0.);
+  vec2 fc=vec2(frag.x,uResolution.y-frag.y);
+  vec2 uv=frag/max(vec2(1.),uResolution);
+  float aspect=uResolution.x/max(1.,uResolution.y);
+  vec4 su=sampleSurfUnder(frag);
+  float cellTone=su.r;
+  float clearMapVig=su.g;
+  float signedDelta=(su.b-.5)*2.;
+  float fxAmt=su.a;
+  float wake=clamp(max(abs(signedDelta),fxAmt),0.,1.);
+  float rawVal=0.;
+  if(uSurfScene==0){
+    vec2 s=uv*uSurfSourceMap.xy+uSurfSourceMap.zw;
+    bool inside=!(s.x<0.||s.y<0.||s.x>1.||s.y>1.);
+    rawVal=inside?dot(sampleSurfCubic(uSurfSource,s).rgb,vec3(.2126,.7152,.0722)):0.;
+  } else if(uSurfScene==3){
+    rawVal=cellTone;
+  } else {
+    rawVal=generatedSurf(uv,aspect);
+  }
+  if(uSurfScene!=3){
+    float tv=rawVal;
+    if(uSurfTone.w>.5)tv=1.-tv;
+    tv=clamp((tv-.5)*uSurfTone.y+.5+uSurfTone.x,0.,1.);
+    rawVal=pow(tv,1./max(.1,uSurfTone.z));
+  }
+  float pxClear=uSurfClearMapOn>0.?(1.-textureLod(uSurfClearMap,uv,0.).r*uSurfClearMapOn):1.;
+  float pulseAdd=0.;
+  for(int i=0;i<4;i++){
+    if(uSurfPulse[i].w<=0.)continue;
+    float dist=length((uv-uSurfPulse[i].xy)*vec2(aspect,1.)),front=uSurfPulse[i].z*.95;
+    float ring=exp(-pow((dist-front)/.085,2.))*uSurfPulse[i].w*exp(-uSurfPulse[i].z*.9);
+    pulseAdd+=ring*.82;
+  }
+  float calm=1.;
+  if(uSurfClear.z>0.){
+    vec2 half_=uSurfClear.zw*.5*vec2(aspect,1.),q=(uv-uSurfClear.xy-uSurfClear.zw*.5)*vec2(aspect,1.);
+    float dz;
+    if(uSurfClearInfo.y>.5){vec2 e=abs(q)-half_;dz=length(max(e,0.))+min(max(e.x,e.y),0.);}
+    else dz=(length(q/max(half_,vec2(1e-4)))-1.)*min(half_.x,half_.y);
+    calm=mix(.12,1.,smoothstep(-.04,max(.06,uSurfClearInfo.x),dz));
+  }
+  float baseCalm=calm*min(clearMapVig,pxClear);
+  float effDelta=signedDelta<0.?signedDelta:signedDelta*.78;
+  float val=uSurfScene==3
+    ?clamp(rawVal+pulseAdd*mix(calm,1.,uSurfClearInfo.z),0.,1.)
+    :clamp(rawVal*baseCalm+(effDelta+pulseAdd)*mix(baseCalm,1.,uSurfClearInfo.z),0.,1.);
+  float ridge=clamp(length(vec2(dFdx(val),dFdy(val)))*max(2.5,uPitch.y*.48),0.,1.);
+  vec3 ground=uRampCount>1.5?uRamp[0]:vec3(.102,.102,.110);
+  vec3 peak=uRampCount>1.5?rampAt(1.):vec3(.96);
+  float tCol=clamp(val,0.,1.);
+  vec3 palCol=uRampCount>1.5?rampAt(tCol):mix(ground,peak,tCol);
+  vec3 fxCol=fxAmt>.005?sampleSurfInk(frag):palCol;
+  float fxMix=clamp(fxAmt*1.15,0.,1.);
+  palCol=mix(palCol,fxCol,fxMix);
+  if(uSurface==1){
+    vec3 bg=surfThermalGrain(ground,fc,uSurfaceInfo.y,uSurfaceInfo.x,.042);
+    vec3 gCol=uRampCount>1.5?mix(rampAt(clamp(tCol*1.06+.10,.14,1.)),peak,clamp(ridge*.24+wake*.35,0.,.55)):mix(c.rgb,peak,clamp(wake*.35,0.,.55));
+    gCol=mix(gCol,fxCol,fxMix);
+    float vis=smoothstep(.02,.12,val+wake*.45+c.a*.25);
+    return vec4(mix(bg,gCol,clamp(c.a*1.15,0.,1.)*vis),1.);
+  } else if(uSurface==2){
+    vec3 base=mix(palCol,peak,clamp(ridge*.20+wake*.26,0.,.45)*smoothstep(.08,.55,val));
+    base=surfThermalGrain(base,fc,uSurfaceInfo.y,uSurfaceInfo.x,.045);
+    vec3 rInk=uRampCount>1.5?mix(rampAt(clamp(tCol+.22,.25,1.)),peak,smoothstep(.42,.92,tCol)*.62):peak;
+    rInk=mix(rInk,fxCol,fxMix);
+    float mask=clamp(c.a*smoothstep(.09,.44,val+ridge*.28+wake*.42),0.,1.);
+    return vec4(mix(base,rInk,mask*.88),1.);
+  } else if(uSurface==3){
+    vec3 base=mix(palCol,peak,clamp(ridge*.18+wake*.24,0.,.42)*smoothstep(.10,.60,val));
+    return vec4(surfThermalGrain(base,fc,uSurfaceInfo.y,uSurfaceInfo.x,.082),1.);
+  } else if(uSurface==4){
+    vec3 base=mix(palCol,peak,clamp(ridge*.24+wake*.28,0.,.50)*smoothstep(.10,.62,val));
+    return vec4(surfThermalGrain(base,fc,uSurfaceInfo.y,uSurfaceInfo.x,.012),1.);
+  } else if(uSurface==5){
+    float pitch=max(1.5,uPitch.y/max(1.,uSurfaceInfo.y)*.22);
+    vec2 px=fc/max(1.,uSurfaceInfo.y);
+    float b=bayer8(ivec2(floor(px/pitch)));
+    vec3 col=uRampCount>1.5?rampQuant(tCol,b):mix(ground,peak,step(b,tCol));
+    return vec4(mix(col,fxCol,fxMix*.85),1.);
+  } else if(uSurface==6){
+    float pitch=max(4.,uPitch.y/max(1.,uSurfaceInfo.y)*.62);
+    vec2 px=fc/max(1.,uSurfaceInfo.y);
+    float c45=.70710678;
+    vec2 rot=mat2(c45,-c45,c45,c45)*px;
+    float r=length(fract(rot/pitch)-.5);
+    float rad=sqrt(clamp(tCol,0.,.96))*.50;
+    float dotMask=smoothstep(rad+.06,rad-.06,r)*smoothstep(.03,.12,tCol);
+    vec3 inkCol=uRampCount>1.5?rampAt(clamp(tCol*.92+.16,.18,1.)):peak;
+    inkCol=mix(inkCol,fxCol,fxMix);
+    return vec4(mix(ground,inkCol,dotMask),1.);
+  } else if(uSurface>=7){
+    // Unified Physically-Based Luxury Optical Materials across ALL 25 Backgrounds, GlyphFields & 3D Globes!
+    // uSurface: 7=Liquid Mercury, 8=Prismatic Glass, 9=24K Gold Foil, 10=Kinetic Silk
+    vec2 cellUv=fract(frag/max(vec2(1.),uPitch));
+    vec2 pCell=cellUv*2.-1.;
+    vec2 gVal=vec2(dFdx(val),dFdy(val))*max(4.5,uPitch.y*1.25);
+    vec3 Nmacro=normalize(vec3(-gVal.x,-gVal.y,1.));
+    vec2 capBox=abs(pCell)-vec2(.76,.80);
+    float capSdf=length(max(capBox,0.))+min(max(capBox.x,capBox.y),0.)-.14;
+    float pillMask=1.-smoothstep(-.08,.06,capSdf);
+    float domeZ=sqrt(max(.08,1.-dot(pCell*.72,pCell*.72)));
+    vec3 Ndome=normalize(vec3(pCell.x*.85,pCell.y*.85,domeZ));
+    float lTime=uSurfaceInfo.x*.55;
+    vec2 orbitPos=vec2(.5+cos(lTime)*.28,.36+sin(lTime*.72)*.18);
+    vec2 lightPos=mix(orbitPos,uSurfPointer.xy,clamp(uSurfPointer.z,0.,1.));
+    vec3 V=normalize(vec3((.5-uv.x)*.35,(.5-uv.y)*.35,1.));
+    vec3 L1=normalize(vec3((lightPos.x-uv.x)*2.2,(lightPos.y-uv.y)*2.2,.68));
+    vec3 L2=normalize(vec3(-.72,-.48,.50));
+    float shaped=pow(clamp(val,0.,1.),.85);
+    float gMask=clamp(c.a*1.15,0.,1.);
+    vec3 basePal=uRampCount>1.5?palCol:mix(mix(vec3(.22,.24,.28),vec3(.96,.97,1.),shaped),fxCol,fxMix);
+    if(uSurface==7){
+      // 7: Liquid Mercury Chrome — molten sculpted silver capsules + studio softbox reflections + laser-etched glyphs
+      float beadRad=mix(.36,.96,smoothstep(.04,.56,shaped));
+      vec2 bp=pCell/max(.25,beadRad);
+      float beadM=1.-smoothstep(.86,1.02,length(bp*vec2(1.,.88)));
+      float molten=clamp(max(beadM,smoothstep(.20,.62,shaped)*.98),0.,1.);
+      vec3 N=normalize(Nmacro*.85+normalize(vec3(bp*.78*beadM,1.))*mix(.65,.26,smoothstep(.35,.85,shaped)));
+      vec3 R=reflect(-V,N);
+      float fres=pow(1.-max(.02,dot(N,V)),3.4);
+      float strip1=smoothstep(.58,.94,R.y)*smoothstep(.58,.08,abs(R.x-.16));
+      float strip2=smoothstep(.50,.92,dot(normalize(R),normalize(vec3(-.68,.44,.58))));
+      float horz=exp(-abs(R.y+.06)*12.)*(.45+.55*abs(R.x));
+      vec3 chromeTint=mix(vec3(.90,.93,.99),basePal,.22+fxMix*.45);
+      vec3 env=(mix(vec3(.04,.045,.058),vec3(.20,.22,.26),clamp(R.y*.5+.5,0.,1.))+vec3(1.25)*strip1*.95+vec3(1.08,1.05,1.)*strip2*.85+vec3(.94,.97,1.)*horz*.42)*chromeTint;
+      float spec1=pow(max(0.,dot(N,normalize(V+L1))),42.)*1.55;
+      float spec2=pow(max(0.,dot(N,normalize(V+L2))),22.)*.58;
+      vec3 metal=env*(.35+1.25*shaped)+vec3(1.)*spec1*(.38+.85*shaped)+vec3(.74,.86,1.)*spec2+vec3(.96,.98,1.)*fres*.62*shaped;
+      vec3 etched=mix(metal*.26,vec3(1.,.99,.98)*(.75+.50*shaped),smoothstep(.52,.92,shaped));
+      vec3 body=mix(metal,etched,gMask*.65)+vec3(1.)*gMask*fres*.35;
+      vec3 bg=vec3(.018,.020,.026)+env*.55*gMask*smoothstep(.02,.18,shaped+ridge*.25);
+      return vec4(clamp(mix(bg,body,molten),0.,1.),1.);
+    } else if(uSurface==8){
+      // 8: Prismatic Crystal Glass — fluted optical crystal tiles + Cauchy spectral dispersion + frosted glyphs
+      vec2 facet=sign(pCell)*smoothstep(.54,.96,abs(pCell));
+      vec3 N=normalize(Nmacro*.65+vec3(facet*.92+pCell*.28,1.));
+      float fres=pow(1.-max(.02,dot(N,V)),3.1);
+      float bevel=smoothstep(.62,.94,max(abs(pCell.x),abs(pCell.y)));
+      float phase=dot(facet,normalize(lightPos-uv+vec2(.001)))*3.14159+(uv.x-uv.y)*4.+uSurfaceInfo.x*.5;
+      vec3 spectral=.5+.5*cos(phase+vec3(0.,2.094,4.188));
+      vec3 core=mix(basePal,basePal*vec3(1.18,1.02,1.24),.32)*(.28+1.12*shaped);
+      float dSpec=pow(max(0.,dot(N,normalize(V+L1))),58.)*1.65;
+      float rSpec=pow(max(0.,dot(N,normalize(V+L2))),28.)*.65;
+      vec3 frosted=mix(core*1.45+vec3(.18,.22,.28),vec3(1.,.99,1.),.35+.35*fres);
+      vec3 tile=mix(core,frosted,gMask*(.45+.45*shaped))+spectral*(bevel*.45+gMask*.28)*(.28+.78*shaped)+vec3(1.)*(dSpec*(.30+.70*bevel+.45*gMask)+rSpec*.45);
+      float pres=pillMask*smoothstep(.02,.20,shaped+ridge*.32+wake*.35);
+      return vec4(clamp(mix(vec3(.015,.018,.028)+core*.14,tile,pres),0.,1.),1.);
+    } else if(uSurface==9){
+      // 9: 24K Gold Foil — blind-embossed obsidian cotton paper + anisotropic brushed 24K gold plates & intaglio glyphs
+      float gr=hash(floor(frag*.8))*.024-.012;
+      vec3 paper=vec3(.052,.046,.042)+gr;
+      paper*=(.78+.42*clamp(dot(Nmacro,L1)*.5+.5,0.,1.));
+      float brush=(hash(vec2(floor(frag.y*.8),floor(frag.x*.16)))-.5)*.22;
+      vec3 N=normalize(Nmacro*.75+Ndome*.35+vec3(brush*.3,brush,0.));
+      float fres=pow(1.-max(.02,dot(N,V)),3.2);
+      vec3 H=normalize(V+L1);
+      float specG=pow(max(0.,dot(N,H)),36.)*1.25+pow(max(0.,dot(N,normalize(V+L2))),18.)*.45;
+      vec3 gDeep=vec3(.36,.24,.08),gRich=vec3(.90,.72,.34),gHot=vec3(1.,.95,.76);
+      vec3 gold=mix(gDeep,gRich,clamp(.30+shaped*.68+max(0.,dot(N,L1))*.35,0.,1.));
+      gold=mix(gold,gHot,clamp(specG*.58+fres*.35,0.,1.));
+      gold=mix(gold,fxCol,fxMix*.55);
+      float plateCov=pillMask*smoothstep(.34,.74,shaped);
+      float glyphCov=gMask*smoothstep(.04,.22,shaped+ridge*.28+wake*.30);
+      vec3 plateInt=mix(gold,gold*.42+gHot*.20,gMask*.56);
+      vec3 stamped=mix(paper,plateInt,plateCov*.92);
+      stamped=mix(stamped,gold,glyphCov*(1.-plateCov*.65));
+      return vec4(clamp(stamped,0.,1.),1.);
+    } else {
+      // 10: Kinetic Silk — contour-flowing woven iridescent satin threads + engraved micro-typography
+      float ang=atan(gVal.y,gVal.x)+1.5707963;
+      float ca=cos(ang),sa=sin(ang);
+      float wave=sin((uv.x*ca+uv.y*sa)*92.+sin((uv.x*-sa+uv.y*ca)*18.-uSurfaceInfo.x*1.2)*1.4)*.5+.5;
+      float threads=pow(wave,1.55);
+      vec3 tangV=normalize(vec3(ca,sa,.08));
+      float tdh=dot(tangV,normalize(V+L1));
+      float sinTH=sqrt(max(0.,1.-tdh*tdh));
+      float sheen=pow(sinTH,14.)*1.25;
+      float broad=pow(sinTH,3.2)*.55;
+      vec3 pearl=.86+.14*cos(dot(Nmacro,V)*4.+ang*.7+uSurfaceInfo.x*.3+vec3(.2,1.1,2.3));
+      vec3 tBase=mix(vec3(shaped),basePal,.72)*pearl;
+      vec3 bed=tBase*(.22+.62*threads*(.4+.6*broad))*smoothstep(.03,.52,shaped)+pearl*sheen*threads*.42*shaped;
+      vec3 glCol=tBase*(.58+.78*broad+.42*max(0.,dot(Nmacro,L1)))+mix(vec3(1.,.98,.95),pearl,.4)*sheen*(.42+.62*shaped);
+      return vec4(clamp(mix(vec3(.018,.020,.028)+bed,glCol,gMask*smoothstep(.02,.14,shaped+ridge*.25)),0.,1.),1.);
     }
-    float wake=sampleSurfWake(frag);
-    float pulseAdd=0.;
-    for(int i=0;i<4;i++){
-      if(uSurfPulse[i].w<=0.)continue;
-      float dist=length((uv-uSurfPulse[i].xy)*vec2(aspect,1.)),front=uSurfPulse[i].z*.95;
-      float ring=exp(-pow((dist-front)/.085,2.))*uSurfPulse[i].w*exp(-uSurfPulse[i].z*.9);
-      pulseAdd+=ring*.82;
-    }
-    float calm=1.;
-    if(uSurfClear.z>0.){
-      vec2 half_=uSurfClear.zw*.5*vec2(aspect,1.),q=(uv-uSurfClear.xy-uSurfClear.zw*.5)*vec2(aspect,1.);
-      float dz;
-      if(uSurfClearInfo.y>.5){vec2 e=abs(q)-half_;dz=length(max(e,0.))+min(max(e.x,e.y),0.);}
-      else dz=(length(q/max(half_,vec2(1e-4)))-1.)*min(half_.x,half_.y);
-      calm=mix(.12,1.,smoothstep(-.04,max(.06,uSurfClearInfo.x),dz));
-    }
-    float val=clamp(rawVal*calm+(wake*.60+pulseAdd)*mix(calm,1.,uSurfClearInfo.z),0.,1.);
-    float ridge=clamp(length(vec2(dFdx(val),dFdy(val)))*max(2.5,uPitch.y*.48),0.,1.);
-    vec3 ground=uRampCount>1.5?uRamp[0]:vec3(.102,.102,.110);
-    vec3 peak=uRampCount>1.5?rampAt(1.):vec3(.96);
-    float tCol=clamp(val,0.,1.);
-    vec3 palCol=uRampCount>1.5?rampAt(tCol):mix(ground,peak,tCol);
-    if(uSurface==1){
-      vec3 bg=surfThermalGrain(ground,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.042);
-      vec3 gCol=uRampCount>1.5?mix(rampAt(clamp(tCol*1.06+.10,.14,1.)),peak,clamp(ridge*.24+wake*.35,0.,.55)):mix(c.rgb,peak,clamp(wake*.35,0.,.55));
-      float vis=smoothstep(.02,.12,val+wake*.45+c.a*.25);
-      c=vec4(mix(bg,gCol,clamp(c.a*1.15,0.,1.)*vis),1.);
-    } else if(uSurface==2){
-      vec3 base=mix(palCol,peak,clamp(ridge*.20+wake*.26,0.,.45)*smoothstep(.08,.55,val));
-      base=surfThermalGrain(base,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.045);
-      vec3 rInk=uRampCount>1.5?mix(rampAt(clamp(tCol+.22,.25,1.)),peak,smoothstep(.42,.92,tCol)*.62):peak;
-      float mask=clamp(c.a*smoothstep(.09,.44,val+ridge*.28+wake*.42),0.,1.);
-      c=vec4(mix(base,rInk,mask*.88),1.);
-    } else if(uSurface==3){
-      vec3 base=mix(palCol,peak,clamp(ridge*.18+wake*.24,0.,.42)*smoothstep(.10,.60,val));
-      c=vec4(surfThermalGrain(base,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.082),1.);
-    } else if(uSurface==4){
-      vec3 base=mix(palCol,peak,clamp(ridge*.24+wake*.28,0.,.50)*smoothstep(.10,.62,val));
-      c=vec4(surfThermalGrain(base,gl_FragCoord.xy,uSurfaceInfo.y,uSurfaceInfo.x,.012),1.);
-    } else if(uSurface==5){
-      float pitch=max(1.5,uPitch.y/max(1.,uSurfaceInfo.y)*.22);
-      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
-      float b=bayer8(ivec2(floor(px/pitch)));
-      vec3 col=uRampCount>1.5?rampQuant(tCol,b):mix(ground,peak,step(b,tCol));
-      c=vec4(col,1.);
-    } else if(uSurface==6){
-      float pitch=max(4.,uPitch.y/max(1.,uSurfaceInfo.y)*.62);
-      vec2 px=gl_FragCoord.xy/max(1.,uSurfaceInfo.y);
-      float c45=.70710678;
-      vec2 rot=mat2(c45,-c45,c45,c45)*px;
-      float r=length(fract(rot/pitch)-.5);
-      float rad=sqrt(clamp(tCol,0.,.96))*.50;
-      float dotMask=smoothstep(rad+.06,rad-.06,r)*smoothstep(.03,.12,tCol);
-      vec3 inkCol=uRampCount>1.5?rampAt(clamp(tCol*.92+.16,.18,1.)):peak;
-      c=vec4(mix(ground,inkCol,dotMask),1.);
-    } else if(uSurface>=7){
-      // Unified Physically-Based Luxury Optical Materials across ALL 25 Backgrounds, GlyphFields & 3D Globes!
-      // uSurface: 7=Liquid Mercury, 8=Prismatic Glass, 9=24K Gold Foil, 10=Kinetic Silk
-      vec2 cellUv=fract(frag/max(vec2(1.),uPitch));
-      vec2 pCell=cellUv*2.-1.;
-      vec2 gVal=vec2(dFdx(val),dFdy(val))*max(4.5,uPitch.y*1.25);
-      vec3 Nmacro=normalize(vec3(-gVal.x,-gVal.y,1.));
-      vec2 capBox=abs(pCell)-vec2(.76,.80);
-      float capSdf=length(max(capBox,0.))+min(max(capBox.x,capBox.y),0.)-.14;
-      float pillMask=1.-smoothstep(-.08,.06,capSdf);
-      float domeZ=sqrt(max(.08,1.-dot(pCell*.72,pCell*.72)));
-      vec3 Ndome=normalize(vec3(pCell.x*.85,pCell.y*.85,domeZ));
-      float lTime=uSurfaceInfo.x*.55;
-      vec2 lightPos=vec2(.5+cos(lTime)*.28,.36+sin(lTime*.72)*.18);
-      vec3 V=normalize(vec3((.5-uv.x)*.35,(.5-uv.y)*.35,1.));
-      vec3 L1=normalize(vec3((lightPos.x-uv.x)*2.2,(lightPos.y-uv.y)*2.2,.68));
-      vec3 L2=normalize(vec3(-.72,-.48,.50));
-      float shaped=pow(clamp(val,0.,1.),.85);
-      float gMask=clamp(c.a*1.15,0.,1.);
-      vec3 basePal=uRampCount>1.5?palCol:mix(vec3(.22,.24,.28),vec3(.96,.97,1.),shaped);
-      if(uSurface==7){
-        // 7: Liquid Mercury Chrome — molten sculpted silver capsules + studio softbox reflections + laser-etched glyphs
-        float beadRad=mix(.36,.96,smoothstep(.04,.56,shaped));
-        vec2 bp=pCell/max(.25,beadRad);
-        float beadM=1.-smoothstep(.86,1.02,length(bp*vec2(1.,.88)));
-        float molten=clamp(max(beadM,smoothstep(.20,.62,shaped)*.98),0.,1.);
-        vec3 N=normalize(Nmacro*.85+normalize(vec3(bp*.78*beadM,1.))*mix(.65,.26,smoothstep(.35,.85,shaped)));
-        vec3 R=reflect(-V,N);
-        float fres=pow(1.-max(.02,dot(N,V)),3.4);
-        float strip1=smoothstep(.58,.94,R.y)*smoothstep(.58,.08,abs(R.x-.16));
-        float strip2=smoothstep(.50,.92,dot(normalize(R),normalize(vec3(-.68,.44,.58))));
-        float horz=exp(-abs(R.y+.06)*12.)*(.45+.55*abs(R.x));
-        vec3 chromeTint=mix(vec3(.90,.93,.99),basePal,.22);
-        vec3 env=(mix(vec3(.04,.045,.058),vec3(.20,.22,.26),clamp(R.y*.5+.5,0.,1.))+vec3(1.25)*strip1*.95+vec3(1.08,1.05,1.)*strip2*.85+vec3(.94,.97,1.)*horz*.42)*chromeTint;
-        float spec1=pow(max(0.,dot(N,normalize(V+L1))),42.)*1.55;
-        float spec2=pow(max(0.,dot(N,normalize(V+L2))),22.)*.58;
-        vec3 metal=env*(.35+1.25*shaped)+vec3(1.)*spec1*(.38+.85*shaped)+vec3(.74,.86,1.)*spec2+vec3(.96,.98,1.)*fres*.62*shaped;
-        vec3 etched=mix(metal*.26,vec3(1.,.99,.98)*(.75+.50*shaped),smoothstep(.52,.92,shaped));
-        vec3 body=mix(metal,etched,gMask*.65)+vec3(1.)*gMask*fres*.35;
-        vec3 bg=vec3(.018,.020,.026)+env*.55*gMask*smoothstep(.02,.18,shaped+ridge*.25);
-        c=vec4(clamp(mix(bg,body,molten),0.,1.),1.);
-      } else if(uSurface==8){
-        // 8: Prismatic Crystal Glass — fluted optical crystal tiles + Cauchy spectral dispersion + frosted glyphs
-        vec2 facet=sign(pCell)*smoothstep(.54,.96,abs(pCell));
-        vec3 N=normalize(Nmacro*.65+vec3(facet*.92+pCell*.28,1.));
-        float fres=pow(1.-max(.02,dot(N,V)),3.1);
-        float bevel=smoothstep(.62,.94,max(abs(pCell.x),abs(pCell.y)));
-        float phase=dot(facet,normalize(lightPos-uv+vec2(.001)))*3.14159+(uv.x-uv.y)*4.+uSurfaceInfo.x*.5;
-        vec3 spectral=.5+.5*cos(phase+vec3(0.,2.094,4.188));
-        vec3 core=mix(basePal,basePal*vec3(1.18,1.02,1.24),.32)*(.28+1.12*shaped);
-        float dSpec=pow(max(0.,dot(N,normalize(V+L1))),58.)*1.65;
-        float rSpec=pow(max(0.,dot(N,normalize(V+L2))),28.)*.65;
-        vec3 frosted=mix(core*1.45+vec3(.18,.22,.28),vec3(1.,.99,1.),.35+.35*fres);
-        vec3 tile=mix(core,frosted,gMask*(.45+.45*shaped))+spectral*(bevel*.45+gMask*.28)*(.28+.78*shaped)+vec3(1.)*(dSpec*(.30+.70*bevel+.45*gMask)+rSpec*.45);
-        float pres=pillMask*smoothstep(.02,.20,shaped+ridge*.32+wake*.35);
-        c=vec4(clamp(mix(vec3(.015,.018,.028)+core*.14,tile,pres),0.,1.),1.);
-      } else if(uSurface==9){
-        // 9: 24K Gold Foil — blind-embossed obsidian cotton paper + anisotropic brushed 24K gold plates & intaglio glyphs
-        float gr=hash(floor(frag*.8))*.024-.012;
-        vec3 paper=vec3(.052,.046,.042)+gr;
-        paper*=(.78+.42*clamp(dot(Nmacro,L1)*.5+.5,0.,1.));
-        float brush=(hash(vec2(floor(frag.y*.8),floor(frag.x*.16)))-.5)*.22;
-        vec3 N=normalize(Nmacro*.75+Ndome*.35+vec3(brush*.3,brush,0.));
-        float fres=pow(1.-max(.02,dot(N,V)),3.2);
-        vec3 H=normalize(V+L1);
-        float specG=pow(max(0.,dot(N,H)),36.)*1.25+pow(max(0.,dot(N,normalize(V+L2))),18.)*.45;
-        vec3 gDeep=vec3(.36,.24,.08),gRich=vec3(.90,.72,.34),gHot=vec3(1.,.95,.76);
-        vec3 gold=mix(gDeep,gRich,clamp(.30+shaped*.68+max(0.,dot(N,L1))*.35,0.,1.));
-        gold=mix(gold,gHot,clamp(specG*.58+fres*.35,0.,1.));
-        float plateCov=pillMask*smoothstep(.34,.74,shaped);
-        float glyphCov=gMask*smoothstep(.04,.22,shaped+ridge*.28+wake*.30);
-        vec3 plateInt=mix(gold,gold*.42+gHot*.20,gMask*.56);
-        vec3 stamped=mix(paper,plateInt,plateCov*.92);
-        stamped=mix(stamped,gold,glyphCov*(1.-plateCov*.65));
-        c=vec4(clamp(stamped,0.,1.),1.);
-      } else {
-        // 10: Kinetic Silk — contour-flowing woven iridescent satin threads + engraved micro-typography
-        float ang=atan(gVal.y,gVal.x)+1.5707963;
-        float ca=cos(ang),sa=sin(ang);
-        float wave=sin((uv.x*ca+uv.y*sa)*92.+sin((uv.x*-sa+uv.y*ca)*18.-uSurfaceInfo.x*1.2)*1.4)*.5+.5;
-        float threads=pow(wave,1.55);
-        vec3 tangV=normalize(vec3(ca,sa,.08));
-        float tdh=dot(tangV,normalize(V+L1));
-        float sinTH=sqrt(max(0.,1.-tdh*tdh));
-        float sheen=pow(sinTH,14.)*1.25;
-        float broad=pow(sinTH,3.2)*.55;
-        vec3 pearl=.86+.14*cos(dot(Nmacro,V)*4.+ang*.7+uSurfaceInfo.x*.3+vec3(.2,1.1,2.3));
-        vec3 tBase=mix(vec3(shaped),basePal,.72)*pearl;
-        vec3 bed=tBase*(.22+.62*threads*(.4+.6*broad))*smoothstep(.03,.52,shaped)+pearl*sheen*threads*.42*shaped;
-        vec3 glCol=tBase*(.58+.78*broad+.42*max(0.,dot(Nmacro,L1)))+mix(vec3(1.,.98,.95),pearl,.4)*sheen*(.42+.62*shaped);
-        c=vec4(clamp(mix(vec3(.018,.020,.028)+bed,glCol,gMask*smoothstep(.02,.14,shaped+ridge*.25)),0.,1.),1.);
-      }
-    }
-  }`;
+  }
+  return c;
+}`;
 

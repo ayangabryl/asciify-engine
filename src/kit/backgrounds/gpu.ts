@@ -1,11 +1,24 @@
-import type { FieldClearZone, FieldEffect, FieldHover as AllFieldHover, FieldScene, GlyphFieldOptions } from '../../field';
-import { isShaderHover, isShaderTap, type ShaderHover } from '../../field/pointer-looks';
+import type { FieldClearZone, FieldEffect, FieldHover as AllFieldHover, FieldScene, GlyphField, GlyphFieldOptions } from '../../field';
+import { isShaderHover, isShaderTap } from '../../field/pointer-looks';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { mountPageField, type PageField } from '../page-field';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
+import type { WrappedFinish } from '../wrapped-field';
 import { mountCpuField, wantsCpuField } from './cpu';
 
 export type FieldHover = AllFieldHover;
+
+/** Deterministic playback / capture options forwarded to `GlyphFieldOptions` when present. */
+export function deterministicOptions(s: BackgroundSettings): Record<string, unknown> {
+  return {
+    ...(s.time !== undefined ? { time: s.time } : {}),
+    ...(s.frame !== undefined ? { frame: s.frame } : {}),
+    ...(s.fps !== undefined ? { fps: s.fps } : {}),
+    ...(s.seed !== undefined ? { seed: s.seed } : {}),
+    ...(s.allowSoftware !== undefined ? { allowSoftware: s.allowSoftware } : {}),
+    ...(s.preserveDrawingBuffer !== undefined ? { preserveDrawingBuffer: s.preserveDrawingBuffer } : {}),
+  };
+}
 
 /** The pointer response for a GPU preset: off, the preset's own, or the one you name. */
 export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : typeof s.cursor === 'string' ? s.cursor as FieldHover : own);
@@ -17,9 +30,9 @@ export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (
 export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions, letters: string | null = LETTERS, own: BackgroundSettings['cursor'] = true): BackgroundRun | null {
   // `texture: 'letters'` on a preset that draws a ramp: the same picture in scattered letters, in the firmer ink they need.
   const asLetters = (s: BackgroundSettings, mine: GlyphFieldOptions) => s.texture === 'letters' && mine.mark !== 'dot' && mine.glyphOrder !== 'scatter';
-  const shaderRampOf = (s: BackgroundSettings, dark: boolean): string[] | undefined => {
+  const shaderRampOf = (s: BackgroundSettings, dark: boolean, surface: WrappedFinish): string[] | undefined => {
     if (s.ramp) return s.ramp;
-    if (!s.finish || s.finish === 'plain') return undefined;
+    if (surface === 'plain') return undefined;
     const customInk = context.ink(dark);
     if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
       const synth = singleColorToFiveStops(customInk);
@@ -29,8 +42,8 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
   };
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
     const mine = look(s, dark);
-    const surface = s.finish ?? 'plain';
-    const ramp = shaderRampOf(s, dark);
+    const surface = s.finish ?? mine.surface ?? 'plain';
+    const ramp = s.ramp ?? (mine.ramp && mine.ramp.length ? mine.ramp : shaderRampOf(s, dark, surface));
     const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
     // Opaque shader finishes need full [0..1] tonal headroom even on subtle plain-mode presets like Swell (contrast 0.62 / brightness -0.19).
     const shaderTone = surface !== 'plain' ? { contrast: Math.max(1.08, mine.contrast ?? 1), brightness: Math.max(0.02, mine.brightness ?? 0) } : {};
@@ -51,6 +64,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       ...(s.vignette !== undefined ? { vignette: s.vignette } : {}),
       ...(s.onClick ? { onClick: s.onClick } : {}),
       ...(s.onHover ? { onHover: s.onHover } : {}),
+      ...(deterministicOptions(s) as GlyphFieldOptions),
     };
     return {
       ...mine,
@@ -86,6 +100,13 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     refresh() { page?.refresh(); },
     play() { page?.field.play(); },
     pause() { page?.field.pause(); },
+    seek(seconds: number) { (page?.field as (GlyphField & { seek?(s: number): void }) | undefined)?.seek?.(seconds); },
+    renderFrame(seconds?: number) {
+      const f = page?.field as (GlyphField & { seek?(s: number): void; renderFrame?(s?: number): void }) | undefined;
+      if (typeof seconds === 'number' && Number.isFinite(seconds)) f?.seek?.(seconds);
+      if (f?.renderFrame) f.renderFrame(seconds);
+      else f?.redraw();
+    },
     destroy() { page?.destroy(); page = null; },
   };
 }
@@ -113,8 +134,9 @@ export function pointerLook(s: BackgroundSettings, own: BackgroundSettings['curs
   const c = s.cursor === true || s.cursor === undefined ? own : s.cursor;
   const hover = c && typeof c === 'object' ? c : null, tap = s.tap && typeof s.tap === 'object' ? s.tap : null;
   const extra = [...base, ...(hover ? [hover] : []), ...(tap ? [tap] : [])];
+  const namedHover = c === 'fluid' || c === 'lantern' || c === 'trail' || c === 'loupe' || c === 'reveal' || c === 'none' || isShaderHover(c);
   return {
-    ...(isShaderHover(c) || c === 'loupe' || c === 'reveal' ? { hover: c } : hover ? { hover: 'none' as const } : {}),
+    ...(namedHover ? { hover: c } : (hover || c === false) ? { hover: 'none' as const } : {}),
     ...(isShaderTap(s.tap) || s.tap === 'depth' ? { tap: s.tap } : {}),
     ...(extra.length ? { effects: extra } : {}),
   };
@@ -161,6 +183,8 @@ export interface ScenePreset {
   /** How far round a `clear` element the field fades. Default 0.3 of the shorter side. */
   feather?: number;
   graphite?: { light: string; dark: string };
+  /** Letters charset used when `texture: 'letters'` is set (`null` keeps the preset's own charset). Default `LETTERS`. */
+  letters?: string | null;
   /** The scene's own tone and pointer settings. */
   tune?: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions;
   /** Runs beside the field (the pointer drops of `ripple`); returns its cleanup. */
@@ -184,7 +208,7 @@ export function scenePreset(spec: ScenePreset): BackgroundPreset {
           clear: clearOf(s, { padding: 0, feather, shape: 'ellipse', pointer: 0.8 }, middle),
           ...spec.tune?.(s, dark),
         };
-      }, graphite, own === 'dot' ? s => ({ ...glyphCells(s), charset }) : undefined, LETTERS, builtin ? true : hover as BackgroundSettings['cursor']);
+      }, graphite, own === 'dot' ? s => ({ ...glyphCells(s), charset }) : undefined, spec.letters === undefined ? LETTERS : spec.letters, builtin ? true : hover as BackgroundSettings['cursor']);
       if (!run) return run;
       // A click on the open ground sends one ring through the scene, unless `tap: false` or `cursor: false`.
       const { host } = context;

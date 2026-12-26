@@ -31,7 +31,8 @@ fieldGlyphPainter.blueNoise = getFieldBlueNoise;
  * (see `GlyphFieldOptions.worker`).
  */
 export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOptions = {}): GlyphField {
-  if (options.worker) {
+  // Deterministic clock rendering needs synchronous main-thread painting; never offload to a worker.
+  if (options.worker && options.time === undefined && options.frame === undefined) {
     const field = mountFieldInWorker(canvas, options);
     if (field) return field;
   }

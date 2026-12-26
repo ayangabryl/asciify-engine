@@ -20,8 +20,8 @@ import { ambientFactor, cancelFieldFrame, coveredByModal, requestFieldFrame, wat
 /** For the kit's own loops outside this module (CPU backgrounds): through here, so they share the field's copy. */
 export { coveredByModal, watchDialogClose, whenUncovered };
 
-/** Whether the GPU field can draw here: WebGL2 on real hardware. Through the kit's one link to the field build. */
-export const fieldSupported = () => isGlyphFieldSupported();
+/** Whether the GPU field can draw here: WebGL2 on real hardware (or software when `allowSoftware` or global render mode enables it). */
+export const fieldSupported = (options?: { allowSoftware?: boolean }) => isGlyphFieldSupported(options);
 
 /**
  * A pointer hover response of your own design: choose a zero-GLSL creative `mode` (`'glow'`, `'lens'`, `'magnet'`,
@@ -87,6 +87,18 @@ export interface KitOptions {
    * `frame.pen`, in the source the characters are read from (white is dense). Return true while you need more frames.
    */
   draw?: KitDraw;
+  /** Allow mounting on software WebGL2 renderers (SwiftShader, llvmpipe, Remotion Lambda). Overrides global render mode when set. */
+  allowSoftware?: boolean;
+  /** Preserve the WebGL drawing buffer for `toDataURL()` / frame capture readback. */
+  preserveDrawingBuffer?: boolean;
+  /** Explicit deterministic simulation time in seconds (disables rAF auto-advance where supported). */
+  time?: number;
+  /** Explicit deterministic frame index (used with `fps` to compute `frame / fps`). */
+  frame?: number;
+  /** Frame rate in FPS for deterministic `frame` mode. Default `30`. */
+  fps?: number;
+  /** Deterministic seed offset in seconds. */
+  seed?: number;
 }
 
 export type KitEase = ((t: number) => number) | 'linear' | 'ease' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'house' | (string & {});
@@ -222,6 +234,11 @@ const clocks = new WeakMap<object, { real: number; virtual: number }>();
 export function kitNow(kit: { current: KitOptions } | undefined): number {
   const real = typeof performance === 'undefined' ? Date.now() : performance.now();
   if (!kit) return real;
+  if (typeof kit.current.time === 'number' && Number.isFinite(kit.current.time)) return kit.current.time * 1000;
+  if (typeof kit.current.frame === 'number' && Number.isFinite(kit.current.frame)) {
+    const fps = typeof kit.current.fps === 'number' && Number.isFinite(kit.current.fps) && kit.current.fps > 0 ? kit.current.fps : 30;
+    return (kit.current.frame / fps) * 1000;
+  }
   const raw = kit.current.timing?.speed;
   const speed = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(8, Math.max(0, raw)) : 1;
   let clock = clocks.get(kit);
@@ -367,7 +384,20 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
   const { host, layer = 'over', outset = 0, kit } = config;
   if (typeof document === 'undefined') return null;
   const place = `position:absolute;left:${-outset}px;top:${-outset}px;width:calc(100% + ${outset * 2}px);height:calc(100% + ${outset * 2}px);pointer-events:none;z-index:${layer === 'under' ? -1 : 'auto'}`;
-  if (!isGlyphFieldSupported()) {
+  const renderOpts = (): Partial<GlyphFieldOptions> => {
+    const k = kit?.current;
+    if (!k) return {};
+    const out: Partial<GlyphFieldOptions> = {};
+    if (k.allowSoftware !== undefined) out.allowSoftware = k.allowSoftware;
+    if (k.preserveDrawingBuffer !== undefined) out.preserveDrawingBuffer = k.preserveDrawingBuffer;
+    if (k.time !== undefined) out.time = k.time;
+    if (k.frame !== undefined) out.frame = k.frame;
+    if (k.fps !== undefined) out.fps = k.fps;
+    if (k.seed !== undefined) out.seed = k.seed;
+    return out;
+  };
+  const isDeterministic = () => kit?.current.time !== undefined || kit?.current.frame !== undefined;
+  if (!isGlyphFieldSupported({ allowSoftware: kit?.current.allowSoftware ?? config.look().allowSoftware })) {
     if (kit?.current.poster) poster(host, kit.current.poster, place, kit);
     return null;
   }
@@ -403,11 +433,15 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
   const unwatchInput = watchPointer({ target: host, move: event => { inputAt = event.timeStamp; }, leave() {} });
   const live = liveField({
     host, canvas: first, kit, place,
-    options: () => ({ ...withCharset({ ...BASE_LOOK, ...config.look() }, kitCharset(kit)), ink: ink(), interactionTarget: host, label: '' }),
+    options: () => ({ ...withCharset({ ...BASE_LOOK, ...config.look() }, kitCharset(kit)), ...renderOpts(), ink: ink(), interactionTarget: host, label: '' }),
     onMount: (mounted, canvas) => {
       settledSources.set(canvas, settled);
       canvas.removeAttribute('role');
       canvas.removeAttribute('aria-label');
+      if (isDeterministic()) {
+        paintNow(kitNow(kit));
+        return;
+      }
       void mounted.ready.then(kick, () => {});
       kick();
     },
@@ -465,9 +499,13 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     if (coveredByModal(host)) { whenUncovered(host, kick); return; }
     paintedAt = now;
     const more = paintNow(now);
-    if (more && !still() && visible && !(typeof document !== 'undefined' && document.hidden)) { raf = true; requestFieldFrame(step); }
+    if (more && !isDeterministic() && !still() && visible && !(typeof document !== 'undefined' && document.hidden)) { raf = true; requestFieldFrame(step); }
   }
-  function kick() { if (!raf && !destroyed && !paused && live.live) { raf = true; requestFieldFrame(step); } }
+  function kick() {
+    if (destroyed || paused || !live.live) return;
+    if (isDeterministic()) { paintNow(kitNow(kit)); return; }
+    if (!raf) { raf = true; requestFieldFrame(step); }
+  }
 
   // A resize clears the canvas; repaint in the same frame so a size change (a label growing) never shows a blank frame.
   const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
@@ -523,7 +561,7 @@ export function mountSurface(config: SurfaceConfig): Surface | null {
     get canvas() { return live.canvas; },
     get live() { return live.live; },
     kick,
-    refresh() { if (destroyed) return; dark = isDark(host); field.update({ ...withCharset({ ...BASE_LOOK, ...config.look() }, kitCharset(kit)), ink: ink() }); kick(); },
+    refresh() { if (destroyed) return; dark = isDark(host); field.update({ ...withCharset({ ...BASE_LOOK, ...config.look() }, kitCharset(kit)), ...renderOpts(), ink: ink() }); kick(); },
     still,
     dark: () => dark,
     box,

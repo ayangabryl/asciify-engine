@@ -12,6 +12,7 @@
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { drawImageCover, observeVisible } from './wave2-gl';
 import { DUAL_REALITY_CALIBRATION, VARFONT_CALIBRATION } from './wave3-weights';
+import { resolveCharset } from '../studio/characters';
 
 export interface DualRealityCell {
   readonly ch: string;
@@ -80,7 +81,8 @@ export function toDualRealityGrid(
   const split = options.split ?? DUAL_REALITY_CALIBRATION.split;
   const Lw = options.lightGround ?? DUAL_REALITY_CALIBRATION.lightGround;
   const Ld = options.darkGround ?? DUAL_REALITY_CALIBRATION.darkGround;
-  const ramp = options.charset && options.charset.length >= 2 ? options.charset : ' .:-=+*#%@';
+  const resolvedRamp = resolveCharset(options.charset);
+  const ramp = Array.from(resolvedRamp && Array.from(resolvedRamp).length >= 2 ? resolvedRamp : ' .:-=+*#%@');
   const span = Math.max(0.1, Lw - Ld);
 
   // Normalize each image's local contrast cleanly so both portraits/scenes pop sharply

@@ -1,9 +1,23 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createStdioMcpHandler, MCP_IMAGE_TYPES, sanitizeCliSource } from './mcp';
-import { MCP_BACKGROUNDS, MCP_CLICKS, MCP_COMPONENTS, MCP_CURSORS, MCP_FINISHES, MCP_PROMPTS, MCP_RECIPES } from '../mcp';
+import { buildImageCliArgs, createStdioMcpHandler, MCP_IMAGE_TYPES, sanitizeCliSource } from './mcp';
+import {
+  MCP_BACKGROUNDS,
+  MCP_CLICKS,
+  MCP_COMPONENTS,
+  MCP_CURSORS,
+  MCP_DITHER_ENGINES,
+  MCP_FINISHES,
+  MCP_PROMPTS,
+  MCP_RECIPES,
+} from '../mcp';
+import { CHARACTER_SETS } from '../studio/characters';
+import { SHADER_PALETTES } from '../kit/shader-palettes';
 
-describe('asciify-engine MCP server', () => {
-  const handler = createStdioMcpHandler('5.2.0');
+describe('asciify-engine stdio MCP server', () => {
+  const handler = createStdioMcpHandler('5.3.0');
 
   it('negotiates protocol versions including 2025-11-25 and advertises tools, resources, and prompts', async () => {
     const res = await handler.handleRequest({
@@ -13,20 +27,25 @@ describe('asciify-engine MCP server', () => {
       params: { protocolVersion: '2025-11-25' },
     }) as { result: { protocolVersion: string; capabilities: Record<string, unknown>; serverInfo: { name: string; version: string }; instructions: string } };
     expect(res.result.protocolVersion).toBe('2025-11-25');
-    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.2.0' });
+    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.3.0' });
     expect(res.result.capabilities).toHaveProperty('tools');
     expect(res.result.capabilities).toHaveProperty('resources');
     expect(res.result.capabilities).toHaveProperty('prompts');
     expect(res.result.instructions).toContain('footer wordmarks');
   });
 
-  it('lists all 12 stdio tools with MCP annotations for safe auto-approval', async () => {
-    const res = await handler.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) as { result: { tools: { name: string; annotations?: { readOnlyHint?: boolean } }[] } };
+  it('lists all 16 stdio tools with MCP annotations, octant mode, and all 19 OKLab dither engines', async () => {
+    const res = await handler.handleRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) as {
+      result: { tools: { name: string; annotations?: { readOnlyHint?: boolean }; inputSchema: { properties?: Record<string, { enum?: string[] }> } }[] };
+    };
     const names = res.result.tools.map(t => t.name);
     expect(names).toEqual(expect.arrayContaining([
       'asciify_catalog',
       'asciify_recipe',
       'asciify_background_code',
+      'asciify_component_code',
+      'asciify_validate',
+      'asciify_recommend',
       'asciify_dither_svg',
       'asciify_fix_diagram',
       'asciify_table',
@@ -36,35 +55,104 @@ describe('asciify-engine MCP server', () => {
       'asciify_docs',
       'asciify_image',
       'asciify_text',
+      'asciify_background_frame',
     ]));
+    expect(names).toHaveLength(16);
+
     const catalogTool = res.result.tools.find(t => t.name === 'asciify_catalog');
     expect(catalogTool?.annotations?.readOnlyHint).toBe(true);
+
+    const imageTool = res.result.tools.find(t => t.name === 'asciify_image');
+    expect(imageTool?.inputSchema.properties?.mode?.enum).toContain('octant');
+    for (const algo of MCP_DITHER_ENGINES) {
+      expect(imageTool?.inputSchema.properties?.dither?.enum).toContain(algo);
+    }
+    expect(buildImageCliArgs('photo.png', { mode: 'octant', dither: 'atkinson', color: true })).toEqual([
+      'photo.png', '--mode', 'octant', '--dither', 'atkinson', '--color', '--still',
+    ]);
   });
 
-  it('returns the full v5.2 catalog (25 backgrounds, 11 finishes, 12 hovers, 8 clicks, 20 palettes, 23 charsets, 20 components, 13 recipes)', async () => {
+  it('returns the full v5.3 catalog with structuredContent', async () => {
     const res = await handler.handleRequest({
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/call',
       params: { name: 'asciify_catalog', arguments: { section: 'all' } },
-    }) as { result: { content: { text: string }[] } };
+    }) as { result: { content: { text: string }[]; structuredContent?: Record<string, unknown> } };
     const data = JSON.parse(res.result.content[0].text);
+    expect(res.result.structuredContent).toEqual(data);
     expect(data.counts.backgrounds).toBe(25);
     expect(data.counts.finishes).toBe(11);
     expect(data.counts.hovers).toBe(12);
     expect(data.counts.clicks).toBe(8);
-    expect(data.counts.shaderPalettes).toBe(20);
-    expect(data.counts.charsets).toBe(23);
-    expect(data.counts.components).toBe(20);
-    expect(data.counts.recipes).toBe(MCP_RECIPES.length);
+    expect(data.counts.shaderPalettes).toBe(Object.keys(SHADER_PALETTES).length);
+    expect(data.counts.charsets).toBe(Object.keys(CHARACTER_SETS).length);
+    expect(data.counts.components).toBe(24);
+    expect(data.counts.recipes).toBe(16);
     expect(MCP_BACKGROUNDS).toHaveLength(25);
-    expect(MCP_COMPONENTS).toHaveLength(20);
+    expect(MCP_COMPONENTS).toHaveLength(24);
     expect(MCP_FINISHES).toHaveLength(11);
     expect(MCP_CURSORS).toHaveLength(12);
     expect(MCP_CLICKS).toHaveLength(8);
+    expect(MCP_RECIPES).toHaveLength(16);
   });
 
-  it('returns valid custom-hover-effect, ascii-canvas-editor, and react-nextjs-setup recipes', async () => {
+  it('renders deterministic background frames locally via asciify_background_frame (text, svg, json, png, file output)', async () => {
+    const textFrameA = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 50,
+      method: 'tools/call',
+      params: { name: 'asciify_background_frame', arguments: { preset: 'shaderArcs', cols: 24, rows: 10, frame: 15, fps: 30, seed: 42, format: 'text' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    const textFrameB = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 51,
+      method: 'tools/call',
+      params: { name: 'asciify_background_frame', arguments: { preset: 'shaderArcs', cols: 24, rows: 10, time: 0.5, seed: 42, format: 'text' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(textFrameA.result.isError).toBeUndefined();
+    expect(textFrameA.result.content[0].text).toBe(textFrameB.result.content[0].text);
+    expect(textFrameA.result.content[0].text.split('\n')).toHaveLength(10);
+
+    const pngRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 52,
+      method: 'tools/call',
+      params: { name: 'asciify_background_frame', arguments: { preset: 'shaderPrism', width: 48, height: 24, finish: 'hybrid', ditherAlgorithm: 'atkinson', format: 'png' } },
+    }) as { result: { content: { type: string; mimeType: string; data: string }[] } };
+    expect(pngRes.result.content[0].type).toBe('image');
+    expect(pngRes.result.content[0].mimeType).toBe('image/png');
+    const pngBytes = Buffer.from(pngRes.result.content[0].data, 'base64');
+    expect(Array.from(pngBytes.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    const jsonRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 53,
+      method: 'tools/call',
+      params: { name: 'asciify_background_frame', arguments: { preset: 'topographic', cols: 20, rows: 8, format: 'json' } },
+    }) as { result: { structuredContent?: { columns: number; rows: number; lines: string[] } } };
+    expect(jsonRes.result.structuredContent?.columns).toBe(20);
+    expect(jsonRes.result.structuredContent?.rows).toBe(8);
+
+    const dir = await mkdtemp(join(tmpdir(), 'asciify-mcp-test-'));
+    try {
+      const outPath = join(dir, 'frame.svg');
+      const written = await handler.handleRequest({
+        jsonrpc: '2.0',
+        id: 54,
+        method: 'tools/call',
+        params: { name: 'asciify_background_frame', arguments: { preset: 'halo', cols: 20, rows: 8, output: outPath } },
+      }) as { result: { isError?: boolean; content: { text: string }[] } };
+      expect(written.result.isError).toBeUndefined();
+      expect(written.result.content[0].text).toContain('Wrote ');
+      const svg = await readFile(outPath, 'utf8');
+      expect(svg.startsWith('<svg ')).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns valid custom-hover-effect, ascii-canvas-editor, react-nextjs-setup, and remotion-video recipes', async () => {
     const custom = await handler.handleRequest({
       jsonrpc: '2.0',
       id: 41,
@@ -92,6 +180,14 @@ describe('asciify-engine MCP server', () => {
       params: { name: 'asciify_recipe', arguments: { id: 'react-nextjs-setup' } },
     }) as { result: { content: { text: string }[] } };
     expect(react.result.content[0].text).toContain('AsciiHero');
+
+    const remotion = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 44,
+      method: 'tools/call',
+      params: { name: 'asciify_recipe', arguments: { id: 'remotion-video' } },
+    }) as { result: { content: { text: string }[] } };
+    expect(remotion.result.content[0].text).toContain('enableVideoRenderMode');
   });
 
   it('returns the background-respecting footer wordmark recipe with font-area hovers via id or free-text goal', async () => {
@@ -129,6 +225,7 @@ describe('asciify-engine MCP server', () => {
     expect(res.result.isError).toBeUndefined();
     const out = res.result.content[0].text;
     expect(out).toContain("'use client';");
+    expect(out).toContain('<AsciiHero');
     expect(out).toContain('shaderArcs');
     expect(out).toContain('"hybrid"');
     expect(out).toContain('"thermal-violet"');
@@ -143,25 +240,35 @@ describe('asciify-engine MCP server', () => {
     expect(bad.result.isError).toBe(true);
   });
 
-  it('generates zero-WebGL SVG & CSS dither patterns in-process', async () => {
+  it('generates zero-WebGL SVG & CSS dither patterns in-process with structuredContent', async () => {
     const res = await handler.handleRequest({
       jsonrpc: '2.0',
       id: 8,
       method: 'tools/call',
       params: { name: 'asciify_dither_svg', arguments: { kind: 'blue-noise', ink: '#f4f3ef', paper: '#08090c', density: 0.3, scale: 2 } },
-    }) as { result: { content: { text: string }[] } };
+    }) as { result: { content: { text: string }[]; structuredContent?: { svg: string } } };
     const parsed = JSON.parse(res.result.content[0].text);
     expect(parsed.svg).toContain('<svg ');
     expect(parsed.dataUri).toContain('data:image/svg+xml,');
     expect(parsed.css.backgroundRepeat).toBe('repeat');
+    expect(res.result.structuredContent?.svg).toBe(parsed.svg);
   });
 
-  it('exposes shipped skill & reference docs via resources/list, resources/read, and asciify_docs', async () => {
+  it('exposes shipped skill, reference docs, URI templates, and recipe/preset resources', async () => {
     const listed = await handler.handleRequest({ jsonrpc: '2.0', id: 9, method: 'resources/list' }) as { result: { resources: { uri: string }[] } };
     const uris = listed.result.resources.map(r => r.uri);
     expect(uris).toContain('asciify://skill');
     expect(uris).toContain('asciify://catalog');
     expect(uris).toContain('asciify://docs/components');
+
+    const templates = await handler.handleRequest({ jsonrpc: '2.0', id: 91, method: 'resources/templates/list' }) as {
+      result: { resourceTemplates: { uriTemplate: string }[] };
+    };
+    expect(templates.result.resourceTemplates.map(t => t.uriTemplate)).toEqual([
+      'asciify://docs/{topic}',
+      'asciify://recipe/{id}',
+      'asciify://preset/{id}',
+    ]);
 
     const skill = await handler.handleRequest({ jsonrpc: '2.0', id: 10, method: 'resources/read', params: { uri: 'asciify://skill' } }) as { result: { contents: { text: string }[] } };
     expect(skill.result.contents[0].text).toContain('# Asciify Engine');
@@ -170,7 +277,7 @@ describe('asciify-engine MCP server', () => {
     expect(docs.result.content[0].text).toContain('streamText');
   });
 
-  it('lists and resolves built-in MCP prompts including setup-asciify-mcp and add-footer-wordmark', async () => {
+  it('lists and resolves built-in MCP prompts including setup-asciify-mcp, add-footer-wordmark, add-dither-effect, and add-remotion-ascii', async () => {
     const listed = await handler.handleRequest({ jsonrpc: '2.0', id: 12, method: 'prompts/list' }) as { result: { prompts: { name: string }[] } };
     expect(listed.result.prompts.map(p => p.name)).toEqual(MCP_PROMPTS.map(p => p.name));
 

@@ -87,4 +87,33 @@ describe('glyph field programs', () => {
     expect(FIELD_COMPOSITE).not.toMatch(/fbm|uSource\b/);
     expect(FIELD_COMPOSITE.match(/textureLod\((\w+)/g)?.every(call => call === 'textureLod(uGlow')).toBe(true);
   });
+  it('supports uSurfScene == 3 (defineBackground shader), uClearMap mask, fxInk, signed hover/tap deltas, and surface chroma/glitch', () => {
+    const cellPlain = fieldCellShader(false);
+    const cellFx = fieldCellShader(false, [{ name: 'test-fx', params: {}, displace: '', shade: 'tone+=.2;ink=vec3(1.,0.,0.);inkAmount=.8;', animate: false, depth: false, subscribe: () => () => {} }]);
+    // Cell pass propagates uClearMap + uVignette, signed hover/uTapOn/fx.shade delta, and fxInkAmount into outUnder when uStoreTone > 0.5.
+    expect(cellPlain).toContain('float surfClearMask=uStoreTone>.5?');
+    expect(cellPlain).toContain('uClearMapOn>0.?1.-uClearMapOn*smoothstep(0.,1.,keep):1.');
+    expect(cellPlain).toContain('outUnder=uStoreTone>.5?vec4(tone,surfClearMask,clamp(surfDelta*.5+.5,0.,1.),surfInkAmt):vec4(under,underAlpha);');
+    expect(cellFx).toContain('hoverWake=clamp(max(hoverWake,max(abs(fxD),clamp(fxInkAmount,0.,1.))),0.,1.);surfDelta+=fxD;');
+    expect(cellFx).toContain('surfInkAmt=max(surfInkAmt,clamp(fxInkAmount,0.,1.));');
+
+    // Surface pass handles uSurfScene == 3 via smooth B-spline cellTone, blends fxInk via sampleSurfInk, and applies clearMapVig + per-pixel uSurfClearMap + uSurfTone + uSurfPointer.
+    const surfaceShader = fieldCompositeShader(0, true, 3);
+    expect(surfaceShader).toContain('else if(uSurfScene==3){');
+    expect(surfaceShader).toContain('rawVal=cellTone;');
+    expect(surfaceShader).toContain('vec4 sampleSurfUnder(vec2 frag)');
+    expect(surfaceShader).toContain('vec3 sampleSurfInk(vec2 frag)');
+    expect(surfaceShader).toContain('float baseCalm=calm*min(clearMapVig,pxClear);');
+    expect(surfaceShader).toContain('uniform sampler2D uSurfClearMap;');
+    expect(surfaceShader).toContain('uniform vec4 uSurfTone;');
+    expect(surfaceShader).toContain('uniform vec3 uSurfPointer;');
+    expect(surfaceShader).toContain('vec2 lightPos=mix(orbitPos,uSurfPointer.xy,clamp(uSurfPointer.z,0.,1.));');
+    expect(surfaceShader).toContain('palCol=mix(palCol,fxCol,fxMix);');
+
+    // Glitch slip and chromatic split sample evalSurface() (finished surface when uSurface > 0, drawAt() when uSurface == 0).
+    expect(surfaceShader).toContain('vec4 c=evalSurface(frag);');
+    expect(surfaceShader).toContain('vec4 r=evalSurface(clamp(frag+o,vec2(0.),uResolution-1.)),b=evalSurface(clamp(frag-o,vec2(0.),uResolution-1.));');
+    expect(surfaceShader).toContain('vec4 r=evalSurface(clamp(frag+d,vec2(0.),uResolution-1.)),b=evalSurface(clamp(frag-d,vec2(0.),uResolution-1.));');
+    expect(fieldCompositeShader(0, true, 0)).toContain('vec4 evalSurface(vec2 f){return drawAt(f);}');
+  });
 });

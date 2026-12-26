@@ -1,4 +1,6 @@
 import type { AsciiGrid } from './grid';
+import { OCTANT_MAP } from './blocks';
+import { graphemes, graphemeWidth } from '../diagram/width';
 
 /* A grid as plain text, terminal colour, SVG or HTML. All strings, no DOM. */
 
@@ -7,9 +9,9 @@ export function gridToText(grid: AsciiGrid): string {
   return grid.lines.join('\n');
 }
 
-// A row's characters, one per cell: code points, so sextants (outside the 16-bit plane) count as one cell.
-const SURROGATE = /[\uD800-\uDBFF]/;
-const cellsOf = (line: string) => (SURROGATE.test(line) ? Array.from(line) : line.split(''));
+// A row's characters, one per cell: grapheme clusters, so sextants, octants and multi-codepoint emoji count as one cell.
+const PLAIN_ASCII = /^[\x20-\x7e]*$/;
+const cellsOf = (line: string) => (PLAIN_ASCII.test(line) ? line.split('') : graphemes(line));
 
 export interface AnsiOptions {
   /** 'truecolor' (24-bit, default when the grid has colours), '256', or false for none. */
@@ -94,16 +96,22 @@ export function gridToAnsi(grid: AsciiGrid, options: AnsiOptions = {}): string {
   const linesOut = new Array<string>(rowCount);
   for (let r = 0; r < rowCount; r++) {
     const line = grid.lines[r];
-    const hasSurr = SURROGATE.test(line);
-    const cells = hasSurr ? Array.from(line) : null;
+    const ascii = PLAIN_ASCII.test(line);
+    const cells = ascii ? null : graphemes(line);
     const len = cells ? cells.length : line.length;
-    let out = '', open = '';
+    // Wide-column mode: when a row from AsciiCanvas packs double-width CJK/emoji into fewer graphemes than `cols`.
+    const wideStep = !ascii && len < cols;
+    let out = '', open = '', col = 0;
     const rowOff = r * cols;
     for (let c = 0; c < len; c++) {
       const ch = cells ? cells[c] : line[c];
+      const cellCol = wideStep ? col : c;
+      const step = wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
+      col += step;
       // Without backgrounds a space shows nothing, so the colour is left as it is across it.
       if (!backs && ch === ' ') { out += ch; continue; }
-      const cellIdx = rowOff + c, at = cellIdx * 3;
+      const clampedCol = cellCol < cols ? cellCol : cols - 1;
+      const cellIdx = rowOff + clampedCol, at = cellIdx * 3;
       // Where the picture does not cover a cell, the terminal's own background shows: all of it, or around the glyph.
       const cover = alpha ? alpha[cellIdx] : 255;
       let code: string;
@@ -154,7 +162,7 @@ export interface MarkupOptions {
   title?: string;
 }
 
-const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace";
+const FONT = "'JetBrains Mono', 'Fira Code', ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Hiragino Sans', 'Noto Sans CJK JP', monospace";
 const NO_COLOR = '';
 
 // Block elements as rectangles in a cell 8 wide and 24 high (eighths across, eighths, thirds and quarters down), and shades
@@ -177,25 +185,133 @@ const BLOCKS = new Map<string, { rects: Rect[]; alpha?: number }>();
   const sixth: Rect[] = [[0, 4, 0, 8], [4, 8, 0, 8], [0, 4, 8, 16], [4, 8, 8, 16], [0, 4, 16, 24], [4, 8, 16, 24]];
   let code = 0x1fb00;
   for (let bits = 1; bits < 63; bits++) if (bits !== 21 && bits !== 42) add(String.fromCodePoint(code++), sixth.filter((_, i) => bits & (1 << i)));
+  // Unicode 16.0 Block Octants (2×4 solid blocks: U+1CD00..U+1CDE5 plus legacy quarter/eighth patterns).
+  const eighth: Rect[] = [
+    [0, 4, 0, 6], [4, 8, 0, 6],
+    [0, 4, 6, 12], [4, 8, 6, 12],
+    [0, 4, 12, 18], [4, 8, 12, 18],
+    [0, 4, 18, 24], [4, 8, 18, 24],
+  ];
+  for (let bits = 1; bits < 255; bits++) {
+    const ch = OCTANT_MAP[bits];
+    if (!BLOCKS.has(ch)) add(ch, eighth.filter((_, i) => bits & (1 << i)));
+  }
 }
 
-/** A block element or shade as rectangles in an 8 × 24 cell, with a coverage for shades; undefined for other characters. @internal */
+/** A block element, shade, sextant, or octant as rectangles in an 8 × 24 cell, with a coverage for shades; undefined for other characters. @internal */
 export function blockShape(ch: string): { rects: readonly (readonly [number, number, number, number])[]; alpha?: number } | undefined {
   return BLOCKS.get(ch);
 }
 
+// 128-entry packed box-drawing table for U+2500..U+257F: 2 bits per arm [N, E, S, W] (0=none, 1=light, 2=heavy, 3=double).
+// 0 denotes special characters (dashed lines, rounded arcs, diagonals) handled explicitly below.
+const BOX_ARMS = [
+  68,136,17,34,0,0,0,0,0,0,0,0,20,24,36,40,80,144,96,160,5,9,6,10,65,129,66,130,21,25,22,37,
+  38,26,41,42,81,145,82,97,98,146,161,162,84,148,88,152,100,164,104,168,69,133,73,137,70,134,74,138,85,149,89,153,
+  86,101,102,150,90,165,105,154,169,166,106,170,0,0,0,0,204,51,28,52,60,208,112,240,13,7,15,193,67,195,29,55,
+  63,209,115,243,220,116,252,205,71,207,221,119,255,0,0,0,0,0,0,0,64,1,4,16,128,2,8,32,72,33,132,18,
+];
+
+/** Vector primitives describing a Unicode Box Drawing character (U+2500..U+257F) in unit cell coordinates [0..1, 0..1]. @internal */
+export interface BoxDrawingShape {
+  /** Line segments `[x0, y0, x1, y1, heavy]` in normalized [0..1] cell coordinates. */
+  lines: [number, number, number, number, boolean][];
+  /** Quadratic Bézier arcs `[x0, y0, cx, cy, x1, y1]` for rounded corners (`╭╮╯╰`). */
+  arcs: [number, number, number, number, number, number][];
+}
+
+const BOX_SHAPES = new Map<number, BoxDrawingShape>();
+/** Returns normalized [0..1] vector strokes for any Box Drawing character (`U+2500..U+257F`), or undefined otherwise. @internal */
+export function boxDrawingShape(ch: string): BoxDrawingShape | undefined {
+  const code = ch.codePointAt(0) ?? 0;
+  if (code < 0x2500 || code > 0x257f) return undefined;
+  const cached = BOX_SHAPES.get(code);
+  if (cached) return cached;
+  const lines: [number, number, number, number, boolean][] = [];
+  const arcs: [number, number, number, number, number, number][] = [];
+  const idx = code - 0x2500;
+  const packed = BOX_ARMS[idx];
+  const d = 0.14; // double-line half-separation in unit cell
+  if (packed > 0) {
+    const N = packed & 3, E = (packed >> 2) & 3, S = (packed >> 4) & 3, W = (packed >> 6) & 3;
+    const hasDblH = E === 3 || W === 3, hasDblV = N === 3 || S === 3;
+    // Light / heavy arms
+    if (N === 1 || N === 2) lines.push([0.5, 0, 0.5, hasDblH && !S ? 0.5 + d : 0.5, N === 2]);
+    if (S === 1 || S === 2) lines.push([0.5, hasDblH && !N ? 0.5 - d : 0.5, 0.5, 1, S === 2]);
+    if (W === 1 || W === 2) lines.push([0, 0.5, hasDblV && !E ? 0.5 + d : 0.5, 0.5, W === 2]);
+    if (E === 1 || E === 2) lines.push([hasDblV && !W ? 0.5 - d : 0.5, 0.5, 1, 0.5, E === 2]);
+    // Double arms (joined cleanly at outer/inner corners)
+    if (N === 3) {
+      lines.push([0.5 - d, 0, 0.5 - d, W === 3 ? 0.5 - d : W > 0 ? 0.5 : S === 3 ? 0.5 : E === 3 ? 0.5 + d : 0.5, false]);
+      lines.push([0.5 + d, 0, 0.5 + d, E === 3 ? 0.5 - d : E > 0 ? 0.5 : S === 3 ? 0.5 : W === 3 ? 0.5 + d : 0.5, false]);
+    }
+    if (S === 3) {
+      lines.push([0.5 - d, W === 3 ? 0.5 + d : W > 0 ? 0.5 : N === 3 ? 0.5 : E === 3 ? 0.5 - d : 0.5, 0.5 - d, 1, false]);
+      lines.push([0.5 + d, E === 3 ? 0.5 + d : E > 0 ? 0.5 : N === 3 ? 0.5 : W === 3 ? 0.5 - d : 0.5, 0.5 + d, 1, false]);
+    }
+    if (W === 3) {
+      lines.push([0, 0.5 - d, N === 3 ? 0.5 - d : N > 0 ? 0.5 : E === 3 ? 0.5 : S === 3 ? 0.5 + d : 0.5, 0.5 - d, false]);
+      lines.push([0, 0.5 + d, S === 3 ? 0.5 - d : S > 0 ? 0.5 : E === 3 ? 0.5 : N === 3 ? 0.5 + d : 0.5, 0.5 + d, false]);
+    }
+    if (E === 3) {
+      lines.push([N === 3 ? 0.5 + d : N > 0 ? 0.5 : W === 3 ? 0.5 : S === 3 ? 0.5 - d : 0.5, 0.5 - d, 1, 0.5 - d, false]);
+      lines.push([S === 3 ? 0.5 + d : S > 0 ? 0.5 : W === 3 ? 0.5 : N === 3 ? 0.5 - d : 0.5, 0.5 + d, 1, 0.5 + d, false]);
+    }
+  } else if (code >= 0x2504 && code <= 0x250b) {
+    // Triple & quadruple dash horizontal/vertical
+    const heavy = (code & 1) === 1;
+    const vert = (code & 2) !== 0;
+    const dashes = code >= 0x2508 ? 4 : 3;
+    const step = 1 / dashes;
+    for (let k = 0; k < dashes; k++) {
+      const a = k * step + step * 0.14, b = (k + 1) * step - step * 0.14;
+      lines.push(vert ? [0.5, a, 0.5, b, heavy] : [a, 0.5, b, 0.5, heavy]);
+    }
+  } else if (code >= 0x254c && code <= 0x254f) {
+    // Double dash horizontal/vertical
+    const heavy = (code & 1) === 1;
+    const vert = code >= 0x254e;
+    for (let k = 0; k < 2; k++) {
+      const a = k * 0.5 + 0.08, b = (k + 1) * 0.5 - 0.08;
+      lines.push(vert ? [0.5, a, 0.5, b, heavy] : [a, 0.5, b, 0.5, heavy]);
+    }
+  } else if (code === 0x256d) arcs.push([1, 0.5, 0.5, 0.5, 0.5, 1]); // ╭
+  else if (code === 0x256e) arcs.push([0, 0.5, 0.5, 0.5, 0.5, 1]);    // ╮
+  else if (code === 0x256f) arcs.push([0, 0.5, 0.5, 0.5, 0.5, 0]);    // ╯
+  else if (code === 0x2570) arcs.push([1, 0.5, 0.5, 0.5, 0.5, 0]);    // ╰
+  else if (code === 0x2571) lines.push([1, 0, 0, 1, false]);          // ╱
+  else if (code === 0x2572) lines.push([0, 0, 1, 1, false]);          // ╲
+  else if (code === 0x2573) { lines.push([1, 0, 0, 1, false], [0, 0, 1, 1, false]); } // ╳
+  const shape: BoxDrawingShape = { lines, arcs };
+  BOX_SHAPES.set(code, shape);
+  return shape;
+}
+
+const isBraille = (ch: string) => { const c = ch.codePointAt(0) ?? 0; return c >= 0x2800 && c <= 0x28ff; };
+const isVectorShape = (ch: string) => BLOCKS.has(ch) || isBraille(ch) || !!boxDrawingShape(ch);
+const BRAILLE_DOTS: readonly (readonly [number, number, number])[] = [
+  [0x01, 0, 0], [0x02, 0, 1], [0x04, 0, 2], [0x40, 0, 3],
+  [0x08, 1, 0], [0x10, 1, 1], [0x20, 1, 2], [0x80, 1, 3],
+];
+
 // Runs of cells that share colours, so markup stays a few spans per row rather than one per character.
 function runs(grid: AsciiGrid, r: number, useColor: boolean, skip?: (ch: string) => boolean) {
   const line = grid.lines[r];
-  const cells = SURROGATE.test(line) ? Array.from(line) : null;
+  const ascii = PLAIN_ASCII.test(line);
+  const cells = ascii ? null : graphemes(line);
   const len = cells ? cells.length : line.length;
+  const wideStep = !ascii && len < grid.columns;
   const out: { text: string; color: string; back: string }[] = [];
   const colors = useColor ? grid.colors : null, backs = useColor ? grid.backgrounds ?? null : null, alpha = grid.alpha ?? null;
   const rowOff = r * grid.columns;
+  let col = 0;
   for (let c = 0; c < len; c++) {
     let ch = cells ? cells[c] : line[c];
+    const cellCol = wideStep ? col : c;
+    col += wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
     if (skip?.(ch)) ch = ' ';
-    const cellIdx = rowOff + c, at = cellIdx * 3;
+    const clampedCol = cellCol < grid.columns ? cellCol : grid.columns - 1;
+    const cellIdx = rowOff + clampedCol, at = cellIdx * 3;
     const clear = alpha ? alpha[cellIdx] < 255 : false;
     const color = colors && ch !== ' ' ? hex(colors, at) : NO_COLOR, back = backs && !clear ? hex(backs, at) : NO_COLOR;
     const last = out[out.length - 1];
@@ -275,10 +391,64 @@ function svgBody(grid: AsciiGrid, options: MarkupOptions, width: number) {
       const [color, alpha] = key.split('|');
       out += `<path${color ? ` fill="${color}"` : ''}${alpha !== '1' ? ` fill-opacity="${alpha}"` : ''} d="${d}"/>`;
     }
+    // Braille dots (U+2801..U+28FF): crisp 2×4 circles grouped into one path per fill colour.
+    const dotPaths = new Map<string, string>();
+    const dotR = Math.max(0.45, Math.min(advance / 4, lead / 8) * 0.72);
+    const rStr = dotR.toFixed(2), dStr = (dotR * 2).toFixed(2);
+    // Box-drawing strokes (U+2500..U+257F): crisp vector lines & rounded arcs grouped by colour and stroke weight.
+    const strokePaths = new Map<string, string>();
+    const lightStroke = Math.max(0.7, Math.min(advance, lead) * 0.13);
+    const heavyStroke = lightStroke * 1.9;
+    const lwStr = lightStroke.toFixed(2), hwStr = heavyStroke.toFixed(2);
+    for (let r = 0; r < grid.rows; r++) {
+      const cells = cellsOf(grid.lines[r]);
+      const wideStep = cells.length < grid.columns;
+      let col = 0;
+      for (let c = 0; c < cells.length; c++) {
+        const ch = cells[c];
+        const cellCol = wideStep ? col : c;
+        col += wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
+        const code = ch.codePointAt(0) ?? 0;
+        if (code >= 0x2801 && code <= 0x28ff) {
+          const bits = code - 0x2800;
+          const color = colors ? hex(colors, (r * grid.columns + Math.min(cellCol, grid.columns - 1)) * 3) : NO_COLOR;
+          let d = dotPaths.get(color) ?? '';
+          const x0 = cellCol * advance, y0 = r * lead;
+          for (const [bit, dx, dy] of BRAILLE_DOTS) {
+            if (!(bits & bit)) continue;
+            const cx = x0 + ((dx + 0.5) / 2) * advance, cy = y0 + ((dy + 0.5) / 4) * lead;
+            d += `M${(cx - dotR).toFixed(2)} ${cy.toFixed(2)}a${rStr} ${rStr} 0 1 0 ${dStr} 0a${rStr} ${rStr} 0 1 0 -${dStr} 0`;
+          }
+          dotPaths.set(color, d);
+        } else if (code >= 0x2500 && code <= 0x257f) {
+          const shape = boxDrawingShape(ch);
+          if (!shape) continue;
+          const color = colors ? hex(colors, (r * grid.columns + Math.min(cellCol, grid.columns - 1)) * 3) : NO_COLOR;
+          const x0 = cellCol * advance, y0 = r * lead;
+          for (const [ax, ay, bx, by, heavy] of shape.lines) {
+            const key = `${color}|${heavy ? hwStr : lwStr}`;
+            const seg = `M${(x0 + ax * advance).toFixed(2)} ${(y0 + ay * lead).toFixed(2)}L${(x0 + bx * advance).toFixed(2)} ${(y0 + by * lead).toFixed(2)}`;
+            strokePaths.set(key, (strokePaths.get(key) ?? '') + seg);
+          }
+          for (const [ax, ay, cx, cy, bx, by] of shape.arcs) {
+            const key = `${color}|${lwStr}`;
+            const seg = `M${(x0 + ax * advance).toFixed(2)} ${(y0 + ay * lead).toFixed(2)}Q${(x0 + cx * advance).toFixed(2)} ${(y0 + cy * lead).toFixed(2)} ${(x0 + bx * advance).toFixed(2)} ${(y0 + by * lead).toFixed(2)}`;
+            strokePaths.set(key, (strokePaths.get(key) ?? '') + seg);
+          }
+        }
+      }
+    }
+    for (const [color, d] of dotPaths) {
+      out += `<path${color ? ` fill="${color}"` : ''} d="${d}"/>`;
+    }
+    for (const [key, d] of strokePaths) {
+      const [color, sw] = key.split('|');
+      out += `<path fill="none" stroke="${color || 'currentColor'}" stroke-width="${sw}" stroke-linecap="square" d="${d}"/>`;
+    }
   }
   const textUses = useColor && !!grid.colors;
   for (let r = 0; r < grid.rows; r++) {
-    const parts = runs(grid, r, textUses, shapes ? ch => BLOCKS.has(ch) : undefined);
+    const parts = runs(grid, r, textUses, shapes ? isVectorShape : undefined);
     if (parts.every(run => run.text.trim() === '')) continue;
     // Spaces as no-break spaces: an SVG placed inside HTML collapses ordinary ones whatever xml:space says.
     const spans = parts.map(run => { const text = escapeXml(run.text).replace(/ /g, '\u00a0'); return run.color ? `<tspan fill="${run.color}">${text}</tspan>` : text; }).join('');

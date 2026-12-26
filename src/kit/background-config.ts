@@ -46,6 +46,39 @@ export interface BackgroundConfig {
   texture?: 'ramp' | 'letters';
   /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain' | 'mercury' | 'prism' | 'foil' | 'silk'`). */
   finish?: 'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain' | 'mercury' | 'prism' | 'foil' | 'silk';
+  /** Alias for `finish`. */
+  surface?: 'plain' | 'ascii' | 'bayer' | 'halftone' | 'hybrid' | 'gradient' | 'grain' | 'mercury' | 'prism' | 'foil' | 'silk';
+  /** One ink for both grounds. Same as `ink`. */
+  color?: string;
+  /** The field's ink token or CSS colour. */
+  ink?: string;
+  /** Where pointer hovers act (`'all' | 'subject' | 'outside'`). */
+  scope?: 'all' | 'subject' | 'outside';
+  /** Cell sampling mode (`'area' | 'point' | 'shape'`). */
+  sample?: 'area' | 'point' | 'shape';
+  /** Character ordering (`'tone' | 'text' | 'scatter'`). */
+  glyphOrder?: 'tone' | 'text' | 'scatter';
+  /** Tone controls shared with `mountGlyphField()`. */
+  brightness?: number;
+  contrast?: number;
+  gamma?: number;
+  invert?: boolean;
+  saturation?: number;
+  vignette?: number;
+  /** `false` keeps this field's own characters when `setGlobalLook` re-skins the page. Default true. */
+  globalLook?: boolean;
+  /** Optional synthetic BPM audio driver as plain JSON (`false` or `{ bpm, reactivity? }`). */
+  audio?: false | { bpm: number; reactivity?: number };
+  /** Deterministic playback timestamp in seconds. */
+  time?: number;
+  /** Deterministic frame index (paired with `fps`). */
+  frame?: number;
+  /** Frame rate used with `frame` (default 60). */
+  fps?: number;
+  /** Deterministic PRNG seed. */
+  seed?: number;
+  /** Allow software WebGL2 renderers (e.g. SwiftShader). */
+  allowSoftware?: boolean;
   /** Canvas opacity, 0–1. */
   opacity?: number;
   /** Ordered dither, 0–1, for the presets that tone with density. */
@@ -177,16 +210,23 @@ const ALL_TAPS: readonly unknown[] = [false, 'ring', 'surface', 'depth', 'none',
 const MAX_TEXT = 400;
 const NUMBERS: Record<string, [number, number]> = {
   speed: [0, 5], cellSize: [3, 96], fontWeight: [100, 900], opacity: [0, 1], dither: [0, 1], clearPadding: [0, 400], clearSoftness: [0, 600], clearStrength: [0, 1],
+  brightness: [-1, 1], contrast: [0, 4], gamma: [0.2, 5], saturation: [0, 3], vignette: [0, 1],
+  time: [0, 1e9], frame: [0, 1e9], fps: [1, 240], seed: [-1e9, 1e9],
 };
-const STRINGS = ['accent', 'charset', 'font', 'text', 'poster'] as const;
-const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback', 'depth'] as const;
+const STRINGS = ['accent', 'charset', 'font', 'text', 'poster', 'color', 'ink'] as const;
+const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback', 'depth', 'invert', 'globalLook', 'allowSoftware'] as const;
+const FINISH_CHOICES = ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain', 'mercury', 'prism', 'foil', 'silk'] as const;
 const CHOICES: Record<string, readonly string[]> = {
   mark: ['glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk', 'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise'],
   texture: ['ramp', 'letters'],
   clearShape: ['oval', 'text'],
-  finish: ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain', 'mercury', 'prism', 'foil', 'silk'],
+  finish: FINISH_CHOICES,
+  surface: FINISH_CHOICES,
+  scope: ['all', 'subject', 'outside'],
+  sample: ['area', 'point', 'shape'],
+  glyphOrder: ['tone', 'text', 'scatter'],
 };
-const KEYS = new Set(['preset', 'palette', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'post', 'clear', 'look', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
+const KEYS = new Set(['preset', 'palette', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'post', 'clear', 'look', 'audio', ...Object.keys(NUMBERS), ...STRINGS, ...BOOLEANS, ...Object.keys(CHOICES)]);
 
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT;
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
@@ -272,6 +312,13 @@ export function parseBackgroundConfig(input: unknown): ParsedBackgroundConfig {
       const copy = jsonOnly(value);
       if (plain(copy)) config.post = copy as Partial<FieldPostOptions>;
       else drop(key, 'must be a plain JSON object');
+    } else if (key === 'audio') {
+      if (value === false) config.audio = false;
+      else if (plain(value) && typeof value.bpm === 'number' && Number.isFinite(value.bpm) && value.bpm > 0) {
+        const bpm = Math.min(240, Math.max(20, value.bpm));
+        const reactivity = typeof value.reactivity === 'number' && Number.isFinite(value.reactivity) ? Math.min(1, Math.max(0, value.reactivity)) : undefined;
+        config.audio = reactivity !== undefined ? { bpm, reactivity } : { bpm };
+      } else drop(key, 'must be false or { bpm, reactivity? }');
     } else if (key === 'clear') {
       if (value === false || text(value)) config.clear = value; else drop(key, 'must be a CSS selector or false');
     } else if (key === 'look') {
@@ -344,7 +391,7 @@ function findClear(host: HTMLElement, selector: string): HTMLElement | null {
 }
 
 // Every option a config can set, so a key left out of the next config is handed to `update()` as undefined and returns to its default.
-const OPTION_KEYS = ['palette', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'mark', 'texture', 'finish', 'post', 'depth', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
+const OPTION_KEYS = ['palette', 'color', 'ink', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'mark', 'texture', 'finish', 'surface', 'post', 'depth', 'scope', 'sample', 'glyphOrder', 'brightness', 'contrast', 'gamma', 'invert', 'saturation', 'vignette', 'globalLook', 'audio', 'time', 'frame', 'fps', 'seed', 'allowSoftware', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
 
 /**
  * Mounts a background from a config (see `BackgroundConfig`): the data form of `background()`. The preset's code is fetched

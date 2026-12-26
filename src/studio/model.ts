@@ -5,6 +5,7 @@ import { normalizeStudioCurves, type StudioCurves } from './curves';
 import { normalizeStudioWarps, type StudioWarp, type StudioWarpEdge } from './warps';
 import { DEFAULT_STUDIO_PRINT, STUDIO_PRINT_STYLE_IDS, isStudioPrintStyle, normalizeStudioPrint, type StudioPrintSettings } from './print-model';
 import { STUDIO_EXTRA_STYLE_IDS } from './extra-styles';
+import { resolveCharset } from './characters';
 /** Serializable, media-independent editing state. No DOM work at import time. */
 export const STUDIO_STYLES = [
   "ascii",
@@ -149,6 +150,10 @@ export interface StudioSettings {
   style: StudioStyle;
   cellSize: number;
   charset: string;
+  /** Optional CSS font-family for character styles (matches `GlyphField`). */
+  font?: string;
+  /** Optional CSS font-weight for character styles (matches `GlyphField`). */
+  fontWeight?: string | number;
   colorMode: "accent" | "source" | "gray";
   ink: string;
   print?: Partial<StudioPrintSettings>;
@@ -383,8 +388,14 @@ export function normalizeStudioSettings(input: unknown = {}): StudioSettings {
     cellSize: n(v.cellSize, d.cellSize, isStudioPrintStyle(String(v.style)) || ["pixel", "mosaic", "lego", "voxel", "disco", "dots", "hex", "led", "cmyk"].includes(String(v.style)) ? 1 : 3, 60),
     charset:
       typeof v.charset === "string" && v.charset.length
-        ? Array.from(v.charset).slice(0, 128).join("")
+        ? Array.from(resolveCharset(v.charset) ?? v.charset).slice(0, 128).join("")
         : d.charset,
+    ...(typeof v.font === "string" && v.font.trim() ? { font: v.font.trim().slice(0, 200) } : {}),
+    ...(typeof v.fontWeight === "number" && Number.isFinite(v.fontWeight)
+      ? { fontWeight: Math.round(n(v.fontWeight, 400, 100, 900)) }
+      : typeof v.fontWeight === "string" && /^(normal|bold|bolder|lighter|[1-9]00)$/i.test(v.fontWeight.trim())
+        ? { fontWeight: v.fontWeight.trim() }
+        : {}),
     colorMode: choice(v.colorMode, ["accent", "source", "gray"], d.colorMode),
     ink: color(v.ink, d.ink),
     print: normalizeStudioPrint(v.print),

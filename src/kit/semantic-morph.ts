@@ -10,6 +10,7 @@
  * (or fine dots / Braille / blocks). During transitions, every character launches in an organic
  * salience wavefront along curved DINOv2-matched trajectories.
  */
+import { getRenderMode } from '../field/field-gl';
 import { getGlyphPreset, toAsciiGrid } from '../headless';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { MORPH_B1, MORPH_B2, MORPH_W1, MORPH_W2 } from './morph-weights';
@@ -489,7 +490,7 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
   let uploadedKey = '';
 
   try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer });
   } catch { gl = null; }
 
   const buildAtlases = () => {

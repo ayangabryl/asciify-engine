@@ -6,9 +6,10 @@ import { createStableFluid, type FieldProgram, type StableFluid } from './field-
 import { createMipReader } from './field-readback';
 import { createFieldMeasure, forgetFieldMeasure, type FieldMeasure } from './field-measure';
 import {
-  ambientFactor, cancelFieldFrame, coveredByModal, whenUncovered, fieldContext, markShared, observeSize, observeView, requestFieldFrame, watchDialogClose, watchFonts, watchMotionPreference, watchPointer, watchVisibility,
-  type FieldClient, type PointerClient, type SharedAtlas,
+  ambientFactor, cancelFieldFrame, coveredByModal, whenUncovered, fieldContext, getRenderMode, markShared, observeSize, observeView, requestFieldFrame, setRenderMode, watchDialogClose, watchFonts, watchMotionPreference, watchPointer, watchVisibility,
+  type FieldClient, type PointerClient, type RenderModeConfig, type SharedAtlas,
 } from './field-gl';
+export { getRenderMode, setRenderMode, type RenderModeConfig };
 import { FrameScale, trackGlState } from './field-gl';
 import { WIDE_FONT, isWideGlyph } from '../studio/characters';
 import { InkTrail } from '../surface/ink-trail';
@@ -89,7 +90,7 @@ function loadSpatialInfer(onReady?: () => void): SpatialInferFn | null {
 }
 import { SurfaceTap, photoMedium, shadePhotoTaps } from '../surface/surface-tap';
 import {
-  FIELD_MARKS, FIELD_SURFACES, activeFieldHover, fieldWords, fieldCellLayout, fieldCellPitch, fieldClearFromRects, fieldGlyphs, fieldLevels, glyphsOf,  fieldSourceRect, fieldSourceScale, normalizeFieldSettings, parseFieldColor, fieldClearGrid, rasterClearMap,
+  FIELD_MARKS, FIELD_SURFACES, activeFieldHover, fieldWords, fieldCellLayout, fieldCellPitch, fieldClearFromRects, fieldGlyphs, fieldLevels, glyphsOf, fieldSourceRect, fieldSourceScale, normalizeFieldSettings, parseFieldColor, fieldClearGrid, rasterClearMap, resolveDeterministicTime, seedOffset,
   type FieldRect, type GlyphFieldInput, type GlyphFieldSettings,
 } from './field-model';
 
@@ -215,7 +216,13 @@ export interface GlyphField {
    */
   pulse(options?: { x?: number; y?: number; element?: Element; strength?: number }): void;
   play(): void;
+  /** Alias for `play()`: resumes automatic rAF playback after `pause()` or deterministic `seek()`. */
+  resume(): void;
   pause(): void;
+  /** Jumps directly to `seconds`, pauses auto-advance rAF, drives `uClock` from `seconds`, and synchronously renders the exact frame. */
+  seek(seconds: number): void;
+  /** Synchronously paints the exact frame at `seconds` (or the current deterministic/simulation time if omitted). */
+  renderFrame(seconds?: number): void;
   resize(): void;
   destroy(): void;
   readonly settings: GlyphFieldSettings;
@@ -290,8 +297,40 @@ type CellLayout = ReturnType<typeof fieldCellLayout>;
 let ownContexts = 0;
 const OWN_CONTEXTS = 2, OWN_PIXELS = 1280 * 720;
 const OWN_ATTRIBUTES: WebGLContextAttributes = { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'high-performance' };
+// 16-byte 4x4 Bayer fallback matrix tiled to 128x128 at runtime so `blue-noise` never binds `sourceTexture` on frame 0.
+const BAYER4_FALLBACK = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+let cachedBlueNoiseFallback: { size: number; data: Uint8Array } | null = null;
+function getBlueNoiseFallback(): { size: number; data: Uint8Array } {
+  if (cachedBlueNoiseFallback) return cachedBlueNoiseFallback;
+  const size = 128;
+  const data = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const row = (y & 3) << 2;
+    const base = y * size;
+    for (let x = 0; x < size; x++) {
+      data[base + x] = Math.round(((BAYER4_FALLBACK[row | (x & 3)] + 0.5) / 16) * 255);
+    }
+  }
+  return (cachedBlueNoiseFallback = { size, data });
+}
 const atlasFont = (settings: GlyphFieldSettings, layout: CellLayout) => `${settings.fontWeight} ${Math.max(1, layout.height * settings.glyphScale)}px ${settings.font}`;
-const atlasKeyOf = (settings: GlyphFieldSettings, layout: CellLayout) => `${glyphsOf(settings.charset).join('')}\u0000${atlasFont(settings, layout)}\u0000${layout.width}x${layout.height}x${layout.columns}`;
+const atlasKeyOf = (settings: GlyphFieldSettings, layout: CellLayout) => `${glyphsOf(settings.charset).join('')}\u0000${atlasFont(settings, layout)}\u0000${layout.width}x${layout.height}x${layout.columns}\u0000${settings.calibrateCharset && settings.glyphOrder === 'tone' ? 1 : 0}`;
+
+/**
+ * Reorders `glyphs` monotonically by measured alpha `inks` (ascending), pinning a leading whitespace glyph at index 0
+ * so empty cells remain blank and breaking ties by original order.
+ */
+export function calibrateGlyphOrder(glyphs: readonly string[], inks: readonly number[]): string[] {
+  if (glyphs.length <= 2 || inks.length !== glyphs.length) return glyphs.slice();
+  let anyInk = false;
+  for (let i = 0; i < inks.length; i++) if (inks[i] > 0) { anyInk = true; break; }
+  if (!anyInk) return glyphs.slice();
+  const pinLeadingBlank = !glyphs[0].trim();
+  const start = pinLeadingBlank ? 1 : 0;
+  const tail = glyphs.slice(start).map((glyph, offset) => ({ glyph, ink: inks[start + offset] ?? 0, index: offset }));
+  tail.sort((a, b) => (a.ink !== b.ink ? a.ink - b.ink : a.index - b.index));
+  return pinLeadingBlank ? [glyphs[0], ...tail.map(item => item.glyph)] : tail.map(item => item.glyph);
+}
 /** A field's pixel ratio for a canvas of this CSS size: the display's, capped by the field and the backing-pixel limit, then the page's render scale. */
 function fieldPixelRatio(settings: GlyphFieldSettings, width: number, height: number, scale: number) {
   const full = Math.min(globalThis.devicePixelRatio || 1, settings.maxPixelRatio, Math.sqrt(MAX_BACKING_PIXELS / Math.max(1, width * height)));
@@ -326,34 +365,61 @@ export function paintGlyphAtlas(settings: GlyphFieldSettings, layout: CellLayout
   const ascent = capital.actualBoundingBoxAscent || layout.height * settings.glyphScale * 0.7;
   const descent = capital.actualBoundingBoxDescent || 0;
   const baseline = (layout.height + ascent - descent) / 2;
-  glyphs.forEach((glyph, index) => {
-    const x = (index % layout.columns) * layout.width + layout.width / 2;
-    const y = Math.floor(index / layout.columns) * layout.height + baseline;
-    const wide = isWideGlyph(glyph);
-    context.save();
-    context.beginPath();
-    context.rect(x - layout.width / 2, y - baseline, layout.width, layout.height);
-    context.clip();
-    if (wide) {
-      // A full-width glyph is set in the Japanese stack, centred on its own box and scaled evenly to fit the cell, never squeezed.
-      context.font = wideFont;
-      const m = context.measureText(glyph);
-      const gw = Math.max(m.width, (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || 0));
-      const gh = (m.actualBoundingBoxAscent || size * 0.88) + (m.actualBoundingBoxDescent || size * 0.12);
-      const fit = Math.min(1, (layout.width * 0.94) / Math.max(1, gw), (layout.height * 0.94) / Math.max(1, gh));
-      context.translate(x, Math.floor(index / layout.columns) * layout.height + layout.height / 2);
-      context.scale(fit, fit);
-      context.translate(((m.actualBoundingBoxLeft || 0) - (m.actualBoundingBoxRight || 0)) / 2, ((m.actualBoundingBoxAscent || size * 0.88) - (m.actualBoundingBoxDescent || size * 0.12)) / 2);
-      context.fillText(glyph, 0, 0);
-      context.font = font;
-    } else {
-      const measured = context.measureText(glyph).width;
-      context.translate(x, y);
-      if (measured > layout.width * 0.96) context.scale((layout.width * 0.96) / measured, 1);
-      context.fillText(glyph, 0, 0);
-    }
-    context.restore();
-  });
+  const drawGlyphs = (list: readonly string[]) => {
+    context.clearRect(0, 0, paint.width, paint.height);
+    context.fillStyle = '#fff';
+    context.textAlign = 'center';
+    context.textBaseline = 'alphabetic';
+    context.font = font;
+    list.forEach((glyph, index) => {
+      const x = (index % layout.columns) * layout.width + layout.width / 2;
+      const y = Math.floor(index / layout.columns) * layout.height + baseline;
+      const wide = isWideGlyph(glyph);
+      context.save();
+      context.beginPath();
+      context.rect(x - layout.width / 2, y - baseline, layout.width, layout.height);
+      context.clip();
+      if (wide) {
+        // A full-width glyph is set in the Japanese stack, centred on its own box and scaled evenly to fit the cell, never squeezed.
+        context.font = wideFont;
+        const m = context.measureText(glyph);
+        const gw = Math.max(m.width, (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || 0));
+        const gh = (m.actualBoundingBoxAscent || size * 0.88) + (m.actualBoundingBoxDescent || size * 0.12);
+        const fit = Math.min(1, (layout.width * 0.94) / Math.max(1, gw), (layout.height * 0.94) / Math.max(1, gh));
+        context.translate(x, Math.floor(index / layout.columns) * layout.height + layout.height / 2);
+        context.scale(fit, fit);
+        context.translate(((m.actualBoundingBoxLeft || 0) - (m.actualBoundingBoxRight || 0)) / 2, ((m.actualBoundingBoxAscent || size * 0.88) - (m.actualBoundingBoxDescent || size * 0.12)) / 2);
+        context.fillText(glyph, 0, 0);
+        context.font = font;
+      } else {
+        const measured = context.measureText(glyph).width;
+        context.translate(x, y);
+        if (measured > layout.width * 0.96) context.scale((layout.width * 0.96) / measured, 1);
+        context.fillText(glyph, 0, 0);
+      }
+      context.restore();
+    });
+  };
+  drawGlyphs(glyphs);
+  // Optional per-glyph rendered alpha ink calibration for monotonic tonal ramps (only in tone mode).
+  if (settings.calibrateCharset && settings.glyphOrder === 'tone' && glyphs.length > 2 && typeof context.getImageData === 'function') {
+    try {
+      const pixels = context.getImageData(0, 0, paint.width, paint.height).data;
+      const stride = paint.width;
+      const inks = glyphs.map((_, index) => {
+        const x0 = (index % layout.columns) * layout.width;
+        const y0 = Math.floor(index / layout.columns) * layout.height;
+        let sum = 0;
+        for (let py = 0; py < layout.height; py++) {
+          const rowBase = (y0 + py) * stride + x0;
+          for (let px = 0; px < layout.width; px++) sum += pixels[(rowBase + px) * 4 + 3];
+        }
+        return sum;
+      });
+      const calibrated = calibrateGlyphOrder(glyphs, inks);
+      if (calibrated.some((g, i) => g !== glyphs[i])) drawGlyphs(calibrated);
+    } catch { /* unreadable 2D context: keep original order */ }
+  }
   // Painted with the font still loading, the atlas is painted again when it arrives.
   let final = true;
   const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
@@ -418,7 +484,7 @@ export function prewarmGlyphAtlas(canvas: HTMLCanvasElement, options: GlyphField
  */
 export function isGlyphFieldSupported(options: { allowSoftware?: boolean } = {}) {
   const found = glyphFieldTier();
-  return found === 'gpu' || (found === 'software' && !!options.allowSoftware);
+  return found === 'gpu' || (found === 'software' && !!(options.allowSoftware ?? getRenderMode().allowSoftware));
 }
 
 const sameEffects = (a: readonly FieldEffect[], b: readonly FieldEffect[]) => a.length === b.length && a.every((effect, i) => effect === b[i]);
@@ -460,12 +526,15 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     const w = canvas.clientWidth || 0, h = canvas.clientHeight || 0, ratio = Math.min(globalThis.devicePixelRatio || 1, settings.maxPixelRatio);
     return w * h * ratio * ratio;
   };
+  const initialDet = resolveDeterministicTime(settings);
+  const preserveBuffer = settings.preserveDrawingBuffer ?? (getRenderMode().preserveDrawingBuffer || initialDet !== undefined);
+  const ownAttributes: WebGLContextAttributes = preserveBuffer ? { ...OWN_ATTRIBUTES, preserveDrawingBuffer: true } : OWN_ATTRIBUTES;
   const wantsOwn = !sameDocument || choice === 'own' || (choice === 'auto' && ownContexts < OWN_CONTEXTS && devicePixels() >= OWN_PIXELS);
-  const ownGl = wantsOwn ? canvas.getContext('webgl2', OWN_ATTRIBUTES) as WebGL2RenderingContext | null : null;
+  const ownGl = wantsOwn ? canvas.getContext('webgl2', ownAttributes) as WebGL2RenderingContext | null : null;
   const host = !ownGl && sameDocument ? fieldContext() : null;
   const view = host ? canvas.getContext('2d', { alpha: true }) : null;
   const shared = !!(host && view);
-  const maybeGl = shared ? host!.gl : ownGl ?? canvas.getContext('webgl2', OWN_ATTRIBUTES) as WebGL2RenderingContext | null;
+  const maybeGl = shared ? host!.gl : ownGl ?? canvas.getContext('webgl2', ownAttributes) as WebGL2RenderingContext | null;
   if (!maybeGl) throw new Error('WebGL2 is not available for the glyph field.');
   let gl: WebGL2RenderingContext = maybeGl;
   if (!shared) ownContexts++;
@@ -473,7 +542,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const forgetState = trackGlState(gl);
   // A context this field asked for (its exact attributes) is given back when it goes; one the page made before is left alone.
   const attributes = !shared ? gl.getContextAttributes() : null;
-  const madeHere = !!attributes && (Object.keys(OWN_ATTRIBUTES) as (keyof WebGLContextAttributes)[]).every(key => attributes[key] === OWN_ATTRIBUTES[key]);
+  const madeHere = !!attributes && (Object.keys(ownAttributes) as (keyof WebGLContextAttributes)[]).every(key => attributes[key] === ownAttributes[key]);
   // A field with a context of its own steps its render scale down under load as the shared context does for its fields.
   const ownFrames = shared ? null : new FrameScale(gl, () => { if (measure()) wake(); });
   const frames = () => (shared ? host!.frames : ownFrames!);
@@ -509,7 +578,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   let drawnAt = -Infinity, empty = false;
   const ambientMs = ambientInterval();
   const wordData = new Float32Array(16);
-  let raf = false, last = 0, time = 0, dirty = true, destroyed = false, lost = false, failed = false, paused = false, visible = true;
+  let raf = false, last = 0, time = initialDet !== undefined ? initialDet + seedOffset(settings.seed) : 0, manualSeek = false, dirty = true, destroyed = false, lost = false, failed = false, paused = false, visible = true;
+  const isDeterministic = () => manualSeek || resolveDeterministicTime(settings) !== undefined;
   // Custom effects, the pointer they read (eased in and out), and whether the source is a live canvas uploaded every frame.
   // The shader hover and tap run first, as effects of the field's own; then the caller's.
   let ownEffects: readonly FieldEffect[] = options.effects ?? [];
@@ -1077,7 +1147,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   // A playing video or live canvas is measured from its own mip chain on the GPU, read back a frame or two later, so measuring
   // never waits on the GPU. Levels and scope share one read; each takes it only when it asked for it.
   let shapesTexture: WebGLTexture | null = null, shapesFor = '', shapesFont = 0;
-  let blueNoiseTexture: WebGLTexture | null = null;
+  let blueNoiseTexture: WebGLTexture | null = null, blueNoiseLoaded = false;
   let shapesKey = '', shapesKeyFor: GlyphFieldSettings | null = null, shapesKeyLayout: CellLayout | null = null, shapesKeyFont = -1;
   let mipsStale = false, reader: ReturnType<typeof createMipReader> | null = null, readFor = { levels: false, scope: false }, uploads = 0, readAtUpload = -Infinity;
   // Where float targets allow, a moving source's levels and scope are measured on the GPU and stay there: nothing is read
@@ -1165,7 +1235,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   const init = () => {
     reader = null;
     shapesTexture = null; shapesFor = '';
-    blueNoiseTexture = null;
+    blueNoiseTexture = null; blueNoiseLoaded = false;
     packed = !gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float');
     buildPrograms();
     vertexArray = shared ? host!.vertexArray() : gl.createVertexArray();
@@ -1186,7 +1256,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     const rect = canvas.clientWidth || canvas.clientHeight ? { width: canvas.clientWidth, height: canvas.clientHeight } : canvas.getBoundingClientRect();
     // A zero-size canvas (a collapsed panel, an element not laid out yet) draws nothing until it has a size.
     empty = !rect.width || !rect.height;
-    const ratio = fieldPixelRatio(settings, rect.width, rect.height, frames().scale);
+    const renderScale = isDeterministic() || getRenderMode().disableAdaptiveDegradation ? 1 : frames().scale;
+    const ratio = fieldPixelRatio(settings, rect.width, rect.height, renderScale);
     const nextWidth = Math.max(1, Math.round(rect.width * ratio)), nextHeight = Math.max(1, Math.round(rect.height * ratio));
     if (nextWidth === width && nextHeight === height && ratio === pixelRatio) return false;
     const aspectChanged = !width || Math.abs(nextWidth / nextHeight - width / height) > 0.01;
@@ -1199,8 +1270,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   }
 
   const animated = () => {
-    if (paused) return false;
-    if (degraded >= 2 && !(source instanceof HTMLVideoElement)) return false;
+    if (paused || isDeterministic()) return false;
+    if (degraded >= 2 && !getRenderMode().disableAdaptiveDegradation && !(source instanceof HTMLVideoElement)) return false;
     const playingVideo = source instanceof HTMLVideoElement && !source.paused && !source.ended;
     if (playingVideo) return true;
     if (reduced()) return false;
@@ -1270,6 +1341,9 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     }
   };
 
+  // Pointer state tracked for Retina luxury material key lighting (mercury / prism / foil / silk).
+  const surfPointer = { target: null as [number, number] | null, at: [0.5, 0.36] as [number, number], presence: 0 };
+
   const draw = () => {
     derive();
     if (shared) host!.begin(width, height); else ownFrames!.begin();
@@ -1306,7 +1380,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u3fv(gl, u.uTrail, trailUniform);
     u1f(gl, u.uLightRadius, settings.lantern.radius);
     u1f(gl, u.uLightGain, settings.lantern.strength);
-    u1f(gl, u.uClock, performance.now() / 1000);
+    u1f(gl, u.uClock, isDeterministic() ? time : performance.now() / 1000);
     u1f(gl, u.uFlicker, motion ? 1 : 0);
     u2f(gl, u.uFluidTexel, 1 / Math.max(1, simWidth), 1 / Math.max(1, simHeight));
     u2f(gl, u.uResolution, width, height);
@@ -1416,18 +1490,30 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     u4f(gl, p.uFade, inkColor[0], inkColor[1], inkColor[2], settings.mark === 'inlay' || (settings.glyphOrder !== 'tone' && settings.mark === 'glyph') ? 1 : 0);
     const post = settings.post;
     gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D, target.glow ?? sourceTexture); u1i(gl, p.uGlow, 10);
-    if (settings.mark === 'blue-noise' && !blueNoiseTexture) {
+    if (settings.mark === 'blue-noise' && !blueNoiseLoaded) {
       const bn = fieldGlyphPainter.blueNoise(() => { if (!destroyed) { dirty = true; wake(); } });
       if (bn) {
-        blueNoiseTexture = texture(gl.NEAREST);
+        blueNoiseTexture ??= texture(gl.NEAREST);
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D, blueNoiseTexture);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, bn.size, bn.size, 0, gl.RED, gl.UNSIGNED_BYTE, bn.data);
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        blueNoiseLoaded = true;
+      } else if (!blueNoiseTexture) {
+        // Bind a deterministic 4x4 Bayer fallback tiled across 128x128 while async Void-and-Cluster blue noise loads — never `sourceTexture`.
+        const fallback = getBlueNoiseFallback();
+        blueNoiseTexture = texture(gl.NEAREST);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, blueNoiseTexture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, fallback.size, fallback.size, 0, gl.RED, gl.UNSIGNED_BYTE, fallback.data);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       }
     }
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, blueNoiseTexture ?? sourceTexture); u1i(gl, p.uBlueNoise, 3);
+    if (blueNoiseTexture) {
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, blueNoiseTexture); u1i(gl, p.uBlueNoise, 3);
+    }
     u4f(gl, p.uPost, target.glow ? post.bloom : 0, post.bloomRadius, post.scanlines, post.grain);
     u4f(gl, p.uPost2, post.chroma, post.curvature, time, 2);
     const tint = post.tint ? parseFieldColor(post.tint) : null;
@@ -1442,6 +1528,10 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       u4f(gl, sp.uSurfClear, zone ? zone.x : 0, zone ? zone.y : 0, zone ? zone.width : 0, zone ? zone.height : 0);
       u4f(gl, sp.uSurfClearInfo, zone ? zone.feather : 0.1, zone && zone.shape === 'rect' ? 1 : 0, zone ? zone.pointer ?? 0 : 0, 0);
       u4fv(gl, sp.uSurfPulse, pulseUniform);
+      gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, clearTexture ?? sourceTexture); u1i(gl, sp.uSurfClearMap, 8);
+      u1f(gl, sp.uSurfClearMapOn, mapOn ? Math.min(1, Math.max(0, clearRects!.strength ?? 0.85)) : 0);
+      u4f(gl, sp.uSurfTone, settings.brightness, settings.contrast, settings.gamma, settings.invert ? 1 : 0);
+      u3f(gl, sp.uSurfPointer, surfPointer.at[0], surfPointer.at[1], surfPointer.presence);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (shared) host!.present(view!, width, height);
@@ -1515,12 +1605,15 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     try {
       // Through the shared context, the page's render scale gives way first; a field stops its ambient motion only past that.
       // At the lowest scale and still over budget, ambient motion stops at once rather than after another second of slow frames.
-      if (frames().overloaded && degraded < 2 && slowFrames > 10) degraded = 2;
-      if (slowFrames > 45 && degraded < 2 && frames().atMinimum) {
-        slowFrames = 0;
-        degraded++;
-        if (degraded === 1 && pixelRatio > 1) { settings = { ...settings, maxPixelRatio: 1 }; measure(); }
-        else degraded = 2;
+      // Disabled in deterministic mode or when `disableAdaptiveDegradation` is active so video frames always render at 1.0x.
+      if (!isDeterministic() && !getRenderMode().disableAdaptiveDegradation) {
+        if (frames().overloaded && degraded < 2 && slowFrames > 10) degraded = 2;
+        if (slowFrames > 45 && degraded < 2 && frames().atMinimum) {
+          slowFrames = 0;
+          degraded++;
+          if (degraded === 1 && pixelRatio > 1) { settings = { ...settings, maxPixelRatio: 1 }; measure(); }
+          else degraded = 2;
+        }
       }
       const compiled = programsReady();
       const moving = animated();
@@ -1542,6 +1635,18 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if (hover === 'trail') { const wasActive = !!inkTrail?.active; simulating = stepTrail(dt) || simulating; if (wasActive && !inkTrail?.active) dirty = true; }
       if (waves.length || tapOn) { simulating = stepTap(dt) || simulating; if (!tapOn) dirty = true; }
       if (effects.length && stepEffectPointer(dt)) simulating = true;
+      // Smoothly ease pointer presence & position for luxury material key lighting (mercury / prism / foil / silk).
+      if (surfPointer.target || surfPointer.presence > 0) {
+        const goal = surfPointer.target && !paused ? 1 : 0;
+        if (surfPointer.target) {
+          const k = 1 - Math.exp(-dt / 0.045);
+          surfPointer.at = [surfPointer.at[0] + (surfPointer.target[0] - surfPointer.at[0]) * k, surfPointer.at[1] + (surfPointer.target[1] - surfPointer.at[1]) * k];
+        }
+        const kp = 1 - Math.exp(-dt / (goal ? 0.06 : 0.18));
+        surfPointer.presence += (goal - surfPointer.presence) * kp;
+        if (Math.abs(goal - surfPointer.presence) < 1e-3) surfPointer.presence = goal;
+        if (settings.surface === 'mercury' || settings.surface === 'prism' || settings.surface === 'foil' || settings.surface === 'silk') simulating = true;
+      }
       if (pulses.length) {
         for (let i = pulses.length - 1; i >= 0; i--) if (now - pulses[i].born >= 2400) pulses.splice(i, 1);
         simulating = true;
@@ -1561,7 +1666,28 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       report(error);
     }
   };
+  const renderSync = () => {
+    if (destroyed || lost || failed) return;
+    if (empty) measure();
+    if (empty || !width) return;
+    try {
+      if (programsReady(true)) {
+        if (live && source && !(source instanceof HTMLVideoElement)) uploadSource();
+        if (clearRects) pollClear();
+        draw();
+        dirty = false;
+        if (readyPending && (!sourceToken || source)) { readyPending = false; resolveReady(); }
+      }
+    } catch (error) {
+      failed = true;
+      report(error);
+    }
+  };
   function wake() {
+    if (isDeterministic()) {
+      if (dirty) renderSync();
+      return;
+    }
     if (raf || !drawable()) return;
     last = performance.now();
     raf = true;
@@ -1584,6 +1710,14 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       } else {
         onHoverCb({ x: NaN, y: NaN, uvX: -1, uvY: -1, active: false });
       }
+    }
+    if (point && !paused) {
+      surfPointer.target = [point[0], 1 - point[1]];
+      if (surfPointer.presence === 0) surfPointer.at = [point[0], 1 - point[1]];
+      if (settings.surface === 'mercury' || settings.surface === 'prism' || settings.surface === 'foil' || settings.surface === 'silk') wake();
+    } else {
+      surfPointer.target = null;
+      if (surfPointer.presence > 0 && (settings.surface === 'mercury' || settings.surface === 'prism' || settings.surface === 'foil' || settings.surface === 'silk')) wake();
     }
     if (effects.length && !paused) { fx.target = point ? [point[0], 1 - point[1]] : null; wake(); }
     const hover = activeFieldHover(settings);
@@ -1641,12 +1775,12 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     if (effects.length && !paused) { fx.down = true; recordTap(uvX, uvY, clickStrength); }
     if (customClick || settings.tap === 'none' || isShaderTap(settings.tap) || paused || reduced()) return;
     if (!source || !photographic) {
-      // Allow explicit `tap: 'ring'` / `click: 'ring'` on generated scenes too.
-      if (settings.tap === 'ring') { pulses = [...pulses, { x: uvX, y: uvY, born: performance.now(), strength: clickStrength }].slice(-4); wake(); }
+      // Allow explicit `tap: 'ring'` / `click: 'ring'` AND default `tap: 'surface'` on scene-only fields (no media source).
+      if (settings.tap === 'ring' || (!source && settings.tap === 'surface')) { pulses = [...pulses, { x: uvX, y: uvY, born: performance.now(), strength: clickStrength }].slice(-4); dirty = true; wake(); }
       return;
     }
     if (settings.tap === 'surface') startTap(uvX, uvY, clickStrength);
-    else { pulses = [...pulses, { x: uvX, y: uvY, born: performance.now(), strength: clickStrength }].slice(-4); wake(); }
+    else { pulses = [...pulses, { x: uvX, y: uvY, born: performance.now(), strength: clickStrength }].slice(-4); dirty = true; wake(); }
   }
 
   const onResize = () => { const resized = measure(); measureClear(); if (clearRects) { clearStale = true; dirty = true; } if (resized || dirty) wake(); };
@@ -1875,7 +2009,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if (next.label) canvas.setAttribute('aria-label', next.label);
       if (settings.maxPixelRatio !== before.maxPixelRatio) measure();
       if (settings.charset !== before.charset || settings.cellSize !== before.cellSize || settings.cellAspect !== before.cellAspect
-        || settings.font !== before.font || settings.fontWeight !== before.fontWeight || settings.glyphScale !== before.glyphScale) {
+        || settings.font !== before.font || settings.fontWeight !== before.fontWeight || settings.glyphScale !== before.glyphScale
+        || settings.calibrateCharset !== before.calibrateCharset || (settings.calibrateCharset && settings.glyphOrder !== before.glyphOrder)) {
         buildAtlas();
         awaitFont();
       }
@@ -1904,6 +2039,13 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       // The pixel pass is built for its mark and surface finish: another mark or surface builds (or finds) that one's.
       else if ((settings.mark !== before.mark || settings.surface !== before.surface || postOn(settings) !== pixelPost) && !lost) {
         linkPixelPass();
+      }
+      const nextDet = resolveDeterministicTime(settings);
+      if (nextDet !== undefined) {
+        if (raf) { cancelFieldFrame(frame); raf = false; }
+        time = nextDet + seedOffset(settings.seed);
+      } else if (('time' in next || 'frame' in next) && resolveDeterministicTime(before) !== undefined) {
+        manualSeek = false;
       }
       dirty = true;
       wake();
@@ -1945,16 +2087,49 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       if (isShaderTap(settings.tap)) return;
       if (settings.tap === 'surface' && source && photographic) { startTap(x / rect.width, y / rect.height, strength); return; }
       pulses = [...pulses, { x: x / rect.width, y: y / rect.height, born: performance.now(), strength }].slice(-4);
+      dirty = true;
       wake();
     },
     play() {
       paused = false;
+      manualSeek = false;
+      if (resolveDeterministicTime(settings) !== undefined) {
+        settings = { ...settings, time: undefined, frame: undefined };
+      }
+      if (source instanceof HTMLVideoElement) void source.play().catch(() => {});
+      dirty = true; wake();
+    },
+    resume() {
+      paused = false;
+      manualSeek = false;
+      if (resolveDeterministicTime(settings) !== undefined) {
+        settings = { ...settings, time: undefined, frame: undefined };
+      }
       if (source instanceof HTMLVideoElement) void source.play().catch(() => {});
       dirty = true; wake();
     },
     pause() {
       paused = true;
       if (source instanceof HTMLVideoElement) source.pause();
+    },
+    seek(seconds: number) {
+      if (destroyed || typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
+      manualSeek = true;
+      if (raf) { cancelFieldFrame(frame); raf = false; }
+      time = seconds + seedOffset(settings.seed);
+      dirty = true;
+      renderSync();
+    },
+    renderFrame(seconds?: number) {
+      if (destroyed) return;
+      if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+        time = seconds + seedOffset(settings.seed);
+      } else {
+        const det = resolveDeterministicTime(settings);
+        if (det !== undefined) time = det + seedOffset(settings.seed);
+      }
+      dirty = true;
+      renderSync();
     },
     resize() { if (measure()) wake(); },
     destroy() {

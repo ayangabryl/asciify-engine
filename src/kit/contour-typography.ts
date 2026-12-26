@@ -12,6 +12,7 @@
  *   - `'braille'`   — True 2×4 sub-pixel Unicode Braille (256 dot patterns = 8× cell resolution).
  *   - `'stipple'`   — Form-aligned editorial stipple dots with organic micro-jitter.
  */
+import { getRenderMode } from '../field/field-gl';
 import { getGlyphPreset, toAsciiGrid, toBlockGrid, toUnicodeShapeGrid } from '../headless';
 import { blockShape } from '../headless/format';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
@@ -196,7 +197,7 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
   let loc: Record<string, WebGLUniformLocation | null> = {};
 
   try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer });
   } catch { gl = null; }
 
   if (gl) {

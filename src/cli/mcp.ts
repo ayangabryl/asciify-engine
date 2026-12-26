@@ -1,22 +1,40 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { createMcpHandler, MCP_BANNER_FONTS, type Json, type McpDocsProvider, type McpToolDef, type McpToolResult } from '../mcp';
+import {
+  renderBackgroundFrame,
+  type BackgroundFrameFinish,
+  type BackgroundFrameOptions,
+} from '../headless/frame-render';
+import {
+  createMcpHandler,
+  MCP_BACKGROUNDS,
+  MCP_BANNER_FONTS,
+  MCP_DITHER_ENGINES,
+  MCP_FINISHES,
+  type Json,
+  type McpDocsProvider,
+  type McpToolDef,
+  type McpToolResult,
+} from '../mcp';
 import { MODEL_SHAPES } from '../model/shapes';
 import { CHARACTER_SETS } from '../studio/characters';
+import type { DitherAlgorithm } from '../studio/model';
 
 /*
  * `asciify-engine mcp`: the engine as a Model Context Protocol server over stdio, for agents (Claude Code, Cursor, Codex, VS Code, Windsurf, Zed, Antigravity …).
- * Shares the pure v5 catalog, recipes, background code generator, zero-WebGL SVG dithers, diagrams, resources, and prompts with `https://asciify.org/mcp` via `asciify-engine/mcp`,
- * and layers on local binary media/3D/FIGlet CLI tools isolated in a child process so nothing printed can corrupt the stdio JSON-RPC stream.
+ * Shares the pure v5.3 catalog, recipes, validator, recommender, background & component code generators, zero-WebGL SVG dithers, diagrams, resources, URI templates, and prompts
+ * with `https://asciify.org/mcp` via `asciify-engine/mcp`, and layers on local binary media/3D/FIGlet/background-frame tools isolated so nothing printed can corrupt the stdio JSON-RPC stream.
  */
 
-const MODES = ['shape', 'tone', 'braille', 'half', 'quad', 'sextant'] as const;
+const MODES = ['shape', 'tone', 'braille', 'half', 'quad', 'sextant', 'octant'] as const;
+const DITHER_MODES = ['none', 'diffuse', 'ordered', ...MCP_DITHER_ENGINES] as const;
 const TEXT_FORMATS = ['text', 'svg', 'html', 'json', 'ansi', 'module'] as const;
 const FILE_FORMATS = ['png', 'gif', 'mp4', 'webm'] as const;
+const BG_FRAME_FORMATS = ['text', 'svg', 'ansi', 'json', 'png'] as const;
 
 export const MCP_IMAGE_TYPES: Record<string, string> = {
   'image/png': '.png',
@@ -44,7 +62,7 @@ const LOCAL_TOOLS: readonly McpToolDef[] = [
     description: 'Converts a picture to ASCII art with asciify-engine: a file path, an http(s) URL, base64 image data, or a built-in 3D shape '
       + `(${MODEL_SHAPES.join(', ')}). Reads PNG, JPEG, WebP, GIF, AVIF, SVG, HEIC/HEIF, video (with ffmpeg) and 3D models (.glb, .gltf, .obj, .stl). `
       + 'Returns the art as text (plain text by default, or SVG, HTML, JSON or a JS splash module), a PNG image, or writes a file '
-      + '(PNG, GIF, MP4, WebM, or any format) when `output` is given. Shape mode picks characters by their strokes, so edges read as / | _ ( ).',
+      + '(PNG, GIF, MP4, WebM, or any format) when `output` is given. Supports shape, tone, braille, half, quad, sextant, and Unicode 16.0 octant modes plus all 19 OKLab dither algorithms.',
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       type: 'object',
@@ -54,8 +72,17 @@ const LOCAL_TOOLS: readonly McpToolDef[] = [
         mimeType: { type: 'string', description: 'The type of `data`, such as image/png or image/heic. Default image/png.' },
         columns: number('Characters across. Default 80 for text, 100 for markup.', 4, 400),
         rows: number('Characters down. Default from the picture and the cell shape.', 2, 400),
-        mode: { type: 'string', enum: [...MODES], description: 'shape (default): characters by stroke. tone: by brightness along the charset. braille: 2×4 dots a cell. half, quad, sextant: block characters, 2 to 6 pixels a cell.' },
-        charset: { type: 'string', description: `Characters for shape and tone modes, or a named set: ${Object.keys(CHARACTER_SETS).join(', ')}.` },
+        mode: {
+          type: 'string',
+          enum: [...MODES],
+          description: 'shape (default): characters by stroke. tone: by brightness along the charset. braille: 2×4 dots a cell. half, quad, sextant: block characters, 2 to 6 pixels a cell. octant: Unicode 16.0 2×4 solid block octants (8 pixels a cell).',
+        },
+        dither: {
+          type: 'string',
+          enum: [...DITHER_MODES],
+          description: `Dithering mode: none, diffuse, ordered, or any of the ${MCP_DITHER_ENGINES.length} OKLab dither engines (${MCP_DITHER_ENGINES.join(', ')}).`,
+        },
+        charset: { type: 'string', description: `Characters for shape and tone modes, or a named set (${Object.keys(CHARACTER_SETS).length}): ${Object.keys(CHARACTER_SETS).join(', ')}.` },
         format: { type: 'string', enum: [...TEXT_FORMATS, ...FILE_FORMATS], description: 'text (default), svg, html, json, ansi, module (a JS splash for a CLI), or png, gif, mp4, webm. png comes back as an image without `output`; gif, mp4 and webm need `output`.' },
         output: { type: 'string', description: 'Write to this file instead (its extension picks the format if `format` is not given).' },
         color: { type: 'boolean', description: "Keep the picture's colours (SVG, HTML, PNG, GIF, ANSI)." },
@@ -86,6 +113,37 @@ const LOCAL_TOOLS: readonly McpToolDef[] = [
         format: { type: 'string', enum: ['text', 'svg', 'html', 'png', 'module'], description: 'Default text.' },
         output: { type: 'string', description: 'Write to this file instead.' },
         ink: { type: 'string', description: 'A colour, or several comma-separated for a gradient across the banner (svg, html, png).' },
+      },
+    },
+  },
+  {
+    name: 'asciify_background_frame',
+    title: 'Render deterministic background frame (pure Node)',
+    description: `Deterministically renders a single frame of any of the ${MCP_BACKGROUNDS.length} curated Asciify backgrounds in pure Node.js (zero DOM, zero WebGL) with all ${MCP_FINISHES.length} finishes and all ${MCP_DITHER_ENGINES.length} OKLab dither engines. Returns text, SVG, ANSI, JSON grid, PNG image content, or writes directly to \`output\`. Ideal for Remotion / Hyperframes previews and CLI pipelines.`,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      required: ['preset'],
+      properties: {
+        preset: { type: 'string', description: `One of the ${MCP_BACKGROUNDS.length} presets: ${MCP_BACKGROUNDS.map(b => b.id).join(', ')}.` },
+        format: { type: 'string', enum: [...BG_FRAME_FORMATS], description: 'Output format: text (default), svg, ansi, json, or png (returns an image block unless `output` is given).' },
+        finish: { type: 'string', enum: [...MCP_FINISHES], description: `Visual finish: ${MCP_FINISHES.join(', ')}.` },
+        palette: { type: 'string', description: 'Named palette (SHADER_PALETTES, PALETTES, STUDIO_PALETTES), single #hex, or comma-separated #hex stops.' },
+        charset: { type: 'string', description: `Named character set (${Object.keys(CHARACTER_SETS).join(', ')}) or custom string.` },
+        frame: number('Deterministic frame index (paired with `fps`). Default 0.', 0),
+        fps: number('Frame rate in FPS for `frame / fps`. Default 30.', 0.1, 240),
+        time: number('Explicit simulation timestamp in seconds (overrides `frame / fps`).', 0),
+        seed: number('Deterministic seed number. Default 1.'),
+        speed: number('Animation speed multiplier (0–5).', 0, 5),
+        width: number('Pixel width for PNG output. Default 320.', 16, 4096),
+        height: number('Pixel height for PNG output. Default 180.', 16, 4096),
+        cols: number('Character columns for text/svg/ansi/json output. Default 80.', 4, 400),
+        rows: number('Character rows for text/svg/ansi/json output. Default 30.', 2, 400),
+        dither: { type: 'boolean', description: 'Enable dithering (uses `ditherAlgorithm` if set).' },
+        ditherAlgorithm: { type: 'string', enum: ['none', ...MCP_DITHER_ENGINES], description: `Optional OKLab Studio dither engine (${MCP_DITHER_ENGINES.join(', ')}).` },
+        ditherColorSpace: { type: 'string', enum: ['oklab', 'rgb', 'luminance'], description: 'Color space for dithering. Default "oklab".' },
+        background: { type: 'string', description: 'Background hex color (e.g. "#08090c").' },
+        output: { type: 'string', description: 'Optional file path to write the rendered frame (.png, .svg, .txt, .ans, .json).' },
       },
     },
   },
@@ -138,7 +196,10 @@ function run(args: string[], timeout = 180_000): Promise<{ stdout: Buffer; stder
   });
 }
 
-const text = (value: string): McpToolResult => ({ content: [{ type: 'text', text: value }] });
+const text = (value: string, structuredContent?: Record<string, unknown>): McpToolResult => ({
+  content: [{ type: 'text', text: value }],
+  ...(structuredContent ? { structuredContent } : {}),
+});
 const failure = (value: string): McpToolResult => ({ content: [{ type: 'text', text: value }], isError: true });
 const cleanError = (stderr: string) => stderr.split('\n').filter(Boolean).map(line => line.replace(/^asciify-engine: /, '')).join('\n') || 'asciify-engine failed.';
 
@@ -151,6 +212,21 @@ function flags(input: Json, names: Record<string, string>) {
     out.push(flag, String(value));
   }
   return out;
+}
+
+/** Builds the CLI argument vector for `asciify_image` (exported for unit tests). */
+export function buildImageCliArgs(source: string, input: Json): string[] {
+  const format = typeof input.format === 'string' ? input.format : null;
+  const output = typeof input.output === 'string' && input.output ? input.output : null;
+  const args = [source, ...flags(input, {
+    columns: '-w', rows: '-H', mode: '--mode', dither: '--dither', charset: '-c', color: '--color', light: '--light', invert: '--invert',
+    contrast: '--contrast', brightness: '--brightness', gamma: '--gamma', frame: '--frame', frames: '--frames', ink: '--ink', background: '--background',
+  })];
+  if (input.color === false) args.push('--no-color');
+  if (format) args.push('--format', format);
+  if (output) args.push('-o', output);
+  else if (!format || format === 'text') args.push('--still');
+  return args;
 }
 
 async function imageTool(input: Json): Promise<McpToolResult> {
@@ -167,14 +243,7 @@ async function imageTool(input: Json): Promise<McpToolResult> {
     const format = typeof input.format === 'string' ? input.format : null;
     const output = typeof input.output === 'string' && input.output ? input.output : null;
     if (!output && format && (format === 'gif' || format === 'mp4' || format === 'webm')) return failure(`A ${format.toUpperCase()} needs \`output\`, a file path to write it to.`);
-    const args = [source, ...flags(input, {
-      columns: '-w', rows: '-H', mode: '--mode', charset: '-c', color: '--color', light: '--light', invert: '--invert',
-      contrast: '--contrast', brightness: '--brightness', gamma: '--gamma', frame: '--frame', frames: '--frames', ink: '--ink', background: '--background',
-    })];
-    if (input.color === false) args.push('--no-color');
-    if (format) args.push('--format', format);
-    if (output) args.push('-o', output);
-    else if (!format || format === 'text') args.push('--still');
+    const args = buildImageCliArgs(source, input);
     const { stdout, stderr, code } = await run(args);
     if (code) return failure(cleanError(stderr));
     if (output) return text(`${cleanError(stderr).replace(/^Wrote\s*/i, 'Wrote ')}`.trim() || `Wrote ${output}.`);
@@ -199,6 +268,99 @@ async function textTool(input: Json): Promise<McpToolResult> {
   return text(stdout.toString('utf8'));
 }
 
+function inferBgFrameFormat(output: string | null, explicit: string | null): (typeof BG_FRAME_FORMATS)[number] {
+  if (explicit && (BG_FRAME_FORMATS as readonly string[]).includes(explicit)) {
+    return explicit as (typeof BG_FRAME_FORMATS)[number];
+  }
+  if (output) {
+    const ext = extname(output).toLowerCase();
+    if (ext === '.png') return 'png';
+    if (ext === '.svg') return 'svg';
+    if (ext === '.ans' || ext === '.ansi') return 'ansi';
+    if (ext === '.json') return 'json';
+  }
+  return 'text';
+}
+
+async function backgroundFrameTool(input: Json): Promise<McpToolResult> {
+  const preset = typeof input.preset === 'string' ? input.preset.trim() : '';
+  if (!preset) return failure(`Give \`preset\`, one of the ${MCP_BACKGROUNDS.length} background IDs (e.g. "shaderArcs", "topographic", "fluid").`);
+
+  const output = typeof input.output === 'string' && input.output.trim() ? input.output.trim() : null;
+  const format = inferBgFrameFormat(output, typeof input.format === 'string' ? input.format.trim().toLowerCase() : null);
+
+  const rawPalette = typeof input.palette === 'string' ? input.palette.trim() : '';
+  const palette: string | string[] | undefined = rawPalette
+    ? (rawPalette.includes(',') ? rawPalette.split(',').map(s => s.trim()).filter(Boolean) : rawPalette)
+    : undefined;
+
+  const opts: BackgroundFrameOptions = {
+    ...(typeof input.finish === 'string' ? { finish: input.finish as BackgroundFrameFinish } : {}),
+    ...(palette !== undefined ? { palette } : {}),
+    ...(typeof input.charset === 'string' && input.charset.trim() ? { charset: input.charset.trim() } : {}),
+    ...(typeof input.frame === 'number' && Number.isFinite(input.frame) ? { frame: input.frame } : {}),
+    ...(typeof input.fps === 'number' && Number.isFinite(input.fps) ? { fps: input.fps } : {}),
+    ...(typeof input.time === 'number' && Number.isFinite(input.time) ? { time: input.time } : {}),
+    ...(typeof input.seed === 'number' && Number.isFinite(input.seed) ? { seed: input.seed } : {}),
+    ...(typeof input.speed === 'number' && Number.isFinite(input.speed) ? { speed: input.speed } : {}),
+    ...(typeof input.width === 'number' && Number.isFinite(input.width) ? { width: input.width } : {}),
+    ...(typeof input.height === 'number' && Number.isFinite(input.height) ? { height: input.height } : {}),
+    ...(typeof input.cols === 'number' && Number.isFinite(input.cols) ? { cols: input.cols } : {}),
+    ...(typeof input.rows === 'number' && Number.isFinite(input.rows) ? { rows: input.rows } : {}),
+    ...(typeof input.dither === 'boolean' ? { dither: input.dither } : {}),
+    ...(typeof input.ditherAlgorithm === 'string' ? { ditherAlgorithm: input.ditherAlgorithm as DitherAlgorithm } : {}),
+    ...(typeof input.ditherColorSpace === 'string' ? { ditherColorSpace: input.ditherColorSpace as 'oklab' | 'rgb' | 'luminance' } : {}),
+    ...(typeof input.background === 'string' && input.background.trim() ? { background: input.background.trim() } : {}),
+  };
+
+  try {
+    if (format === 'png') {
+      const pngBytes = renderBackgroundFrame(preset, {
+        width: 320,
+        height: 180,
+        ...opts,
+        format: 'png',
+      });
+      if (output) {
+        await mkdir(dirname(output), { recursive: true });
+        await writeFile(output, pngBytes);
+        return text(`Wrote ${output} (${preset}, PNG, ${pngBytes.byteLength} bytes).`);
+      }
+      return { content: [{ type: 'image', data: Buffer.from(pngBytes).toString('base64'), mimeType: 'image/png' }] };
+    }
+
+    if (format === 'json') {
+      const grid = renderBackgroundFrame(preset, { cols: 80, rows: 30, ...opts, format: 'grid' });
+      const payload = {
+        preset,
+        columns: grid.columns,
+        rows: grid.rows,
+        background: grid.background,
+        cellAspect: grid.cellAspect ?? null,
+        lines: grid.lines,
+        ...(grid.colors ? { colors: Array.from(grid.colors) } : {}),
+      };
+      const serialized = JSON.stringify(payload, null, 2);
+      if (output) {
+        await mkdir(dirname(output), { recursive: true });
+        await writeFile(output, serialized, 'utf8');
+        return text(`Wrote ${output} (${preset}, JSON ${grid.columns}×${grid.rows}).`);
+      }
+      return text(serialized, payload);
+    }
+
+    const rendered = renderBackgroundFrame(preset, { cols: 80, rows: 30, ...opts, format });
+    if (output) {
+      await mkdir(dirname(output), { recursive: true });
+      await writeFile(output, rendered, 'utf8');
+      return text(`Wrote ${output} (${preset}, ${format.toUpperCase()}).`);
+    }
+    return text(rendered);
+  } catch (err) {
+    return failure((err as Error)?.message ?? String(err));
+  }
+}
+
 export function createStdioMcpHandler(version: string) {
   return createMcpHandler({
     version,
@@ -208,6 +370,7 @@ export function createStdioMcpHandler(version: string) {
     async onExtraToolCall(name, input) {
       if (name === 'asciify_image') return imageTool(input);
       if (name === 'asciify_text') return textTool(input);
+      if (name === 'asciify_background_frame') return backgroundFrameTool(input);
       return null;
     },
   });

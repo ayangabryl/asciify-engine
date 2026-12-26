@@ -8,7 +8,7 @@
   </a>
 </p>
 
-<p align="center">The ASCII engine for the web, React, Node, editors and the terminal — zero dependencies, GPU-accelerated, shape-matched.</p>
+<p align="center">ASCII art, 19-engine perceptual OKLab dithering, 25 WebGL2 shader backgrounds, and deterministic Remotion/Hyperframes video — zero dependencies, 19 tree-shaken entries.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/asciify-engine"><img alt="npm version" src="https://img.shields.io/npm/v/asciify-engine?style=flat-square&labelColor=171716&color=3d3d3a"></a>
@@ -22,7 +22,8 @@
   <a href="https://asciify.org/docs">Docs</a> ·
   <a href="https://asciify.org/backgrounds">Backgrounds</a> ·
   <a href="https://asciify.org/components">Components</a> ·
-  <a href="https://asciify.org/editor">Studio</a>
+  <a href="https://asciify.org/editor">Studio</a> ·
+  <a href="https://asciify.org/mcp">MCP</a>
 </p>
 
 <p align="center">
@@ -35,34 +36,39 @@
   </a>
 </p>
 
-Asciify powers interactive ASCII heroes, backgrounds, UI components, photo/video/3D renderers, ASCII drawing editors, CLI tools and agent workflows — with **zero runtime dependencies**, **one consistent API** across every surface, and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
+**Asciify Engine** powers shape-matched **ASCII / Braille / Unicode 16.0 Octant / Kanji art**, **19 perceptual OKLab dithering engines** (Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, Void-and-Cluster Blue Noise, Bayer 2×2–16×16, Halftone, linear-light γ 2.2, serpentine, bit-aligned CPU↔GPU WebGL2 parity), **25 WebGL2 shader backgrounds** (11 Retina & luxury optical finishes, 12 unified hovers, 8 clicks), **deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video**, **React & shadcn UI components**, a **multi-layer ASCII canvas editor**, a **CLI**, and an **MCP server** — all with **zero runtime dependencies** and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
 
 ## Install
 
 ```bash
+# JavaScript / TypeScript (Node 18+, Browser, Edge, Cloudflare Workers, Deno, Bun)
 npm i asciify-engine
+
+# shadcn/ui copy-paste React + Tailwind components (9 registry items)
+npx shadcn@latest add https://asciify.org/r/silk-veil.json
+
+# Python bindings
+pip install asciify-engine
+
+# Agent Skill (Claude Code, Codex, Cursor, Windsurf, skills.sh)
+npx skills add ayangabryl/asciify-engine --skill asciify-engine
 ```
 
-Or try it in a terminal with nothing installed:
+Or try the CLI right now with nothing installed:
 
 ```bash
-npx asciify-engine              # the mark, and where to start
-npx asciify-engine photo.jpg
-npx asciify-engine torus
+npx asciify-engine                                                                     # splash & quickstart
+npx asciify-engine photo.jpg --octant --color                                          # Unicode 16.0 2×4 block octants
+npx asciify-engine photo.jpg --dither atkinson -o photo-dither.png                     # 19-engine OKLab dithering
+npx asciify-engine bg shaderArcs --fps 30 --frames 150 --width 1920 --height 1080 -o out.mp4  # deterministic video
+npx asciify-engine torus                                                               # interactive 3D spinning donut
 ```
 
 <p align="center"><img src=".github/assets/cli-knot.svg" width="448" alt="A torus knot turning, drawn in characters: the animated SVG that npx asciify-engine knot --spin -o knot.svg writes"></p>
 
-Building with a coding agent? Install the skill or connect the MCP server:
-
-```bash
-npx skills add ayangabryl/asciify-engine
-claude mcp add asciify -- npx -y asciify-engine mcp   # or hosted: https://asciify.org/mcp
-```
-
 ## Quick start — one consistent API everywhere
 
-### 1. Drop-in React hero or background (`asciify-engine/react`)
+### 1. Drop-in React hero, background & shadcn registry (`asciify-engine/react`)
 
 ```tsx
 import { AsciiHero, AsciiBackground } from 'asciify-engine/react';
@@ -84,71 +90,94 @@ export function LandingHero() {
 }
 ```
 
-### 2. Vanilla JS / TS — every background shares every setting (`asciify-engine/backgrounds`)
+Or install any of **9 Tailwind/React components** straight into your repo via shadcn CLI (`asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, `wrapped-field`):
 
-All **25 backgrounds** (7 full-color GPU shaders, 8 atmospheric & geometric scenes, 5 editorial plates, 5 stateful simulations) support the exact same `hover`, `click`, `hoverOptions`, `clickOptions`, `finish`, `palette`, `charset`, `mark`, `post`, `depth`, `clear`, `audio` and `bpm` options:
+```bash
+npx shadcn@latest add https://asciify.org/r/asciify-background.json
+npx shadcn@latest add https://asciify.org/r/dither-studio.json
+```
+
+### 2. Remotion, Hyperframes & FFmpeg deterministic video (`asciify-engine/video`)
+
+Pass `frame`, `fps`, `time`, and `seed` to any React component, background, or `mountGlyphField` for bit-reproducible video frames with zero `rAF` drift, zero Frame-0 blank flash (`preloadBackground()`), and native Remotion Lambda / SwiftShader WebGL2 (`enableVideoRenderMode()`):
+
+```tsx
+import { useCurrentFrame, useVideoConfig } from 'remotion';
+import { AsciiBackground } from 'asciify-engine/react';
+import { shaderArcs } from 'asciify-engine/backgrounds';
+import { enableVideoRenderMode } from 'asciify-engine/video';
+
+enableVideoRenderMode(); // SwiftShader / Lambda safe + preserveDrawingBuffer + 1.0x locked resolution
+
+export const VideoScene = () => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  return <AsciiBackground preset={shaderArcs} finish="hybrid" frame={frame} fps={fps} seed={42} />;
+};
+```
+
+Need **zero-browser pure-Node video frames** (CI, Cloudflare Workers, FFmpeg pipes)?
 
 ```ts
-import { background, halo } from 'asciify-engine/backgrounds';
+import { renderBackgroundFrame, ditherPixels, encodePng } from 'asciify-engine/headless';
+
+const pngBytes = renderBackgroundFrame('shaderArcs', {
+  width: 1920, height: 1080, frame: 30, fps: 30, seed: 42,
+  finish: 'hybrid', palette: 'thermal-violet', ditherAlgorithm: 'atkinson', format: 'png',
+});
+```
+
+### 3. 19 perceptual OKLab dithering engines (`asciify-engine/headless`, `/components`, `/studio`)
+
+Floyd-Steinberg, Atkinson, Riemersma (Hilbert curve), Void-and-Cluster Blue Noise, Bayer 2×2–16×16, Stucki, Sierra, Sierra-Lite, Burkes, Jarvis, Halftone, Lines, Vertical/Diagonal Lines, Radial, and Noise — in **OKLab** colour space with **IEC linear-light γ 2.2** and **serpentine** scanning, bit-aligned across Studio CPU and WebGL2 GPU (11 GPU-accelerated algorithms):
+
+```ts
+import { ditherImage, ditherPatternCss } from 'asciify-engine/components';
+
+// Zero-WebGL 19-algorithm OKLab image dithering (no GPU context needed)
+const print = ditherImage(figureEl, {
+  src: '/photo.jpg',
+  algorithm: 'riemersma',  // any of all 19 OKLab dither engines
+  palette: 'risograph',
+  colorSpace: 'oklab',
+  linear: true,
+  serpentine: true,
+});
+
+// Zero-WebGL 1.5 KB tileable SVG/CSS dither pattern for cards, badges & buttons
+Object.assign(cardEl.style, ditherPatternCss({ kind: 'blue-noise', ink: '#111110', density: 0.35 }));
+```
+
+### 4. All 25 WebGL2 shader backgrounds & custom authoring (`asciify-engine/backgrounds`)
+
+All **25 curated backgrounds** (7 full-color GPU shaders, 8 atmospheric, 5 editorial, 5 stateful simulations) share identical `hover` (12 built-in or `defineHover`), `click` (8 built-in or `defineClick`), `finish` (11 Retina & luxury optical finishes: `plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), `palette` (20 `SHADER_PALETTES` incl. 4 WCAG AAA palettes, 21 `PALETTES`, or custom stops), `charset` (31 canonical `CHARACTER_SETS`), `mark` (21), `post`, `depth`, `clear`, `audio`/`bpm`, and `time`/`frame`/`fps`/`seed`:
+
+```ts
+import { background, defineHover, defineClick, defineBackground, halo } from 'asciify-engine/backgrounds';
 
 const bg = background(heroEl, halo, {
-  finish: 'hybrid',          // plain | ascii | hybrid | grain | gradient | bayer | halftone | mercury | prism | foil | silk
-  palette: 'thermal-violet', // 20 shader palettes, hex stops, or theme ink
-  hover: 'liquid-glass',     // any of 12 built-in hovers or a custom defineHover()
-  click: 'gold-bloom',       // any of 8 built-in clicks or a custom defineClick()
+  finish: 'hybrid',
+  palette: 'thermal-violet',
+  hover: 'liquid-glass',
+  click: 'gold-bloom',
   hoverOptions: { radius: 0.28, strength: 1.2 },
   clickOptions: { speed: 1.1, tint: '#fbbf24' },
   clear: heroCopyEl,
-  onClick: ({ x, y }) => console.log('clicked', x, y),
-});
-// On unmount: bg.destroy();
-```
-
-### 3. Custom hovers, clicks & backgrounds — zero GLSL required (or full GLSL when you want it)
-
-Build custom pointer physics, click waves, and generative backgrounds with declarative modes, 2D Canvas painting, JavaScript simulations, or raw GLSL — and pass them directly to `hover:`, `click:`, or `background()`:
-
-```ts
-import { defineHover, defineClick, defineBackground, background } from 'asciify-engine/backgrounds';
-
-const vortexHover = defineHover({
-  name: 'brand-vortex',
-  mode: 'vortex',           // glow | lens | magnet | repel | vortex | ripple | scramble | chromatic | relight | burnish | ink
-  radius: 0.26,
-  strength: 0.9,
-  tint: '#38bdf8',
 });
 
-const prismClick = defineClick({
-  name: 'brand-prism',
-  mode: 'prism',            // ring | shockwave | bloom | ink | decode | ripple | flash | vortex | prism
-  speed: 1.2,
-  strength: 1.1,
-  tint: '#f472b6',
-});
-
-const ringsBg = defineBackground({
-  id: 'brand-rings',
-  name: 'Brand Rings',
-  paint(ctx, { width, height, time }) {
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.arc(width / 2, height / 2, 80 + Math.sin(time * 2) * 35, 0, Math.PI * 2);
-    ctx.stroke();
-  },
-  hover: vortexHover,
+// Or build custom hovers, clicks, and 5-mode backgrounds (zero GLSL or full GLSL across all 11 finishes):
+const vortex = defineHover({ name: 'brand-vortex', mode: 'vortex', radius: 0.26, tint: '#38bdf8' });
+const prismClick = defineClick({ name: 'brand-prism', mode: 'prism', speed: 1.2, tint: '#f472b6' });
+const sonar = defineBackground({
+  id: 'sonar',
+  shader: `float d = length((uv - 0.5) * vec2(aspect, 1.0)); tone = smoothstep(0.75, 1.0, sin(d * 40.0 - time * 1.5));`,
+  finish: 'mercury',
+  hover: vortex,
   click: prismClick,
 });
-
-const bg = background(el, ringsBg);
 ```
 
-Want a custom GLSL shader instead? Pass `shader: \`...\`` directly to `defineBackground({ id, shader })`, or pass `displace` / `shade` / `onClick` hooks to `defineHover` and `defineClick`.
-
-### 4. Build an ASCII editor or animation studio (`asciify-engine/canvas`)
+### 5. Interactive ASCII canvas editor & animation studio (`asciify-engine/canvas`)
 
 ```ts
 import { createAsciiCanvas, createAsciiTimeline, diffAsciiGrids } from 'asciify-engine/canvas';
@@ -157,64 +186,109 @@ const canvas = createAsciiCanvas(60, 20);
 canvas.drawRect(2, 1, 24, 7, { style: 'rounded', fg: '#38bdf8' });
 canvas.drawLine(26, 4, 42, 4, { boxStyle: 'single', fg: '#94a3b8' }); // auto-joins ┼ ┬ ┴ ├ ┤
 canvas.drawText(5, 4, 'asciify-engine', { fg: '#f8fafc' });
-canvas.checkpoint(); // full undo() / redo() stack + multi-layer blending + JSON serialize
+canvas.checkpoint(); // full undo/redo stack + multi-layer blending + JSON serialize
 
-const svg = canvas.toSvg({ background: '#0b0c10' });
+const svg = canvas.toSvg({ background: '#0b0c10' }); // crisp vector box-drawing, braille & octants
 const ansi = canvas.toAnsi();
 ```
 
-### 5. Headless pixels → ASCII anywhere (Node, Edge, Workers, Deno, Bun)
+### 6. Headless pixels → ASCII / Unicode 16.0 Octants / SVG / PNG anywhere (`asciify-engine/headless`)
 
 ```ts
-import { toAsciiGrid, gridToAnsi, gridToSvg } from 'asciify-engine/headless';
+import { toAsciiGrid, toBlockGrid, gridToAnsi, gridToSvg, textBanner } from 'asciify-engine/headless';
 import { decodeImage } from 'asciify-engine/decode';
 
-const img = await decodeImage(pngBytes);
-const grid = toAsciiGrid(img, { cols: 100, mode: 'shape' });
-console.log(gridToAnsi(grid));
+const img = decodeImage(pngBytes);
+const grid = toAsciiGrid(img.frames[0], { cols: 100, mode: 'shape' });
+const octants = toBlockGrid(img.frames[0], { cols: 80, mode: 'octant', color: true }); // Unicode 16.0 2×4 blocks
+console.log(gridToAnsi(octants));
+const svg = gridToSvg(octants, { background: '#0b0b0a' }); // vector paths for blocks, octants, braille & box-drawing
+const banner = await textBanner('ASCIIFY', { font: 'ANSI Shadow' }); // 31 bundled FIGlet fonts
 ```
 
-## Measured performance & bundle weight (v5.2.0)
+## MCP Server (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Windsurf)
 
-Every number below is reproducible locally via `npm run bench` and `node scripts/bundle-cost.mjs` (Apple M4 Pro, Node 25, zero external dependencies). See the full [v5.2.0 Performance & Bundle Report](docs/benchmarks/2026-12-21-v5.2-performance.md).
+Connect with zero install over **remote Streamable HTTP** (`https://asciify.org/mcp` — 10 tools: catalog, recipes, background codegen, SVG dither tiles, CJK/emoji diagram builders & repair, docs) OR run locally over **stdio** (`npx -y asciify-engine mcp` — adds local `asciify_image` & `asciify_text` conversion for 12 tools total).
 
-| Benchmark | v5.1.36 | v5.2.0 | Result |
-| --- | --- | --- | --- |
-| `toAsciiGrid` shape mode (`1080p`, 160 cols) | 5.9 ms | **4.31 ms** | **232 FPS · 481 MP/s** |
-| `toAsciiGrid` tone mode (`1080p`, 160 cols) | 4.4 ms | **3.00 ms** | **334 FPS · 692 MP/s** |
-| `autoTone` neural tone predictor (`1080p`) | 11.4 ms | **3.51 ms** | **3.2× faster** |
-| `glyphNet` learned matcher (`640×360`, 100 cols) | 229.3 ms | **73.50 ms** | **3.1× faster** |
-| `inferSpatialField` (`64×64` SpatialUNetV2) | 24.7 ms | **8.39 ms** | **2.95× faster (119 FPS)** |
-| `dither` Floyd-Steinberg RGB (`960×540`) | 75.24 ms | **20.97 ms** | **3.6× faster** |
-| `AsciiCanvas` 160×60 3-layer composite | — | **0.08 ms** | **12,786 FPS** |
-| `dist/field.js` gzipped (Rollup + Terser) | 136.7 KB | **62.0 KB** | **-54.6% gzip** |
-| `buttonLoading` / `fieldBackground` alone | 144.7 / 143.0 KB | **65.9 / 64.3 KB** | **-54.5% / -55.0% gzip** |
-| `ditherPatternSvg` alone (zero-WebGL) | ~30 KB gz | **1.5 KB gz** | **-95% gzip** |
+**Claude Code:**
+```bash
+claude mcp add --transport http asciify https://asciify.org/mcp      # zero-install remote HTTP
+claude mcp add asciify -- npx -y asciify-engine mcp                 # local stdio (adds image/video/3D/FIGlet)
+```
 
-Five heavy optional subsystems (`spatial-infer`, `blue-noise`, `field-surface-shaders`, `photo-cues`, `look-effects`) load strictly on demand only when a page enables those features.
+**OpenAI Codex (`~/.codex/config.toml`):**
+```toml
+[mcp_servers.asciify]
+command = "npx"
+args = ["-y", "asciify-engine", "mcp"]
+```
 
-## All 18 tree-shaken entry points
+**Cursor (`.cursor/mcp.json`), Claude Desktop (`claude_desktop_config.json`), & Windsurf (`mcp_config.json`):**
+```json
+{
+  "mcpServers": {
+    "asciify": {
+      "command": "npx",
+      "args": ["-y", "asciify-engine", "mcp"]
+    }
+  }
+}
+```
+
+**VS Code (`.vscode/mcp.json`):**
+```json
+{
+  "servers": {
+    "asciify": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "asciify-engine", "mcp"]
+    }
+  }
+}
+```
+
+## All 19 tree-shaken entry points
 
 | Entry | Purpose |
 | --- | --- |
-| `asciify-engine` | Root quickstart (`asciify`, `asciifyVideo`, `asciifyGif`, unified catalogs) |
-| `asciify-engine/backgrounds` | All 25 curated GPU backgrounds, `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground()`, `defineHover()`, `defineClick()`, 4 NCA physics fields, APF1 procedural heroes |
-| `asciify-engine/components` | Drop-in UI & AI components (`silkVeil`, `waveTransition`, `voiceOrb`, `streamText`, `thinking`, `luxuryField`, `infiniteAsciiCanvas`, `wordmark`, `odometer`, `ditherImage`, `globe`, `ditherPatternSvg`, etc.) |
-| `asciify-engine/react` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent` (2.0 KB gz, SSR & StrictMode safe) |
-| `asciify-engine/field` | Low-level WebGL2 glyph field (`mountGlyphField`, `<asciify-field>`, `worker: true`, live 3D/canvas sources, `defineHover`, `defineClick`, `defineEffect`, `defineFieldEffect`) |
+| `asciify-engine` | Root quickstart (`asciify`, `asciifyVideo`, `asciifyGif`) + unified registries (`CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS`, `STUDIO_HOVER_IDS`) |
+| `asciify-engine/backgrounds` | All 25 curated GPU backgrounds, `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground()`, `defineHover()`, `defineClick()`, 4 NCA physics fields, APF1 procedural heroes, WCAG 2.2 guardrails |
+| `asciify-engine/components` | All 24 flagship UI, AI, reveal, optical & dither components (`silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `spatialRelight`, `infiniteAsciiCanvas`, `globe`, `voiceOrb`, `streamText`, `thinking`, `wordmark`, `odometer`, etc.) |
+| `asciify-engine/react` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `preloadBackground` (2.0 KB gz, SSR, StrictMode & Remotion safe) |
+| `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`) |
+| `asciify-engine/field` | Low-level WebGL2 glyph field (`mountGlyphField`, `<asciify-field>`, `worker: true` with shader hovers/clicks & all 11 finishes, `live: true` 3D sources, `seek()`, `renderFrame()`, `calibrateCharset`, `defineFieldEffect`) |
 | `asciify-engine/canvas` | Multi-layer ASCII editor & animation engine (`createAsciiCanvas`, smart box-joining `drawLine`, `drawRect`, `drawEllipse`, `floodFill`, `undo`/`redo`, `diffAsciiGrids`, `createAsciiTimeline`, JSON serialize) |
-| `asciify-engine/headless` | Zero-DOM pixels → ASCII / braille / half-block / quadrant / sextant / ANSI / SVG / animated SVG / HTML, `measureGlyphs()`, `createAsciiGpu()` |
+| `asciify-engine/headless` | Zero-DOM `toAsciiGrid`, `toBlockGrid` (braille, half, quad, sextant, Unicode 16.0 `octant`), `toUnicodeShapeGrid`, `gridToAnsi`/`Svg`/`Html`, `gridsToAnimatedSvg`, `measureGlyphs`, `createAsciiGpu`, plus pure-Node `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner` |
+| `asciify-engine/studio` | 51 render styles, 19 OKLab dither engines (CPU + 11 GPU-accelerated with bit-aligned parity), tonal curves, warps, layered projects, deterministic PNG/GIF/MP4/WebM export |
+| `asciify-engine/kit` | Full kit module re-exporting components, backgrounds, `fieldBackground`, `elementSource`, and `mountSurface` |
 | `asciify-engine/glyph-net` | Learned `autoTone()` and `glyphNet` character matcher (lazy-isolated weights) |
-| `asciify-engine/studio` | 51 render styles, 19 OKLab dither engines, tonal curves, layered projects, deterministic PNG/GIF/MP4/WebM export |
-| `asciify-engine/kit` | Full kit module (re-exports all components, backgrounds, and surfaces) |
 | `asciify-engine/hover` | 19 interactive media hovers & 10 photo-aware still-image motions (`mountHover`) |
 | `asciify-engine/model` | glTF/GLB, OBJ, STL and PLY 3D models on CPU or live GPU (`modelSource`) |
-| `asciify-engine/decode` | Zero-dependency PNG, JPEG, GIF, BMP, PNM, QOI image decoder |
+| `asciify-engine/decode` | Zero-dependency PNG, APNG, JPEG, GIF, BMP, PNM, QOI image decoder |
 | `asciify-engine/diagram` | CJK/emoji-aware `box()`, `table()`, `tree()`, and `fixDiagram()` for LLM diagrams |
 | `asciify-engine/terminal` | DEC Mode 2026 flicker-free terminal animation + `.cast` → SVG/GIF |
 | `asciify-engine/live` | Per-cell live-coding ASCII canvas loop |
-| `asciify-engine/mcp` | Runtime-agnostic MCP server core (Node stdio & Cloudflare Workers HTTP) |
-| `asciify-engine/core` | Canvas 2D media converter (`asciify`, `asciifyVideo`, `asciifyGif`, `CHARACTER_SETS`) |
+| `asciify-engine/mcp` | Runtime-agnostic MCP server core (Node stdio & Cloudflare Workers Streamable HTTP) |
+| `asciify-engine/core` | Canvas 2D media converter (`asciify`, `asciifyVideo`, `asciifyGif`, 31 `CHARACTER_SETS`) |
+
+## Measured performance & bundle weight
+
+Every number below is reproducible locally via `npm run bench` and `node scripts/bundle-cost.mjs` (Apple M4 Pro, Node 25, zero external dependencies). See the full [Performance & Bundle Report](docs/benchmarks/2026-12-21-v5.2-performance.md).
+
+| Benchmark | Measured | Throughput / Footprint |
+| --- | --- | --- |
+| `toAsciiGrid` shape mode (`1080p`, 160 cols) | **4.31 ms** | **232 FPS · 481 MP/s** |
+| `toAsciiGrid` tone mode (`1080p`, 160 cols) | **3.00 ms** | **334 FPS · 692 MP/s** |
+| `autoTone` neural tone predictor (`1080p`) | **3.51 ms** | **3.2× faster** |
+| `glyphNet` learned matcher (`640×360`, 100 cols) | **73.50 ms** | **3.1× faster** |
+| `inferSpatialField` (`64×64` SpatialUNetV2) | **8.39 ms** | **119 FPS (2.95× faster)** |
+| `ditherPixels` Floyd-Steinberg RGB (`960×540`) | **20.97 ms** | **3.6× faster** |
+| `AsciiCanvas` 160×60 3-layer composite | **0.08 ms** | **12,786 FPS** |
+| `dist/field.js` gzipped (Rollup + Terser) | **62.0 KB gz** | **-54.6% gzip** |
+| `ditherPatternSvg` alone (zero-WebGL) | **1.5 KB gz** | **-95% gzip** |
+
+Five heavy optional subsystems (`spatial-infer`, `blue-noise`, `field-surface-shaders`, `photo-cues`, `look-effects`) load strictly on demand only when a page enables those features.
 
 ## Visual quality vs every other ASCII renderer
 
@@ -223,17 +297,18 @@ Measured against aalib.js, three.js `AsciiEffect`, ascii.rest, Devault, ASCII Ma
 ## Stability & Runtime Promises
 
 - **Zero dependencies**, no work at import, safe under SSR and strict CSP (`script-src 'self'; style-src 'self'`).
-- **One shared WebGL2 context** per page (with automatic off-screen pausing, `prefers-reduced-motion` stills, and CPU fallback when WebGL2 is unavailable).
-- **Visual stability**: patch releases never change rendered output (checked against 122 golden hashes and visual screenshots in CI). See [STABILITY.md](STABILITY.md) and [SECURITY.md](SECURITY.md).
+- **One shared WebGL2 context** per page (with automatic off-screen pausing, `prefers-reduced-motion` stills, CPU fallback when WebGL2 is unavailable, and deterministic SwiftShader/Lambda video mode via `enableVideoRenderMode()`).
+- **Visual stability**: patch releases never change rendered output (checked against golden hashes and visual screenshots in CI). See [STABILITY.md](STABILITY.md) and [SECURITY.md](SECURITY.md).
 
 ## Docs & Contributing
 
-Full documentation lives at **[asciify.org/docs](https://asciify.org/docs)** and in the shipped [agent skill references](skills/asciify-engine/references).
+Full documentation lives at **[asciify.org/docs](https://asciify.org/docs)**, in [`AGENTS.md`](AGENTS.md), and in the shipped [agent skill references](skills/asciify-engine/references).
 
 ```bash
 npm ci
 npm test
 npm run build
+npm run test:skill
 npm run bench
 ```
 

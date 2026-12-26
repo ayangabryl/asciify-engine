@@ -16,7 +16,10 @@ import { formatGrids, inkGrid, pixelsPerCell, shapePicture, toGrid, trimRows, ty
 import { gridsToModule, moduleKind } from './cli/module';
 import { relief } from './cli/relief';
 import { CHARACTER_SETS } from './studio/characters';
-import { encodeGif, encodePng, encodeVideo, rasterize, rgbOf } from './cli/raster';
+import { encodeGif, encodePng, rasterize, rgbOf, type Raster } from './cli/raster';
+import { encodeVideo } from './cli/video';
+import { BACKGROUND_FRAME_PRESETS, renderBackgroundFrame, type BackgroundFrameFinish } from './headless/frame-render';
+import type { DitherAlgorithm } from './studio/model';
 import { Player, terminalBackground, terminalColors, terminalIsLight, terminalSize, wait } from './cli/terminal';
 import { BANNER_FONTS, figletBanner } from './cli/banner';
 import { serveMcp } from './cli/mcp';
@@ -41,7 +44,7 @@ function wrote(file: string, details: string) {
   const size = bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
   err.write(say.on ? `${say.bold('Wrote')} ${file}  ${say.dim(`${details} · ${size}`)}\n` : `Wrote ${file} (${details}).\n`);
 }
-const isBlock = (mode: string) => mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant';
+const isBlock = (mode: string) => mode === 'braille' || mode === 'half' || mode === 'quad' || mode === 'sextant' || mode === 'octant';
 
 const RASTER = new Set<CliFormat>(['png', 'gif', 'mp4', 'webm']);
 const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
@@ -112,7 +115,7 @@ function gridSize(p: Plan, width: number, height: number, reserve = 0): { column
 function settings(p: Plan, columns: number, rows: number, extra: Partial<GridSettings> = {}): GridSettings {
   const { o } = p;
   return {
-    columns, rows, mode: o.mode, cellAspect: p.cellAspect, charset: charsetOf(o.charset), color: p.color, light: p.light, dither: o.dither,
+    columns, rows, mode: o.mode, cellAspect: p.cellAspect, charset: charsetOf(o.charset), color: p.color, light: p.light, dither: o.dither, palette: o.palette,
     contrast: o.contrast, brightness: o.brightness, gamma: o.gamma, invert: o.invert, net: o.net, auto: o.auto, threshold: o.threshold, ramp: p.ramp, ink: p.ink, ...extra,
   };
 }
@@ -446,19 +449,20 @@ async function compressHero(args: string[]) {
     else if (!a.startsWith('-')) input = a;
   }
   if (!input) throw new CliError('Usage: asciify-engine compress <video-or-gif> [-o hero.apf.json] [--rank 5] [--harmonics 5]');
-  const src = await openSource(input);
+  const src = await openSource(input, { webcam: false, maxFrames: 60 });
   const frames: { data: Uint8ClampedArray; width: number; height: number }[] = [];
   let durationSec = 6;
   if (src.kind === 'video') {
-    let idx = 0;
-    for await (const frame of videoFrames(src.path, src.fps, 60, src.start, src.duration, src.crop, width, height)) {
-      frames.push({ data: frame.data, width: frame.width, height: frame.height });
-      if (++idx >= 48) break;
+    const stream = videoFrames(src, width, height, { fps: Math.min(24, src.fps || 12), limit: 48 });
+    for await (const raw of stream.frames) {
+      frames.push({ data: new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), width, height });
     }
-    durationSec = Math.max(1, frames.length / Math.max(1, src.fps));
-  } else if (src.kind === 'frames') {
-    for (const f of src.frames.slice(0, 60)) frames.push({ data: f.data, width: f.width, height: f.height });
-    durationSec = Math.max(1, src.frames.reduce((s, f) => s + (f.delay || 80), 0) / 1000);
+    durationSec = Math.max(1, frames.length / Math.max(1, Math.min(24, src.fps || 12)));
+  } else if (src.kind === 'image' && src.frames.length > 0) {
+    for (const f of src.frames.slice(0, 60)) {
+      frames.push({ data: new Uint8ClampedArray(f.data), width: f.width, height: f.height });
+    }
+    durationSec = Math.max(1, src.frames.reduce((acc, f) => acc + (f.delay || 80), 0) / 1000);
   } else {
     throw new CliError('compress requires an animated GIF or video input.');
   }
@@ -473,9 +477,113 @@ async function compressHero(args: string[]) {
   }
 }
 
+/** `asciify-engine bg <preset> [options]`: deterministic generative background rendering for Remotion, Hyperframes, FFmpeg & web assets. */
+async function renderBgCommand(args: string[]) {
+  const o = parseArgs(args);
+  if (o.help) { out.write(helpText(out.isTTY ? Math.max(60, Math.min(terminalSize().columns, 100)) : 80, styleFor(out))); return; }
+  const presetInput = o.inputs[0];
+  if (!presetInput) {
+    throw new CliError(`Usage: asciify-engine bg <preset> [options]. Presets (${BACKGROUND_FRAME_PRESETS.length}): ${BACKGROUND_FRAME_PRESETS.join(', ')}.`);
+  }
+  const preset = presetInput === 'field' || presetInput === 'word-field' ? 'wordField' : presetInput;
+  if (!(BACKGROUND_FRAME_PRESETS as readonly string[]).includes(preset)) {
+    throw new CliError(`Unknown background preset "${presetInput}". Valid presets (${BACKGROUND_FRAME_PRESETS.length}): ${BACKGROUND_FRAME_PRESETS.join(', ')}.`);
+  }
+  const output = o.output;
+  const seqPattern = output && /%0?\d*d/.test(output) ? output : null;
+  const inferred = output ? formatOf(output.replace(/%0?\d*d/, '0001')) : null;
+  const format = o.format ?? inferred ?? (out.isTTY ? 'ansi' : 'text');
+  const fps = o.fps ?? 30;
+  const isSequence = !!seqPattern || format === 'mp4' || format === 'webm' || format === 'gif' || format === 'raw-rgba' || (o.frames !== null && o.frames > 1);
+  const frameCount = o.frames ?? (isSequence ? 60 : 1);
+  const startFrame = o.frame ?? 0;
+  const seed = o.seed ?? 1;
+  const palette = o.palette ? (o.palette.includes(',') ? o.palette.split(',').map(s => s.trim()) : o.palette) : undefined;
+  const finish = (o.finish as BackgroundFrameFinish | null) ?? undefined;
+  const ditherAlgorithm = typeof o.dither === 'string' && o.dither !== 'diffuse' && o.dither !== 'ordered' ? o.dither as DitherAlgorithm : undefined;
+  const ditherBool = o.dither === 'diffuse' || o.dither === 'ordered' ? true : o.dither === false ? false : undefined;
+  const isPixelOut = format === 'png' || format === 'gif' || format === 'mp4' || format === 'webm' || format === 'raw-rgba';
+  const width = o.width ?? (isPixelOut ? 640 : 80);
+  const height = o.height ?? (isPixelOut ? 360 : 30);
+  const common = {
+    ...(isPixelOut ? { width, height } : { cols: width, rows: height }),
+    fps,
+    seed,
+    ...(palette !== undefined ? { palette } : {}),
+    ...(finish ? { finish } : {}),
+    ...(o.charset ? { charset: o.charset } : {}),
+    ...(ditherAlgorithm ? { ditherAlgorithm } : ditherBool !== undefined ? { dither: ditherBool } : {}),
+    ...(o.cellAspect ? { cellAspect: o.cellAspect } : {}),
+    ...(o.background && o.background !== 'transparent' ? { background: o.background } : {}),
+  };
+
+  if (format === 'raw-rgba') {
+    for (let i = 0; i < frameCount; i++) {
+      const fIdx = startFrame + i;
+      const t = o.time !== null ? o.time + i / fps : undefined;
+      const rgba = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'rgba' }) as Uint8Array;
+      if (output) await writeFile(output, rgba);
+      else out.write(rgba);
+    }
+    if (output) wrote(output, `${preset} ${width}×${height} raw-rgba, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
+    return;
+  }
+
+  if (seqPattern) {
+    await mkdir(dirname(seqPattern), { recursive: true });
+    for (let i = 0; i < frameCount; i++) {
+      const fIdx = startFrame + i;
+      const t = o.time !== null ? o.time + i / fps : undefined;
+      const file = seqPattern.replace(/%0?(\d*)d/, (_, pad: string) => String(fIdx).padStart(Number(pad) || 1, '0'));
+      const pngBytes = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'png' }) as Uint8Array;
+      await writeFile(file, pngBytes);
+    }
+    note(`Wrote ${frameCount} frames for ${preset} (${width}×${height} @ ${fps}fps) to ${seqPattern}.`);
+    return;
+  }
+
+  if (isPixelOut) {
+    const rasters: Raster[] = [];
+    const delays: number[] = [];
+    const delayMs = Math.max(16, Math.round(1000 / fps));
+    for (let i = 0; i < frameCount; i++) {
+      const fIdx = startFrame + i;
+      const t = o.time !== null ? o.time + i / fps : undefined;
+      const data = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'rgba' }) as Uint8Array;
+      rasters.push({ data, width, height });
+      delays.push(delayMs);
+    }
+    if (output) await mkdir(dirname(output), { recursive: true });
+    if (format === 'mp4' || format === 'webm') {
+      if (!output) throw new CliError(`Video needs a file: -o ${preset}.${format}.`);
+      await encodeVideo(rasters, Math.max(1, Math.min(60, fps)), output, format);
+    } else {
+      const bytes = format === 'png' ? encodePng(rasters, delays, o.loop ?? true) : await encodeGif(rasters, delays, o.loop ?? true);
+      if (output) await writeFile(output, bytes);
+      else if (out.isTTY) throw new CliError(`A ${format.toUpperCase()} is not for the terminal: write it to a file with -o ${preset}.${format}.`);
+      else out.write(bytes);
+    }
+    if (output) wrote(output, `${preset} ${width}×${height}, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
+    return;
+  }
+
+  const grids: AsciiGrid[] = [];
+  const delays: number[] = [];
+  const delayMs = Math.max(16, Math.round(1000 / fps));
+  for (let i = 0; i < frameCount; i++) {
+    const fIdx = startFrame + i;
+    const t = o.time !== null ? o.time + i / fps : undefined;
+    grids.push(renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'grid' }) as AsciiGrid);
+    delays.push(delayMs);
+  }
+  await emit(plan(o, output), grids, delays, fps, o.loop ?? true);
+}
+
 async function main(argv: string[]) {
   // `asciify-engine mcp`: a Model Context Protocol server on stdio (a file called mcp in this folder is still a picture).
   if (argv.length === 1 && (argv[0] === '--mcp' || (argv[0] === 'mcp' && !(existsSync('mcp') && statSync('mcp').isFile())))) { await serveMcp(VERSION); return; }
+  // `asciify-engine bg <preset>`: deterministic generative background rendering (video/frames/PNG/SVG/text).
+  if (argv[0] === 'bg' && !(existsSync('bg') && statSync('bg').isFile())) { await renderBgCommand(argv.slice(1)); return; }
   // `asciify-engine compress <video-or-gif>`: zero-bandwidth APF1 procedural hero encoder.
   if (argv[0] === 'compress' && !(existsSync('compress') && statSync('compress').isFile())) { await compressHero(argv.slice(1)); return; }
   const o = parseArgs(argv);

@@ -43,7 +43,7 @@ describe('Wave 2 GPU-baked breakthroughs (zero runtime ML dependencies)', () => 
     expect(preset.font).toContain('Asciify Optical');
     expect(preset.coverage.length).toBe(95 * 15);
     expect(preset.ink.length).toBe(95);
-    expect(Math.max(...preset.ink)).toBeGreaterThan(0.30);
+    expect(Math.max(...Array.from(preset.ink))).toBeGreaterThan(0.30);
     const rgba = new Uint8ClampedArray(40 * 40 * 4);
     for (let y = 0; y < 40; y++) {
       for (let x = 0; x < 40; x++) {

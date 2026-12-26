@@ -133,6 +133,6 @@ export const topographic = scenePreset({
     markOf(s, 'glyph') === 'dot'
       ? { contrast: 1.05 }
       : s.texture === 'letters'
-        ? lettersLook(s, null)
+        ? lettersLook(s)
         : { contrast: 1.08, brightness: -0.02 },
 });

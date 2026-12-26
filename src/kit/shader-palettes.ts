@@ -1,3 +1,6 @@
+import { PALETTES, type UnifiedPaletteName } from '../taxonomy';
+import { STUDIO_PALETTES } from '../studio/model';
+
 /**
  * Shared 5-stop procedural shader palettes (ground -> shadow -> mid -> accent -> peak).
  * Used uniformly across `background()`, `wrappedField()`, and `voiceOrb()` so every
@@ -28,17 +31,73 @@ export const SHADER_PALETTES = {
 } as const;
 
 export type ShaderPaletteName = keyof typeof SHADER_PALETTES;
+/** Any curated named palette accepted by `resolveShaderPalette()` (`SHADER_PALETTES`, `PALETTES`, or `STUDIO_PALETTES`). */
+export type AnyPaletteName = ShaderPaletteName | UnifiedPaletteName;
 
-export function isShaderPaletteName(value: unknown): value is ShaderPaletteName {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(SHADER_PALETTES, value);
+const parseHexRgb = (hex: string): [number, number, number] | null => {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+  const n = parseInt(h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+const toHexRgb = (r: number, g: number, b: number) =>
+  '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+
+/** Samples or smoothly interpolates any 2+ stop palette into a 5-stop shader ramp. */
+function toFiveStops(stops: readonly string[]): string[] {
+  if (stops.length === 5) return [...stops];
+  if (stops.length > 5) {
+    const out: string[] = [];
+    for (let i = 0; i < 5; i++) out.push(stops[Math.round((i / 4) * (stops.length - 1))]);
+    return out;
+  }
+  const parsed = stops.map(parseHexRgb);
+  if (parsed.some(c => !c)) {
+    const out: string[] = [];
+    for (let i = 0; i < 5; i++) out.push(stops[Math.round((i / 4) * (stops.length - 1))]);
+    return out;
+  }
+  const rgb = parsed as [number, number, number][];
+  const out: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    const pos = (i / 4) * (rgb.length - 1);
+    const lo = Math.floor(pos), hi = Math.min(rgb.length - 1, Math.ceil(pos)), t = pos - lo;
+    const a = rgb[lo], b = rgb[hi];
+    out.push(toHexRgb(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t));
+  }
+  return out;
+}
+
+const namedPaletteStops = (name: string): readonly string[] | null => {
+  if (Object.prototype.hasOwnProperty.call(SHADER_PALETTES, name)) {
+    return SHADER_PALETTES[name as keyof typeof SHADER_PALETTES];
+  }
+  if (Object.prototype.hasOwnProperty.call(PALETTES, name)) {
+    return PALETTES[name as UnifiedPaletteName];
+  }
+  if (Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, name)) {
+    const stops = STUDIO_PALETTES[name];
+    return stops && stops.length >= 2 ? stops : null;
+  }
+  return null;
+};
+
+export function isShaderPaletteName(value: unknown): value is AnyPaletteName {
+  return typeof value === 'string' && namedPaletteStops(value) !== null;
 }
 
 /**
- * Resolves a named shader palette or multi-stop hex array (2-6 stops) to a mutable `string[]` ramp,
+ * Resolves a named shader palette (from `SHADER_PALETTES`, `PALETTES`, or `STUDIO_PALETTES`)
+ * or multi-stop hex array (2-6 stops) to a mutable `string[]` ramp,
  * or `null` when the input is a single CSS color or `{ light, dark }` pair.
  */
 export function resolveShaderPalette(palette: unknown): string[] | null {
-  if (isShaderPaletteName(palette)) return [...SHADER_PALETTES[palette]];
+  if (typeof palette === 'string') {
+    const stops = namedPaletteStops(palette.trim());
+    return stops ? toFiveStops(stops) : null;
+  }
   if (Array.isArray(palette) && palette.length >= 2) {
     const clean = palette.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 6);
     return clean.length >= 2 ? clean : null;

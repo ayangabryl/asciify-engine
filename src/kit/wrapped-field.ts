@@ -1,6 +1,8 @@
+import { getRenderMode } from '../field/field-gl';
+import { resolveDeterministicTime, seedOffset } from '../field/field-model';
 import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
 import { handle, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
-import { attachMediaAnalyser, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
+import { attachMediaAnalyser, resolveShaderPalette, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
 export type WrappedStyle = 'topographic' | 'ribbon' | 'zine' | 'arcs' | 'thermal' | 'prism';
 export type WrappedFinish =
@@ -42,6 +44,18 @@ export interface WrappedFieldOptions extends KitOptions {
   clear?: HTMLElement | boolean;
   /** Pause automatically while scrolled off screen. Default `true`. */
   lazy?: boolean;
+  /** Explicit deterministic simulation time in seconds (disables rAF auto-advance and preserves drawing buffer). */
+  time?: number;
+  /** Explicit deterministic frame index (used with `fps` to compute `frame / fps`). */
+  frame?: number;
+  /** Frame rate in FPS for deterministic `frame` mode. Default `30`. */
+  fps?: number;
+  /** Deterministic seed offset in seconds. */
+  seed?: number;
+  /** Allow mounting on software WebGL2 renderers (SwiftShader, llvmpipe, Remotion Lambda). */
+  allowSoftware?: boolean;
+  /** Keep the WebGL drawing buffer intact for `toDataURL()` / frame capture. Automatically `true` in deterministic mode. */
+  preserveDrawingBuffer?: boolean;
 }
 
 export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
@@ -51,6 +65,12 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
   pulse(x?: number, y?: number): void;
   /** Feeds external audio energy `(bass, mid, treble)` in `[0..1]` for custom audio pipelines. */
   setAudioLevels(bass: number, mid?: number, treble?: number): void;
+  /** Jumps directly to `seconds`, pauses auto-advance rAF, and synchronously renders the exact frame. */
+  seek(seconds: number): void;
+  /** Synchronously renders the exact frame at `seconds` (or current deterministic/simulation time if omitted). */
+  renderFrame(seconds?: number): void;
+  /** Resumes automatic rAF playback after `pause()` or `seek()`. */
+  resume(): void;
 }
 
 /** Curated 5-stop Asciify editorial shader palettes (ground → shadow → mid → accent → peak). */
@@ -758,7 +778,7 @@ const FINISH_ID: Record<WrappedFinish, number> = {
 function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, number, number][] {
   const raw = Array.isArray(palette) && palette.length >= 2
     ? palette.map((c) => resolveColor(c, el) ?? c)
-    : [...(WRAPPED_PALETTES[palette as keyof typeof WRAPPED_PALETTES] ?? WRAPPED_PALETTES['wrapped-acid'])];
+    : [...(resolveShaderPalette(palette) ?? WRAPPED_PALETTES['wrapped-acid'])];
 
   const out: [number, number, number][] = [];
   for (let i = 0; i < 5; i++) {
@@ -777,12 +797,16 @@ export function wrappedField(
   element: HTMLElement,
   options: WrappedFieldOptions = {},
 ): WrappedFieldHandle {
-  const state = { current: { ...DEFAULTS, ...options } };
+  const state = { current: { ...DEFAULTS, ...options } as WrappedFieldOptions & typeof DEFAULTS };
   let destroyed = false;
   let paused = false;
   let visible = true;
   let rafId = 0;
-  let simTime = 0;
+  let manualSeek = false;
+  const detTimeOf = (o: WrappedFieldOptions) => resolveDeterministicTime({ time: o.time, frame: o.frame, fps: o.fps ?? 30 });
+  const isDeterministic = () => manualSeek || detTimeOf(state.current) !== undefined;
+  const initialDet = detTimeOf(state.current);
+  let simTime = initialDet !== undefined ? initialDet + seedOffset(state.current.seed) : 0;
   let lastNow = 0;
 
   let ptrX = 0.5;
@@ -989,7 +1013,7 @@ export function wrappedField(
   };
 
   const loop = (now: number) => {
-    if (destroyed || paused || !visible) {
+    if (destroyed || paused || !visible || isDeterministic()) {
       rafId = 0;
       return;
     }
@@ -1007,7 +1031,12 @@ export function wrappedField(
   };
 
   const kickLoop = () => {
-    if (destroyed || paused || !visible || !gl) return;
+    if (destroyed || paused || !gl) return;
+    if (isDeterministic()) {
+      renderFrame(0);
+      return;
+    }
+    if (!visible) return;
     if (reduced()) {
       renderFrame(0);
       return;
@@ -1063,13 +1092,14 @@ export function wrappedField(
     c.style.zIndex = '0';
     c.style.borderRadius = 'inherit';
 
+    const preserveBuffer = state.current.preserveDrawingBuffer ?? (getRenderMode().preserveDrawingBuffer || isDeterministic());
     const ctx = c.getContext('webgl2', {
       alpha: true,
       premultipliedAlpha: false,
       antialias: false,
       depth: false,
       stencil: false,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: preserveBuffer,
     });
     if (!ctx) return false;
 
@@ -1143,7 +1173,7 @@ export function wrappedField(
       });
       ro.observe(element);
     }
-    if (state.current.lazy && typeof IntersectionObserver === 'function') {
+    if (state.current.lazy && !isDeterministic() && typeof IntersectionObserver === 'function') {
       io = new IntersectionObserver(
         (entries) => {
           visible = entries.some((en) => en.isIntersecting);
@@ -1165,7 +1195,7 @@ export function wrappedField(
     }
 
     renderFrame(0);
-    kickLoop();
+    if (!isDeterministic()) kickLoop();
     return true;
   };
 
@@ -1173,12 +1203,16 @@ export function wrappedField(
     mountGl();
   }
 
+  const resumeLive = () => {
+    paused = false;
+    manualSeek = false;
+    state.current = { ...state.current, time: undefined, frame: undefined };
+    kickLoop();
+  };
+
   const surfaceShim = {
     field: null,
-    play() {
-      paused = false;
-      kickLoop();
-    },
+    play: resumeLive,
     pause() {
       paused = true;
       if (rafId && typeof cancelAnimationFrame === 'function') {
@@ -1194,8 +1228,15 @@ export function wrappedField(
     state,
     () => {
       syncAudioSource(state.current.audio);
-      renderFrame(0);
-      kickLoop();
+      const det = detTimeOf(state.current);
+      if (det !== undefined) {
+        if (rafId && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(rafId); rafId = 0; }
+        simTime = det + seedOffset(state.current.seed);
+        renderFrame(0);
+      } else {
+        renderFrame(0);
+        if (!manualSeek) kickLoop();
+      }
     },
     {
       get canvas() { return destroyed ? null : canvas; },
@@ -1212,6 +1253,27 @@ export function wrappedField(
         extTreble = treble;
         kickLoop();
       },
+      seek(seconds: number) {
+        if (destroyed || typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
+        manualSeek = true;
+        if (rafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        simTime = seconds + seedOffset(state.current.seed);
+        renderFrame(0);
+      },
+      renderFrame(seconds?: number) {
+        if (destroyed) return;
+        if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+          simTime = seconds + seedOffset(state.current.seed);
+        } else {
+          const det = detTimeOf(state.current);
+          if (det !== undefined) simTime = det + seedOffset(state.current.seed);
+        }
+        renderFrame(0);
+      },
+      resume: resumeLive,
     },
     () => {
       destroyed = true;

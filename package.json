@@ -1,7 +1,8 @@
 {
   "name": "asciify-engine",
-  "version": "5.2.1",
-  "description": "The ASCII engine for the web and the terminal: interface components and animated backgrounds drawn in characters on the GPU, image, GIF, video and 3D to ASCII in the browser, Node and the edge, text banners, a CLI and an agent skill.",
+  "version": "5.3.0",
+  "mcpName": "io.github.ayangabryl/asciify-engine",
+  "description": "Zero-dependency ASCII, OKLab dithering (19 engines: Floyd-Steinberg, Atkinson, Bayer, Blue Noise, Riemersma, Halftone), WebGL2 shader backgrounds (25 presets, 11 finishes), React/Next.js/Remotion deterministic video & interactive ASCII canvas editor for web, Node, Edge, CLI, and MCP.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -170,6 +171,16 @@
         "default": "./dist/react.cjs"
       }
     },
+    "./video": {
+      "import": {
+        "types": "./dist/video.d.ts",
+        "default": "./dist/video.js"
+      },
+      "require": {
+        "types": "./dist/video.d.cts",
+        "default": "./dist/video.cjs"
+      }
+    },
     "./terminal": {
       "import": {
         "types": "./dist/terminal.d.ts",
@@ -197,6 +208,8 @@
     "fonts",
     "skills/asciify-engine",
     "README.md",
+    "AGENTS.md",
+    "server.json",
     "LICENSE",
     "CHANGELOG.md",
     "examples/media-background.ts",
@@ -251,31 +264,66 @@
     "ascii-animation",
     "ascii-components",
     "ascii-ui",
+    "ascii-editor",
+    "ascii-canvas",
+    "ascii-diagram",
+    "ascii-table",
     "animated-background",
     "hero-background",
+    "shader-background",
+    "dither-background",
     "image-to-ascii",
     "video-to-ascii",
     "gif-to-ascii",
+    "3d-to-ascii",
     "ascii-text",
+    "figlet",
+    "braille",
+    "octant",
+    "ansi",
+    "terminal-graphics",
+    "tui",
+    "cli",
     "character-art",
     "canvas",
     "webgl",
+    "webgl2",
+    "glsl",
+    "threejs",
     "generative-art",
     "dither",
     "dithering",
+    "floyd-steinberg",
+    "atkinson",
+    "halftone",
     "bayer",
     "blue-noise",
     "oklab",
     "riemersma",
+    "retro",
+    "remotion",
+    "hyperframes",
+    "motion-canvas",
+    "ffmpeg",
+    "deterministic",
     "react",
+    "nextjs",
+    "shadcn",
     "vue",
     "svelte",
-    "agent-skill"
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "agent-skill",
+    "zero-dependencies"
   ],
   "author": "ayangabryl",
   "license": "MIT",
   "sideEffects": false,
   "homepage": "https://asciify.org",
+  "bugs": {
+    "url": "https://github.com/ayangabryl/asciify-engine/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ayangabryl/asciify-engine.git"

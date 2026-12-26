@@ -1,7 +1,9 @@
 import { gridToAnsi, gridToHtml, gridToSvg, gridToText, gridsToAnimatedSvg, toAsciiGrid, toBlockGrid, type AsciiGrid, type AsciiPixels, type MarkupOptions } from '../headless';
-import type { CliFormat, CliMode } from './args';
+import type { CliDither, CliFormat, CliMode } from './args';
 import { glyphNet } from '../glyph-net';
 import { autoTone } from '../glyph-net';
+import { ditherPixels } from '../studio/dither';
+import { STUDIO_PALETTES, type DitherAlgorithm } from '../studio/model';
 
 /* Pictures to grids, and grids to what the command writes. */
 
@@ -13,7 +15,8 @@ export interface GridSettings {
   charset: string | null;
   color: boolean;
   light: boolean;
-  dither: 'diffuse' | 'ordered' | false | null;
+  dither: CliDither | null;
+  palette?: string | null;
   contrast: number | null;
   brightness: number | null;
   gamma: number | null;
@@ -75,6 +78,7 @@ export function pixelsPerCell(mode: CliMode, cellAspect: number): [number, numbe
     case 'half': return [2, 4];
     case 'quad': return [4, 4];
     case 'sextant': return [4, 6];
+    case 'octant': return [4, 8];
     default: return [6, Math.max(6, Math.round(6 * cellAspect))];
   }
 }
@@ -123,11 +127,42 @@ export function toGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid
 function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | null): AsciiGrid {
   let picture = s.invert ? inverted(pixels) : pixels;
   const background = s.light ? 'light' : 'dark';
-  if (s.mode === 'braille' || s.mode === 'half' || s.mode === 'quad' || s.mode === 'sextant') {
+  let gridDither: 'diffuse' | 'ordered' | false | null = null;
+  if (s.dither === false || s.dither === 'diffuse' || s.dither === 'ordered' || s.dither === null) {
+    gridDither = s.dither;
+  } else {
+    // One of the 19 Studio OKLab dither algorithms: pre-dither the source pixels in RGBA with perceptual OKLab matching.
+    const ch = picture.channels ?? 4;
+    const rgba = new Uint8ClampedArray(picture.width * picture.height * 4);
+    for (let i = 0, n = picture.width * picture.height; i < n; i++) {
+      const si = i * ch, di = i * 4;
+      rgba[di] = picture.data[si];
+      rgba[di + 1] = ch >= 3 ? picture.data[si + 1] : picture.data[si];
+      rgba[di + 2] = ch >= 3 ? picture.data[si + 2] : picture.data[si];
+      rgba[di + 3] = ch === 4 ? picture.data[si + 3] : 255;
+    }
+    const palKey: keyof typeof STUDIO_PALETTES = s.palette && Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, s.palette) ? s.palette as keyof typeof STUDIO_PALETTES : 'original';
+    ditherPixels(rgba, picture.width, picture.height, {
+      algorithm: s.dither as DitherAlgorithm,
+      palette: palKey,
+      colors: [],
+      colorSpace: 'oklab',
+      linear: true,
+      serpentine: true,
+      amount: 1,
+      threshold: s.threshold ?? 0.5,
+      scale: 1,
+      motion: 'none',
+      speed: 1,
+    });
+    picture = { data: rgba, width: picture.width, height: picture.height, channels: 4 };
+    gridDither = false;
+  }
+  if (s.mode === 'braille' || s.mode === 'half' || s.mode === 'quad' || s.mode === 'sextant' || s.mode === 'octant') {
     if (s.contrast !== null || s.brightness !== null || s.gamma !== null) picture = toned(picture, s.contrast ?? 1, s.brightness ?? 0, s.gamma ?? 1);
     return toBlockGrid(picture, {
       columns: s.columns, rows: s.rows, mode: s.mode, color: s.color, background, cellAspect: s.cellAspect,
-      ...(s.dither !== null ? { dither: s.dither } : {}), ...(s.threshold !== null ? { threshold: s.threshold } : {}),
+      ...(gridDither !== null ? { dither: gridDither } : {}), ...(s.threshold !== null ? { threshold: s.threshold } : {}),
     });
   }
   const tone = s.auto ? autoTone(picture) : null;
@@ -135,7 +170,7 @@ function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | nu
     ...(tone ? { contrast: tone.contrast, gamma: tone.gamma, brightness: tone.brightness } : {}),
     ...(s.net && s.mode === 'shape' && !previous ? { matcher: glyphNet } : {}),
     columns: s.columns, rows: s.rows, mode: s.mode, color: s.color, background, cellAspect: s.cellAspect,
-    ...(s.charset ? { charset: s.charset } : {}), ...(s.dither !== null ? { dither: s.dither } : {}),
+    ...(s.charset ? { charset: s.charset } : {}), ...(gridDither !== null ? { dither: gridDither } : {}),
     ...(s.contrast !== null ? { contrast: s.contrast } : {}), ...(s.brightness !== null ? { brightness: s.brightness } : {}),
     ...(s.gamma !== null ? { gamma: s.gamma } : {}), ...(previous ? { previous } : {}),
   });

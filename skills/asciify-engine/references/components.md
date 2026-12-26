@@ -9,7 +9,17 @@ Every component imports from `asciify-engine/components` or `asciify-engine/back
 - respects `prefers-reduced-motion` with a calm settled frame and pauses automatically off screen;
 - falls back cleanly without WebGL2 and frees all GPU resources on `destroy()`.
 
-Build components in the host project's own framework, tokens, and lifecycle. In React, mount inside `useEffect` and return `() => handle.destroy()`. For custom hovers, click physics, or bespoke shaders beyond these presets, see [Advanced: raw field](#advanced-raw-field) at the end of this file.
+Build components in the host project's own framework, tokens, and lifecycle. In React, prefer drop-in `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, or `useAsciify()` from `asciify-engine/react`, or mount inside `useEffect` and return `() => handle.destroy()`. For custom hovers, click physics, or bespoke shaders beyond these presets, see [Advanced: raw field](#advanced-raw-field) at the end of this file.
+
+## Install via shadcn Registry (React + Tailwind)
+
+Nine ready-to-customize React components are hosted as a standard shadcn registry (`https://asciify.org/r/registry.json`):
+
+```sh
+npx shadcn@latest add https://asciify.org/r/silk-veil.json
+```
+
+Available registry items (`https://asciify.org/r/<name>.json`): `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, and `wrapped-field`.
 
 ## silk-veil: Silk Veil
 Category: Reveals
@@ -69,7 +79,7 @@ import { wrappedField } from 'asciify-engine/backgrounds';
 const fx = wrappedField(stageEl, {
   style: 'ribbon',
   finish: 'mercury',     // 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk'
-  charset: 'kanji',      // any of 23 CHARACTER_SETS or custom string
+  charset: 'kanji',      // any of 31 CHARACTER_SETS or custom string
   palette: 'wrapped-hyper',
   audio: audioEl,
   reactivity: 0.9,
@@ -98,20 +108,35 @@ const cmp = compare(frameEl, {
 Category: Media
 
 Prompt:
-“Render [this editorial portrait] with Asciify ditherImage on a dark gallery ground: crisp two-tone archival ink supporting live switching across Bayer 8x8, Void-and-Cluster blue noise, halftone dots, and 45-degree line engraving.”
+“Render [this editorial portrait] with Asciify ditherImage: crisp two-tone archival ink supporting live switching across GPU marks (Bayer 8×8, Void-and-Cluster blue noise, halftone dots, 45° engraving) OR zero-WebGL 19-algorithm perceptual OKLab dithering (`floyd-steinberg`, `atkinson`, `riemersma`, `blue-noise`, `bayer2`–`bayer16`, `stucki`, `sierra`, `sierra-lite`, `burkes`, `jarvis`, `halftone`, `lines`, `vertical-lines`, `diagonal-lines`, `radial`, `noise`).”
 
 ```ts
 import { ditherImage } from 'asciify-engine/components';
 
+// 1. Default WebGL2 GPU mark mode (shared context, 60fps reveals)
 const print = ditherImage(figureEl, {
-  mark: 'bayer',
+  mark: 'bayer',         // 'bayer' | 'blue-noise' | 'dither' | 'dot' | 'engraving' | 'stipple'
   cellSize: 4,
   tones: ['#0b0c10', '#f3eee4'],
   focus: { x: 0.5, y: 0.34 },
 });
 
-modePicker.onchange = () => { print.update({ mark: modePicker.value as 'bayer' | 'dither' | 'dot' | 'engraving' }); print.replay(); };
+// 2. Zero-WebGL 19-algorithm perceptual OKLab Canvas2D mode (set `algorithm`)
+const okPrint = ditherImage(figureEl, {
+  algorithm: 'atkinson', // any of all 19 DITHER_ALGORITHMS (floyd-steinberg, atkinson, riemersma, blue-noise, bayer2-16...)
+  palette: 'risograph',  // STUDIO_PALETTES, SHADER_PALETTES, PALETTES, 'original', or custom hex array
+  colorSpace: 'oklab',   // 'oklab' (default) | 'rgb' | 'luminance'
+  linear: true,          // IEC 61966-2-1 linear light
+  serpentine: true,      // alternating scan direction for error diffusion
+  scale: 2,              // CSS px per dither pixel
+  amount: 1,
+  threshold: 0.5,
+});
+
+modePicker.onchange = () => { okPrint.update({ algorithm: modePicker.value as 'atkinson' | 'floyd-steinberg' | 'riemersma' | 'blue-noise' | 'bayer8' }); okPrint.replay(); };
 ```
+
+See [dither.md](dither.md) for all 19 OKLab dither engines, Studio CPU↔GPU parity, and zero-WebGL SVG/CSS tiles (`ditherPatternSvg`).
 
 ## ascii-globe: 3D Character Globe
 Category: Media

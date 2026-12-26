@@ -1,7 +1,7 @@
 /** Pure option handling for the GPU glyph field, kept free of DOM and WebGL so it can be tested in Node. */
 import type { ShaderHover, ShaderTap } from './pointer-looks';
 import { normalizeHoverScope, type HoverScope } from '../surface/hover-guide';
-import { isWideGlyph } from '../studio/characters';
+import { CHARACTER_SETS, isWideGlyph, resolveCharset, type CharacterSetName } from '../studio/characters';
 
 export type FieldColor = 'ink' | 'source';
 export type FieldFit = 'cover' | 'contain';
@@ -21,7 +21,7 @@ export type FieldScene = typeof FIELD_SCENES[number];
  * only a speck of a character and empty cells a hairline grid, so shapes read as solid inlaid bodies with frayed edges.
  * `tick` lays a smooth wash in the ink under a fine screen of short upright ticks stepped by an 8x8 Bayer screen, a printed glow.
  * `bayer` draws one gapped square a cell, empty, half or full by an 8x8 (64-level) ordered threshold (`dotScale` sets the square's share of the cell).
- * `blue-noise` draws a pattern-free 1-bit perceptual dither per cell using Interleaved Gradient Noise with no repeating grid artifacts.
+ * `blue-noise` draws a pattern-free 1-bit perceptual dither per cell using a 128×128 Void-and-Cluster blue noise tile with no repeating grid artifacts.
  * Every mark but `dot` leaves empty the cells the charset would leave blank.
  */
 export const FIELD_MARKS = ['glyph', 'dot', 'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'hex', 'led', 'cmyk',
@@ -287,6 +287,20 @@ export interface GlyphFieldSettings {
   maxPixelRatio: number;
   /** Stop ambient motion and soften the wake when the visitor prefers reduced motion. */
   respectReducedMotion: boolean;
+  /** Explicit deterministic simulation time in seconds. When set (or when `frame` is set), rAF auto-advance is disabled and frames render deterministically. */
+  time: number | undefined;
+  /** Explicit deterministic frame index (used with `fps` to compute `frame / fps` when `time` is not set). */
+  frame: number | undefined;
+  /** Frame rate in frames per second used with `frame`. Default `30`. */
+  fps: number;
+  /** Deterministic seed offset in seconds so independent scenes produce reproducible phase variations. */
+  seed: number | undefined;
+  /** Allow mounting on software WebGL2 renderers (SwiftShader, llvmpipe, Remotion Lambda). Falls back to global render mode when undefined. */
+  allowSoftware: boolean | undefined;
+  /** Keep the WebGL drawing buffer intact for `toDataURL()` / frame capture. Automatically `true` in deterministic mode. */
+  preserveDrawingBuffer: boolean | undefined;
+  /** Measure rendered glyph alpha ink and reorder the ramp monotonically from empty to dense (applies in `glyphOrder: 'tone'`). Default `false`. */
+  calibrateCharset: boolean;
 }
 
 export const DEFAULT_FIELD_FLUID: FieldFluidOptions = {
@@ -351,9 +365,18 @@ export const DEFAULT_FIELD_SETTINGS: GlyphFieldSettings = {
   depth: false,
   maxPixelRatio: 2,
   respectReducedMotion: true,
+  time: undefined,
+  frame: undefined,
+  fps: 30,
+  seed: undefined,
+  allowSoftware: undefined,
+  preserveDrawingBuffer: undefined,
+  calibrateCharset: false,
 };
 
-export type GlyphFieldInput = Partial<Omit<GlyphFieldSettings, 'fluid' | 'focus' | 'lantern' | 'trail' | 'clear' | 'post' | 'hover' | 'tap'>> & {
+export type GlyphFieldInput = Partial<Omit<GlyphFieldSettings, 'charset' | 'fluid' | 'focus' | 'lantern' | 'trail' | 'clear' | 'post' | 'hover' | 'tap'>> & {
+  /** Named character set (`'braille'`, `'kanji'`, `'blocks'`, `'dots'`, etc.) or custom ramp string ordered from empty to dense. */
+  charset?: CharacterSetName | (string & {});
   /** Built-in hover name, `false` (`'none'`), `true` (default), or a custom hover from `defineHover()`. */
   hover?: FieldHover | boolean | { name: string; subscribe(redraw: () => void): () => void };
   /** Built-in click / tap response, `false` (`'none'`), `true` (default), or a custom click from `defineClick()`. Alias for `tap`. */
@@ -434,10 +457,35 @@ const rampOf = (value: unknown, fallback: string[]) => {
   return stops.length >= 2 ? stops : [];
 };
 
+/**
+ * Maps an optional deterministic seed to a reproducible phase offset in seconds.
+ * Returns `0` for `undefined` or `0` so unseeded deterministic renders start cleanly at `t = 0`.
+ */
+export function seedOffset(seed: number | undefined): number {
+  if (typeof seed !== 'number' || !Number.isFinite(seed) || seed === 0) return 0;
+  let h = Math.imul(Math.floor(seed * 2654435761) ^ 0x9e3779b9, 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return (h / 0x100000000) * 1000;
+}
+
+/** Resolves explicit deterministic time in seconds from `time` or `frame / fps`, or `undefined` when free-running. */
+export function resolveDeterministicTime(settings: Pick<GlyphFieldSettings, 'time' | 'frame' | 'fps'>): number | undefined {
+  if (typeof settings.time === 'number' && Number.isFinite(settings.time)) return settings.time;
+  if (typeof settings.frame === 'number' && Number.isFinite(settings.frame)) {
+    const fps = typeof settings.fps === 'number' && Number.isFinite(settings.fps) && settings.fps > 0 ? settings.fps : 30;
+    return settings.frame / fps;
+  }
+  return undefined;
+}
+
 /** Mount options may carry an element-based clear zone; normalizing ignores it, since only a mounted field can measure it. */
 type ClearElementLike = { element: unknown } | { nodeType: number } | { rects: unknown };
 export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & { clear?: GlyphFieldInput['clear'] | ClearElementLike } = {}, base: GlyphFieldSettings = DEFAULT_FIELD_SETTINGS): GlyphFieldSettings {
-  const charset = typeof input.charset === 'string' && fieldGlyphs(input.charset).length >= 2 ? input.charset : base.charset;
+  const rawCharset = typeof input.charset === 'string'
+    ? (Object.prototype.hasOwnProperty.call(CHARACTER_SETS, input.charset) ? resolveCharset(input.charset) : input.charset)
+    : undefined;
+  const charset = typeof rawCharset === 'string' && fieldGlyphs(rawCharset).length >= 2 ? rawCharset : base.charset;
   const hOpts = input.hoverOptions;
   const fluidBase = base.fluid || DEFAULT_FIELD_FLUID;
   const fluidInput = input.fluid === undefined ? base.fluid : input.fluid;
@@ -561,6 +609,23 @@ export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & {
     depth: typeof input.depth === 'boolean' ? input.depth : base.depth,
     maxPixelRatio: clamp(input.maxPixelRatio, 0.5, 4, base.maxPixelRatio),
     respectReducedMotion: typeof input.respectReducedMotion === 'boolean' ? input.respectReducedMotion : base.respectReducedMotion,
+    time: 'time' in input
+      ? (typeof input.time === 'number' && Number.isFinite(input.time) ? input.time : input.time === undefined ? undefined : base.time)
+      : ('frame' in input && typeof input.frame === 'number' && Number.isFinite(input.frame) ? undefined : base.time),
+    frame: 'frame' in input
+      ? (typeof input.frame === 'number' && Number.isFinite(input.frame) ? input.frame : input.frame === undefined ? undefined : base.frame)
+      : ('time' in input && typeof input.time === 'number' && Number.isFinite(input.time) ? undefined : base.frame),
+    fps: clamp(input.fps, 1, 240, base.fps),
+    seed: 'seed' in input
+      ? (typeof input.seed === 'number' && Number.isFinite(input.seed) ? input.seed : input.seed === undefined ? undefined : base.seed)
+      : base.seed,
+    allowSoftware: 'allowSoftware' in input
+      ? (typeof input.allowSoftware === 'boolean' ? input.allowSoftware : undefined)
+      : base.allowSoftware,
+    preserveDrawingBuffer: 'preserveDrawingBuffer' in input
+      ? (typeof input.preserveDrawingBuffer === 'boolean' ? input.preserveDrawingBuffer : undefined)
+      : base.preserveDrawingBuffer,
+    calibrateCharset: typeof input.calibrateCharset === 'boolean' ? input.calibrateCharset : base.calibrateCharset,
   };
 }
 

@@ -5,6 +5,8 @@
  * at **infinite 4K/5K Retina resolution and 120fps** in WebGL2 (with 2D Canvas fallback), interactive
  * with cursor warp, WCAG 2.2 flash governor, and optional Retina film-grain / halftone / ASCII finishes.
  */
+import { getRenderMode } from '../field/field-gl';
+import { resolveDeterministicTime } from '../field/field-model';
 import {
   createDemoProceduralField,
   decodeProceduralFrame,
@@ -160,12 +162,14 @@ export function mountProceduralHero(
     reducedMotion: options.reducedMotion,
   };
 
+  const detTime = resolveDeterministicTime({ time: options.time, frame: options.frame, fps: options.fps ?? 30 });
+  const isDet = detTime !== undefined;
   let destroyed = false;
-  let paused = false;
+  let paused = isDet;
   let visible = true;
   let raf = 0;
-  let phase = 0;
-  let time = 0;
+  let time = detTime ?? 0;
+  let phase = detTime !== undefined ? (((detTime / activePayload.durationSec) % 1) + 1) % 1 : 0;
   const ptr = { x: 0.5, y: 0.5, on: 0, active: false };
 
   const savedPos = element.style.position;
@@ -188,8 +192,9 @@ export function mountProceduralHero(
   let atlas: GlyphAtlasResult | null = null;
   let loc: Record<string, WebGLUniformLocation | null> = {};
 
+  const preserveBuffer = options.preserveDrawingBuffer ?? (getRenderMode().preserveDrawingBuffer || isDet);
   try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: preserveBuffer });
   } catch { gl = null; }
 
   if (gl) {
@@ -323,14 +328,18 @@ export function mountProceduralHero(
     }
     draw();
   };
-  if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+  if (!isDet && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
 
   return {
     get supported() { return !destroyed; },
     get field() { return null; },
     get phase() { return phase; },
     get payloadBytes() { return payloadBytes; },
-    seek(p: number) { phase = ((p % 1) + 1) % 1; draw(); },
+    seek(p: number) {
+      phase = ((p % 1) + 1) % 1;
+      time = phase * activePayload.durationSec;
+      draw();
+    },
     update(patch: Partial<ProceduralHeroOptions>) {
       if (destroyed) return;
       Object.assign(cfg, patch);

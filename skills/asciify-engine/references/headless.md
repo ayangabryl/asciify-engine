@@ -7,23 +7,25 @@ READMEs, static site builds, chat bots, and server-rendered pages. For art on a 
 From a shell, the `asciify-engine` command does the same for files, URLs and 3D models ([cli.md](cli.md)).
 
 ```ts
-import { toAsciiGrid, toBlockGrid, gridToText, gridToAnsi, gridToSvg, gridToHtml, gridsToAnimatedSvg } from 'asciify-engine/headless';
+import {
+  toAsciiGrid, toBlockGrid, toUnicodeShapeGrid,
+  gridToText, gridToAnsi, gridToSvg, gridToHtml, gridsToAnimatedSvg,
+  renderBackgroundFrame, ditherPixels, rasterizeGrid, encodePng, encodeGif, textBanner,
+} from 'asciify-engine/headless';
 
 const grid = toAsciiGrid({ data, width, height }, { columns: 100 }); // RGBA by default; channels: 3 or 1 for RGB or grey
 gridToText(grid);                 // plain text, rows joined by \n
 gridToAnsi(grid);                 // terminal colour (with color: true), 24-bit or { color: '256' }
-gridToSvg(grid, { fontSize: 12 }); // standalone SVG: text rows, block characters as exact shapes
+gridToSvg(grid, { fontSize: 12 }); // standalone SVG: text rows; blocks, octants, braille & box-drawing as exact vectors
 gridToHtml(grid);                 // a <pre>; add aria-hidden or a label where you place it
 gridsToAnimatedSvg(grids, { fps: 12 }); // frames as one animated SVG, CSS only (plays in a README)
-toBlockGrid({ data, width, height }, { mode: 'sextant', color: true }); // sub-cell art, two colours a cell
+toBlockGrid({ data, width, height }, { mode: 'octant', color: true }); // Unicode 16.0 2×4 solid blocks, OKLab 2-colour
 ```
 
 ## SVG for READMEs, docs and design tools
 
 `gridToSvg` sizes each cell from the grid's `cellAspect`, so the SVG keeps the picture's proportions, and spreads characters
-to it with `textLength`, so the art keeps its shape in any monospace font. Block elements (█ ▀ ▄ ▌ ▐, eighths, quadrants,
-sextants) are drawn as exact rectangles, and ░ ▒ ▓ as 25, 50 and 75 % fills, merged into one path per colour. They tile with
-no seams in any font and import cleanly into Figma or Illustrator; `blocks: 'text'` keeps them as characters.
+to it with `textLength`, so the art keeps its shape in any monospace font. With the default `blocks: 'shapes'`, **block elements (`█ ▀ ▄ ▌ ▐`, eighths, quadrants, sextants, Unicode 16.0 octants), shades (`░ ▒ ▓` at 25/50/75%), Braille dots (`U+2800..U+28FF`), and all 128 Box Drawing characters (`U+2500..U+257F`, including light/heavy/double lines, dashes, diagonals, and rounded arcs `╭╮╯╰`)** are drawn as crisp font-independent vector paths merged per colour. They tile with no seams in any font and import cleanly into Figma or Illustrator; pass `blocks: 'text'` to keep them as text characters.
 
 ```ts
 // One file for either README theme, named for screen readers:
@@ -47,12 +49,12 @@ More detail than one character a cell. Each character holds several pixels:
 | `'half'` | 1 × 2 | ▀ ▄ █ | Everywhere |
 | `'quad'` | 2 × 2 | ▘ ▝ ▖ ▗ ▚ ▞ ▙ … | Everywhere |
 | `'sextant'` | 2 × 3 | 🬀 … (Symbols for Legacy Computing) | Recent terminals and fonts (Kitty, WezTerm, Windows Terminal, Cascadia, Iosevka) |
+| `'octant'` (5.3) | 2 × 4 solid blocks | 𜴀 … (Unicode 16.0 U+1CD00–1CDE5 + legacy blocks) | Unicode 16.0 terminals & fonts, and everywhere via `gridToSvg` / `rasterizeGrid` |
 
-With `color: true` each cell is split into its lighter and darker pixels, which become its foreground (`colors`) and
-background (`backgrounds`) colours, as terminal image viewers draw it: `half` in colour is effectively two true-colour
-pixels a cell. Without colour, pixels are lit by tone (light pixels on `'dark'`, dark ones on `'light'`), after `levels`, with
-`dither: 'diffuse'` (default), `'ordered'` or `false` and a `threshold`. `cellAspect` defaults to 2, a terminal's cells; use
-the grid's own writers for output (`gridToAnsi` sets the backgrounds; `gridToSvg` draws blocks as shapes).
+With `color: true` each cell is partitioned via globally optimal **OKLab** 2-colour subset DP into its best foreground (`colors`) and
+background (`backgrounds`) colours (`half` is 2 pixels a cell, `sextant` 6, `octant` 8 solid sub-pixels a cell). Without colour, pixels are lit by tone (light pixels on `'dark'`, dark ones on `'light'`), after `levels`, with
+`dither: 'diffuse'` (default), `'ordered'` (8×8 Bayer) or `false` and a `threshold`. `cellAspect` defaults to 2, a terminal's cells; use
+the grid's own writers for output (`gridToAnsi` uses OKLab nearest xterm-256 or 24-bit truecolor; `gridToSvg` draws blocks, octants and braille as exact vector paths).
 
 ```ts
 process.stdout.write(gridToAnsi(toBlockGrid(frame, { columns: process.stdout.columns, mode: 'half', color: true })) + '\n');
@@ -76,10 +78,10 @@ process.stdout.write(gridToAnsi(toBlockGrid(frame, { columns: process.stdout.col
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `columns` / `rows` | 80 / from aspect | Grid size. Rows follow the picture's aspect and `cellAspect`. |
-| `cellAspect` | 1.93 | Height over width of a character where it is shown (a monospace font at line-height 1). Use about 2 at line-height 1.2. |
+| `columns` / `cols` / `rows` | 80 / from aspect | Grid size (`cols` aliases `columns`). Rows follow the picture's aspect and `cellAspect`. |
+| `cellAspect` | 1.93 (or 1 for CJK) | Height over width of a character where it is shown. Automatically defaults to `1` for full-width Unicode/Kanji sets (`isWideCharset`), and `1.93` for monospace ASCII. |
 | `mode` | `'shape'` | `'shape'` matches each cell's strokes against every printable ASCII glyph: edges become `/ \ \| _ ( )`. `'tone'` picks by brightness along `charset`, the classic ramp. |
-| `charset` | printable ASCII | In shape mode a subset to choose from (`ASCII_SYMBOLS` for punctuation only, a cleaner graphic look). In tone mode a ramp from empty to dense; non-ASCII characters (`' ░▒▓█'`) keep the order given. |
+| `charset` | printable ASCII | Any of the **31 canonical `CHARACTER_SETS`** by name (`resolveCharset`: e.g. `'standard'`, `'kanji'`, `'katakana'`, `'braille'`, `'blocks'`, `'dots'`, `'box'`), or a custom literal string. Non-ASCII / Unicode / Kanji ramps work identically across `toAsciiGrid` and GPU fields (use `toUnicodeShapeGrid({ preset: 'kanji' \| 'katakana' })` for 3×5 directional stroke-matched Kanji/Katakana). |
 | `background` | `'dark'` | `'light'` for dark characters on a light page. |
 | `dither` | `'diffuse'` | `'diffuse'` is the most faithful for stills; `'ordered'` is calm frame to frame, for video and animation; `false` for none. |
 | `previous` | none | The last frame's grid: cells keep their character while it is nearly as good, so still parts stay still. |
@@ -179,6 +181,32 @@ video.requestVideoFrameCallback(function frame() {
   after a lost context. Calls are queued one frame at a time.
 
 On screen, rather than as text, a glyph field (`/field`) draws the characters on the GPU too and is the faster choice.
+
+## Pure-Node backgrounds, OKLab dithering, PNG/GIF & banners (5.3)
+
+`asciify-engine/headless` also exports a complete pure-Node / Edge rendering toolkit (zero DOM, zero WebGL, zero native addons):
+
+- **`renderBackgroundFrame(presetId, options)`**: Deterministically renders any of the **25 curated backgrounds** (`BACKGROUND_FRAME_PRESETS`) at exact `time` or `frame` / `fps` + `seed`, across all **11 finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), all 31 `CHARACTER_SETS`, optional `ditherAlgorithm` (all 19 OKLab dither engines), and 6 output formats (`'grid' | 'rgba' | 'png' | 'svg' | 'text' | 'ansi'`). See [video-frameworks.md](video-frameworks.md).
+- **`ditherPixels(rgba, width, height, options, time)`**: In-place perceptual OKLab / linear-light γ 2.2 / serpentine dithering across all **19 `DITHER_ALGORITHMS`** and **`STUDIO_PALETTES`**. See [dither.md](dither.md).
+- **`rasterizeGrid(grid, settings)`**, **`encodePng(frames, delays, loop)`**, **`encodeGif(frames, delays, loop)`**: Rasterizes any `AsciiGrid` (ASCII, symbols, katakana, wide Kanji, blocks, sextants, Unicode 16.0 octants, Braille, and Box Drawing) to RGBA and encodes static PNG, animated APNG (pure `Uint8Array`, runs in Node, Deno, Bun, Workers, and browsers), or animated GIF.
+- **`textBanner(text, { font })`**: Renders FIGlet banners from all **31 bundled fonts** (`BANNER_FONTS` / `STUDIO_TEXT_FONTS`) with case-insensitive & alias resolution via `resolveFigletFont()` (e.g. `'3-d'` or `'ThreeD'`, `'ansi shadow'` or `'AnsiShadow'`).
+
+```ts
+import {
+  renderBackgroundFrame, rasterizeGrid, encodePng, encodeGif, textBanner,
+} from 'asciify-engine/headless';
+
+const png = renderBackgroundFrame('shaderArcs', {
+  width: 1280, height: 720, frame: 30, fps: 30, seed: 42,
+  finish: 'hybrid', palette: 'thermal-violet', ditherAlgorithm: 'bayer8', format: 'png',
+});
+
+const grid = renderBackgroundFrame('shaderTopo', { cols: 80, rows: 40, charset: 'kanji', time: 1.5 });
+const raster = rasterizeGrid(grid, { size: 16, ink: [240, 240, 240], background: [11, 11, 10], color: true });
+const apng = encodePng([raster], [100], true);
+const gif = await encodeGif([raster], [100], true);
+const banner = await textBanner('ASCIIFY', { font: 'ANSI Shadow' });
+```
 
 ## Quality and cost
 

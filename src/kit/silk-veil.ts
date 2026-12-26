@@ -1,3 +1,4 @@
+import { getRenderMode } from '../field/field-gl';
 import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { inferSpatialField } from './spatial-field';
@@ -1015,14 +1016,14 @@ function buildLumenAtlas(ramp: string[]): { canvas: HTMLCanvasElement; count: nu
   return { canvas: c, count: chars.length, wide };
 }
 
-function mountLumenGl(host: HTMLElement): LumenGl | null {
+function mountLumenGl(host: HTMLElement, preserveDrawingBuffer: boolean): LumenGl | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.setAttribute('aria-hidden', 'true');
   c.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:2;display:block;mix-blend-mode:screen;will-change:transform;';
   let gl: WebGL2RenderingContext | null = null;
   try {
-    gl = c.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false });
+    gl = c.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer });
   } catch {
     return null;
   }
@@ -1302,10 +1303,11 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
 
   // Layer 2b: Real-time WebGL2 Photo-Adaptive Depth & Relighting engine ('lumen' variant; lazy-mounted only when WebGL2 exists)
   let lumenGl: LumenGl | null = null;
+  const preserveBuffer = options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer;
   const syncLumenLayer = () => {
     const want = cfg.variant === 'lumen';
     if (want && !lumenGl) {
-      lumenGl = mountLumenGl(element);
+      lumenGl = mountLumenGl(element, preserveBuffer);
       const img = getImg();
       if (lumenGl && img) lumenGl.uploadPhoto(img, content);
     } else if (!want && lumenGl) {

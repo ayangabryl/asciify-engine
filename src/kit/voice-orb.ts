@@ -1,6 +1,7 @@
 import type { GlyphFieldOptions } from '../field';
+import { getRenderMode } from '../field/field-gl';
 import { clamp, handle, house, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
-import { attachMediaAnalyser, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
+import { attachMediaAnalyser, resolveShaderPalette, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
 export type VoicePalette = 'mono' | 'brand' | ShaderPaletteName | readonly string[];
 export type VoiceState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'done' | 'error';
@@ -45,7 +46,7 @@ export interface VoiceOrbHandle extends KitHandle<VoiceOrbOptions> {
   readonly current: number;
 }
 
-export const VOICE_PALETTES: Record<ShaderPaletteName | 'brand', readonly string[]> = {
+export const VOICE_PALETTES: Record<keyof typeof SHADER_PALETTES | 'brand', readonly string[]> = {
   ...SHADER_PALETTES,
   brand: ['#1e1608', '#d97706', '#f59e0b', '#fcd34d', '#fffbeb'],
 };
@@ -680,14 +681,14 @@ function buildFibonacciSphere(count: number): Float32Array {
   return pts;
 }
 
-function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
+function mountSilkOrbGl(host: HTMLElement, preserveDrawingBuffer: boolean): SilkGl | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
   canvas.style.cssText = 'position:absolute;inset:-44%;width:188%;height:188%;pointer-events:none;display:block;';
   let gl: WebGL2RenderingContext | null = null;
   try {
-    gl = canvas.getContext('webgl2', { alpha: true, antialias: true, depth: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
+    gl = canvas.getContext('webgl2', { alpha: true, antialias: true, depth: true, premultipliedAlpha: true, preserveDrawingBuffer });
   } catch {
     return null;
   }
@@ -847,7 +848,13 @@ function mountSilkOrbGl(host: HTMLElement): SilkGl | null {
   };
 }
 
-const stopsOf = (palette: VoicePalette) => (palette === 'mono' ? [] : typeof palette === 'string' ? [...(VOICE_PALETTES[palette as keyof typeof VOICE_PALETTES] ?? VOICE_PALETTES.aurora)] : [...palette]);
+const stopsOf = (palette: VoicePalette) => (
+  palette === 'mono'
+    ? []
+    : palette === 'brand'
+      ? [...VOICE_PALETTES.brand]
+      : resolveShaderPalette(palette) ?? (Array.isArray(palette) ? [...palette] : [...VOICE_PALETTES.aurora])
+);
 function mixStops(stops: string[], u: number) {
   if (stops.length === 1) return stops[0];
   const wrapped = ((u % 1) + 1) % 1;
@@ -1039,7 +1046,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     const mode = state.current.mode;
     const wantGl = mode === undefined || mode === 'silk' || mode === 'dots' || mode === 'braille' || mode === 'ascii';
     if (wantGl && !silkGl && surface) {
-      silkGl = mountSilkOrbGl(element);
+      silkGl = mountSilkOrbGl(element, state.current.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer);
     } else if (!wantGl && silkGl) {
       silkGl.destroy();
       silkGl = null;

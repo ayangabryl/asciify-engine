@@ -38,8 +38,10 @@ export interface CpuField extends BackgroundRun {
 
 /** True when a background should draw on the CPU: no hardware WebGL2, a DOM, no poster standing in, and not turned off. */
 export function wantsCpuField(context: BackgroundContext): boolean {
-  if (typeof document === 'undefined' || fieldSupported()) return false;
-  return context.settings().cpuFallback && !context.kit.current.poster;
+  const s = context.settings();
+  const allowSoftware = !!(s.allowSoftware || s.time !== undefined || s.frame !== undefined);
+  if (typeof document === 'undefined' || fieldSupported(allowSoftware ? { allowSoftware: true } : undefined)) return false;
+  return s.cpuFallback && !context.kit.current.poster;
 }
 
 // Scenes drift slowly, so a dozen frames a second reads as motion; a simulation steps at most a twentieth of a second at a
@@ -86,8 +88,15 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   // `lift` is what the pointer and clicks add; it shows inside a quiet zone as far as the zone's `pointer` share allows.
   let tones = new Float32Array(1), keep = new Float32Array(1), lift = new Float32Array(1), atlas: Atlas | null = null;
   let timer: ReturnType<typeof setTimeout> | 0 = 0, raf = 0, visible = true, paused = false, destroyed = false;
-  let clock = 0, last = 0, cost = 0, moving = true;
-  const still = () => !!(context.reducedMotion() ?? prefersReduced());
+  const settingsTime = () => {
+    const s = context.settings();
+    if (s.time !== undefined) return s.time;
+    if (s.frame !== undefined) return s.frame / (s.fps ?? 60);
+    return undefined;
+  };
+  let lockedTime: number | undefined = settingsTime();
+  let clock = lockedTime ?? 0, last = 0, cost = 0, moving = true;
+  const still = () => lockedTime !== undefined || !!(context.reducedMotion() ?? prefersReduced());
   const look = () => withCharset({ ...config.look(dark) }, kitCharset(context.kit));
 
   const layout = (o: GlyphFieldOptions) => {
@@ -179,7 +188,8 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
     const speed = typeof o.speed === 'number' ? clamp(o.speed, 0, 5) : 1;
     const dt = last ? Math.min(0.25, (now - last) / 1000) : 0;
     last = now;
-    if (!rest) clock += dt * speed;
+    if (lockedTime !== undefined) clock = lockedTime;
+    else if (!rest) clock += dt * speed;
 
     let answering = false;
     if (source && sourceCanvas && sourcePen) {
@@ -293,15 +303,27 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   }
 
   const idle = () => destroyed || paused || !visible || document.hidden;
+  const stopScheduled = () => {
+    if (timer) { clearTimeout(timer); timer = 0; }
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
   const tick = (now: number) => {
     raf = 0;
     if (idle()) { last = 0; return; }
     paint(now);
-    // A still frame, or a simulation that has settled, waits for kick(). A frame never takes more than a fifth of the time.
-    if (!still() && moving) timer = setTimeout(() => { timer = 0; if (!idle()) raf = requestAnimationFrame(tick); }, Math.max(1000 / (source ? SOURCE_FPS : SCENE_FPS), cost * 5));
+    // A still frame, deterministic time/frame, or a simulation that has settled waits for kick(). A frame never takes more than a fifth of the time.
+    if (lockedTime === undefined && !still() && moving) timer = setTimeout(() => { timer = 0; if (!idle()) raf = requestAnimationFrame(tick); }, Math.max(1000 / (source ? SOURCE_FPS : SCENE_FPS), cost * 5));
   };
-  const kick = () => { if (!raf && !timer && !idle()) raf = requestAnimationFrame(tick); };
-  const redraw = () => { if (!idle()) { if (timer) { clearTimeout(timer); timer = 0; } if (!raf) raf = requestAnimationFrame(tick); } };
+  const kick = () => { if (lockedTime === undefined && !raf && !timer && !idle()) raf = requestAnimationFrame(tick); };
+  const redraw = () => {
+    if (destroyed) return;
+    if (lockedTime !== undefined) {
+      stopScheduled();
+      paint(performance.now());
+      return;
+    }
+    if (!idle()) { if (timer) { clearTimeout(timer); timer = 0; } if (!raf) raf = requestAnimationFrame(tick); }
+  };
 
   const resize = () => {
     if (destroyed) return;
@@ -335,14 +357,43 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   const fontsReady = () => { atlas = atlas && { ...atlas, key: '' }; redraw(); };
   fonts?.addEventListener?.('loadingdone', fontsReady);
 
+  const seek = (seconds: number) => {
+    if (destroyed || !Number.isFinite(seconds)) return;
+    lockedTime = Math.max(0, seconds);
+    clock = lockedTime;
+    stopScheduled();
+    paint(performance.now());
+  };
+
   return {
     field: null,
     canvas,
     kick,
     still,
-    refresh() { if (destroyed) return; dark = isDark(host); readInk(); redraw(); },
-    play() { if (!paused) return; paused = false; last = 0; redraw(); },
-    pause() { paused = true; if (timer) { clearTimeout(timer); timer = 0; } if (raf) { cancelAnimationFrame(raf); raf = 0; } },
+    refresh() {
+      if (destroyed) return;
+      const fixed = settingsTime();
+      if (fixed !== undefined) { lockedTime = fixed; clock = fixed; }
+      else if (lockedTime !== undefined && context.settings().time === undefined && context.settings().frame === undefined) {
+        lockedTime = undefined;
+      }
+      dark = isDark(host); readInk(); redraw();
+    },
+    play() {
+      if (!paused && lockedTime === undefined) return;
+      paused = false;
+      lockedTime = settingsTime();
+      last = 0;
+      redraw();
+    },
+    pause() { paused = true; stopScheduled(); },
+    seek,
+    renderFrame(seconds?: number) {
+      if (destroyed) return;
+      if (typeof seconds === 'number' && Number.isFinite(seconds)) { seek(seconds); return; }
+      stopScheduled();
+      paint(performance.now());
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;

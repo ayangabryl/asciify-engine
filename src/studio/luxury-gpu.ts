@@ -11,6 +11,7 @@ import {
   type LuxuryMaterial,
 } from '../kit/luxury-field';
 import { createBeveledGlyphAtlasTexture, type GlyphAtlasResult } from '../kit/wave2-gl';
+import { resolveCharset } from './characters';
 
 export const STUDIO_LUXURY_STYLES = new Set<string>(['mercury', 'prism', 'foil', 'silk']);
 export const isStudioLuxuryStyle = (style: string): style is LuxuryMaterial => STUDIO_LUXURY_STYLES.has(style);
@@ -79,6 +80,7 @@ export interface StudioGpuLuxuryParams {
   readonly lightX: number;
   readonly lightY: number;
   readonly intensity?: number;
+  readonly charset?: string;
 }
 
 export interface StudioGpuLuxury {
@@ -123,7 +125,8 @@ export function createStudioGpuLuxury(): StudioGpuLuxury | null {
     return null;
   }
 
-  const atlas: GlyphAtlasResult | null = createBeveledGlyphAtlasTexture(gl, LUXURY_GLYPH_RAMP);
+  let atlas: GlyphAtlasResult | null = createBeveledGlyphAtlasTexture(gl, LUXURY_GLYPH_RAMP);
+  let atlasCharsetKey = '';
   const photoTex = gl.createTexture();
   if (!atlas || !photoTex) {
     gl.deleteProgram(prog);
@@ -164,6 +167,18 @@ export function createStudioGpuLuxury(): StudioGpuLuxury | null {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.source);
       gl.uniform1i(uPhoto, 0);
 
+      const wantedKey = p.charset ? (resolveCharset(p.charset) ?? p.charset) : '';
+      if (wantedKey !== atlasCharsetKey) {
+        const glyphs = wantedKey ? Array.from(wantedKey) : LUXURY_GLYPH_RAMP;
+        const nextAtlas = glyphs.length >= 2 ? createBeveledGlyphAtlasTexture(gl, glyphs) : null;
+        if (nextAtlas) {
+          if (atlas) gl.deleteTexture(atlas.texture);
+          atlas = nextAtlas;
+          atlasCharsetKey = wantedKey;
+        }
+      }
+      if (!atlas) return null;
+
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, atlas.texture);
       gl.uniform1i(uAtlas, 1);
@@ -183,7 +198,7 @@ export function createStudioGpuLuxury(): StudioGpuLuxury | null {
     },
     destroy() {
       gl.deleteTexture(photoTex);
-      gl.deleteTexture(atlas.texture);
+      if (atlas) gl.deleteTexture(atlas.texture);
       gl.deleteProgram(prog);
     },
   };

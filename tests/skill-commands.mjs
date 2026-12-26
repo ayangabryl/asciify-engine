@@ -231,6 +231,8 @@ function fixture(name) {
     case 'ply': return Buffer.from(ply());
     // A diagram for --fix, its right edge pushed out by an emoji.
     case 'txt': return Buffer.from('┌──────────┐\n│ 🚀 Ship   │\n└──────────┘\n');
+    // Minimal Asciinema v2 cast recording.
+    case 'cast': return Buffer.from('{"version":2,"width":40,"height":12}\n[0.0,"o","hello asciify\\r\\n"]\n[0.2,"o","done\\r\\n"]\n');
     default: return { error: `no fixture for ${base || name}: add one to tests/skill-commands.mjs` };
   }
 }
@@ -261,23 +263,42 @@ function prepare(command) {
   };
   if (command.packages.some(p => /^sharp(@|$)/.test(p)) && !hasSharp) return { skip: 'needs sharp' };
   const list = command.args;
-  for (let k = 0; k < list.length; k++) {
+  const sub = list[0];
+  if (sub === 'mcp') return { skip: 'interactive stdio MCP server' };
+  const isBg = sub === 'bg';
+  const isCompress = sub === 'compress';
+  if (isBg || isCompress) args.push(sub);
+  const startIdx = isBg || isCompress ? 1 : 0;
+  let bgPresetSeen = false;
+  for (let k = startIdx; k < list.length; k++) {
     const token = list[k];
     if (token.startsWith('-') && token.length > 1 && !/^-\d/.test(token)) {
       const flag = token.split('=')[0];
-      if (!flagOk(token)) return { error: `unknown flag ${flag}` };
+      if (!flagOk(token) && !(isCompress && (flag === '--rank' || flag === '--harmonics'))) return { error: `unknown flag ${flag}` };
       if (flag === '--webcam' || flag === '--camera') return { skip: 'needs a camera' };
       args.push(token);
       if (token.includes('=')) continue;
-      if (takesValue.has(flag) && k + 1 < list.length) {
+      if ((takesValue.has(flag) || (isCompress && (flag === '--rank' || flag === '--harmonics'))) && k + 1 < list.length) {
         let value = list[++k];
         if (flag === '-o' || flag === '--output') {
+          if (/\.(mp4|webm)$/i.test(value) && !hasFfmpeg) return { skip: 'needs ffmpeg' };
           value = path.join(work, 'out', value.replace(/^\/+/, '').replace(/^~\//, ''));
           fs.mkdirSync(path.dirname(value), { recursive: true });
-          outputs.push(value);
+          outputs.push(/%0?\d*d/.test(value) ? value.replace(/%0?(\d*)d/, (_, pad) => '0'.padStart(Number(pad) || 1, '0')) : value);
+        } else if (isBg && (flag === '--frames' && Number(value) > 4)) {
+          value = '3';
+        } else if (isBg && (flag === '--width' || flag === '-w') && Number(value) > 160) {
+          value = '160';
+        } else if (isBg && (flag === '--height' || flag === '-H') && Number(value) > 90) {
+          value = '90';
         }
         args.push(value);
       } else if (flag === '--spin' && /^-?\d+(\.\d+)?$/.test(list[k + 1] ?? '')) args.push(list[++k]);
+      continue;
+    }
+    if (isBg && !bgPresetSeen) {
+      bgPresetSeen = true;
+      args.push(token);
       continue;
     }
     if (token === '-') {

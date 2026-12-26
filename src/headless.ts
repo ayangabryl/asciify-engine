@@ -67,3 +67,29 @@ export type {
   AsciiCanvas,
   AsciiTimeline,
 } from './headless/canvas';
+export {
+  renderBackgroundFrame,
+  BACKGROUND_FRAME_PRESETS,
+  ditherPixels,
+  STUDIO_PALETTES,
+  DITHER_ALGORITHMS,
+  rasterizeGrid,
+  encodePng,
+  encodeGif,
+  textBanner,
+  BANNER_FONTS,
+  STUDIO_TEXT_FONTS,
+  FIGLET_FONTS,
+  resolveFigletFont,
+} from './headless/frame-render';
+export type {
+  BackgroundFrameOptions,
+  BackgroundFrameFormat,
+  BackgroundFrameFinish,
+  DitherAlgorithm,
+  Raster,
+  RasterSettings,
+  TextBannerOptions,
+  FigletFontEntry,
+  StudioTextFont,
+} from './headless/frame-render';

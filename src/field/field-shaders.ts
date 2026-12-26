@@ -511,8 +511,10 @@ void main(){
   float calm=tone;
   tone=clamp(tone+lift,0.,1.);
   tone+=(1.-2.*tone)*trailFold;
-  float hoverWake=clamp(max(wake,max(0.,tone-calm)),0.,1.);
+  float hoverWake=clamp(max(wake,abs(tone-calm)),0.,1.);
+  float surfDelta=abs(tone-calm)>=wake?(tone-calm):wake;
   // Pulses: rings sent by the interface (field.pulse()), or 3D geodesic depth-plane shockwaves when depth is active!
+  float prePulse=tone;
   for(int i=0;i<4;i++){
     if(uPulse[i].w<=0.)continue;
     vec2 pVec=(uv-uPulse[i].xy)*vec2(aspect,1.);
@@ -532,13 +534,19 @@ void main(){
     float ring=exp(-pow((dist-front)/(uDepthOn>.5?.085:.1),2.))*uPulse[i].w*exp(-uPulse[i].z*.85)*crestBoost;
     tone=clamp(tone+ring*.85,0.,1.);
   }
+  if(uDepthOn>.5){float pd=tone-prePulse;hoverWake=clamp(max(hoverWake,pd),0.,1.);surfDelta+=pd;}
   if(uTapOn>0.){
     // A surface tap: a signed lift (16 bits) and a glint, worked out on the CPU over the photo's own medium.
     vec4 tap=texture(uTapMap,uv);
-    float lift=(tap.r*65280.+tap.g*255.)/65535.*2.-1.;
-    tone=clamp(tone+(lift*1.25+tap.b)*uTapOn,0.,1.);
+    float tapLift=(tap.r*65280.+tap.g*255.)/65535.*2.-1.;
+    float preTap=tone;
+    tone=clamp(tone+(tapLift*1.25+tap.b)*uTapOn,0.,1.);
+    float td=tone-preTap;
+    hoverWake=clamp(max(hoverWake,abs(td)),0.,1.);
+    surfDelta+=td;
   }
   float rawTone=tone;
+  float surfInkAmt=clamp(spot,0.,1.);
   tone*=1.-uVignette*smoothstep(.35,1.05,length((uv-.5)*vec2(min(aspect,1.8),1.)*2.));
   if(uClearMapOn>0.)tone*=1.-uClearMapOn*smoothstep(0.,1.,keep);
   if(uClear.z>0.){
@@ -609,7 +617,8 @@ void main(){
   vec3 under=min(uBackground.rgb*uBackground.a+glow,vec3(underAlpha));
   // Glyphs keep their atlas index, exact in 8 bits; the other marks keep the tone, and empty where the charset is blank.
   outInk=vec4(ink,uMark==0||uMark==17?index/255.:uMark==1?(tone>.003?tone:0.):index>0.?max(tone,1./255.):0.);
-  outUnder=uStoreTone>.5?vec4(tone,rawTone,hoverWake,1.):vec4(under,underAlpha);
+  float surfClearMask=uStoreTone>.5?(1.-uVignette*smoothstep(.35,1.05,length((uv-.5)*vec2(min(aspect,1.8),1.)*2.)))*(uClearMapOn>0.?1.-uClearMapOn*smoothstep(0.,1.,keep):1.):1.;
+  outUnder=uStoreTone>.5?vec4(tone,surfClearMask,clamp(surfDelta*.5+.5,0.,1.),surfInkAmt):vec4(under,underAlpha);
   // Highlights carry most of the light, as a lens blooms: the tone squared, so mid tones glow a little and shadows not at all.
   float lit=outInk.a>0.?tone*tone:0.;
   outGlow=vec4(ink*lit,lit);
@@ -631,7 +640,7 @@ export const fieldCellShader = (packed: boolean, effects: readonly FieldEffect[]
   let code = splice(base, 'void main(){', `${fx.declarations}\n`, true);
   code = splice(code, 'float aspect=uResolution.x/uResolution.y;', '\n  vec2 pointer=uFxPointer.xy;float pointerOn=uFxPointer.z,motion=uFxPointer.w,time=uFxTime;\n  vec2 cellUv=uCell/uResolution,velocity=uFxMotion.xy;float pointerSpeed=length(velocity),pressed=uFxMotion.z;int tapCount=int(uFxMotion.w+.5);\n  vec3 fxInk=vec3(0.);float fxInkAmount=0.,fxGlyph=0.;');
   code = splice(code, '+drift;\n', `${fx.displace}\n`);
-  code = splice(code, '  tone*=1.-uVignette*', `${fx.shade}\n  tone=clamp(tone,0.,1.);\n`, true);
+  code = splice(code, '  tone*=1.-uVignette*', `${fx.shade}\n  tone=clamp(tone,0.,1.);\n  {float fxD=tone-rawTone;if(uScene!=3){hoverWake=clamp(max(hoverWake,max(abs(fxD),clamp(fxInkAmount,0.,1.))),0.,1.);surfDelta+=fxD;}else{hoverWake=clamp(max(hoverWake,pointerOn*.35*clamp(abs(fxD),0.,1.)),0.,1.);}}\n  surfInkAmt=max(surfInkAmt,clamp(fxInkAmount,0.,1.));\n`, true);
   code = splice(code, "+(flick>.5&&tone>.02?1.:0.));", '\n  if(tone>.008)index=clamp(index+floor(fxGlyph+.5),tone>.008?1.:0.,uCount-1.);');
   code = splice(code, 'ink=mix(ink,lifted,wake*.7);', '\n  ink=mix(ink,clamp(fxInk,0.,1.),clamp(fxInkAmount,0.,1.));');
   return code;
@@ -901,6 +910,7 @@ vec4 drawAt(vec2 frag){
   if(uSurface>0)return vec4(rgb,coverage);
   return vec4(rgb*coverage+under.rgb*(1.-coverage),coverage+under.a*(1.-coverage));
 }
+/*__SURFACE_BODY__*/
 void main(){
   vec2 frag=vec2(gl_FragCoord.x,uResolution.y-gl_FragCoord.y);
   if(uPost2.y>0.){
@@ -918,17 +928,16 @@ void main(){
     if(hash(vec2(band,step))>1.-uPost3.y*.3)slip=(hash(vec2(band,step+3.))-.5)*uResolution.x*.1*uPost3.y;
     frag.x=clamp(frag.x+slip,0.,uResolution.x-1.);
   }
-  vec4 c=(uSurface<=2||uSurface>=7)?drawAt(frag):vec4(0.);
-  /*__SURFACE_BODY__*/
+  vec4 c=evalSurface(frag);
   if(slip!=0.){
     vec2 o=vec2(max(2.,abs(slip)*.15),0.);
-    vec4 r=drawAt(clamp(frag+o,vec2(0.),uResolution-1.)),b=drawAt(clamp(frag-o,vec2(0.),uResolution-1.));
+    vec4 r=evalSurface(clamp(frag+o,vec2(0.),uResolution-1.)),b=evalSurface(clamp(frag-o,vec2(0.),uResolution-1.));
     c=vec4(r.r,c.g,b.b,max(c.a,max(r.a,b.a)));
   }
   if(uPost2.x>0.){
     // Chromatic split: red and blue drawn a little apart, more toward the edges.
     vec2 q=frag/uResolution-.5,d=q*dot(q,q)*uPost2.x*uResolution.y*.08+normalize(q+1e-5)*uPost2.x*1.5;
-    vec4 r=drawAt(clamp(frag+d,vec2(0.),uResolution-1.)),b=drawAt(clamp(frag-d,vec2(0.),uResolution-1.));
+    vec4 r=evalSurface(clamp(frag+d,vec2(0.),uResolution-1.)),b=evalSurface(clamp(frag-d,vec2(0.),uResolution-1.));
     c=vec4(r.r,c.g,b.b,max(c.a,max(r.a,b.a)));
   }
   if(uPost.x>0.){
@@ -1009,7 +1018,7 @@ export function fieldCompositeShader(mark: number, post = false, surface = 0): s
       .replace('uniform int uMark;', `const int uMark=${mark};`)
       .replace('uniform int uSurface;', `const int uSurface=${surface};`)
       .replace('/*__SURFACE_DECLS__*/', surface > 0 ? surfaceDecls : '')
-      .replace('/*__SURFACE_BODY__*/', surface > 0 ? surfaceBody : '');
+      .replace('/*__SURFACE_BODY__*/', surface > 0 && surfaceBody ? surfaceBody : 'vec4 evalSurface(vec2 f){return drawAt(f);}');
     if (!post) source = source.replace('uniform vec4 uPost, uPost2;', 'const vec4 uPost=vec4(0.), uPost2=vec4(0.,0.,0.,2.);').replace('uniform vec4 uPost3, uTint;', 'const vec4 uPost3=vec4(0.), uTint=vec4(0.);');
     composites.set(key, source);
   }

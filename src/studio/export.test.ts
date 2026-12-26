@@ -1,5 +1,11 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { exportStudio } from './export';
+import {
+  exportStudio,
+  exportStudioAnsi,
+  exportStudioHtml,
+  exportStudioSvg,
+  exportStudioText,
+} from './export';
 import { normalizeStudioSettings } from './model';
 const {renderer,create}=vi.hoisted(()=>({renderer:{render:vi.fn(),destroy:vi.fn()},create:vi.fn()}));
 vi.mock('./renderer',()=>({createStudioRenderer:(...args:unknown[])=>{create(...args);return renderer;}}));
@@ -36,4 +42,29 @@ it.each([NaN,Infinity,-1])('rejects invalid motion time %s before invoking a sou
   const frame=vi.fn();
   await expect(exportStudio({frame},normalizeStudioSettings(),{format:'png',width:32,height:24,motionTime})).rejects.toThrow('Motion time');
   expect(frame).not.toHaveBeenCalled();
+});
+it('exports Studio settings to pure Text, ANSI, SVG, and HTML from AsciiPixels',async()=>{
+  const w=32,h=16;
+  const data=new Uint8Array(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4;
+    data[i]=Math.round((x/(w-1))*255);
+    data[i+1]=Math.round((y/(h-1))*255);
+    data[i+2]=128;
+    data[i+3]=255;
+  }
+  const pixels={data,width:w,height:h};
+  const settings=normalizeStudioSettings({charset:'blocks',colorMode:'source',backdrop:{color:'#101012',mode:'solid'}});
+  const text=await exportStudioText(pixels,settings,{columns:16});
+  expect(text.split('\n').length).toBeGreaterThan(2);
+  expect(text).toMatch(/[░▒▓█]/);
+  const ansi=await exportStudioAnsi(pixels,settings,{columns:16});
+  expect(ansi).toContain('\x1b[38;2;');
+  const ansiMono=await exportStudioAnsi(pixels,normalizeStudioSettings({charset:'blocks'}),{columns:16,color:false});
+  expect(ansiMono).not.toContain('\x1b[38;2;');
+  const svg=await exportStudioSvg(pixels,settings,{columns:16});
+  expect(svg).toContain('<svg');
+  expect(svg).toContain('#101012');
+  const html=await exportStudioHtml(pixels,settings,{columns:16});
+  expect(html).toContain('<pre');
 });

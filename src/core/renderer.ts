@@ -19,7 +19,7 @@ import {
 } from './utils';
 import { computeHoverEffect } from './animation';
 import { advanceHover, createHoverState, type HoverState, type RenderHover } from './hover';
-import { WIDE_FONT, isWideGlyph } from '../studio/characters';
+import { WIDE_FONT, isWideGlyph, resolveCharset } from '../studio/characters';
 
 // Re-export AsciiFrame for downstream consumers that import from this module
 export type { AsciiFrame };
@@ -346,9 +346,10 @@ export function imageToAsciiFrame(
   // Keyed pixels are already transparent (a=0, skipped in renderer) so spaces
   // are redundant.  Keeping them wastes charset range and makes the lightest
   // (or darkest, depending on invert) subject pixels invisible.
+  const resolvedCharset = resolveCharset(options.charset) ?? options.charset;
   const effectiveCharset = ckEnabled
-    ? options.charset.replace(/ /g, '') || options.charset
-    : options.charset;
+    ? resolvedCharset.replace(/ /g, '') || resolvedCharset
+    : resolvedCharset;
   const charsetChars = getCharsetChars(effectiveCharset);
   const charLut = options.customText
     ? null
@@ -505,9 +506,10 @@ export function imageToAsciiTextFrame(
   }
 
   const invertVal = resolveInvert(options.invert);
+  const resolvedCharset = resolveCharset(options.charset) ?? options.charset;
   const effectiveCharset = ckEnabled
-    ? options.charset.replace(/ /g, '') || options.charset
-    : options.charset;
+    ? resolvedCharset.replace(/ /g, '') || resolvedCharset
+    : resolvedCharset;
   const charsetChars = getCharsetChars(effectiveCharset);
   const charLut = options.customText
     ? null
@@ -604,14 +606,17 @@ export function renderTextFrameToCanvas(
   const cellW = canvasWidth / textFrame.cols;
   const cellH = canvasHeight / textFrame.rowCount;
   const charAspect = 0.55;
-  const fontSize = Math.min(cellW / charAspect, cellH) * 0.9;
+  const resolvedCharset = resolveCharset(options.charset) ?? options.charset;
+  const wide = [...(options.customText || resolvedCharset)].some(isWideGlyph) || textFrame.rows.some(r => [...r].some(isWideGlyph));
+  const fontSize = wide ? Math.min(cellW, cellH) * 0.92 : Math.min(cellW / charAspect, cellH) * 0.9;
+  const textFont = wide ? `${fontSize}px "JetBrains Mono", ${WIDE_FONT}` : `${fontSize}px "JetBrains Mono", monospace`;
   const colors = textFrame.colors;
 
   if (options.colorMode === 'fullcolor' && colors) {
     textFrameRenderStateCache.delete(ctx);
     ctx.clearRect(0, 0, canvasWidth, canvasHeight);
-    ctx.font = `${fontSize}px "JetBrains Mono", monospace`;
-    ctx.textAlign = 'left';
+    ctx.font = textFont;
+    ctx.textAlign = wide ? 'center' : 'left';
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = 1;
 
@@ -619,6 +624,23 @@ export function renderTextFrameToCanvas(
     for (let y = 0; y < textFrame.rows.length; y++) {
       const line = textFrame.rows[y];
       const lineChars = getRowChars(line);
+      if (wide) {
+        for (let x = 0; x < textFrame.cols; x++) {
+          const ch = lineChars[x];
+          if (!ch || ch === ' ') continue;
+          const colorIndex = (y * textFrame.cols + x) * 4;
+          const qr = colors[colorIndex] & 0xf0;
+          const qg = colors[colorIndex + 1] & 0xf0;
+          const qb = colors[colorIndex + 2] & 0xf0;
+          const fillStyle = `rgb(${qr},${qg},${qb})`;
+          if (fillStyle !== lastFillStyle) {
+            ctx.fillStyle = fillStyle;
+            lastFillStyle = fillStyle;
+          }
+          ctx.fillText(ch, x * cellW + cellW * 0.5, y * cellH + cellH * 0.5);
+        }
+        continue;
+      }
       let x = 0;
       while (x < textFrame.cols) {
         while (x < textFrame.cols && lineChars[x] === ' ') x++;
@@ -651,8 +673,8 @@ export function renderTextFrameToCanvas(
     return;
   }
 
-  ctx.font = `${fontSize}px "JetBrains Mono", monospace`;
-  ctx.textAlign = 'left';
+  ctx.font = textFont;
+  ctx.textAlign = wide ? 'center' : 'left';
   ctx.textBaseline = 'middle';
   const fillStyle =
     options.colorMode === 'matrix' ? 'rgb(0,255,0)' :
@@ -681,7 +703,14 @@ export function renderTextFrameToCanvas(
       ctx.clearRect(0, y * cellH, canvasWidth, cellH + 1);
     }
     if (line.trim().length === 0) continue;
-    ctx.fillText(line, cellW * 0.5, y * cellH + cellH * 0.5);
+    if (wide) {
+      const lineChars = getRowChars(line);
+      for (let x = 0; x < lineChars.length; x++) {
+        if (lineChars[x] !== ' ') ctx.fillText(lineChars[x], x * cellW + cellW * 0.5, y * cellH + cellH * 0.5);
+      }
+    } else {
+      ctx.fillText(line, cellW * 0.5, y * cellH + cellH * 0.5);
+    }
   }
   textFrameRenderStateCache.set(ctx, {
     rows: textFrame.rows.slice(),
@@ -1228,13 +1257,14 @@ function drawFrameToCanvas(
     }
   } else {
     const charAspect = 0.55;
+    const resolvedBaseCharset = resolveCharset(options.charset) ?? options.charset;
     // Full-width glyphs (kanji) are an em wide: sized to the cell's shorter side in the Japanese faces, so they never overlap.
-    const wide = [...(options.customText || options.charset)].some(isWideGlyph);
+    const wide = [...(options.customText || resolvedBaseCharset)].some(isWideGlyph);
     const fontSize = wide ? Math.min(cellW, cellH) * 0.92 : Math.min(cellW / charAspect, cellH) * 0.9;
     const useFastRect = false;
 
     if (!useFastRect) {
-      const isEmoji = /\p{Extended_Pictographic}/u.test(options.customText || options.charset);
+      const isEmoji = /\p{Extended_Pictographic}/u.test(options.customText || resolvedBaseCharset);
       ctx.font = isEmoji
         ? `${fontSize}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif`
         : wide ? `${fontSize}px "JetBrains Mono", ${WIDE_FONT}` : `${fontSize}px "JetBrains Mono", monospace`;
@@ -1245,9 +1275,10 @@ function drawFrameToCanvas(
     // ── Dynamic charset (charsetFrames) ──────────────────────────────────
     const dynFrms = options.charsetFrames;
     const hasDyn = !!dynFrms?.length;
-    const dynCharset = hasDyn
+    const rawDynCharset = hasDyn
       ? dynFrms![Math.floor(Math.max(0, time) * (options.charsetFps ?? 2)) % dynFrms!.length]
-      : options.charset;
+      : resolvedBaseCharset;
+    const dynCharset = resolveCharset(rawDynCharset) ?? rawDynCharset;
 
     const baseTransform = !useFastRect ? ctx.getTransform() : null;
 
@@ -1257,8 +1288,8 @@ function drawFrameToCanvas(
       noAnimation &&
       !hasDyn &&
       colorMode === 'accent' &&
-      !region && options.hoverStrength <= 0 && !/\p{Extended_Pictographic}/u.test(options.customText || options.charset) &&
-      'letterSpacing' in ctx && /^[\x20-\x7e]*$/.test(options.customText || options.charset) &&
+      !region && options.hoverStrength <= 0 && !/\p{Extended_Pictographic}/u.test(options.customText || resolvedBaseCharset) &&
+      'letterSpacing' in ctx && /^[\x20-\x7e]*$/.test(options.customText || resolvedBaseCharset) &&
       frame.every(row => row.every(cell => cell.a < 10 ||
         (cell.a === 255 && cell.char.length === 1 && /^[\x20-\x7e]$/.test(cell.char))));
 

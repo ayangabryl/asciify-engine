@@ -4,6 +4,7 @@
  *  - `observeVisible` for automatic off-screen RAF pausing via IntersectionObserver
  *  - `createGlyphAtlasTexture` for razor-sharp WebGL2 ASCII / Braille glyph atlas textures
  */
+import { isWideGlyph, WIDE_FONT } from '../studio/characters';
 
 /** Draws `src` into `(dw, dh)` using exact `object-fit: cover` framing (centered, aspect-preserved). */
 export function drawImageCover(
@@ -92,13 +93,23 @@ export function createGlyphAtlasTexture(
 
   ctx.clearRect(0, 0, c.width, c.height);
   ctx.fillStyle = '#ffffff';
-  ctx.font = `500 ${Math.round(cellH * 0.78)}px ${fontFamily}`;
+  const normalFont = `500 ${Math.round(cellH * 0.78)}px ${fontFamily}`;
+  const wideFont = `500 ${Math.max(4, Math.min(Math.round(cellH * 0.78), Math.round((cellW - 2) * 0.92)))}px ${WIDE_FONT}`;
+  ctx.font = normalFont;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (let i = 0; i < count; i++) {
     const ch = chars[i];
     if (ch && ch !== ' ') {
+      const wide = isWideGlyph(ch);
+      ctx.save();
+      // 1px transparent cell margin + clip prevents adjacent-glyph UV bleeding under linear filtering.
+      ctx.beginPath();
+      ctx.rect(i * cellW + 1, 1, Math.max(1, cellW - 2), Math.max(1, cellH - 2));
+      ctx.clip();
+      ctx.font = wide ? wideFont : normalFont;
       ctx.fillText(ch, (i + 0.5) * cellW, cellH * 0.52);
+      ctx.restore();
     }
   }
 
@@ -141,13 +152,23 @@ export function createBeveledGlyphAtlasTexture(
 
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#ffffff';
-  ctx.font = `600 ${Math.round(cellH * 0.78)}px ${fontFamily}`;
+  const normalFont = `600 ${Math.round(cellH * 0.78)}px ${fontFamily}`;
+  const wideFont = `600 ${Math.max(4, Math.min(Math.round(cellH * 0.78), Math.round((cellW - 2) * 0.92)))}px ${WIDE_FONT}`;
+  ctx.font = normalFont;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (let i = 0; i < count; i++) {
     const ch = chars[i];
     if (ch && ch !== ' ') {
+      const wide = isWideGlyph(ch);
+      ctx.save();
+      // 1px transparent cell margin + clip prevents adjacent-glyph UV bleeding across mip levels.
+      ctx.beginPath();
+      ctx.rect(i * cellW + 1, 1, Math.max(1, cellW - 2), Math.max(1, cellH - 2));
+      ctx.clip();
+      ctx.font = wide ? wideFont : normalFont;
       ctx.fillText(ch, (i + 0.5) * cellW, cellH * 0.52);
+      ctx.restore();
     }
   }
 

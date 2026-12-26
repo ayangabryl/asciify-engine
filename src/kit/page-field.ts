@@ -55,7 +55,19 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
   const { host, layer = 'under', kit } = config;
   if (typeof document === 'undefined') return null;
   const place = `position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit;z-index:${layer === 'under' ? -1 : 'auto'}`;
-  if (!isGlyphFieldSupported()) {
+  const renderOpts = (): Partial<GlyphFieldOptions> => {
+    const k = kit?.current;
+    if (!k) return {};
+    const out: Partial<GlyphFieldOptions> = {};
+    if (k.allowSoftware !== undefined) out.allowSoftware = k.allowSoftware;
+    if (k.preserveDrawingBuffer !== undefined) out.preserveDrawingBuffer = k.preserveDrawingBuffer;
+    if (k.time !== undefined) out.time = k.time;
+    if (k.frame !== undefined) out.frame = k.frame;
+    if (k.fps !== undefined) out.fps = k.fps;
+    if (k.seed !== undefined) out.seed = k.seed;
+    return out;
+  };
+  if (!isGlyphFieldSupported({ allowSoftware: kit?.current.allowSoftware })) {
     if (kit?.current.poster && !config.ownPoster) poster(host, kit.current.poster, place, kit);
     return null;
   }
@@ -76,7 +88,7 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
   const ink = () => resolveColor(config.ink(dark), host, dark ? '#d8d6cf' : '#1d1d1b') ?? '#888888';
   const live = liveField({
     host, canvas, kit, place, ownPoster: config.ownPoster, glyphs: config.glyphs, source: config.source ?? null,
-    options: () => ({ ...paced(withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), kit?.current.timing?.speed), ...motion(), ink: ink(), interactionTarget: host, label: config.label ?? '' }),
+    options: () => ({ ...paced(withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), kit?.current.timing?.speed), ...motion(), ...renderOpts(), ink: ink(), interactionTarget: host, label: config.label ?? '' }),
     onMount: (_, mounted) => {
       if (!config.label) { mounted.removeAttribute('role'); mounted.removeAttribute('aria-label'); mounted.setAttribute('aria-hidden', 'true'); }
       config.onMount?.();
@@ -87,7 +99,7 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
   const field = live.field;
 
   let themeFrame = false;
-  const refresh = () => { if (destroyed) return; dark = isDark(host); field.update({ ...withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), ...motion(), ink: ink() }); };
+  const refresh = () => { if (destroyed) return; dark = isDark(host); field.update({ ...withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), ...motion(), ...renderOpts(), ink: ink() }); };
   const rethemeNow = () => { themeFrame = false; refresh(); };
   const retheme = () => {
     if (themeFrame || destroyed) return;

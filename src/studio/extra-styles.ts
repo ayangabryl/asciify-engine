@@ -8,6 +8,7 @@
 
 import { inferSaliencyField } from '../kit/foveated-ascii';
 import { FOVEATED_CALIBRATION } from '../kit/foveated-weights';
+import { isWideGlyph, WIDE_FONT } from './characters';
 
 export const STUDIO_EXTRA_STYLE_IDS = [
   'mercury', 'prism', 'foil', 'silk', 'foveated', 'intaglio',
@@ -63,6 +64,10 @@ export interface ExtraFrame {
   ink: string;
   /** The Studio's characters, empty to dense. */
   chars: readonly string[];
+  /** Optional CSS font-family override. */
+  font?: string;
+  /** Optional CSS font-weight override. */
+  fontWeight?: string | number;
   /** Drawn on a light ground (dark ink): inks that add up as light on a dark one multiply on paper instead. */
   light?: boolean;
 }
@@ -177,6 +182,30 @@ export function createExtraPainter() {
       path.moveTo(x0, dir === 1 ? c - x0 : x0 - c); path.lineTo(x1, dir === 1 ? c - x1 : x1 - c);
     }
   };
+  let baseFont = '12px monospace';
+  let wideBaseFont = `12px ${WIDE_FONT}`;
+  const drawGlyph = (ctx: CanvasRenderingContext2D, g: string, x: number, y: number, maxW = f!.cell, sizePx?: number, weightPrefix = '') => {
+    if (!isWideGlyph(g)) {
+      if (sizePx !== undefined) {
+        const prev = ctx.font;
+        ctx.font = `${weightPrefix}${sizePx}px ${f!.font || 'monospace'}`;
+        ctx.fillText(g, x, y);
+        ctx.font = prev;
+      } else {
+        ctx.fillText(g, x, y);
+      }
+      return;
+    }
+    const prev = ctx.font;
+    if (sizePx !== undefined) {
+      const ws = Math.max(3, Math.min(sizePx, Math.floor(maxW * 0.98)));
+      ctx.font = `${weightPrefix}${ws}px ${WIDE_FONT}`;
+    } else {
+      ctx.font = wideBaseFont;
+    }
+    ctx.fillText(g, x, y);
+    ctx.font = prev;
+  };
   const softAt = (x: number, y: number) => soft[Math.max(0, Math.min(f!.rows - 1, y)) * f!.cols + Math.max(0, Math.min(f!.cols - 1, x))];
   const grad = (x: number, y: number): [number, number] => [softAt(x + 1, y) - softAt(x - 1, y), softAt(x, y + 1) - softAt(x, y - 1)];
 
@@ -201,7 +230,11 @@ export function createExtraPainter() {
         soft[y * frame.cols + x] = sum / count;
       }
       batches.clear();
-      ctx.font = `${Math.max(3, Math.round(frame.ch * 0.92))}px monospace`;
+      const fontPx = Math.max(3, Math.round(frame.ch * 0.92));
+      const weightPrefix = frame.fontWeight !== undefined ? `${frame.fontWeight} ` : '';
+      baseFont = `${weightPrefix}${fontPx}px ${frame.font || 'monospace'}`;
+      wideBaseFont = `${weightPrefix}${Math.max(3, Math.min(fontPx, Math.floor(frame.cell * 0.98)))}px ${WIDE_FONT}`;
+      ctx.font = baseFont;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineCap = 'round';
@@ -323,7 +356,7 @@ export function createExtraPainter() {
           } else {
             ctx.fillStyle = strokeColor(x, y, t, ink, true);
           }
-          ctx.fillText(g, cx, cy);
+          drawGlyph(ctx, g, cx, cy);
           break;
         }
         case 'foveated': {
@@ -342,8 +375,11 @@ export function createExtraPainter() {
           const bCx = px + (cell * span) * 0.5;
           const bCy = py + (ch * span) * 0.5;
           const fs = Math.max(3, Math.round(ch * span * 0.94));
+          const wt = `${span === 4 ? 400 : span === 2 ? 500 : 700} `;
           const prevFont = ctx.font;
-          ctx.font = `${span === 4 ? 400 : span === 2 ? 500 : 700} ${fs}px "Asciify Optical", ui-monospace, monospace`;
+          ctx.font = isWideGlyph(g)
+            ? `${wt}${Math.max(3, Math.min(fs, Math.floor(cell * span * 0.98)))}px ${WIDE_FONT}`
+            : `${wt}${fs}px ${f.font || '"Asciify Optical", ui-monospace, monospace'}`;
           ctx.fillStyle = ink;
           ctx.globalAlpha = base * (span === 4 ? 0.64 : span === 2 ? 0.88 : 1);
           ctx.fillText(g, bCx, bCy);
@@ -351,7 +387,7 @@ export function createExtraPainter() {
             const g2 = glyph(clamp(avgT + (avgT > 0.45 ? 0.14 : -0.1)));
             if (g2 !== ' ') {
               ctx.globalAlpha = base * FOVEATED_CALIBRATION.overprintAlpha * 0.6;
-              ctx.fillText(g2, bCx + cell * span * 0.14, bCy + ch * span * 0.1);
+              drawGlyph(ctx, g2, bCx + cell * span * 0.14, bCy + ch * span * 0.1, cell * span, fs, wt);
             }
           }
           ctx.globalAlpha = base;
@@ -362,12 +398,12 @@ export function createExtraPainter() {
           const g = glyph(t);
           if (g === ' ') break;
           ctx.fillStyle = ink;
-          ctx.fillText(g, cx, cy);
+          drawGlyph(ctx, g, cx, cy);
           if (t > 0.14) {
             const g2 = glyph(clamp(t + (t > 0.45 ? 0.16 : -0.12)));
             if (g2 !== ' ') {
               ctx.globalAlpha = base * FOVEATED_CALIBRATION.overprintAlpha * 0.65;
-              ctx.fillText(g2, cx + cell * 0.16, cy + ch * 0.12);
+              drawGlyph(ctx, g2, cx + cell * 0.16, cy + ch * 0.12);
               ctx.globalAlpha = base;
             }
           }
@@ -390,7 +426,7 @@ export function createExtraPainter() {
           if (legend !== ' ') {
             ctx.globalAlpha = base * 0.9;
             ctx.fillStyle = (f.colorMode === 'accent' ? t > 0.5 : t > 0.55) ? 'rgba(0,0,0,.72)' : 'rgba(255,255,255,.86)';
-            ctx.save(); ctx.font = `${Math.max(3, Math.round(ch * 0.5))}px monospace`; ctx.fillText(legend, cx, cy - ch * 0.04); ctx.restore();
+            ctx.save(); drawGlyph(ctx, legend, cx, cy - ch * 0.04, cell * 0.8, Math.max(3, Math.round(ch * 0.5))); ctx.restore();
           }
           ctx.globalAlpha = base;
           break;
@@ -541,7 +577,7 @@ export function createExtraPainter() {
           const g = glyph(t);
           if (g === ' ') break;
           ctx.fillStyle = at(table, Math.min(1, 0.35 + t * 0.75));
-          ctx.fillText(g, cx, cy);
+          drawGlyph(ctx, g, cx, cy);
           break;
         }
         case 'warhol': {
@@ -567,7 +603,7 @@ export function createExtraPainter() {
           ctx.fillStyle = color;
           fillCell(ctx, px + jitter, py);
           ctx.globalAlpha = base * (y % 2 ? 0.8 : 1);
-          ctx.fillText(g, cx + jitter, cy);
+          drawGlyph(ctx, g, cx + jitter, cy);
           ctx.globalAlpha = base;
           break;
         }
@@ -648,8 +684,8 @@ export function createExtraPainter() {
           ctx.fillStyle = '#ff2a3a'; fillCell(ctx, px - d, py);
           ctx.fillStyle = '#1fe5ff'; fillCell(ctx, px + d, py);
           ctx.globalAlpha = base;
-          ctx.fillStyle = '#ff2a3a'; ctx.fillText(g, cx - d, cy);
-          ctx.fillStyle = '#1fe5ff'; ctx.fillText(g, cx + d, cy);
+          ctx.fillStyle = '#ff2a3a'; drawGlyph(ctx, g, cx - d, cy);
+          ctx.fillStyle = '#1fe5ff'; drawGlyph(ctx, g, cx + d, cy);
           ctx.globalCompositeOperation = mode;
           break;
         }
@@ -665,12 +701,12 @@ export function createExtraPainter() {
           if (slipped) {
             const mode = ctx.globalCompositeOperation;
             ctx.globalCompositeOperation = f.light ? 'multiply' : 'lighter';
-            ctx.fillStyle = '#ff2a3a'; ctx.fillText(g, cx - cell * 0.18, cy);
-            ctx.fillStyle = '#1fe5ff'; ctx.fillText(g, cx + cell * 0.18, cy);
+            ctx.fillStyle = '#ff2a3a'; drawGlyph(ctx, g, cx - cell * 0.18, cy);
+            ctx.fillStyle = '#1fe5ff'; drawGlyph(ctx, g, cx + cell * 0.18, cy);
             ctx.globalCompositeOperation = mode;
           } else {
             ctx.fillStyle = color;
-            ctx.fillText(g, cx, cy);
+            drawGlyph(ctx, g, cx, cy);
           }
           break;
         }

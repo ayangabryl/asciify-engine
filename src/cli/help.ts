@@ -10,6 +10,7 @@ const SECTIONS: Section[] = [
     title: 'Usage',
     examples: [
       ['asciify-engine <file, URL or -> [options]', ''],
+      ['asciify-engine bg shaderArcs --fps 30 --frames 90 -o hero.mp4', 'Render any of the 25 generative backgrounds deterministically.'],
       ['asciify-engine torus', 'A spinning donut. Also knot, sphere, cube and icosahedron.'],
       ['asciify-engine --text "Hello"', 'A banner in a figlet font.'],
     ],
@@ -23,7 +24,7 @@ const SECTIONS: Section[] = [
     title: 'Output',
     rows: [
       ['-o, --output <file>', "Write a file: .txt, .ans, .svg, .html or .json, a picture: .png (APNG when it moves), .gif, .mp4 or .webm, or a module for your own command: .mjs, .cjs or .ts. With several inputs, put {name} in it or name a folder: -o 'art/{name}.svg'."],
-      ['-f, --format <name>', 'text, ansi, svg, html, json, png, gif, mp4, webm or module. Default: ANSI in a terminal, where animations and models play; text in a pipe. Naming a format prints once and exits.'],
+      ['-f, --format <name>', 'text, ansi, svg, html, json, png, gif, mp4, webm, module or raw-rgba. Default: ANSI in a terminal, where animations and models play; text in a pipe. Naming a format prints once and exits.'],
       ['-w, --width <n>', 'Characters across. Default: fits the terminal; 80 in a pipe.'],
       ['-H, --height <n>', "Rows. Default: from the picture's shape."],
       ['--cell-aspect <n>', "A character cell's height over its width. Default 2."],
@@ -32,13 +33,15 @@ const SECTIONS: Section[] = [
   {
     title: 'Look',
     rows: [
-      ['-m, --mode <mode>', 'shape (default: characters that follow edges), tone (a brightness ramp), or braille, half, quad or sextant (several pixels a character). Also --tone, --braille and the rest.'],
-      ['-c, --charset <chars>', 'The characters to use, or a set: standard, detailed, letters, technical, blocks or braille. In tone mode, a ramp from empty to dense.'],
+      ['-m, --mode <mode>', 'shape (default: characters that follow edges), tone (a brightness ramp), or braille, half, quad, sextant or octant (Unicode 16.0 2×4 blocks). Also --tone, --braille, --octant and the rest.'],
+      ['-c, --charset <chars>', 'The characters to use, or any of the 31 named sets: standard, detailed, letters, technical, blocks, braille, kanji, katakana, box, geometric, stars…'],
       ['--relief', 'Light flat art, such as a logo, from its own shape: bright beside its cut-outs, quiet at its edge. With --tone, the characters follow the light.'],
       ['--color, --no-color', 'Colour from the picture. Default: on in a colour terminal, SVG and HTML.'],
       ['--256', '256 colours instead of 24-bit.'],
       ['--light, --dark', "Dark characters on a light ground, or light on dark. Default: the terminal's own."],
-      ['--dither <kind>', 'diffuse, ordered or none.'],
+      ['--dither <kind>', 'diffuse, ordered, none, or any of the 19 OKLab dither engines (floyd-steinberg, atkinson, riemersma, blue-noise, bayer2..bayer16, halftone, stucki, jarvis, sierra, burkes, lines, radial…).'],
+      ['--palette <name|#hex>', 'Named palette (thermal-violet, nord, dracula, riso-vermilion, gameboy…) or comma-separated hex stops for backgrounds and OKLab dithering.'],
+      ['--finish <name>', 'Surface finish for `bg`: plain, ascii, hybrid, grain, gradient, bayer, halftone, mercury, prism, foil or silk.'],
       ['--contrast <n>', '0 to 3. Default 1.'],
       ['--brightness <n>', '-1 to 1. Default 0.'],
       ['--gamma <n>', '0.1 to 5. Default 1; above 1 opens the shadows.'],
@@ -69,7 +72,20 @@ const SECTIONS: Section[] = [
       ['--no-loop', 'Play once.'],
       ['--still', 'The first frame only, or one view of a model.'],
       ['--frame <n>', 'One frame, from 0.'],
+      ['--time <sec>', 'Explicit deterministic timestamp in seconds (for `bg` frames).'],
+      ['--seed <n>', 'Deterministic PRNG seed (for `bg` simulations and video pipelines).'],
       ['--start <time>', 'Where a video starts: seconds, mm:ss or hh:mm:ss.'],
+    ],
+  },
+  {
+    title: 'Generative backgrounds & video pipelines',
+    rows: [
+      ['bg <preset>', 'Render any of the 25 backgrounds deterministically (shaderArcs, shaderThermal, shaderPrism, topographic, ribbon, fluid, halo…) to .mp4, .webm, .gif, .png, .svg, numbered PNGs (`-o frames/frame-%04d.png`), or `-f raw-rgba` piped to ffmpeg.'],
+      ['compress <video-or-gif>', 'Compress a looping hero video or GIF into a ~20 KB APF1 procedural field (`-o hero.apf.json`, `--rank`, `--harmonics`).'],
+    ],
+    examples: [
+      ['asciify-engine bg shaderArcs --fps 30 --frames 90 -o hero.mp4', 'Deterministic 3-second shader video via ffmpeg.'],
+      ['asciify-engine bg topographic --frames 60 -o frames/f-%04d.png', 'Numbered PNG sequence for Remotion / Hyperframes.'],
     ],
   },
   {

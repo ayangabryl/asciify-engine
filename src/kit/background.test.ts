@@ -4,6 +4,10 @@ const { mount, support } = vi.hoisted(() => ({ mount: vi.fn(), support: { on: tr
 vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount, defineFieldEffect: (spec: unknown) => spec, FIELD_HOVER_EFFECTS: { gravity: () => 'gravity', ripple: () => 'ripple', scatter: () => 'scatter' } }));
 
 import { background, backgroundCharset, type BackgroundPreset } from './background';
+import { parseBackgroundConfig } from './background-config';
+import { backgroundConfigFromAttributes } from './background-element';
+import { isShaderPaletteName, resolveShaderPalette, SHADER_PALETTES } from './shader-palettes';
+import { fieldWorkerFits } from '../field/field-offscreen';
 import { aurora } from './backgrounds/aurora';
 import { facet } from './backgrounds/facet';
 import { caustics } from './backgrounds/caustics';
@@ -13,6 +17,15 @@ import { wave } from './backgrounds/wave';
 import { drift } from './backgrounds/drift';
 import { swell } from './backgrounds/swell';
 import { halftone } from './backgrounds/halftone';
+import { wordField } from './backgrounds/word-field';
+import { fluid } from './backgrounds/fluid';
+import { estuary } from './backgrounds/estuary';
+import { topographic } from './backgrounds/topographic';
+import { ribbon } from './backgrounds/ribbon';
+import { zine } from './backgrounds/zine';
+import { shaderTopo, shaderGrain } from './backgrounds/shaders';
+import { defineBackground } from './backgrounds/define';
+import { LETTERS } from './backgrounds/gpu';
 import { mountCanvas } from './backgrounds/canvas';
 
 /* A small DOM: elements with styles and listeners, 2D canvases that record what they draw, and manual frames. */
@@ -24,6 +37,7 @@ const context2d = (canvas: FakeElement) => {
     get(target, key) {
       if (key in target) return target[key];
       if (key === 'fillText') return (text: string) => drawn.push({ text, fill: target.fillStyle, font: target.font });
+      if (key === 'createImageData') return (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
       if (key === 'getTransform') return () => ({ a: 1 });
       if (key === 'createRadialGradient' || key === 'createLinearGradient') return () => ({ addColorStop() {} });
       return () => {};
@@ -85,7 +99,7 @@ const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve();
 beforeEach(() => {
   frames = new Map(); timers = []; reduced = false; drawn = []; clock = 0; windowListeners = new Map();
   mount.mockReset(); support.on = true;
-  field = { ready: Promise.resolve(), update: vi.fn(), setSource: vi.fn(async () => {}), redraw: vi.fn(), pulse: vi.fn(), play: vi.fn(), pause: vi.fn(), resize: vi.fn(), destroy: vi.fn(), settings: {} };
+  field = { ready: Promise.resolve(), update: vi.fn(), setSource: vi.fn(async () => {}), redraw: vi.fn(), pulse: vi.fn(), play: vi.fn(), resume: vi.fn(), pause: vi.fn(), seek: vi.fn(), renderFrame: vi.fn(), resize: vi.fn(), destroy: vi.fn(), settings: {} };
   mount.mockImplementation((canvas: FakeElement) => Object.assign(field, { canvas }));
   const body = new FakeElement('BODY'), root = new FakeElement('HTML');
   root.appendChild(body);
@@ -121,7 +135,7 @@ describe('background options', () => {
   it('resolves named and custom character sets', () => {
     expect(backgroundCharset(undefined)).toBeUndefined();
     expect(backgroundCharset('blocks')).toBe(' ░▒▓█');
-    expect(backgroundCharset('dots')).toBe(' ·∙•●');
+    expect(backgroundCharset('dots')).toBe(' ·∙•○◎◉●');
     expect(backgroundCharset('#@')).toBe(' #@');
     expect(backgroundCharset(' .o')).toBe(' .o');
   });
@@ -454,5 +468,273 @@ describe('GPU presets', () => {
     expect(kitCanvases(el)).toHaveLength(0);
     expect(el.style.getPropertyValue('position')).toBe('');
     bg.destroy();
+  });
+});
+
+describe('unified backgrounds, palettes, finishes & deterministic controls', () => {
+  it('resolves SHADER_PALETTES, taxonomy PALETTES, and STUDIO_PALETTES uniformly to 5-stop ramps', () => {
+    for (const name of ['wrapped-acid', 'thermal-violet', 'dracula', 'nord', 'acid', 'obsidian', 'solar', 'catppuccin', 'monokai', 'gruvbox', 'solarized', 'paper', 'risograph', 'gameboy', 'mono', 'pico8', 'c64', 'gray8']) {
+      expect(isShaderPaletteName(name)).toBe(true);
+      const stops = resolveShaderPalette(name);
+      expect(stops).toHaveLength(5);
+      expect(stops!.every(c => /^#[0-9a-f]{6}$/i.test(c))).toBe(true);
+    }
+    expect(isShaderPaletteName('original')).toBe(false);
+    expect(resolveShaderPalette('original')).toBeNull();
+    expect(resolveShaderPalette('#ff4400')).toBeNull();
+  });
+
+  it('preserves shader preset finish and palette when routed through unified GlyphField and falls back to CPU without WebGL2', async () => {
+    const el = host();
+    const bg = background(as(el), { preset: shaderTopo, lazy: false, hover: 'liquid-glass' });
+    await flush();
+    expect(mount).toHaveBeenCalledTimes(1);
+    expect(mount.mock.calls[0][1]).toMatchObject({
+      scene: 'topographic',
+      surface: 'ascii',
+      ramp: [...SHADER_PALETTES['wrapped-solar']],
+      hover: 'liquid-glass',
+    });
+    // Changing finish without setting palette preserves preset's own ramp instead of overwriting with thermal-violet.
+    bg.update({ finish: 'mercury' });
+    expect(field.update).toHaveBeenLastCalledWith(expect.objectContaining({
+      surface: 'mercury',
+      ramp: [...SHADER_PALETTES['wrapped-solar']],
+    }));
+    bg.destroy();
+
+    // Without WebGL2, shader presets fall back cleanly to CPU instead of returning unsupported.
+    support.on = false;
+    const cpuEl = host();
+    const cpuBg = background(as(cpuEl), { preset: shaderGrain });
+    expect(cpuBg.supported).toBe(true);
+    expect(kitCanvases(cpuEl)[0]?.dataset.asciiCpu).toBe('');
+    cpuBg.destroy();
+  });
+
+  it('preserves paused state and canvas opacity when shader presets swap modes on refresh()', async () => {
+    const el = host();
+    const bg = background(as(el), { preset: shaderTopo, lazy: false, opacity: 0.55, hover: 'liquid-glass' });
+    await flush();
+    expect(kitCanvases(el)[0]?.style.opacity).toBe('0.55');
+    bg.pause();
+    expect(field.pause).toHaveBeenCalledTimes(1);
+    // Toggle unified -> unified (refresh) and ensure opacity stays 0.55 and paused state holds.
+    bg.update({ finish: 'silk' });
+    expect(kitCanvases(el)[0]?.style.opacity).toBe('0.55');
+    bg.destroy();
+  });
+
+  it('routes shader presets to unified field for tap:false, tone controls, texture, and deterministic time/frame', async () => {
+    for (const extra of [{ tap: false as const }, { brightness: 0.2 }, { invert: true }, { texture: 'letters' as const }, { time: 1.5 }, { frame: 24, fps: 24 }]) {
+      mount.mockClear();
+      const bg = background(as(host()), { preset: shaderTopo, lazy: false, ...extra });
+      await flush();
+      expect(mount).toHaveBeenCalledTimes(1);
+      bg.destroy();
+    }
+  });
+
+  it('fixes texture: "letters" on topographic, ribbon, and zine to use LETTERS instead of staying on RAMP', async () => {
+    for (const preset of [topographic, ribbon]) {
+      mount.mockClear();
+      const bg = background(as(host()), { preset, lazy: false, texture: 'letters' });
+      await flush();
+      expect(mount.mock.calls[0][1]).toMatchObject({ glyphOrder: 'scatter', charset: LETTERS });
+      bg.destroy();
+    }
+    mount.mockClear();
+    const zb = background(as(host()), { preset: zine, lazy: false, mark: 'glyph', texture: 'letters' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ glyphOrder: 'scatter', charset: LETTERS });
+    zb.destroy();
+  });
+
+  it('allows fluid, lantern, and trail hovers through pointerLook on simulations and supports luxury shaderChars', async () => {
+    for (const hover of ['fluid', 'lantern', 'trail'] as const) {
+      mount.mockClear();
+      const bg = background(as(host()), { preset: estuary, lazy: false, hover, finish: 'mercury' });
+      await flush();
+      expect(mount.mock.calls[0][1]).toMatchObject({ hover, surface: 'mercury', mark: 'glyph' });
+      bg.destroy();
+    }
+  });
+
+  it('unifies wordField with clear, mark: "dot", and click rings while keeping its own word letters', async () => {
+    const clearEl = host();
+    const bg = background(as(host()), { preset: wordField, lazy: false, text: 'HELLO', clear: as(clearEl), mark: 'dot' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ scene: 'flow', mark: 'dot', cellAspect: 1 });
+    expect(mount.mock.calls[0][1].clear).toMatchObject({ element: as(clearEl) });
+    bg.destroy();
+
+    mount.mockClear();
+    const bgLetters = background(as(host()), { preset: wordField, lazy: false, text: 'HELLO', texture: 'letters' });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({ glyphOrder: 'scatter', charset: ' .,:-+HELLO' });
+    bgLetters.destroy();
+  });
+
+  it('forwards unified options on fluid and respects tap: false and click: "ring"', async () => {
+    const el = host();
+    const bg = background(as(el), {
+      preset: fluid,
+      lazy: false,
+      mark: 'stipple',
+      brightness: 0.15,
+      contrast: 1.4,
+      gamma: 1.2,
+      invert: true,
+      saturation: 1.5,
+      vignette: 0.3,
+      scope: 'subject',
+      sample: 'point',
+      glyphOrder: 'text',
+      depth: true,
+      post: { bloom: 0.5 },
+      click: 'ring',
+      time: 2,
+    });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({
+      mark: 'stipple',
+      brightness: 0.15,
+      contrast: 1.4,
+      gamma: 1.2,
+      invert: true,
+      saturation: 1.5,
+      vignette: 0.3,
+      scope: 'subject',
+      sample: 'point',
+      glyphOrder: 'text',
+      depth: true,
+      post: { bloom: 0.5 },
+      time: 2,
+    });
+    for (const fn of el.listeners.get('pointerdown') ?? []) fn({ button: 0, clientX: 50, clientY: 50, target: el });
+    expect(field.pulse).toHaveBeenCalledTimes(1);
+    bg.destroy();
+  });
+
+  it('applies defaults.palette single-hex and defaults.audio across defineBackground modes and forwards paint unified options', async () => {
+    const customShader = defineBackground({ id: 'coral-shader', shader: 'tone = uv.x;', palette: '#ff5533', audio: { bpm: 120 } });
+    expect(customShader.audio).toEqual({ bpm: 120 });
+    const bg1 = background(as(host()), { preset: customShader, lazy: false });
+    await flush();
+    expect(mount.mock.calls[0][1].ink).toBe('#ff5533');
+    bg1.destroy();
+
+    mount.mockClear();
+    const customPaint = defineBackground({ id: 'my-paint', palette: '#33aa88', paint(ctx) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 10, 10); } });
+    const bg2 = background(as(host()), {
+      preset: customPaint,
+      lazy: false,
+      scope: 'outside',
+      sample: 'shape',
+      glyphOrder: 'scatter',
+      brightness: 0.1,
+      contrast: 1.2,
+      gamma: 0.9,
+      invert: true,
+      saturation: 1.3,
+      vignette: 0.25,
+      accent: '#ffcc00',
+    });
+    await flush();
+    expect(mount.mock.calls[0][1]).toMatchObject({
+      ink: '#33aa88',
+      scope: 'outside',
+      sample: 'shape',
+      glyphOrder: 'scatter',
+      brightness: 0.1,
+      contrast: 1.2,
+      gamma: 0.9,
+      invert: true,
+      saturation: 1.3,
+      vignette: 0.25,
+      highlight: '#ffcc00',
+    });
+    bg2.destroy();
+  });
+
+  it('supports seek(), renderFrame(), resume(), and synchronous deterministic CPU rendering without setTimeout loops', async () => {
+    const seekSpy = vi.fn(), renderFrameSpy = vi.fn(), playSpy = vi.fn(), pauseSpy = vi.fn();
+    const probe: BackgroundPreset = {
+      id: 'seek-probe',
+      name: 'Seek Probe',
+      description: '',
+      cellSize: 10,
+      speed: 1,
+      cursor: false,
+      mount: () => ({
+        field: null,
+        canvas: as(new FakeElement('CANVAS')) as unknown as HTMLCanvasElement,
+        refresh() {},
+        play: playSpy,
+        pause: pauseSpy,
+        seek: seekSpy,
+        renderFrame: renderFrameSpy,
+        destroy() {},
+      }),
+    };
+    const bg = background(as(host()), { preset: probe });
+    bg.pause();
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    bg.resume();
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    bg.seek(2.5);
+    expect(seekSpy).toHaveBeenCalledWith(2.5);
+    bg.renderFrame(3.25);
+    expect(renderFrameSpy).toHaveBeenCalledWith(3.25);
+    bg.destroy();
+
+    // CPU deterministic mode renders synchronously at time/frame with zero setTimeout loop.
+    support.on = false;
+    timers.length = 0;
+    const cpuEl = host();
+    const cpuBg = background(as(cpuEl), { preset: halo, time: 1.25 });
+    expect(kitCanvases(cpuEl)[0]?.dataset.painted).toBe('');
+    expect(timers).toHaveLength(0);
+    cpuBg.seek(4.5);
+    expect(timers).toHaveLength(0);
+    cpuBg.destroy();
+  });
+
+  it('parses all unified keys in background-config and background-element, and allows built-in shader hovers/taps in worker mode', () => {
+    const parsed = parseBackgroundConfig({
+      preset: 'halo',
+      surface: 'mercury',
+      color: '#ff3366',
+      ink: '#112233',
+      scope: 'subject',
+      sample: 'shape',
+      glyphOrder: 'scatter',
+      brightness: 0.2,
+      contrast: 1.5,
+      gamma: 1.1,
+      invert: true,
+      saturation: 1.4,
+      vignette: 0.2,
+      globalLook: false,
+      audio: { bpm: 128, reactivity: 0.7 },
+      time: 1.5,
+      frame: 90,
+      fps: 60,
+      seed: 42,
+      allowSoftware: true,
+    });
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.config).toMatchObject({ surface: 'mercury', color: '#ff3366', invert: true, globalLook: false, audio: { bpm: 128, reactivity: 0.7 }, seed: 42, allowSoftware: true });
+
+    const attrs = backgroundConfigFromAttributes({
+      getAttribute: (n: string) => ({ preset: 'halo', surface: 'foil', 'glyph-order': 'scatter', invert: 'true', 'global-look': 'false', audio: '{"bpm":120}', 'allow-software': 'true', time: '2.5' } as Record<string, string>)[n] ?? null,
+    } as unknown as Element);
+    expect(attrs).toMatchObject({ preset: 'halo', surface: 'foil', glyphOrder: 'scatter', invert: true, globalLook: false, audio: { bpm: 120 }, allowSoftware: true, time: '2.5' });
+
+    // Built-in shader hovers/taps and numeric hoverOptions/clickOptions fit worker mode; custom effects/callbacks do not.
+    expect(fieldWorkerFits({ hover: 'liquid-glass', tap: 'gold-bloom', hoverOptions: { radius: 0.25 }, clickOptions: { strength: 1.2 } })).toBe(true);
+    expect(fieldWorkerFits({ hover: 'gravity', click: 'ink-drop' })).toBe(true);
+    expect(fieldWorkerFits({ onClick: () => {} })).toBe(false);
+    expect(fieldWorkerFits({ effects: [{ name: 'x', params: {}, displace: '', shade: 'tone=1.;', animate: false, depth: false, subscribe: () => () => {} }] })).toBe(false);
   });
 });

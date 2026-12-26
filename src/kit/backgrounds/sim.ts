@@ -1,10 +1,10 @@
-import type { FieldMark, GlyphFieldOptions } from '../../field';
+import type { FieldMark, GlyphField, GlyphFieldOptions } from '../../field';
 import type { FieldRect } from '../../field/field-model';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
-import { mountSurface, type PaintFrame } from '../core';
+import { isDark, mountSurface, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
-import { mountCpuField, wantsCpuField } from './cpu';
-import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, ownsTap, pointerLook, glyphCells, dotCells, lettersLook, markOf } from './gpu';
+import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
+import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, deterministicOptions, ownsTap, pointerLook, glyphCells, dotCells, lettersLook, markOf } from './gpu';
 import { soften, type TapStyle } from '../../surface/surface-tap';
 
 /**
@@ -91,9 +91,34 @@ export function simPreset(spec: SimSpec): BackgroundPreset {
 
 function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | null {
   const { host } = context;
-  const sim = spec.create(1);
+  let activeSeed = context.settings().seed ?? 1;
+  let sim = spec.create(activeSeed);
   let cols = 0, rows = 0, tones = new Float32Array(1), pixels: ImageData | null = null, last = 0, lastX = NaN, lastY = NaN, settled = false;
   let mask = new Float32Array(0), surfaceFrame = 0;
+  const fixedTime = () => {
+    const s = context.settings();
+    if (s.time !== undefined) return s.time;
+    if (s.frame !== undefined) return s.frame / (s.fps ?? 60);
+    return undefined;
+  };
+  let lockedTime: number | undefined = fixedTime();
+  let seekApplied = -1;
+  let mountedDark: (() => boolean) | null = null;
+
+  const advanceTo = (target: number) => {
+    sim = spec.create(activeSeed);
+    if (cols > 0 && rows > 0) sim.resize(cols, rows);
+    const clamped = Math.max(0, target);
+    const speed = context.settings().speed;
+    if (clamped > 0) {
+      const steps = Math.min(1800, Math.max(1, Math.round(clamped * 60)));
+      const stepDt = clamped / steps;
+      for (let i = 0; i < steps; i++) sim.step(stepDt, speed);
+    }
+    seekApplied = clamped;
+    last = 0;
+    settled = false;
+  };
   // The content the page keeps clear, as the medium a press travels over: what the field already fades behind is what the wave meets.
   const readSurface = () => {
     if (!sim.surface || !cols) return;
@@ -116,12 +141,13 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   };
   const look = (): GlyphFieldOptions => {
       const s = context.settings();
+      const dark = mountedDark ? mountedDark() : isDark(host);
       const surface = s.finish ?? 'plain';
-      const shaderChars = surface === 'ascii' || surface === 'hybrid';
+      const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
       const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph');
       let ramp = s.ramp;
       if (!ramp && surface !== 'plain') {
-        const customInk = context.ink(true);
+        const customInk = context.ink(dark);
         if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
           ramp = singleColorToFiveStops(customInk) ?? [...SHADER_PALETTES['thermal-violet']];
         } else {
@@ -151,6 +177,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ...(s.vignette !== undefined ? { vignette: s.vignette } : {}),
         ...(s.onClick ? { onClick: s.onClick } : {}),
         ...(s.onHover ? { onHover: s.onHover } : {}),
+        ...(deterministicOptions(s) as GlyphFieldOptions),
         // A shader hover or tap, or an effect of the page's own, draws over the simulation, beside its own answer to the pointer.
         ...pointerLook(s, false, s.effects ?? []), ...s.look,
       } satisfies GlyphFieldOptions;
@@ -166,19 +193,33 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       return [Math.max(8, Math.round(w * k)), Math.max(8, Math.round(h * k))];
     };
   const paint = ({ pen, width, height, now, still }: PaintFrame) => {
-      if (width !== cols || height !== rows) {
+      const s = context.settings();
+      const nextSeed = s.seed ?? 1;
+      const seedChanged = nextSeed !== activeSeed;
+      if (seedChanged) {
+        activeSeed = nextSeed;
+        sim = spec.create(activeSeed);
+        seekApplied = -1;
+      }
+      if (width !== cols || height !== rows || seedChanged) {
         cols = width; rows = height;
         tones = new Float32Array(cols * rows);
         pixels = pen.createImageData(cols, rows);
         sim.resize(cols, rows);
+        seekApplied = -1;
         settled = false;
       }
-      const dt = last ? Math.min(0.05, Math.max(0, now - last) / 1000) : 1 / 60;
-      last = now;
-      const s = context.settings();
-      const speed = s.speed;
-      if (sim.surface && sim.wantsSurface?.() && ++surfaceFrame % 4 === 0) readSurface();
-      const moving = still ? false : sim.step(dt, speed);
+      const fixed = lockedTime ?? fixedTime();
+      let moving = false;
+      if (fixed !== undefined) {
+        if (seekApplied !== fixed) advanceTo(fixed);
+      } else {
+        const dt = last ? Math.min(0.05, Math.max(0, now - last) / 1000) : 1 / 60;
+        last = now;
+        const speed = s.speed;
+        if (sim.surface && sim.wantsSurface?.() && ++surfaceFrame % 4 === 0) readSurface();
+        moving = still ? false : sim.step(dt, speed);
+      }
       sim.render(tones);
       const mapTone = (s.finish ?? 'plain') !== 'plain' ? spec.shaderTone : undefined;
       const data = pixels!.data;
@@ -194,7 +235,8 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       return moving;
     };
   // No hardware graphics: the simulation already runs on the CPU, so its tones are drawn as characters on a 2D canvas.
-  const surface = wantsCpuField(context)
+  const cpuMode = wantsCpuField(context);
+  const surface = cpuMode
     ? mountCpuField({ context, look, graphite, source: { resolution, paint } })
     : mountSurface({
       host, kit: context.kit, layer: 'under', look, resolution, paint,
@@ -203,6 +245,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       onFail: () => context.onFail(),
     });
   if (!surface) return null;
+  if (!cpuMode && 'dark' in surface) mountedDark = surface.dark;
 
   const at = (event: PointerEvent) => {
     const box = host.getBoundingClientRect();
@@ -210,7 +253,9 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   };
   const off = (event: PointerEvent) => context.settings().cursor === false || surface.still() || (typeof Element !== 'undefined' && event.target instanceof Element && !!event.target.closest(INTERACTIVE));
   const move = (event: PointerEvent) => {
-    if (off(event)) return;
+    const s = context.settings();
+    // Avoid double-hover fighting when the caller explicitly overrides `hover` with a named or custom GPU hover.
+    if (s.cursor !== true || off(event)) return;
     const p = at(event);
     if (!p) return;
     const dx = Number.isNaN(lastX) ? 0 : p[0] - lastX, dy = Number.isNaN(lastY) ? 0 : p[1] - lastY;
@@ -233,12 +278,38 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   host.addEventListener('pointerleave', leave);
   host.addEventListener('pointercancel', leave);
 
+  const seek = (seconds: number) => {
+    lockedTime = Math.max(0, seconds);
+    advanceTo(lockedTime);
+    if ('seek' in surface && typeof (surface as CpuField).seek === 'function') {
+      (surface as CpuField).seek!(lockedTime);
+      return;
+    }
+    (surface.field as (GlyphField & { seek?(s: number): void }) | null)?.seek?.(lockedTime);
+    surface.kick();
+  };
+
   return {
     get field() { return surface.field; },
     get canvas() { return surface.canvas; },
-    refresh: () => surface.refresh(),
-    play: () => { last = 0; surface.play(); },
+    refresh: () => {
+      const fixed = fixedTime();
+      if (fixed !== undefined) { lockedTime = fixed; seekApplied = -1; }
+      else if (lockedTime !== undefined && context.settings().time === undefined && context.settings().frame === undefined) lockedTime = undefined;
+      surface.refresh();
+    },
+    play: () => { lockedTime = fixedTime(); last = 0; surface.play(); },
     pause: () => surface.pause(),
+    seek,
+    renderFrame(seconds?: number) {
+      if (typeof seconds === 'number' && Number.isFinite(seconds)) { seek(seconds); return; }
+      if ('renderFrame' in surface && typeof (surface as CpuField).renderFrame === 'function') {
+        (surface as CpuField).renderFrame!();
+        return;
+      }
+      surface.kick();
+      surface.field?.redraw();
+    },
     destroy() {
       host.removeEventListener('pointermove', move);
       host.removeEventListener('pointerdown', down);

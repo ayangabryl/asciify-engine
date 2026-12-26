@@ -11,6 +11,45 @@ type Locations = Record<string, WebGLUniformLocation | null>;
 export interface SharedProgram { program: WebGLProgram; locations: Locations | null; fragment: WebGLShader }
 export interface SharedAtlas { key: string; texture: WebGLTexture; refs: number; final: boolean; users: Set<() => void>; bytes: number }
 
+export interface RenderModeConfig {
+  /** Allow mounting WebGL2 fields & kit components on software renderers (SwiftShader, llvmpipe, Remotion Lambda). Default `false`. */
+  allowSoftware: boolean;
+  /** Keep the WebGL drawing buffer intact after compositing for `toDataURL()` / frame capture readback. Default `false`. */
+  preserveDrawingBuffer: boolean;
+  /** Disable dynamic `FrameScale` resolution downscaling and `ambientLoad` frame throttling so every frame renders at 1.0× resolution. Default `false`. */
+  disableAdaptiveDegradation: boolean;
+}
+
+const renderMode: RenderModeConfig = {
+  allowSoftware: false,
+  preserveDrawingBuffer: false,
+  disableAdaptiveDegradation: false,
+};
+
+/** Sets global render-mode flags for software WebGL2, preserved drawing buffers, and deterministic full-resolution video rendering. */
+export function setRenderMode(mode: Partial<RenderModeConfig>): RenderModeConfig {
+  if (typeof mode.allowSoftware === 'boolean') renderMode.allowSoftware = mode.allowSoftware;
+  if (typeof mode.preserveDrawingBuffer === 'boolean') renderMode.preserveDrawingBuffer = mode.preserveDrawingBuffer;
+  if (typeof mode.disableAdaptiveDegradation === 'boolean') {
+    renderMode.disableAdaptiveDegradation = mode.disableAdaptiveDegradation;
+    if (renderMode.disableAdaptiveDegradation) {
+      ambientLoad = 1;
+      if (host?.frames) {
+        const changed = host.frames.level !== 0;
+        host.frames.level = 0;
+        host.frames.overloaded = false;
+        if (changed) host.rescaleClients();
+      }
+    }
+  }
+  return { ...renderMode };
+}
+
+/** Returns a copy of the current global render-mode configuration. */
+export function getRenderMode(): RenderModeConfig {
+  return { ...renderMode };
+}
+
 const VERTEX = `#version 300 es
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}`;
 
@@ -49,7 +88,9 @@ function tick(now: number) {
   host?.endFrame(now);
   const cost = performance.now() - frameStart;
   tickCost = tickCost * 0.9 + cost * 0.1;
-  if (now - loadAt > 500) {
+  if (renderMode.disableAdaptiveDegradation) {
+    ambientLoad = 1;
+  } else if (now - loadAt > 500) {
     loadAt = now;
     const interval = frameInterval();
     const gpuBound = !!host?.overloaded;
@@ -59,7 +100,7 @@ function tick(now: number) {
   if (!tasks.size) lastTick = 0;
 }
 /** How many times longer ambient motion waits between frames right now: 1, or 2 to 3 while frames are expensive. */
-export const ambientFactor = () => ambientLoad;
+export const ambientFactor = () => (renderMode.disableAdaptiveDegradation ? 1 : ambientLoad);
 /** Runs `task` in the next shared frame. A task asked for twice in one frame runs once. */
 export function requestFieldFrame(task: Task) {
   tasks.add(task);
@@ -393,6 +434,7 @@ export class FrameScale {
   }
   /** A frame starts drawing: times one frame in eight on the GPU where the browser can. Once a frame, however many draws. */
   begin() {
+    if (renderMode.disableAdaptiveDegradation) return;
     if (this.drew) return;
     this.drew = true;
     if (this.timer && !this.open && this.queries.length < 4 && (this.frameNo++ & 7) === 0) {
@@ -402,6 +444,12 @@ export class FrameScale {
   }
   /** After a frame: its main-thread cost, the GPU times that have come in, and the scale. */
   end(now: number, cpu: number) {
+    if (renderMode.disableAdaptiveDegradation) {
+      this.drew = false;
+      this.level = 0;
+      this.overloaded = false;
+      return;
+    }
     const gl = this.gl, timer = this.timer;
     if (this.drew) {
       this.cpuMs.push(cpu);
@@ -425,6 +473,11 @@ export class FrameScale {
   /** Forgets timings and queries (the context was lost or replaced). */
   reset() { this.queries = []; this.open = null; this.gpuMs = []; this.cpuMs = []; }
   private adapt(now: number) {
+    if (renderMode.disableAdaptiveDegradation) {
+      this.level = 0;
+      this.overloaded = false;
+      return;
+    }
     // A few times a second is often enough to see frames falling behind, and keeps the sorting out of most frames.
     if (now - this.checkedAt < 250) return;
     this.checkedAt = now;
@@ -454,8 +507,8 @@ export class FrameScale {
     this.gpuMs = []; this.cpuMs = [];
     this.onChange();
   }
-  get scale() { return SCALES[this.level]; }
-  get atMinimum() { return this.level === SCALES.length - 1; }
+  get scale() { return renderMode.disableAdaptiveDegradation ? 1 : SCALES[this.level]; }
+  get atMinimum() { return renderMode.disableAdaptiveDegradation ? false : this.level === SCALES.length - 1; }
 }
 
 export class FieldContext {
@@ -674,10 +727,12 @@ export class FieldContext {
     if (this.lost) { this.frames.skip(); return; }
     this.frames.end(now, performance.now() - frameStart);
   }
-  get level() { return this.frames.level; }
-  get overloaded() { return this.frames.overloaded; }
+  get level() { return renderMode.disableAdaptiveDegradation ? 0 : this.frames.level; }
+  get overloaded() { return renderMode.disableAdaptiveDegradation ? false : this.frames.overloaded; }
   get scale() { return this.frames.scale; }
   get atMinimum() { return this.frames.atMinimum; }
+  /** Notifies all attached clients to re-measure after render-mode changes restore full scale. */
+  rescaleClients() { for (const client of [...this.clients]) client.rescale(); }
 }
 
 export interface FieldClient {

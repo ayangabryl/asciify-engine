@@ -285,11 +285,12 @@ void main(){
 function byteAt(columns: number, rows: number, c: number, r: number, k: number) { return ((r + (k >> 2) * rows) * columns + c) * 4 + (k & 3); }
 
 /** Each cell's character, without diffusion. Top-level and closure-free, so the engine optimizes it. */
-function walkPlain(picked: Uint8Array, columns: number, rows: number, codes: Uint16Array): string[] {
-  const lines: string[] = [], row = new Uint16Array(columns);
+function walkPlain(picked: Uint8Array, columns: number, rows: number, glyphs: readonly string[]): string[] {
+  const lines: string[] = new Array(rows);
   for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < columns; c++) row[c] = codes[picked[byteAt(columns, rows, c, r, 0)] & 127] ?? 32;
-    lines.push(text(row));
+    let line = '';
+    for (let c = 0; c < columns; c++) line += glyphs[picked[byteAt(columns, rows, c, r, 0)] & 127] ?? ' ';
+    lines[r] = line;
   }
   return lines;
 }
@@ -300,9 +301,10 @@ function walkPlain(picked: Uint8Array, columns: number, rows: number, codes: Uin
  * middle and last error tried), between them in a straight line, plus what is left of the error. `strokeTones` are the
  * tones of glyphs matched by shape, `fillTones` of those picked by tone.
  */
-function walkDiffused(picked: Uint8Array, columns: number, rows: number, codes: Uint16Array, fillTones: Float64Array, strokeTones: Float64Array): string[] {
-  const lines: string[] = [], row = new Uint16Array(columns), carried = new Float32Array(columns * rows), half = (OFFSETS - 1) / 2;
+function walkDiffused(picked: Uint8Array, columns: number, rows: number, glyphs: readonly string[], fillTones: Float64Array, strokeTones: Float64Array): string[] {
+  const lines: string[] = new Array(rows), carried = new Float32Array(columns * rows), half = (OFFSETS - 1) / 2;
   for (let r = 0; r < rows; r++) {
+    let line = '';
     for (let c = 0; c < columns; c++) {
       const cell = r * columns + c, e = carried[cell];
       const k = Math.min(OFFSETS - 1, Math.max(0, Math.round(e / OFFSET_STEP) + half)), byte = picked[byteAt(columns, rows, c, r, k)];
@@ -317,19 +319,11 @@ function walkDiffused(picked: Uint8Array, columns: number, rows: number, codes: 
         carried[cell + columns] += error * (5 / 16);
         if (c + 1 < columns) carried[cell + columns + 1] += error * (1 / 16);
       }
-      row[c] = codes[g] ?? 32;
+      line += glyphs[g] ?? ' ';
     }
-    lines.push(text(row));
+    lines[r] = line;
   }
   return lines;
-}
-
-/** A row of character codes as a string, in chunks small enough to pass as arguments. */
-function text(row: Uint16Array): string {
-  if (row.length <= 4096) return String.fromCharCode.apply(null, row as unknown as number[]);
-  let out = '';
-  for (let i = 0; i < row.length; i += 4096) out += String.fromCharCode.apply(null, row.subarray(i, i + 4096) as unknown as number[]);
-  return out;
 }
 
 /** Converts frames to character grids on the GPU. One per page is plenty; reuse it for every frame of a video. */
@@ -480,7 +474,7 @@ export function createAsciiGpuHere(): AsciiGpu | null {
   let nextGlyphId = 1;
   const glyphId = (glyphs: AsciiGridOptions['glyphs']) => { if (!glyphs) return 0; let id = glyphIds.get(glyphs); if (!id) glyphIds.set(glyphs, (id = nextGlyphId++)); return id; };
   const constants = matchConstants();
-  let prepared: ReturnType<typeof prepareMatch> | null = null, preparedKey = '', codes = new Uint16Array(0);
+  let prepared: ReturnType<typeof prepareMatch> | null = null, preparedKey = '', glyphs: readonly string[] = [];
   let destroyed = false, queue: Promise<unknown> = Promise.resolve();
 
   const cpu = async (frame: AsciiImageSource, options: AsciiGridOptions) => imageToAsciiGrid(frame, options);
@@ -502,7 +496,7 @@ export function createAsciiGpuHere(): AsciiGpu | null {
     const { columns, rows } = p;
     // The glyph pool and its tones, kept while the charset, mode and sharpness stay the same (every frame of a video).
     const matchKey = `${options.charset ?? ''}|${p.mode}|${options.sharpness ?? ''}|${glyphId(options.glyphs)}`;
-    if (matchKey !== preparedKey) { prepared = prepareMatch(options, p.mode); preparedKey = matchKey; codes = Uint16Array.from(prepared.glyphs, ch => ch.charCodeAt(0)); }
+    if (matchKey !== preparedKey) { prepared = prepareMatch(options, p.mode); preparedKey = matchKey; glyphs = prepared.glyphs; }
     const m = prepared!;
     const offsets = p.diffuse ? OFFSETS : 1;
     // Past the GPU's texture size or 127 glyphs, the CPU path does it.
@@ -582,7 +576,10 @@ export function createAsciiGpuHere(): AsciiGpu | null {
     const previous = options.previous && options.previous.columns === columns && options.previous.rows === rows ? options.previous.lines : null;
     if (previous) {
       const at = new Map(m.glyphs.map((char, g) => [char, g])), data = new Uint8Array(columns * rows);
-      for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) { const g = at.get(previous[r][c]); data[r * columns + c] = g === undefined ? 0 : g + 1; }
+      for (let r = 0; r < rows; r++) {
+        const prevRow = Array.from(previous[r]);
+        for (let c = 0; c < columns; c++) { const g = at.get(prevRow[c]); data[r * columns + c] = g === undefined ? 0 : g + 1; }
+      }
       gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, previousTex);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, columns, rows, 0, gl.RED, gl.UNSIGNED_BYTE, data);
@@ -669,7 +666,7 @@ export function createAsciiGpuHere(): AsciiGpu | null {
 
     // 4. Walk the cells once: without diffusion each takes its character; with it, the error carried so far picks among the
     // characters matched at nearby errors, and what it leaves is passed on as Floyd–Steinberg does.
-    const lines = p.diffuse && !settled ? walkDiffused(picked, columns, rows, codes, m.toneOf, m.strokeTone) : walkPlain(picked, columns, rows, codes);
+    const lines = p.diffuse && !settled ? walkDiffused(picked, columns, rows, glyphs, m.toneOf, m.strokeTone) : walkPlain(picked, columns, rows, glyphs);
     let rgb: Uint8Array | null = null;
     if (p.wantColor) {
       rgb = new Uint8Array(columns * rows * 3);

@@ -4,6 +4,14 @@
 import { asFieldCanvas, fonts, replayPointer, setBox, setHidden, setMedia, setVisible } from './field-worker-shims';
 import { fieldAtlasKey, fieldGlyphPainter, mountGlyphField, type GlyphField, type GlyphFieldOptions } from './glyph-field';
 import type { GlyphFieldSettings } from './field-model';
+import { registerSurfaceShaders } from './field-shaders';
+import { FIELD_SURFACE_BODY, FIELD_SURFACE_DECLS } from './field-surface-shaders';
+import { hoverLook, tapLook } from './look-effects';
+import { isShaderHover, isShaderTap, type ShaderHover, type ShaderTap } from './pointer-looks';
+import type { ClickOptions, HoverOptions } from './custom-interactions';
+
+// Static registration so blob workers support all 11 GPU surface finishes without dynamic chunk imports.
+registerSurfaceShaders(FIELD_SURFACE_DECLS, FIELD_SURFACE_BODY);
 
 type Frame = ImageBitmap | VideoFrame;
 type Message =
@@ -12,12 +20,40 @@ type Message =
   | { type: 'media'; reducedMotion: boolean; darkScheme: boolean } | { type: 'ratio'; value: number }
   | { type: 'pointer'; event: string; clientX: number; clientY: number; pointerType?: string; buttons?: number }
   | { type: 'frame'; frame: Frame; streaming: boolean } | { type: 'url'; url: string | null }
-  | { type: 'update'; options: GlyphFieldOptions } | { type: 'call'; method: 'pulse' | 'play' | 'pause' | 'redraw' | 'resize' | 'pointer'; args: unknown[] }
+  | { type: 'update'; options: GlyphFieldOptions } | { type: 'call'; method: 'pulse' | 'play' | 'resume' | 'pause' | 'redraw' | 'resize' | 'pointer' | 'seek' | 'renderFrame'; args: unknown[] }
   | { type: 'atlas'; key: string; image: ImageBitmap } | { type: 'shapes'; key: string; data: Uint8Array } | { type: 'blue-noise'; size: number; data: Uint8Array } | { type: 'destroy' };
 
 const post = (message: unknown, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(message, transfer);
 let field: GlyphField | null = null;
 let stage: OffscreenCanvas | null = null, pen: OffscreenCanvasRenderingContext2D | null = null, live = false;
+let activeShaderHover: ShaderHover | null = null;
+let activeShaderTap: ShaderTap | null = null;
+let activeHoverOptions: HoverOptions | undefined;
+let activeClickOptions: ClickOptions | undefined;
+
+/** Resolves built-in shader hovers & clicks statically inside the worker (where dynamic chunk imports cannot run). */
+function resolveWorkerOptions(options: GlyphFieldOptions): GlyphFieldOptions {
+  const out: GlyphFieldOptions = { ...options };
+  if ('hoverOptions' in options) activeHoverOptions = options.hoverOptions;
+  if ('clickOptions' in options) activeClickOptions = options.clickOptions;
+  if ('hover' in options) {
+    activeShaderHover = isShaderHover(options.hover) ? options.hover : null;
+  }
+  const hasClick = 'click' in options || 'tap' in options;
+  if (hasClick) {
+    const rawTap = 'click' in options ? options.click : options.tap;
+    activeShaderTap = isShaderTap(rawTap) ? rawTap : null;
+  }
+  if (activeShaderHover && ('hover' in options || 'hoverOptions' in options)) {
+    out.hover = hoverLook(activeShaderHover, activeHoverOptions);
+  }
+  if (activeShaderTap && (hasClick || 'clickOptions' in options)) {
+    const resolvedTap = tapLook(activeShaderTap, activeClickOptions);
+    if ('click' in options) out.click = resolvedTap;
+    else out.tap = resolvedTap;
+  }
+  return out;
+}
 
 // Atlases and glyph shapes come from the page, painted with its fonts. Until one arrives the field paints its own with
 // the fonts a worker has, marked not final, and the arrival is announced as a font face so it asks again.
@@ -67,7 +103,7 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
         live = data.streaming;
         const canvas = asFieldCanvas(data.canvas);
         field = mountGlyphField(canvas, {
-          ...data.options, context: 'own', live, source: data.url ?? null,
+          ...resolveWorkerOptions(data.options), context: 'own', live, source: data.url ?? null,
           onError: error => post({ type: 'error', message: error.message }),
         });
         void field.ready.then(() => post({ type: 'ready' }), error => post({ type: 'error', message: String(error?.message ?? error) }));
@@ -91,7 +127,7 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
         break;
       }
       case 'url': fieldHasStage = false; void field?.setSource(data.url); break;
-      case 'update': field?.update(data.options); break;
+      case 'update': field?.update(resolveWorkerOptions(data.options)); break;
       case 'call': {
         const method = field?.[data.method] as ((...args: unknown[]) => void) | undefined;
         method?.apply(field, data.args);

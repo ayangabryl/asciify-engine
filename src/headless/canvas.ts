@@ -16,6 +16,7 @@ import {
   type AnsiOptions,
   type MarkupOptions,
 } from './format';
+import { graphemes, graphemeWidth, textWidth } from '../diagram/width';
 
 export type RgbColor = readonly [number, number, number];
 export type ColorInput = string | RgbColor | null | undefined;
@@ -247,7 +248,7 @@ interface InternalLayer {
   offsetX: number;
   offsetY: number;
   chars: string[];
-  /** Bit 0 = has fg, Bit 1 = has bg */
+  /** Bit 0 = has fg, Bit 1 = has bg, Bit 2 = wide-char continuation cell */
   flags: Uint8Array;
   fg: Uint8Array;
   bg: Uint8Array;
@@ -421,6 +422,17 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
   const writeCellRaw = (l: InternalLayer, x: number, y: number, ch: string, fg: RgbColor | null | undefined, bg: RgbColor | null | undefined) => {
     if (x < 0 || x >= cols || y < 0 || y >= rws) return;
     const i = y * cols + x;
+    // If overwriting the continuation half of a wide glyph, clear its leading cell to avoid a torn glyph.
+    if ((l.flags[i] & 4) && x > 0) {
+      l.chars[i - 1] = '';
+      l.flags[i - 1] &= ~4;
+    }
+    // If overwriting the leading cell of a previous wide glyph, release its continuation cell.
+    if (l.chars[i] && graphemeWidth(l.chars[i]) === 2 && x + 1 < cols && (l.flags[i + 1] & 4)) {
+      l.chars[i + 1] = '';
+      l.flags[i + 1] = 0;
+    }
+    l.flags[i] &= ~4;
     l.chars[i] = ch;
     const c3 = i * 3;
     if (fg !== undefined) {
@@ -430,6 +442,19 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     if (bg !== undefined) {
       if (bg === null) l.flags[i] &= ~2;
       else { l.flags[i] |= 2; l.bg[c3] = bg[0]; l.bg[c3 + 1] = bg[1]; l.bg[c3 + 2] = bg[2]; }
+    }
+    // Wide grapheme (CJK / emoji, 2 terminal columns): mark trailing column as a continuation cell.
+    if (ch && graphemeWidth(ch) === 2 && x + 1 < cols) {
+      const ni = i + 1;
+      // If the trailing column itself started another wide glyph, release its continuation too.
+      if (l.chars[ni] && graphemeWidth(l.chars[ni]) === 2 && x + 2 < cols && (l.flags[ni + 1] & 4)) {
+        l.chars[ni + 1] = '';
+        l.flags[ni + 1] = 0;
+      }
+      l.chars[ni] = '';
+      l.flags[ni] = 4;
+      if (fg !== undefined && fg !== null) { l.flags[ni] |= 1; l.fg[ni * 3] = fg[0]; l.fg[ni * 3 + 1] = fg[1]; l.fg[ni * 3 + 2] = fg[2]; }
+      if (bg !== undefined && bg !== null) { l.flags[ni] |= 2; l.bg[ni * 3] = bg[0]; l.bg[ni * 3 + 1] = bg[1]; l.bg[ni * 3 + 2] = bg[2]; }
     }
   };
 
@@ -445,11 +470,12 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     };
   };
 
-  const compositeGrid = (): { chars: string[]; fg: Uint8Array | null; bg: Uint8Array | null; hasFg: Uint8Array; hasBg: Uint8Array } => {
+  const compositeGrid = (): { chars: string[]; fg: Uint8Array | null; bg: Uint8Array | null; hasFg: Uint8Array; hasBg: Uint8Array; wideCont: Uint8Array } => {
     const n = cols * rws;
     const chars = new Array<string>(n).fill(emptyChar);
     const hasFg = new Uint8Array(n);
     const hasBg = new Uint8Array(n);
+    const wideCont = new Uint8Array(n);
     const fg = new Uint8Array(n * 3);
     const bg = new Uint8Array(n * 3);
     let anyFg = false, anyBg = false;
@@ -475,7 +501,18 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
           if (ch === '' && fl === 0 && mode !== 'replace') continue;
           const di = dRow + dx;
           const s3 = si * 3, d3 = di * 3;
-          if (ch !== '' || mode === 'replace') chars[di] = ch || emptyChar;
+          if (fl & 4) {
+            wideCont[di] = 1;
+            chars[di] = '';
+          } else if (ch !== '' || mode === 'replace') {
+            if (wideCont[di] && dx > 0) chars[di - 1] = emptyChar;
+            wideCont[di] = 0;
+            chars[di] = ch || emptyChar;
+            if (ch && graphemeWidth(ch) === 2 && dx + 1 < cols) {
+              wideCont[di + 1] = 1;
+              chars[di + 1] = '';
+            }
+          }
           if (fl & 1) {
             anyFg = true;
             if (hasFg[di]) {
@@ -515,7 +552,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
         if (!hasBg[i]) { const c3 = i * 3; bg[c3] = bg[c3 + 1] = bg[c3 + 2] = defaultGround; }
       }
     }
-    return { chars, fg: anyFg ? fg : null, bg: anyBg ? bg : null, hasFg, hasBg };
+    return { chars, fg: anyFg ? fg : null, bg: anyBg ? bg : null, hasFg, hasBg, wideCont };
   };
 
   const api: AsciiCanvas = {
@@ -765,9 +802,22 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
         if (h > 1) writeCellRaw(l, ix, y1, b.bl, fg, bg);
         if (w > 1 && h > 1) writeCellRaw(l, x1, y1, b.br, fg, bg);
         if (opts.title && w > 4) {
-          const label = ` ${opts.title.slice(0, w - 4)} `;
-          const chars = Array.from(label);
-          for (let i = 0; i < chars.length; i++) writeCellRaw(l, ix + 1 + i, iy, chars[i], fg, bg);
+          const maxTitleCols = w - 4;
+          const titleChars = graphemes(opts.title);
+          let used = 0;
+          const kept: string[] = [];
+          for (const g of titleChars) {
+            const gw = Math.max(1, graphemeWidth(g));
+            if (used + gw > maxTitleCols) break;
+            kept.push(g);
+            used += gw;
+          }
+          const label = [' ', ...kept, ' '];
+          let cx = ix + 1;
+          for (const g of label) {
+            writeCellRaw(l, cx, iy, g, fg, bg);
+            cx += Math.max(1, graphemeWidth(g));
+          }
         }
       }
       return api;
@@ -810,26 +860,34 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       if (opts.maxWidth && opts.maxWidth > 0) {
         const mw = Math.floor(opts.maxWidth);
         for (const raw of rawLines) {
-          if (raw.length <= mw) { lines.push(raw); continue; }
+          if (textWidth(raw) <= mw) { lines.push(raw); continue; }
           const words = raw.split(' ');
           let cur = '';
+          let curW = 0;
           for (const word of words) {
-            if (!cur) cur = word;
-            else if (cur.length + 1 + word.length <= mw) cur += ' ' + word;
-            else { lines.push(cur); cur = word; }
+            const ww = textWidth(word);
+            if (!cur) { cur = word; curW = ww; }
+            else if (curW + 1 + ww <= mw) { cur += ' ' + word; curW += 1 + ww; }
+            else { lines.push(cur); cur = word; curW = ww; }
           }
           if (cur) lines.push(cur);
         }
       } else {
         lines.push(...rawLines);
       }
-      const boxW = opts.maxWidth && opts.maxWidth > 0 ? Math.floor(opts.maxWidth) : Math.max(0, ...lines.map(ln => Array.from(ln).length));
+      const boxW = opts.maxWidth && opts.maxWidth > 0 ? Math.floor(opts.maxWidth) : Math.max(0, ...lines.map(ln => textWidth(ln)));
       for (let r = 0; r < lines.length; r++) {
-        const glyphs = Array.from(lines[r]);
-        const pad = opts.align === 'right' ? Math.max(0, boxW - glyphs.length) : opts.align === 'center' ? Math.max(0, Math.floor((boxW - glyphs.length) / 2)) : 0;
+        const glyphs = graphemes(lines[r]);
+        const lineW = textWidth(lines[r]);
+        const pad = opts.align === 'right' ? Math.max(0, boxW - lineW) : opts.align === 'center' ? Math.max(0, Math.floor((boxW - lineW) / 2)) : 0;
+        let col = ix + pad;
         for (let c = 0; c < glyphs.length; c++) {
-          if (opts.transparentSpaces && glyphs[c] === ' ') continue;
-          writeCellRaw(l, ix + pad + c, iy + r, glyphs[c], fg, bg);
+          const g = glyphs[c];
+          const gw = Math.max(1, graphemeWidth(g));
+          if (opts.transparentSpaces && g === ' ') { col += gw; continue; }
+          if (gw === 2 && col + 1 >= cols) break;
+          writeCellRaw(l, col, iy + r, g, fg, bg);
+          col += gw;
         }
       }
       return api;
@@ -889,10 +947,14 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       if (typeof source === 'string') {
         const lines = source.split('\n');
         for (let r = 0; r < lines.length; r++) {
-          const glyphs = Array.from(lines[r]);
+          const glyphs = graphemes(lines[r]);
+          let col = ix;
           for (let c = 0; c < glyphs.length; c++) {
-            if (skipSpaces && glyphs[c] === ' ') continue;
-            writeCellRaw(l, ix + c, iy + r, glyphs[c], fgOverride, bgOverride);
+            const g = glyphs[c];
+            const gw = Math.max(1, graphemeWidth(g));
+            if (skipSpaces && g === ' ') { col += gw; continue; }
+            writeCellRaw(l, col, iy + r, g, fgOverride, bgOverride);
+            col += gw;
           }
         }
         return api;
@@ -900,18 +962,23 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
 
       const grid: AsciiGrid = 'toGrid' in source ? source.toGrid() : source;
       for (let r = 0; r < grid.rows; r++) {
-        const glyphs = Array.from(grid.lines[r] ?? '');
-        for (let c = 0; c < grid.columns && c < glyphs.length; c++) {
+        const glyphs = graphemes(grid.lines[r] ?? '');
+        const wideStep = glyphs.length < grid.columns;
+        let col = 0;
+        for (let c = 0; c < glyphs.length && col < grid.columns; c++) {
           const ch = glyphs[c];
-          if (skipSpaces && ch === ' ') continue;
-          const idx3 = (r * grid.columns + c) * 3;
-          const fg: RgbColor | null | undefined = fgOverride !== undefined
-            ? fgOverride
-            : grid.colors ? [grid.colors[idx3], grid.colors[idx3 + 1], grid.colors[idx3 + 2]] : undefined;
-          const bg: RgbColor | null | undefined = bgOverride !== undefined
-            ? bgOverride
-            : grid.backgrounds ? [grid.backgrounds[idx3], grid.backgrounds[idx3 + 1], grid.backgrounds[idx3 + 2]] : undefined;
-          writeCellRaw(l, ix + c, iy + r, ch, fg, bg);
+          const step = wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
+          if (!skipSpaces || ch !== ' ') {
+            const idx3 = (r * grid.columns + col) * 3;
+            const fg: RgbColor | null | undefined = fgOverride !== undefined
+              ? fgOverride
+              : grid.colors ? [grid.colors[idx3], grid.colors[idx3 + 1], grid.colors[idx3 + 2]] : undefined;
+            const bg: RgbColor | null | undefined = bgOverride !== undefined
+              ? bgOverride
+              : grid.backgrounds ? [grid.backgrounds[idx3], grid.backgrounds[idx3 + 1], grid.backgrounds[idx3 + 2]] : undefined;
+            writeCellRaw(l, ix + col, iy + r, ch, fg, bg);
+          }
+          col += step;
         }
       }
       return api;
@@ -1116,7 +1183,10 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       for (let r = 0; r < rws; r++) {
         let line = '';
         const off = r * cols;
-        for (let c = 0; c < cols; c++) line += comp.chars[off + c];
+        for (let c = 0; c < cols; c++) {
+          if (comp.wideCont[off + c]) continue;
+          line += comp.chars[off + c];
+        }
         lines[r] = line;
       }
       return {
@@ -1178,7 +1248,7 @@ export function canvasFromGrid(grid: AsciiGrid, options: AsciiCanvasOptions = {}
 export function canvasFromText(text: string, options: AsciiCanvasOptions = {}): AsciiCanvas {
   const lines = text.split('\n');
   const rows = Math.max(1, lines.length);
-  const cols = Math.max(1, ...lines.map(ln => Array.from(ln).length));
+  const cols = Math.max(1, ...lines.map(ln => textWidth(ln)));
   const canvas = createAsciiCanvas(cols, rows, options);
   canvas.blit(text, 0, 0, { transparentSpaces: false });
   return canvas;
@@ -1232,8 +1302,8 @@ export function diffAsciiGrids(prev: AsciiGrid | null, next: AsciiGrid): AsciiGr
   const nBg = next.backgrounds;
 
   for (let y = 0; y < rows; y++) {
-    const pLine = sameSize ? Array.from(prev!.lines[y] ?? '') : null;
-    const nLine = Array.from(next.lines[y] ?? '');
+    const pLine = sameSize ? graphemes(prev!.lines[y] ?? '') : null;
+    const nLine = graphemes(next.lines[y] ?? '');
     for (let x = 0; x < cols; x++) {
       const ch = nLine[x] ?? ' ';
       const idx3 = (y * cols + x) * 3;

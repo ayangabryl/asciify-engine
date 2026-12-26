@@ -113,4 +113,22 @@ describe('AsciiCanvas (ASCII editor & layer compositor)', () => {
     expect(svg).toContain('@keyframes');
     expect(svg).toContain('<svg');
   });
+
+  it('aligns double-width CJK characters and multi-codepoint emoji via Intl.Segmenter + wcwidth', () => {
+    const c = createAsciiCanvas(12, 3);
+    c.drawText(0, 0, '日本A', { fg: '#ffffff' });
+    // '日' occupies cols 0-1, '本' occupies cols 2-3, 'A' occupies col 4
+    expect(c.getCell(0, 0).ch).toBe('日');
+    expect(c.getCell(2, 0).ch).toBe('本');
+    expect(c.getCell(4, 0).ch).toBe('A');
+    expect(c.toText().split('\n')[0].startsWith('日本A')).toBe(true);
+
+    // Multi-codepoint ZWJ emoji occupies 2 columns as a single grapheme cluster
+    c.drawText(0, 1, '👩‍💻OK', { fg: '#80e0ff' });
+    expect(c.getCell(0, 1).ch).toBe('👩‍💻');
+    expect(c.getCell(2, 1).ch).toBe('O');
+    expect(c.getCell(3, 1).ch).toBe('K');
+    expect(c.toAnsi()).toContain('日本');
+    expect(c.toSvg()).toContain('日本');
+  });
 });

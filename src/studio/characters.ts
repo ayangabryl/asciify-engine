@@ -25,14 +25,35 @@ export const CHARACTER_SETS = {
   binary: { label: 'Binary', chars: ' 01' },
   bourke: { label: '70 levels (Paul Bourke)', chars: " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$" },
   terminal: { label: 'Terminal', chars: ' .-=o#@' },
+  dotsSolid: { label: 'Dots (solid)', chars: ' ·∙•●' },
+  lines: { label: 'Lines', chars: ' -═╪╬' },
+  cross: { label: 'Cross', chars: ' ·+xX#' },
+  diagonal: { label: 'Diagonal', chars: ' /╱╳' },
+  diamond: { label: 'Diamond', chars: ' ·◇◈◆' },
+  mixed: { label: 'Mixed', chars: ' .:+/◇#@' },
+  box: { label: 'Box drawing', chars: ' ─│┌┐└┘├┤┬┴┼═║╔╗╚╝╬' },
+  photo: { label: 'Photo (24 levels)', chars: ' _.,:;*!/<[j7Jy23A#0DRNB' },
 } as const;
 
 export type CharacterSetName = keyof typeof CHARACTER_SETS;
 
-/** A named set's characters, or your own characters with the empty first step a ramp needs. Undefined for nothing. */
+const CHARSET_ALIASES: Record<string, CharacterSetName> = (() => {
+  const map: Record<string, CharacterSetName> = {};
+  for (const key of Object.keys(CHARACTER_SETS) as CharacterSetName[]) {
+    const lower = key.toLowerCase();
+    map[lower] = key;
+    const kebab = key.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
+    map[kebab] = key;
+  }
+  return map;
+})();
+
+/** A named set's characters (exact or case-insensitive key), or your own characters with the empty first step a ramp needs. Undefined for nothing. */
 export function resolveCharset(charset: string | undefined): string | undefined {
   if (!charset) return undefined;
   if (Object.prototype.hasOwnProperty.call(CHARACTER_SETS, charset)) return CHARACTER_SETS[charset as CharacterSetName].chars;
+  const alias = CHARSET_ALIASES[charset.toLowerCase()];
+  if (alias) return CHARACTER_SETS[alias].chars;
   return charset.startsWith(' ') ? charset : ' ' + charset;
 }
 
@@ -41,5 +62,10 @@ export const STUDIO_CHARACTER_SETS = CHARACTER_SETS;
 const WIDE = /^[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|^[\u{20000}-\u{3fffd}]/u;
 /** A full-width glyph (CJK ideographs, kana, Hangul, full-width forms): it fills a square, not a tall cell. */
 export const isWideGlyph = (glyph: string) => WIDE.test(glyph);
+/** True when most visible characters in a charset are full-width (e.g. Kanji), so cells should default to square aspect. */
+export function isWideCharset(chars: string): boolean {
+  const visible = Array.from(chars).filter(glyph => glyph.trim());
+  return visible.length > 0 && visible.filter(isWideGlyph).length * 2 > visible.length;
+}
 /** System Japanese faces first, so kanji take their Japanese forms whatever the field's own font. */
 export const WIDE_FONT = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", YuGothic, "Noto Sans JP", "Noto Sans CJK JP", Meiryo, sans-serif';

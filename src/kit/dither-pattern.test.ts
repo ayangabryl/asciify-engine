@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ditherPatternCss, ditherPatternDataUri, ditherPatternSvg } from './dither-pattern';
+import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE } from '../studio/blue-noise';
+import { BLUE_NOISE_PATTERN_RANKS, ditherPatternCss, ditherPatternDataUri, ditherPatternSvg } from './dither-pattern';
 
 describe('zero-WebGL SVG/CSS dither patterns', () => {
   it('generates valid crisp SVG tiles across every pattern kind', () => {
@@ -32,5 +33,16 @@ describe('zero-WebGL SVG/CSS dither patterns', () => {
     const svg = ditherPatternSvg({ ink: '"><script>alert(1)</script>', density: 0.5 });
     expect(svg).not.toContain('<script>');
     expect(svg).toContain('#111110');
+  });
+
+  it('uses a canonical 32x32 slice of the 128x128 Void-and-Cluster blue-noise table', () => {
+    expect(BLUE_NOISE_PATTERN_RANKS.length).toBe(32 * 32);
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        expect(BLUE_NOISE_PATTERN_RANKS[(y << 5) | x]).toBe(BLUE_NOISE_RANKS[y * BLUE_NOISE_SIZE + x] >> 6);
+      }
+    }
+    const style = ditherPatternCss({ kind: 'blue-noise', scale: 2, density: 0.5 });
+    expect(style.backgroundSize).toBe('64px 64px');
   });
 });

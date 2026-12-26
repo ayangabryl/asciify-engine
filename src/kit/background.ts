@@ -45,7 +45,7 @@ export type BackgroundMark = FieldMark;
 export type BackgroundTexture = 'ramp' | 'letters';
 /** A named ramp from the engine's character sets, `'dots'`, or your own characters from empty to dense. */
 export type BackgroundCharset = keyof typeof CHARACTER_SETS | 'dots' | (string & {});
-/** Optional Web Audio or synthetic BPM driver shared across all 18 background presets (off by default). */
+/** Optional Web Audio or synthetic BPM driver shared across all 25 background presets (off by default). */
 export type BackgroundAudio = false | null | HTMLMediaElement | MediaStream | AnalyserNode | { bpm: number; reactivity?: number };
 
 export interface BackgroundOptions extends KitOptions {
@@ -149,6 +149,18 @@ export interface BackgroundOptions extends KitOptions {
   cpuFallback?: boolean;
   /** Optional audio or BPM pulse reactivity (`false` by default — zero unsolicited audio UI or sampling). */
   audio?: BackgroundAudio;
+  /** Deterministic playback timestamp in seconds (holds frame at `time` for headless capture / Remotion / video export). */
+  time?: number;
+  /** Deterministic frame index (combined with `fps`, default 60, when `time` is unset). */
+  frame?: number;
+  /** Frame rate used with `frame` (default 60). */
+  fps?: number;
+  /** Deterministic PRNG seed for stateful simulations and procedural presets. */
+  seed?: number;
+  /** Allow software WebGL2 renderers (e.g. SwiftShader in headless CI). */
+  allowSoftware?: boolean;
+  /** Preserve the WebGL2 drawing buffer for synchronous `toDataURL` / `drawImage` frame capture. */
+  preserveDrawingBuffer?: boolean;
 }
 
 /** Content rects to keep clear, in viewport CSS px, or a function that returns them. */
@@ -204,6 +216,12 @@ export interface BackgroundSettings {
   vignette: number | undefined;
   onClick: ((info: FieldClickEvent) => void) | undefined;
   onHover: ((info: FieldHoverEvent) => void) | undefined;
+  time: number | undefined;
+  frame: number | undefined;
+  fps: number | undefined;
+  seed: number | undefined;
+  allowSoftware: boolean | undefined;
+  preserveDrawingBuffer: boolean | undefined;
 }
 
 /** What `background()` hands a preset when it mounts. Settings and ink are read live, so `update()` needs no remount. */
@@ -227,6 +245,10 @@ export interface BackgroundRun {
   refresh(): void;
   play(): void;
   pause(): void;
+  /** Jumps deterministically to a playback timestamp in seconds and renders that frame. */
+  seek?(seconds: number): void;
+  /** Synchronously renders the current frame (or seeks to `seconds` first when provided). */
+  renderFrame?(seconds?: number): void;
   destroy(): void;
 }
 
@@ -242,6 +264,8 @@ export interface BackgroundPreset {
   /** Whether the preset answers the pointer by default. */
   readonly cursor: boolean;
   readonly opacity?: number;
+  /** Optional default audio / BPM driver supplied by `defineBackground({ audio })`. */
+  readonly audio?: BackgroundAudio;
   /** Mounts under the host's content; null when it cannot draw (no canvas at all, or no WebGL2 with `cpuFallback` off). */
   mount(context: BackgroundContext): BackgroundRun | null;
 }
@@ -251,17 +275,25 @@ export interface BackgroundHandle extends KitHandle<BackgroundOptions> {
   readonly preset: BackgroundPreset;
   /** Cross-fades to another preset, keeping your options. Speed and size return to the new preset's defaults unless you set them. */
   setPreset(preset: BackgroundPreset): void;
+  /** Alias for `play()`. */
+  resume(): void;
+  /** Seeks deterministically to `seconds` and renders that frame (ideal for video export & headless capture). */
+  seek(seconds: number): void;
+  /** Synchronously renders a frame (optionally seeking to `seconds` first). */
+  renderFrame(seconds?: number): void;
 }
 
-const DOTS = ' ·∙•●';
 const FADE_MS = 340;
 
 const num = (value: number | undefined, fallback: number, lo: number, hi: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(hi, Math.max(lo, value)) : fallback;
 
+const optNum = (value: number | undefined, lo: number, hi: number) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(hi, Math.max(lo, value)) : undefined;
+
 /** A named set, or your own characters; a custom ramp gains the empty first step the templates expect. */
 export function backgroundCharset(charset: string | undefined): string | undefined {
-  return charset === 'dots' ? DOTS : resolveCharset(charset);
+  return resolveCharset(charset);
 }
 
 /**
@@ -336,6 +368,12 @@ export function background(
       vignette: o.vignette,
       onClick: o.onClick,
       onHover: o.onHover,
+      time: optNum(o.time, 0, 1e9),
+      frame: optNum(o.frame, 0, 1e9),
+      fps: optNum(o.fps, 1, 240),
+      seed: optNum(o.seed, -1e9, 1e9),
+      allowSoftware: o.allowSoftware,
+      preserveDrawingBuffer: o.preserveDrawingBuffer,
     };
   };
   const ink = (dark: boolean) => {
@@ -408,7 +446,7 @@ export function background(
   };
   const syncAudioDriver = () => {
     stopAudioDriver();
-    const src = state.current.audio;
+    const src = state.current.audio !== undefined ? state.current.audio : state.current.preset.audio ?? false;
     if (destroyed || paused || still() || !src || !run?.field) return;
     if (typeof src === 'object' && 'bpm' in src && src.bpm > 0) {
       const intervalMs = Math.max(180, Math.round(60_000 / Math.min(240, src.bpm)));
@@ -475,7 +513,26 @@ export function background(
       if ('audio' in rest) syncAudioDriver();
     },
     play() { if (destroyed || !paused) return; paused = false; run?.play(); syncAudioDriver(); },
+    resume() { handle.play(); },
     pause() { if (destroyed) return; paused = true; run?.pause(); stopAudioDriver(); },
+    seek(seconds: number) {
+      if (destroyed || !Number.isFinite(seconds)) return;
+      const t = Math.max(0, seconds);
+      if (run?.seek) { run.seek(t); return; }
+      (run?.field as (GlyphField & { seek?(s: number): void }) | null)?.seek?.(t);
+    },
+    renderFrame(seconds?: number) {
+      if (destroyed) return;
+      const t = typeof seconds === 'number' && Number.isFinite(seconds) ? Math.max(0, seconds) : undefined;
+      if (run?.renderFrame) { run.renderFrame(t); return; }
+      const f = run?.field as (GlyphField & { seek?(s: number): void; renderFrame?(s?: number): void }) | null;
+      if (t !== undefined) {
+        if (run?.seek) run.seek(t);
+        else f?.seek?.(t);
+      }
+      if (f?.renderFrame) f.renderFrame(t);
+      else f?.redraw();
+    },
     setPreset(next) { setPreset(next); syncAudioDriver(); },
     destroy() {
       if (destroyed) return;

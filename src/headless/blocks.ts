@@ -3,11 +3,11 @@ import { levelsOf, type AsciiGrid, type AsciiPixels } from './grid';
 /**
  * Sub-cell modes: each character cell holds several pixels as dots or blocks, for the most detail a terminal, a README or a
  * text field can show. `braille` 2 by 4 dots a cell, `half` (▀ ▄ █) 1 by 2, `quad` (▖ ▞ ▙ …) 2 by 2, `sextant` (🬀 … 2 by 3,
- * Unicode's Symbols for Legacy Computing, in recent terminal fonts). With `color`, each cell is split into its lighter and
- * darker pixels, which become its foreground and background colours (`colors` and `backgrounds`), as terminal image viewers
- * draw; without, pixels are lit or not by tone, dithered.
+ * Unicode's Symbols for Legacy Computing), and `octant` (𜴀 … 2 by 4 solid blocks, Unicode 16.0 Symbols for Legacy Computing
+ * Supplement). With `color`, each cell is split into its lighter and darker pixels, which become its foreground and background
+ * colours (`colors` and `backgrounds`), as terminal image viewers draw; without, pixels are lit or not by tone, dithered.
  */
-export type BlockMode = 'braille' | 'half' | 'quad' | 'sextant';
+export type BlockMode = 'braille' | 'half' | 'quad' | 'sextant' | 'octant';
 
 export interface BlockGridOptions {
   /** Characters across. Default 80. Alias: `cols`. */
@@ -32,7 +32,7 @@ export interface BlockGridOptions {
   threshold?: number;
 }
 
-const LAYOUT: Record<BlockMode, [number, number]> = { braille: [2, 4], half: [1, 2], quad: [2, 2], sextant: [2, 3] };
+const LAYOUT: Record<BlockMode, [number, number]> = { braille: [2, 4], half: [1, 2], quad: [2, 2], sextant: [2, 3], octant: [2, 4] };
 // Braille lookup table by 8-bit pixel mask (bit i is pixel i row-by-row), eliminating nested loops per cell.
 const BRAILLE_MAP: readonly string[] = (() => {
   const bits = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
@@ -58,6 +58,28 @@ const SEXTANT = (() => {
     else if (bits === 21) out.push('▌');
     else if (bits === 42) out.push('▐');
     else out.push(String.fromCodePoint(code++));
+  }
+  return out;
+})();
+// Unicode 16.0 Block Octants (2×4 solid blocks, bits 0..7 row-major: 1,2 / 4,8 / 16,32 / 64,128).
+// The 26 patterns already encoded in Space, Block Elements, Symbols for Legacy Computing, and U+1CEA0..U+1CEAF
+// map to their canonical code points; the remaining 230 patterns occupy U+1CD00..U+1CDE5 in strictly ascending bitmask order.
+const OCTANT_EXISTING: Readonly<Record<number, number>> = {
+  0x00: 0x0020, 0x01: 0x1cea8, 0x02: 0x1ceab, 0x03: 0x1fb82,
+  0x05: 0x2598, 0x0a: 0x259d, 0x0f: 0x2580, 0x14: 0x1fbe6,
+  0x28: 0x1fbe7, 0x3f: 0x1fb85, 0x40: 0x1cea3, 0x50: 0x2596,
+  0x55: 0x258c, 0x5a: 0x259e, 0x5f: 0x259b, 0x80: 0x1cea0,
+  0xa0: 0x2597, 0xa5: 0x259a, 0xaa: 0x2590, 0xaf: 0x259c,
+  0xc0: 0x2582, 0xf0: 0x2584, 0xf5: 0x2599, 0xfa: 0x259f,
+  0xfc: 0x2586, 0xff: 0x2588,
+};
+/** Exact 256-entry Unicode 16.0 octant lookup table indexed by 8-bit row-major pixel mask. @internal */
+export const OCTANT_MAP: readonly string[] = (() => {
+  const out: string[] = new Array(256);
+  let code = 0x1cd00;
+  for (let bits = 0; bits < 256; bits++) {
+    const existing = OCTANT_EXISTING[bits];
+    out[bits] = String.fromCodePoint(existing !== undefined ? existing : code++);
   }
   return out;
 })();
@@ -91,11 +113,11 @@ const cellLab = new Float32Array(8 * 3);
 const cellR = new Float32Array(8);
 const cellG = new Float32Array(8);
 const cellB = new Float32Array(8);
-// O(1) incremental subset-sum DP tables for up to 31 half-masks (sextant M=6 -> halfMasks=31).
-const dpL = new Float64Array(32);
-const dpA = new Float64Array(32);
-const dpB = new Float64Array(32);
-const dpCnt = new Uint8Array(32);
+// O(1) incremental subset-sum DP tables for up to 127 half-masks (octant M=8 -> halfMasks=127, sextant M=6 -> 31).
+const dpL = new Float64Array(128);
+const dpA = new Float64Array(128);
+const dpB = new Float64Array(128);
+const dpCnt = new Uint8Array(128);
 
 /** Pixels to a grid of sub-cell characters (see `BlockMode`). Pure and synchronous, like `toAsciiGrid`. */
 export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {}): AsciiGrid {
@@ -107,7 +129,7 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
   const rows = Math.max(1, Math.round(options.rows ?? (columns * (height / width)) / cellAspect));
   const light = options.background === 'light', color = !!options.color;
   const pw = columns * sx, ph = rows * sy, n = pw * ph;
-  const glyphMap = mode === 'half' ? HALF_MAP : mode === 'quad' ? QUAD : mode === 'sextant' ? SEXTANT : BRAILLE_MAP;
+  const glyphMap = mode === 'half' ? HALF_MAP : mode === 'quad' ? QUAD : mode === 'sextant' ? SEXTANT : mode === 'octant' ? OCTANT_MAP : BRAILLE_MAP;
 
   // Each sub-pixel the average light of its box of picture pixels (transparency shows the ground).
   const red = new Float32Array(n), green = new Float32Array(n), blue = new Float32Array(n), count = new Float32Array(n);

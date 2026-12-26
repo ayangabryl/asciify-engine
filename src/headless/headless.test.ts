@@ -289,3 +289,80 @@ describe('transparent pictures in two colours', () => {
     expect(svg.match(/<path/g)?.length).toBe(1);
   });
 });
+
+describe('Unicode charsets, Kanji aspect, Unicode 16.0 octants & SVG vectorization', () => {
+  it('preserves non-ASCII glyphs in toAsciiGrid shape mode and sets square aspect for kanji', () => {
+    const grad = picture(64, 32, (x, y) => (x + y) / (64 + 32));
+
+    const kanji = toAsciiGrid(grad, { columns: 16, charset: 'kanji', mode: 'shape' });
+    expect(kanji.cellAspect).toBe(1);
+    expect(kanji.lines.join('')).toMatch(/[\u4e00-\u9fff]/);
+    // Must not revert to 95-ASCII characters when kanji was requested.
+    expect(kanji.lines.join('')).not.toMatch(/[A-Za-z0-9]/);
+
+    const matrix = toAsciiGrid(grad, { columns: 16, charset: 'matrix', mode: 'shape' });
+    expect(matrix.lines.join('')).toMatch(/[\uff66-\uff9d]/);
+
+    const stars = toAsciiGrid(grad, { columns: 16, charset: 'stars', mode: 'shape' });
+    expect(stars.lines.join('')).toMatch(/[·✧✦★✶✷✸✹]/);
+
+    const blocks = toAsciiGrid(grad, { columns: 16, charset: 'blocks', mode: 'shape' });
+    expect(blocks.lines.join('')).toMatch(/[░▒▓█]/);
+  });
+
+  it('renders Unicode 16.0 octants (2x4 blocks) in monochrome and two-color OKLab mode', () => {
+    // 2x4 subcell pattern: top-left + bottom-right lit => bitmask 0x01 | 0x80 = 0x81 (U+1CD74)
+    const data = new Uint8Array(2 * 4 * 4);
+    for (let i = 0; i < data.length; i += 4) data[i + 3] = 255;
+    // subcell (0,0) = white, subcell (1,3) = white
+    data.set([255, 255, 255, 255], (0 * 2 + 0) * 4);
+    data.set([255, 255, 255, 255], (3 * 2 + 1) * 4);
+
+    const mono = toBlockGrid({ data, width: 2, height: 4 }, { columns: 1, rows: 1, mode: 'octant', color: false, levels: 'none' });
+    const cp = Array.from(mono.lines[0])[0].codePointAt(0)!;
+    expect(cp).toBeGreaterThanOrEqual(0x1cd00);
+    expect(cp).toBeLessThanOrEqual(0x1cde5);
+
+    // SVG vectorizes octants into crisp <path> geometry instead of <text>
+    const svg = gridToSvg(mono);
+    expect(svg).toContain('<path ');
+    expect(svg).not.toContain('<text ');
+
+    // Two-color OKLab octants produce foreground + background channels
+    const color = toBlockGrid(picture(32, 32, (x, y) => (x * 3 + y * 5) / 256), {
+      columns: 8,
+      rows: 4,
+      mode: 'octant',
+      color: true,
+    });
+    expect(color.columns).toBe(8);
+    expect(color.rows).toBe(4);
+    expect(color.backgrounds).toBeDefined();
+    expect(gridToSvg(color)).toContain('<path ');
+  });
+
+  it('vectorizes Braille and Box-Drawing glyphs in SVG and includes CJK font fallbacks', () => {
+    const brailleGrid = toBlockGrid(picture(16, 16, (x, y) => ((x + y) % 16) / 16), {
+      columns: 4,
+      rows: 2,
+      mode: 'braille',
+      color: false,
+    });
+    const brailleSvg = gridToSvg(brailleGrid);
+    expect(brailleSvg).toContain('<path ');
+    expect(brailleSvg).not.toContain('<text ');
+    expect(brailleSvg).toContain('Noto Sans CJK JP');
+
+    const boxGrid = {
+      columns: 3,
+      rows: 2,
+      lines: ['┌─┐', '└─┘'],
+      colors: null,
+      background: 'dark' as const,
+      cellAspect: 2,
+    };
+    const boxSvg = gridToSvg(boxGrid);
+    expect(boxSvg).toContain('<path ');
+    expect(boxSvg).not.toContain('<text ');
+  });
+});

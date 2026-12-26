@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { dotMatrix, pixelIcon } from './dot-matrix';
+import { DOT_MATRIX_CHARACTERS, dotMatrix, pixelIcon } from './dot-matrix';
 
 class Node {
   attrs: Record<string, string> = {}; children: Node[] = []; style: Record<string, string> = {};
@@ -32,5 +32,18 @@ describe('dotMatrix', () => {
     const svg = pixelIcon('seal', { pitch: 4 });
     expect(svg.getAttribute('width')).toBe('52');
     expect(svg.querySelectorAll('path')).toHaveLength(1);
+  });
+  it('supports every uppercase letter A-Z with a 5x7 dot glyph', () => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    for (const ch of alphabet) {
+      expect(DOT_MATRIX_CHARACTERS).toContain(ch);
+      const svg = dotMatrix(ch, { pitch: 4 });
+      expect(svg.getAttribute('width'), ch).toBe('20');
+      expect(svg.getAttribute('height'), ch).toBe('28');
+      const d = svg.querySelectorAll('path')[0]?.getAttribute('d') ?? '';
+      expect(d.length, ch).toBeGreaterThan(20);
+    }
+    const word = dotMatrix('HELLO WORLD', { pitch: 2 });
+    expect(word.getAttribute('width')).toBe(String((10 * 5 + 2 + 10) * 2));
   });
 });

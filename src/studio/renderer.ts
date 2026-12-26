@@ -7,10 +7,11 @@ import { isStudioPrintStyle } from './print-model';
 import { createPrintPainter } from './print-renderer';
 import { createExtraPainter, isStudioExtraStyle } from './extra-styles';
 import { hasAmbientMotion, hasPatternMotion } from './activity';
-import { WIDE_FONT, isWideGlyph } from './characters';
+import { WIDE_FONT, isWideGlyph, resolveCharset } from './characters';
 import { sampleAmbient, scaleMotion, motionSource, isLightMotion } from '../surface/ambient-motion';
 import { buildPhotoCues, PHOTO_CUE_STRIDE, type PhotoCues } from '../surface/photo-cues';
 import {
+  DEFAULT_STUDIO_SETTINGS,
   normalizeStudioSettings,
   studioCrop,
   studioGrid,
@@ -622,6 +623,7 @@ export function createStudioRendererCore(
             lightX: lx,
             lightY: ly,
             intensity: 1.15 + (state.effects.spatialLight ?? 0) * 0.45,
+            charset: state.charset !== DEFAULT_STUDIO_SETTINGS.charset ? state.charset : undefined,
           });
           if (gpuOut) {
             art.ctx.drawImage(gpuOut, 0, 0, w, h);
@@ -701,17 +703,25 @@ export function createStudioRendererCore(
         if (dotted && host.marks && marks === undefined) marks = host.marks();
         // LED and Dots draw lone circles, which a frame can mix with sub-pixel ones; the others only draw paths.
         dots = dotted && marks?.begin(w, h, state.style === "led" || state.style === "dots") ? marks : null;
-        const chars = Array.from(ramps[state.style] ?? state.charset),
+        const styleRamp = ramps[state.style];
+        const useDefaultRamp = !!styleRamp && state.charset === DEFAULT_STUDIO_SETTINGS.charset;
+        const resolvedChars = useDefaultRamp ? styleRamp : (resolveCharset(state.charset) ?? state.charset);
+        const chars = Array.from(resolvedChars),
           ac = dots?.ctx ?? art.ctx;
         const accent = rgb(state.ink);
         const rings = effect === "ripple" || effect === "etch";
         const ringInk = rings && accent[0] * .299 + accent[1] * .587 + accent[2] * .114 < 90 ? [214, 214, 214] : accent;
-        const glyphMode = state.style === "ascii" || !!ramps[state.style];
+        const glyphMode = state.style === "ascii" || !!styleRamp;
         const printStyle = isStudioPrintStyle(state.style) ? state.style : null;
         const extraStyle = isStudioExtraStyle(state.style) ? state.style : null;
         const font = Math.max(3, Math.round(ch * 0.92)),
           aw = Math.ceil(cell + 4),
           ah = Math.ceil(ch + 4);
+        const weightPrefix = state.fontWeight !== undefined ? `${state.fontWeight} ` : "";
+        const baseFamily = state.font || "monospace";
+        const normalFont = `${weightPrefix}${font}px ${baseFamily}`;
+        const wideFont = `${weightPrefix}${Math.max(3, Math.min(font, Math.floor(cell * 0.98)))}px ${WIDE_FONT}`;
+        const charIsWide = chars.map(isWideGlyph);
         const akey = [
           chars.join(""),
           font,
@@ -719,23 +729,23 @@ export function createStudioRendererCore(
           ah,
           state.ink,
           state.colorMode,
+          normalFont,
         ].join(":");
         if (glyphMode && akey !== atlasKey) {
           atlasKey = akey;
           resize(atlas.canvas, aw * chars.length, ah);
           atlas.ctx.clearRect(0, 0, atlas.canvas.width, ah);
-          atlas.ctx.font = `${font}px monospace`;
+          atlas.ctx.font = normalFont;
           atlas.ctx.textBaseline = "middle";
           atlas.ctx.textAlign = "center";
           atlas.ctx.fillStyle =
             state.colorMode === "accent" ? state.ink : "#ffffff";
           // Full-width glyphs (kanji) take the Japanese faces, sized to the cell's width so they never spill into a neighbour.
-          const wideFont = `${Math.max(3, Math.min(font, Math.floor(cell * 0.98)))}px ${WIDE_FONT}`;
           chars.forEach((char, i) => {
-            if (!isWideGlyph(char)) { atlas.ctx.fillText(char, i * aw + aw / 2, ah / 2); return; }
+            if (!charIsWide[i]) { atlas.ctx.fillText(char, i * aw + aw / 2, ah / 2); return; }
             atlas.ctx.font = wideFont;
             atlas.ctx.fillText(char, i * aw + aw / 2, ah / 2);
-            atlas.ctx.font = `${font}px monospace`;
+            atlas.ctx.font = normalFont;
           });
           // Measure each glyph's ink once per atlas, for tone-to-glyph matching.
           inkCoverage = null;
@@ -767,11 +777,13 @@ export function createStudioRendererCore(
           sc.lineWidth = Math.max(.5, pixelRatio * .6);
           sc.beginPath(); sc.arc(cell/2,ch/2,cell*.28,0,Math.PI*2); sc.fill(); sc.stroke();
         }
-        ac.font = `${font}px monospace`;
+        ac.font = normalFont;
         ac.textBaseline = "middle";
         ac.textAlign = "center";
+        let usingWideFont = false;
         if (extraStyle) extraPainter.begin(ac, {
           pixels, cols, rows, cell, ch, time, colorMode: state.colorMode, ink: state.ink, chars,
+          font: state.font, fontWeight: state.fontWeight,
           light: (() => { const [r, g, b] = rgb(state.ink); return r * 0.299 + g * 0.587 + b * 0.114 < 115; })(),
           levelLow: state.color.levels !== "none" ? levelLow : 0, levelSpan: state.color.levels !== "none" ? levelSpan : 1,
         }, extraStyle);
@@ -874,7 +886,14 @@ export function createStudioRendererCore(
                   aw,
                   ah,
                 );
-              else ac.fillText(chars[index], px + cell / 2, py + ch / 2);
+              else {
+                const wantWide = !!charIsWide[index];
+                if (wantWide !== usingWideFont) {
+                  ac.font = wantWide ? wideFont : normalFont;
+                  usingWideFont = wantWide;
+                }
+                ac.fillText(chars[index], px + cell / 2, py + ch / 2);
+              }
             } else if (state.style === "dots") {
               ac.beginPath();
               ac.arc(

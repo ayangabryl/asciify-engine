@@ -1,16 +1,18 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Asciify Engine",
-  "description": "ASCII components, backgrounds and media for the web: loaders, toasts, transitions, animated hero backgrounds, and image, video and GIF to ASCII. GPU-rendered, themeable, framework-agnostic.",
+  "description": "Zero-dependency ASCII art, 19-algorithm perceptual OKLab dithering, 25 WebGL2 shader backgrounds (11 optical finishes, 12 hovers, 8 clicks), deterministic Remotion/Hyperframes/FFmpeg video rendering, React & shadcn UI components, multi-layer ASCII canvas editor, Unicode 16.0 octants, CJK-safe diagrams, CLI, and MCP server.",
   "folders": ["skills/asciify-engine", "examples"],
   "excludeFolders": ["src", "tests", "scripts", "docs/benchmarks", "licenses"],
   "excludeFiles": ["CHANGELOG.md", "RELEASE.md", "THIRD_PARTY.md"],
   "rules": [
-    "Install the published package: npm install asciify-engine.",
-    "For interface components and backgrounds, start with asciify-engine/kit: one call per component, e.g. fieldBackground(el, { preset: 'hero', clear }) or buttonLoading(el).",
-    "Use asciify-engine (or /core) for image, video, GIF and text conversion, /hover for pointer effects, /studio for art styles and export, and /field only for a look the kit has no option for.",
-    "Ink fields from the page's theme through the --ascii-ink and --ascii-ink-strong CSS tokens; never add a brand colour.",
-    "Call destroy() (or the returned stop function) on unmount. In React, create the handle in an effect and return its destroy.",
-    "Honour prefers-reduced-motion with a still, and provide a poster for when WebGL2 is unavailable (isGlyphFieldSupported())."
+    "Install the published package: npm install asciify-engine (19 tree-shaken entry points, zero runtime dependencies).",
+    "For React & Next.js apps, prefer drop-in <AsciiHero>, <AsciiBackground>, <AsciiField>, useAsciiBackground, and useAsciify from asciify-engine/react — or install shadcn registry components with npx shadcn@latest add https://asciify.org/r/<name>.json.",
+    "For interactive backgrounds, import any of the 25 curated presets from asciify-engine/backgrounds (7 full-color GPU shaders, 8 atmospheric, 5 editorial, 5 simulations); all 25 share unified hover (12), click (8), finish (11: plain, ascii, hybrid, grain, gradient, bayer, halftone, mercury, prism, foil, silk), palette (20 SHADER_PALETTES including 4 WCAG AAA palettes, 21 PALETTES, or custom hex stops), mark (21), and 31 CHARACTER_SETS.",
+    "For Remotion, Hyperframes, Motion Canvas, or FFmpeg deterministic video, import enableVideoRenderMode, preloadBackground, createVideoBackground, createVideoField, and renderVideoFrameSequence from asciify-engine/video and pass frame/fps/time/seed props; for pure-Node serverless video/still rendering with zero browser, use renderBackgroundFrame, ditherPixels, rasterizeGrid, encodePng, and encodeGif from asciify-engine/headless.",
+    "For perceptual OKLab dithering (19 engines: Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, Void-and-Cluster Blue Noise, Bayer 2-16, Halftone, linear-light gamma 2.2, serpentine), use ditherPixels from asciify-engine/headless, ditherImage({ algorithm }) from asciify-engine/components, style: 'dither' in asciify-engine/studio (11 GPU-accelerated with CPU-GPU parity), or zero-WebGL ditherPatternSvg/Css (1.5 KB gz).",
+    "For interactive ASCII art editors and frame-by-frame animations, use createAsciiCanvas, diffAsciiGrids, and createAsciiTimeline from asciify-engine/canvas.",
+    "For pure Node/Edge image, sub-cell (braille, half, quad, sextant, Unicode 16.0 octant), Kanji/Katakana, SVG/ANSI/PNG/GIF, and FIGlet banner rendering, use asciify-engine/headless and asciify-engine/decode; for CJK/emoji-safe tables, boxes, trees, and diagram alignment, use asciify-engine/diagram.",
+    "Use asciify-engine/mcp (or hosted https://asciify.org/mcp and local npx -y asciify-engine mcp) for AI agent tooling; always call destroy() on unmount and honour prefers-reduced-motion."
   ]
 }

@@ -1,8 +1,8 @@
 # Make your own: backgrounds, hovers, interactions and characters
 
-Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "make it react when I click", "draw it in our own symbols". Since **5.2.0**, `defineHover`, `defineClick`, and `defineBackground` work **both declaratively with zero GLSL** and with **full WebGL2 GLSL or 2D Canvas `paint()`** — and every custom hover, click, or background works uniformly across all 25 built-in backgrounds, `mountGlyphField`, and React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`).
+Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "make it react when I click", "draw it in our own symbols". Since **5.2.0** (and unified across every finish and deterministic video clock in **5.3.0**), `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` work **both declaratively with zero GLSL** and with **full WebGL2 GLSL or 2D Canvas `paint()`** — across **all 25 built-in backgrounds**, **all 11 Retina & luxury optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **deterministic video rendering (`time`, `frame`, `fps`, `seed`)**, `mountGlyphField`, and React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`).
 
-Before inventing, check the built-ins: **25 presets** (7 full-color shaders `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderGrain`, `shaderTopo`, `shaderZine` + `topographic`, `ribbon`, `zine`, `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), **12 unified hovers** (`trail`, `fluid`, `lantern`, `loupe`, `reveal`, `gravity`, `ripple`, `scatter`, `liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`), **8 unified clicks** (`ring`, `surface`, `depth`, `liquid-glass`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`), **11 finishes**, and `hoverOptions`/`clickOptions` live tuning. A built-in with `hoverOptions` / `clickOptions` is often closer to the ask than new code.
+Before inventing, check the built-ins: **25 presets** (7 full-color shaders `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderGrain`, `shaderTopo`, `shaderZine` + `topographic`, `ribbon`, `zine`, `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), **12 unified hovers** (`trail`, `fluid`, `lantern`, `loupe`, `reveal`, `gravity`, `ripple`, `scatter`, `liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`), **8 unified clicks** (`ring`, `surface`, `depth`, `liquid-glass`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`), **11 finishes**, **31 canonical `CHARACTER_SETS`**, and `hoverOptions`/`clickOptions` live tuning. A built-in with `hoverOptions` / `clickOptions` is often closer to the ask than new code.
 
 ## What you can design without a new engine version
 
@@ -108,9 +108,9 @@ The three ready-made ones are the reference implementations: `gravityHover()`, `
 
 ## 2. A background of your own — 5 creative modes (`defineBackground`)
 
-`defineBackground` supports **5 modes**, all sharing unified `hover`, `click`, `finish`, `palette`, `charset`, `mark`, `post`, `depth`, and `audio` defaults:
+`defineBackground` supports **5 modes**, all sharing unified `hover`, `click`, **all 11 finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), `palette`, `charset`, `mark`, `post`, `depth`, `audio`, and **deterministic `time`/`frame`/`fps`/`seed` video clocks** (works directly with Remotion `<AsciiBackground preset={sonar} frame={frame} fps={fps} />` and `createVideoBackground()`; see [video-frameworks.md](video-frameworks.md)):
 
-1. **Custom GLSL `shader`** (runs on WebGL2 with `uv`, `aspect`, `time`, `pointer`, `pointerOn`, `tone`, `ink`, `inkAmount`):
+1. **Custom GLSL `shader`** (runs on WebGL2 across all 11 finishes with `uv`, `aspect`, `time`, `pointer`, `pointerOn`, `tone`, `ink`, `inkAmount`):
    ```ts
    import { defineBackground, background } from 'asciify-engine/backgrounds';
 
@@ -238,7 +238,7 @@ What stays the component's own: timers that are options of their own (a toast's 
 - **A ramp**: `charset: ' .:acme'`, from empty to dense. The first character should be a space. A denser glyph is a brighter spot.
 - **Letters as texture**: `texture: 'letters'` with `charset: ' ACME2026'`: each cell keeps one character and the tone sets how brightly it shows.
 - **Words**: `look: { glyphOrder: 'text', charset: ' build ship repeat ' }` reads the phrase along the rows.
-- **Symbols**: any Unicode the font has: `' ·•●'`, `' ░▒▓█'`, `' ⠁⠃⠇⡇⣇⣧⣷⣿'`, kana, arrows, box drawing. Named sets: `blocks`, `braille`, `kanji`, `dots`, `technical` and others in `CHARACTER_SETS`.
+- **Symbols**: any Unicode the font has: `' ·•●'`, `' ░▒▓█'`, `' ⠁⠃⠇⡇⣇⣧⣷⣿'`, kana, arrows, box drawing. All **31 canonical named sets** (`standard`, `blocks`, `braille`, `kanji`, `katakana`, `dots`, `technical`, `box`, `photo`, …) in `CHARACTER_SETS` resolve directly by name on backgrounds, `mountGlyphField`, and `toAsciiGrid`.
 - **Typeface**: `font: '"IBM Plex Mono", monospace'` and `fontWeight`. Load the font on the page first (`document.fonts.load`), or the first frame draws in the fallback.
 - **Your own drawn symbols**: put them in an icon font (or a font with private-use glyphs), load it, and use those characters in `charset` with that `font`. The engine draws whatever the font draws.
 

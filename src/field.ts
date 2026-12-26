@@ -1,7 +1,8 @@
 /** GPU character fields with a fluid cursor wake.
  * Importing the engine root, /core or /studio never imports this module.
  */
-export { isGlyphFieldSupported, glyphFieldTier } from './field/glyph-field';
+export { isGlyphFieldSupported, glyphFieldTier, setRenderMode, getRenderMode, calibrateGlyphOrder } from './field/glyph-field';
+export type { RenderModeConfig } from './field/glyph-field';
 export { mountGlyphField } from './field/mount';
 export { fieldWorkerSupported } from './field/field-offscreen';
 export { defineAsciifyField } from './field/element';
@@ -15,7 +16,7 @@ export type { FieldHoverEffectName } from './field/hover-effects';
 export { MAX_FX_TAPS } from './field/field-effects';
 export type { FieldEffect, FieldEffectSpec, FieldEffectParams } from './field/field-effects';
 export {
-  FIELD_PHOTO_CHARSET, DEFAULT_FIELD_SETTINGS, DEFAULT_FIELD_FLUID, DEFAULT_FIELD_LANTERN, DEFAULT_FIELD_TRAIL, DEFAULT_FIELD_POST, FIELD_HOVERS, FIELD_TAPS, FIELD_MARKS, FIELD_SURFACES, FIELD_SCENES, activeFieldHover, normalizeFieldSettings, fieldClearFromRects, fieldGlyphs, isWideGlyph, isWideCharset, fieldSourceRect, fieldCellLayout, fieldLevels,
+  FIELD_PHOTO_CHARSET, DEFAULT_FIELD_SETTINGS, DEFAULT_FIELD_FLUID, DEFAULT_FIELD_LANTERN, DEFAULT_FIELD_TRAIL, DEFAULT_FIELD_POST, FIELD_HOVERS, FIELD_TAPS, FIELD_MARKS, FIELD_SURFACES, FIELD_SCENES, activeFieldHover, normalizeFieldSettings, fieldClearFromRects, fieldGlyphs, isWideGlyph, isWideCharset, fieldSourceRect, fieldCellLayout, fieldLevels, seedOffset, resolveDeterministicTime,
 } from './field/field-model';
 export type { HoverScope as FieldHoverScope } from './surface/hover-guide';
 export type { GlyphFieldSettings, GlyphFieldInput, FieldFluidOptions, FieldLanternOptions, FieldTrailOptions, FieldPostOptions, FieldHover, FieldTap, FieldColor, FieldFit, FieldScene, FieldMark, FieldSurface, FieldClearZone } from './field/field-model';

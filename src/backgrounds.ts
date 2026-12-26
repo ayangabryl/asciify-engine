@@ -1,5 +1,5 @@
 /**
- * Engine v5 — All 18 curated generative backgrounds (atmospheric, editorial, simulation),
+ * Engine v5 — All 25 curated generative backgrounds (shaders, atmospheric, editorial, simulation),
  * universal optional audio / BPM reactivity, JSON/element mounting, and custom preset/hover authoring.
  */
 export {

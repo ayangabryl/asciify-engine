@@ -2,8 +2,9 @@ import type { FieldScene } from '../../field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { isDark } from '../core';
 import { watchTheme } from '../../field/field-gl';
-import { SHADER_PALETTES, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
+import { SHADER_PALETTES, isShaderPaletteName, resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import { wrappedField, type WrappedFinish, type WrappedPalette, type WrappedStyle } from '../wrapped-field';
+import { wantsCpuField } from './cpu';
 import { glyphCells, hoverOf, mountField, ownsTap, SCENE_GRAPHITE } from './gpu';
 
 interface ShaderSpec {
@@ -37,7 +38,7 @@ function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
     } else {
       const dark = isDark(context.host);
       const customInk = context.ink(dark);
-      const ink = customInk && !Object.prototype.hasOwnProperty.call(SHADER_PALETTES, customInk)
+      const ink = customInk && !isShaderPaletteName(customInk)
         ? customInk
         : (dark ? PLAIN_GRAPHITE.dark : PLAIN_GRAPHITE.light);
       palette = [ink, ink, ink, ink, ink];
@@ -45,10 +46,11 @@ function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
   } else if (s.ramp && s.ramp.length >= 2) {
     palette = [...s.ramp];
   } else {
-    const customInk = context.ink(true);
+    const customInk = context.ink(isDark(context.host));
     if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
-      if (Object.prototype.hasOwnProperty.call(SHADER_PALETTES, customInk)) {
-        palette = customInk as ShaderPaletteName;
+      const named = resolveShaderPalette(customInk);
+      if (named) {
+        palette = named;
       } else {
         const synth = singleColorToFiveStops(customInk);
         if (synth) palette = synth;
@@ -88,7 +90,8 @@ const INTERACTIVE = 'button, a, input, select, summary, textarea, label';
 function needsUnifiedField(s: BackgroundSettings): boolean {
   return typeof s.cursor === 'string'
     || (typeof s.cursor === 'object' && s.cursor !== null)
-    || (s.tap !== undefined && s.tap !== false && s.tap !== 'ring')
+    || s.tap === false
+    || (s.tap !== undefined && s.tap !== 'ring')
     || !!s.hoverOptions
     || !!s.clickOptions
     || !!s.effects?.length
@@ -100,6 +103,18 @@ function needsUnifiedField(s: BackgroundSettings): boolean {
     || !!s.scope
     || !!s.sample
     || !!s.glyphOrder
+    || s.brightness !== undefined
+    || s.contrast !== undefined
+    || s.gamma !== undefined
+    || s.invert !== undefined
+    || s.saturation !== undefined
+    || s.vignette !== undefined
+    || s.texture !== undefined
+    || s.time !== undefined
+    || s.frame !== undefined
+    || s.seed !== undefined
+    || s.allowSoftware !== undefined
+    || s.preserveDrawingBuffer !== undefined
     || (!!s.look && Object.keys(s.look).length > 0)
     || !!s.onClick
     || !!s.onHover;
@@ -107,10 +122,21 @@ function needsUnifiedField(s: BackgroundSettings): boolean {
 
 function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): BackgroundRun | null {
   const scene = spec.style as FieldScene;
-  const run = mountField(context, (s) => {
+  const run = mountField(context, (s, dark) => {
     const finish = s.finish ?? spec.finish;
-    const defaultRamp = [...SHADER_PALETTES[spec.palette]];
-    const ramp = s.ramp ?? (finish === 'plain' ? [] : defaultRamp);
+    const defaultRamp = resolveShaderPalette(spec.palette) ?? [...SHADER_PALETTES['thermal-violet']];
+    let ramp: string[];
+    if (s.ramp && s.ramp.length >= 2) {
+      ramp = s.ramp;
+    } else if (finish === 'plain') {
+      ramp = [];
+    } else {
+      const customInk = context.ink(dark);
+      const synth = customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891'
+        ? resolveShaderPalette(customInk) ?? singleColorToFiveStops(customInk)
+        : null;
+      ramp = synth ?? defaultRamp;
+    }
     const mark = s.mark ?? (finish === 'halftone' ? 'dot' : 'glyph');
     return {
       scene,
@@ -158,8 +184,10 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
     cursor: true,
     opacity: 1,
     mount(context: BackgroundContext): BackgroundRun | null {
-      let unified = needsUnifiedField(context.settings());
+      let unified = needsUnifiedField(context.settings()) || wantsCpuField(context);
+      let isPaused = false;
       const mountWrapped = (): BackgroundRun | null => {
+        if (wantsCpuField(context)) return null;
         const host = context.host;
         const ownPos = host.style.getPropertyValue('position');
         const ownIso = host.style.getPropertyValue('isolation');
@@ -200,29 +228,45 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
         };
       };
 
+      const swapTo = (wantUnified: boolean): boolean => {
+        const prev = active;
+        const prevOpacity = prev?.canvas.style.opacity ?? '';
+        const next = wantUnified ? mountUnifiedShader(spec, context) : mountWrapped();
+        if (!next) return false;
+        if (prevOpacity) next.canvas.style.opacity = prevOpacity;
+        if (isPaused) next.pause();
+        prev?.destroy();
+        active = next;
+        unified = wantUnified;
+        return true;
+      };
+
       let active = unified ? mountUnifiedShader(spec, context) : mountWrapped();
+      if (!active && !unified) {
+        unified = true;
+        active = mountUnifiedShader(spec, context);
+      }
       if (!active) return null;
 
       return {
         get field() { return active?.field ?? null; },
         get canvas() { return active!.canvas; },
         refresh() {
-          const wantUnified = needsUnifiedField(context.settings());
-          if (wantUnified !== unified) {
-            const prev = active;
-            unified = wantUnified;
-            const next = unified ? mountUnifiedShader(spec, context) : mountWrapped();
-            if (next) {
-              prev?.destroy();
-              active = next;
-              return;
-            }
-            unified = !wantUnified;
-          }
+          const wantUnified = needsUnifiedField(context.settings()) || wantsCpuField(context);
+          if (wantUnified !== unified && swapTo(wantUnified)) return;
           active?.refresh();
         },
-        play() { active?.play(); },
-        pause() { active?.pause(); },
+        play() { isPaused = false; active?.play(); },
+        pause() { isPaused = true; active?.pause(); },
+        seek(seconds: number) {
+          if (!unified) swapTo(true);
+          active?.seek?.(seconds);
+        },
+        renderFrame(seconds?: number) {
+          if (typeof seconds === 'number' && !unified) swapTo(true);
+          if (active?.renderFrame) active.renderFrame(seconds);
+          else if (typeof seconds === 'number') active?.seek?.(seconds);
+        },
         destroy() { active?.destroy(); active = null; },
       };
     },

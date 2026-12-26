@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ayangabryl/asciify-engine",
+  "title": "Asciify Engine",
+  "description": "ASCII art, OKLab dithering, WebGL2 shader backgrounds, Remotion video, diagrams, and UI codegen.",
+  "version": "5.3.0",
+  "websiteUrl": "https://asciify.org",
+  "repository": {
+    "url": "https://github.com/ayangabryl/asciify-engine",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "asciify-engine",
+      "version": "5.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://asciify.org/mcp"
+    }
+  ]
+}

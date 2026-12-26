@@ -61,7 +61,11 @@ const workerChunk = {
 // The engine has no runtime dependencies. The few libraries it uses for optional features (GIF decoding and encoding, MP4
 // and WebM export, figlet banners) are built, unmodified, into files of their own under dist/vendor/, each loaded only when
 // its feature is first used. THIRD_PARTY.md lists them with their licences.
-const FIGLET_FONTS = [...new Set([...readFileSync('src/studio/text.ts', 'utf8').matchAll(/import\("figlet\/fonts\/([^"]+)"\)/g), ...readFileSync('src/cli/banner.ts', 'utf8').matchAll(/import\('figlet\/fonts\/([^']+)'\)/g)].map(match => match[1]))];
+const FIGLET_FONTS = [...new Set([
+  ...readFileSync('src/studio/figlet-fonts.ts', 'utf8').matchAll(/import\(['"]figlet\/fonts\/([^'"]+)['"]\)/g),
+  ...readFileSync('src/studio/text.ts', 'utf8').matchAll(/import\("figlet\/fonts\/([^"]+)"\)/g),
+  ...readFileSync('src/cli/banner.ts', 'utf8').matchAll(/import\('figlet\/fonts\/([^']+)'\)/g),
+].map(match => match[1]))];
 const fontFile = (name: string) => `figlet-fonts/${name.replace(/\s+/g, '-')}`;
 const VENDORED: Record<string, { file: string; source: string; from: string; platform?: 'node' }> = {
   gifenc: { file: 'gifenc', from: 'gifenc', source: "export { GIFEncoder, quantize, applyPalette } from 'gifenc';" },
@@ -94,7 +98,7 @@ const sharedReact = () => ({
   name: 'v5-shared-react',
   setup(build: { initialOptions: { outExtension?: Record<string, string> }; onResolve(options: { filter: RegExp }, callback: (args: { path: string }) => { path: string; external: boolean }): void }) {
     const ext = build.initialOptions.outExtension?.['.js'] === '.cjs' ? 'cjs' : 'js';
-    build.onResolve({ filter: /^\.\/(backgrounds|field|kit)$/ }, args => ({ path: `${args.path}.${ext}`, external: true }));
+    build.onResolve({ filter: /^\.\/(backgrounds|field|kit|video|headless)$/ }, args => ({ path: `${args.path}.${ext}`, external: true }));
   },
 });
 
@@ -122,7 +126,7 @@ export default defineConfig([
     entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'],
     format: ['esm', 'cjs'],
     esbuildPlugins: [workerSource, workerChunk, vendored('./')],
-    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
+    dts: { entry: ['src/index.ts', 'src/core.ts', 'src/hover.ts', 'src/studio.ts', 'src/field.ts', 'src/kit.ts', 'src/backgrounds.ts', 'src/components.ts', 'src/headless.ts', 'src/canvas.ts', 'src/glyph-net.ts', 'src/model.ts', 'src/decode.ts', 'src/react.ts', 'src/video.ts', 'src/diagram.ts', 'src/terminal.ts', 'src/live.ts', 'src/mcp.ts'] },
     clean: true,
     // After the clean build, so nothing races its clean.
     async onSuccess() {
@@ -147,6 +151,8 @@ export default defineConfig([
         build({ ...shared, config: false, entry: ['src/kit.ts'], format: ['cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedField(ext => `./field.${ext}`)] }),
         build({ ...kitEsm, config: false }),
         build({ ...shared, config: false, entry: ['src/backgrounds.ts', 'src/components.ts'], format: ['esm', 'cjs'], esbuildPlugins: [workerSource, vendored('./'), sharedKit()] }),
+        // Deterministic video / Remotion / Hyperframes / Motion Canvas adapter (zero React dependency).
+        build({ ...shared, config: false, entry: { video: 'src/video.ts' }, format: ['esm', 'cjs'], esbuildPlugins: [sharedReact()] }),
         // React bindings: React is the one import allowed, and only here; marked for the client in frameworks that split.
         build({ ...shared, config: false, entry: { react: 'src/react.ts' }, format: ['esm', 'cjs'], external: ['react'], esbuildPlugins: [sharedReact()] }),
         // The command line, for Node 18 and later: `npx asciify-engine photo.jpg`.
@@ -181,8 +187,8 @@ export default defineConfig([
           throw new Error(`${file} imports "${name}": the engine ships with no dependencies`);
         }
       }
-      // One shared context per page: the kit must reach the field's through ./field, never carry a copy of its own.
-      for (const file of ['dist/kit.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
+      // One shared context per page: the kit and video adapters must reach the field's through ./field, never carry a copy of their own.
+      for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
         if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} bundles its own copy of the field's shared context`);
       }
     },

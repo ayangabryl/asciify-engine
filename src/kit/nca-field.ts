@@ -13,6 +13,8 @@
  * shockwaves, optional ASCII / halftone / film-grain finish, WCAG 2.2 flash governor, and automatic
  * 2D Canvas CPU fallback on devices without WebGL2.
  */
+import { getRenderMode } from '../field/field-gl';
+import { resolveDeterministicTime } from '../field/field-model';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { NCA_WEIGHTS, type NcaModelWeights, type NcaPhysicsKind } from './nca-weights';
 import { resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from './shader-palettes';
@@ -49,6 +51,8 @@ export interface NcaFieldHandle extends KitHandle<NcaFieldOptions> {
   impulse(x?: number, y?: number, strength?: number): void;
   /** Reseeds the cellular automaton with fresh multi-frequency symmetry. */
   reseed(): void;
+  /** Deterministically evolves the automaton from its initial seed to `seconds`, pauses rAF, and renders synchronously. */
+  seek(seconds: number): void;
 }
 
 const DEFAULT_PALETTE_FOR: Record<NcaPhysicsKind, ShaderPaletteName> = {
@@ -348,11 +352,13 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     reducedMotion: options.reducedMotion,
   };
 
+  const initialDet = resolveDeterministicTime({ time: options.time, frame: options.frame, fps: options.fps ?? 30 });
+  const isDet = initialDet !== undefined;
   let destroyed = false;
-  let paused = false;
+  let paused = isDet;
   let visible = true;
   let raf = 0;
-  let time = 0;
+  let time = initialDet ?? 0;
   const brush = { x: 0.5, y: 0.5, r: 0.08, strength: 0 };
   const flashGov = createFlashGovernor({ maxFlashesPerSecond: 2 });
 
@@ -381,8 +387,9 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
   let sLoc: Record<string, WebGLUniformLocation | null> = {};
   let dLoc: Record<string, WebGLUniformLocation | null> = {};
 
+  const preserveBuffer = options.preserveDrawingBuffer ?? (getRenderMode().preserveDrawingBuffer || isDet);
   try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: preserveBuffer });
   } catch { gl = null; }
 
   const makeSeedBytes = (sz: number) => {
@@ -557,9 +564,28 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     }
   };
 
+  const seek = (seconds: number) => {
+    if (destroyed || typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
+    paused = true;
+    if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+    brush.strength = 0;
+    time = Math.max(0, seconds);
+    reseed();
+    const extraSteps = Math.min(600, Math.max(0, Math.round(time * 30 * cfg.speed)));
+    for (let i = 0; i < extraSteps; i++) {
+      if (gl) runGlStep(0.18 * cfg.speed);
+      else cpuState = stepNcaCpu(cpuState, cpuSz, cpuSz, cfg.physics, 0.22 * cfg.speed);
+    }
+    draw();
+  };
+
   // Warm up initial organic structure immediately
-  reseed();
-  draw();
+  if (initialDet !== undefined) {
+    seek(initialDet);
+  } else {
+    reseed();
+    draw();
+  }
 
   const onMove = (e: PointerEvent) => {
     if (!cfg.interactive) return;
@@ -600,7 +626,7 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     }
     draw();
   };
-  if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+  if (!isDet && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
 
   return {
     get supported() { return !destroyed; },
@@ -616,6 +642,7 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
       brush.x = clamp01(x); brush.y = clamp01(y); brush.r = 0.13; brush.strength = clamp01(strength);
     },
     reseed,
+    seek,
     update(patch: Partial<NcaFieldOptions>) {
       if (destroyed) return;
       const physChanged = patch.physics !== undefined && patch.physics !== cfg.physics;

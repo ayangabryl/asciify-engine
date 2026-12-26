@@ -14,6 +14,7 @@
  * depth shadows, and optional optical ASCII/micro-dot highlights — plus automatic 2D fallback on
  * low-end devices without WebGL2).
  */
+import { getRenderMode } from '../field/field-gl';
 import { prefersReduced, type KitHandle, type KitOptions } from './core';
 import { SPATIAL_NET_CHANNELS, SPATIAL_NET_LAYERS, SPATIAL_NET_WEIGHTS_B64 } from './spatial-weights';
 import { boxBlur1ch, runSpatialUNet, type SpatialUNetBundle } from './micro-net';
@@ -333,7 +334,7 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
   let loc: Record<string, WebGLUniformLocation | null> = {};
 
   try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer });
   } catch { gl = null; }
 
   if (gl) {

@@ -1,3 +1,4 @@
+import { getRenderMode } from '../field/field-gl';
 import { handle, isDark, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
 
 export type WaveDirection = 'horizontal' | 'vertical' | 'radial';
@@ -843,7 +844,7 @@ interface WaveGl {
   destroy(): void;
 }
 
-function createWaveGl(initialCharset: string): WaveGl | null {
+function createWaveGl(initialCharset: string, preserveDrawingBuffer: boolean): WaveGl | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.dataset.asciiWave = '';
@@ -863,7 +864,7 @@ function createWaveGl(initialCharset: string): WaveGl | null {
     depth: false,
     stencil: false,
     premultipliedAlpha: false,
-    preserveDrawingBuffer: false,
+    preserveDrawingBuffer,
   });
   if (!gl) return null;
 
@@ -1036,7 +1037,7 @@ export function waveTransition(
       engine.destroy();
       engine = null;
     }
-    engine = createWaveGl(state.current.charset);
+    engine = createWaveGl(state.current.charset, state.current.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer);
     if (!engine) return null;
     ensurePosition();
     element.appendChild(engine.canvas);

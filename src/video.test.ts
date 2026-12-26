@@ -1,0 +1,242 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createDeterministicClock,
+  createVideoBackground,
+  createVideoField,
+  enableVideoRenderMode,
+  frameToTime,
+  getRenderMode,
+  preloadBackground,
+  renderVideoFrameSequence,
+  setRenderMode,
+} from './video';
+import type { BackgroundPreset } from './backgrounds';
+import { seedOffset } from './field/field-model';
+
+function makeFakeGl() {
+  const constants = new Map<string, number>();
+  const uniforms = new Map<string, number>();
+  const locNames = new Map<object, string>();
+  const locations = new Map<string, object>();
+  for (const name of ['uTime', 'uClock']) {
+    const loc = { name };
+    locations.set(name, loc);
+    locNames.set(loc, name);
+  }
+  const gl = new Proxy({} as Record<string | symbol, unknown>, {
+    get(target, key) {
+      if (typeof key !== 'string') return undefined;
+      if (/^[A-Z0-9_]+$/.test(key)) {
+        if (!constants.has(key)) constants.set(key, 0x9000 + constants.size);
+        return constants.get(key);
+      }
+      if (key === 'getExtension') return () => null;
+      if (key === 'isContextLost') return () => false;
+      if (key === 'getContextAttributes') return () => null;
+      if (key === 'getProgramParameter') return (_: unknown, name: number) => (name === constants.get('ACTIVE_UNIFORMS') ? 2 : true);
+      if (key === 'getActiveUniform') return (_: unknown, idx: number) => ({ name: idx === 0 ? 'uTime' : 'uClock' });
+      if (key === 'getUniformLocation') return (_: unknown, name: string) => locations.get(name) ?? null;
+      if (key === 'uniform1f') return (loc: object, v: number) => {
+        const name = locNames.get(loc);
+        if (name) uniforms.set(name, v);
+      };
+      if (key === 'checkFramebufferStatus') return () => {
+        if (!constants.has('FRAMEBUFFER_COMPLETE')) constants.set('FRAMEBUFFER_COMPLETE', 0x9000 + constants.size);
+        return constants.get('FRAMEBUFFER_COMPLETE');
+      };
+      if (key.startsWith('create')) return () => ({});
+      return target[key] ?? (() => null);
+    },
+  });
+  return { gl, uniforms };
+}
+
+const fake2d = () => new Proxy({} as Record<string | symbol, unknown>, {
+  get(target, key) {
+    if (key in target) return target[key];
+    if (key === 'measureText') return () => ({ width: 8, actualBoundingBoxAscent: 9, actualBoundingBoxDescent: 2 });
+    if (key === 'getImageData') return (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) });
+    return () => {};
+  },
+  set(target, key, value) { target[key] = value; return true; },
+});
+
+const listeners = () => ({
+  addEventListener() {},
+  removeEventListener() {},
+});
+
+const fakeCanvas = (gl?: unknown, onCtx?: (type: string, attrs?: WebGLContextAttributes) => void) => ({
+  width: 320,
+  height: 180,
+  clientWidth: 320,
+  clientHeight: 180,
+  dataset: {} as Record<string, string>,
+  style: {} as Record<string, string>,
+  setAttribute() {},
+  getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 180 }),
+  getContext: (type: string, attrs?: WebGLContextAttributes) => {
+    onCtx?.(type, attrs);
+    return type === 'webgl2' ? gl ?? null : fake2d();
+  },
+  toDataURL: (type = 'image/png') => `data:${type};base64,FAKEFRAME`,
+  ...listeners(),
+});
+
+describe('asciify-engine/video', () => {
+  let rafCount = 0;
+
+  beforeEach(() => {
+    rafCount = 0;
+    setRenderMode({ allowSoftware: false, preserveDrawingBuffer: false, disableAdaptiveDegradation: false });
+    vi.stubGlobal('document', { createElement: () => fakeCanvas(), hidden: false, ...listeners() });
+    vi.stubGlobal('window', listeners());
+    vi.stubGlobal('requestAnimationFrame', () => ++rafCount);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    for (const name of ['HTMLElement', 'HTMLImageElement', 'HTMLVideoElement']) vi.stubGlobal(name, class {});
+  });
+
+  afterEach(() => {
+    setRenderMode({ allowSoftware: false, preserveDrawingBuffer: false, disableAdaptiveDegradation: false });
+    vi.unstubAllGlobals();
+  });
+
+  it('frameToTime and createDeterministicClock produce reproducible timestamps and progress', () => {
+    expect(frameToTime(0, 30)).toBe(0);
+    expect(frameToTime(15, 30)).toBe(0.5);
+    expect(frameToTime(30, 60, 1.25)).toBe(1.75);
+
+    const clockA = createDeterministicClock({ fps: 30, durationInFrames: 61, seed: 123, offsetSeconds: 2 });
+    const clockB = createDeterministicClock({ fps: 30, durationInFrames: 61, seed: 123, offsetSeconds: 2 });
+    expect(clockA.fps).toBe(30);
+    expect(clockA.frameCount).toBe(61);
+    expect(clockA.seed).toBe(123);
+    expect(clockA.timeAt(0)).toBeCloseTo(2 + seedOffset(123), 9);
+    expect(clockA.timeAt(30)).toBeCloseTo(3 + seedOffset(123), 9);
+    expect(clockA.timeAt(30)).toBe(clockB.timeAt(30));
+    expect(clockA.progressAt(0)).toBe(0);
+    expect(clockA.progressAt(30)).toBe(0.5);
+    expect(clockA.progressAt(60)).toBe(1);
+    expect(clockA.progressAt(99)).toBe(1);
+  });
+
+  it('enableVideoRenderMode enables all three headless video flags cleanly', () => {
+    expect(getRenderMode()).toEqual({ allowSoftware: false, preserveDrawingBuffer: false, disableAdaptiveDegradation: false });
+    const enabled = enableVideoRenderMode();
+    expect(enabled).toEqual({ allowSoftware: true, preserveDrawingBuffer: true, disableAdaptiveDegradation: true });
+    expect(getRenderMode()).toEqual(enabled);
+  });
+
+  it('createVideoField mounts deterministically with preserved buffer, zero rAF, and frame seeking', () => {
+    const { gl, uniforms } = makeFakeGl();
+    const seenAttrs: (WebGLContextAttributes | undefined)[] = [];
+    const canvas = fakeCanvas(gl, (t, a) => { if (t === 'webgl2') seenAttrs.push(a); });
+
+    const video = createVideoField(canvas as unknown as HTMLCanvasElement, {
+      scene: 'swell',
+      fps: 24,
+      initialFrame: 12,
+      seed: 7,
+    });
+
+    expect(rafCount).toBe(0);
+    expect(seenAttrs.some(a => a?.preserveDrawingBuffer === true)).toBe(true);
+    expect(uniforms.get('uTime')).toBeCloseTo(0.5 + seedOffset(7), 6);
+    expect(uniforms.get('uClock')).toBeCloseTo(0.5 + seedOffset(7), 6);
+
+    video.renderFrame(24);
+    expect(uniforms.get('uTime')).toBeCloseTo(1.0 + seedOffset(7), 6);
+    expect(video.toDataUrl('image/webp')).toBe('data:image/webp;base64,FAKEFRAME');
+    expect(video.getCanvas()).toBe(canvas);
+    expect(rafCount).toBe(0);
+
+    video.destroy();
+  });
+
+  it('createVideoBackground mounts a preset deterministically, seeks frames, and guards un-preloaded string names', async () => {
+    const fakeEl = {
+      style: { getPropertyValue: () => '', setProperty() {}, removeProperty() {} },
+      querySelector: () => fakeCanvas(),
+    } as unknown as HTMLElement;
+
+    expect(() => createVideoBackground(fakeEl, 'unloaded-preset-name')).toThrow(/preloadBackground/);
+
+    const seekCalls: number[] = [];
+    const mockCanvas = fakeCanvas();
+    const customPreset: BackgroundPreset = {
+      id: 'custom-video',
+      name: 'Custom Video',
+      description: 'Test preset',
+      cellSize: 12,
+      speed: 1,
+      cursor: false,
+      mount() {
+        return {
+          field: {
+            canvas: mockCanvas as unknown as HTMLCanvasElement,
+            seek(t: number) { seekCalls.push(t); },
+          } as never,
+          canvas: mockCanvas as unknown as HTMLCanvasElement,
+          refresh() {},
+          play() {},
+          pause() {},
+          destroy() {},
+        };
+      },
+    };
+
+    const bg = createVideoBackground(fakeEl, customPreset, { fps: 30, offsetSeconds: 1.0 });
+    bg.renderFrame(0);
+    bg.renderFrame(15);
+    bg.seek(4.25);
+    expect(seekCalls).toEqual([1.0, 1.5, 4.25]);
+    expect(bg.getCanvas()).toBe(mockCanvas);
+    expect(bg.toDataUrl()).toBe('data:image/png;base64,FAKEFRAME');
+    bg.destroy();
+
+    // preloadBackground works cleanly without React
+    const haloPreset = await preloadBackground('halo');
+    expect(haloPreset.id).toBe('halo');
+  });
+
+  it('renderVideoFrameSequence drives target + CPU callbacks over 0..frames-1 and respects AbortSignal', async () => {
+    const { gl, uniforms } = makeFakeGl();
+    const canvas = fakeCanvas(gl);
+    const vf = createVideoField(canvas as unknown as HTMLCanvasElement, { scene: 'swell', fps: 30 });
+
+    const captured: { frame: number; time: number; progress: number; url: string }[] = [];
+    const res = await renderVideoFrameSequence({
+      frames: 4,
+      fps: 30,
+      target: vf,
+      onFrame: ({ frame, time, progress, toDataUrl }) => {
+        captured.push({ frame, time, progress, url: toDataUrl('image/png') });
+      },
+    });
+
+    expect(res).toEqual({ framesRendered: 4, fps: 30, durationSeconds: 4 / 30, aborted: false });
+    expect(captured.map(c => c.frame)).toEqual([0, 1, 2, 3]);
+    expect(captured.map(c => c.progress)).toEqual([0, 1 / 3, 2 / 3, 1]);
+    expect(captured[3].time).toBeCloseTo(3 / 30, 6);
+    expect(captured[3].url).toBe('data:image/png;base64,FAKEFRAME');
+    expect(uniforms.get('uTime')).toBeCloseTo(3 / 30, 6);
+    vf.destroy();
+
+    // Pure CPU mode + AbortSignal cancellation
+    const ac = new AbortController();
+    const cpuFrames: number[] = [];
+    const aborted = await renderVideoFrameSequence({
+      frames: 10,
+      fps: 25,
+      signal: ac.signal,
+      render: (frame) => { cpuFrames.push(frame); },
+      onFrame: ({ frame, canvas: c, toDataUrl }) => {
+        expect(c).toBeNull();
+        expect(toDataUrl()).toBe('');
+        if (frame === 2) ac.abort();
+      },
+    });
+    expect(aborted).toEqual({ framesRendered: 3, fps: 25, durationSeconds: 3 / 25, aborted: true });
+    expect(cpuFrames).toEqual([0, 1, 2]);
+  });
+});

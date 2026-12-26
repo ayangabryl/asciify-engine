@@ -181,3 +181,32 @@ Additive. Visual baselines are unchanged except the looks the changelog lists (t
 
 - **looks.md** has 21 more looks, one for each 4.40 style; a gallery that lists every look gains them.
 - **Looks changed** for `sketch` only: single outlines and long hatching. Pin `4.41.0` to keep the old drawing.
+
+## 4.43 to 5.2: OKLab dithering, optical waves, unified v5 API & 55% smaller core bundle
+
+- **4.43–4.46**: Adds `/terminal` (DEC Mode 2026 animations + `.cast` → animated SVG/GIF) and `/live`; linear-light γ 2.2 dithering (`dither.linear`), serpentine error diffusion (`dither.serpentine`), perceptual OKLab palette matching (`dither.colorSpace: 'oklab'`), Hilbert-curve `riemersma` (**19** algorithms total), zero-WebGL SVG/CSS dither fills (`ditherPatternSvg`, `ditherPatternDataUri`, `ditherPatternCss`), `waveTransition`, and WebGL2 60 fps `createStudioGpuDither`.
+- **5.0–5.1**: Adds `silkVeil`, `spatialRelight` (`SpatialUNetV2` depth/normals/subject), 4 luxury optical finishes (`mercury`, `prism`, `foil`, `silk` — **11** finishes total, **51 `STUDIO_STYLES`**, **88** curated looks in [looks.md](looks.md)), `foveatedAscii`, `livingStill`, `materialArtDirector`, `glyphLightField`, `flowLockedAscii`, `dualRealityField`, `variableCopyField`, `infiniteAsciiCanvas`, `ncaField`, `mountProceduralHero`, `autoTone` & `glyphNet` (`/glyph-net`), and shader hovers/taps (`liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`).
+- **5.2**: Unifies `hover`/`cursor`, `click`/`tap`, `hoverOptions`, `clickOptions`, `finish`, `palette`, `mark`, `post`, `depth`, and `audio` across **all 25 backgrounds** and `mountGlyphField`; adds zero-GLSL & full-GLSL `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground`; adds `asciify-engine/canvas` multi-layer ASCII editor & timeline; adds `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `createAsciifyComponent` on `/react`; splits 5 heavy optional GPU subsystems into on-demand chunks (`dist/field.js` **-54.6% gz**, `ditherPatternSvg` **-95% gz**); and accelerates CPU dithering (up to **3.6×**), neural models (**3×**), and `toAsciiGrid` (**4.3 ms** at 1080p).
+- Note on root exports: v5 restores `CHARSETS` on root `asciify-engine` as an alias for the canonical `CHARACTER_SETS` (alongside `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS`, `STUDIO_HOVER_IDS`). Legacy v3 `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, and `LIVING_STYLE_PRESETS` remain removed.
+
+## 5.3.0: Deterministic video, pure-Node headless parity, Unicode 16.0 octants & true consistency
+
+Additive and backward-compatible. Highlights:
+
+- **Deterministic Programmatic Video (`asciify-engine/video`, 19th entry point)**:
+  - New `asciify-engine/video` entry with zero React deps: `enableVideoRenderMode()`, `setRenderMode()` / `getRenderMode()`, `preloadBackground()`, `createVideoBackground()`, `createVideoField()`, `createDeterministicClock()`, `frameToTime()`, and `renderVideoFrameSequence()`.
+  - `<AsciiBackground>`, `<AsciiHero>`, `<AsciiField>`, `background()`, and `mountGlyphField()` now accept `frame`, `fps`, `time`, `seed`, `allowSoftware`, and `preserveDrawingBuffer`, with synchronous `seek(seconds)`, `renderFrame(seconds?)`, and `resume()` methods — enabling 3-line Remotion scenes, Hyperframes/Motion Canvas drivers, and Remotion Lambda / SwiftShader rendering with zero Frame-0 blank flashes ([video-frameworks.md](video-frameworks.md)).
+- **True Consistency Across Every Surface**:
+  - **31 canonical `CHARACTER_SETS`** with `resolveCharset()` working uniformly across `mountGlyphField({ charset: 'braille' })`, backgrounds, Studio, `toAsciiGrid`, and CLI, plus `calibrateCharset: true` on `GlyphField` for monotonic ink ordering in any font.
+  - Custom `defineBackground({ shader })` now works across **all 11 Retina & luxury finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`) and deterministic `time`/`frame`/`fps`/`seed`.
+  - OffscreenCanvas `worker: true` now statically registers all 11 GPU surface finishes and all built-in shader hovers & clicks (`liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`, `gravity`, `ripple`, `scatter`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`) plus `seek`/`renderFrame`/`resume`.
+  - Unified 31-font FIGlet registry (`BANNER_FONTS` / `STUDIO_TEXT_FONTS` / `resolveFigletFont`) shared across Studio, CLI, and pure-Node `textBanner()`.
+- **Pure-Node Headless Pipeline & Unicode 16.0 Octants (`asciify-engine/headless`)**:
+  - Added `renderBackgroundFrame()` (all 25 presets, 11 finishes, 6 formats: `'grid' | 'rgba' | 'png' | 'svg' | 'text' | 'ansi'`), `ditherPixels()`, `rasterizeGrid()`, `encodePng()` (PNG & APNG, pure `Uint8Array`), `encodeGif()`, and `textBanner()` directly on `asciify-engine/headless`.
+  - Added Unicode 16.0 **Block Octants** (`toBlockGrid({ mode: 'octant' })` and CLI `--octant` / `-m octant`) with globally optimal OKLab 2-colour partitioning, plus full SVG vectorization of Braille dots, Octants, and all 128 Box Drawing characters (`U+2500..U+257F`, including rounded corners & double lines) in `gridToSvg()`.
+- **Studio CPU↔GPU Dither Parity & Zero-WebGL `ditherImage`**:
+  - Bit-aligned OKLab + IEC linear-light parity between CPU `ditherPixels()` and WebGL2 `createStudioGpuDither()` across all 11 GPU-accelerated algorithms.
+  - `ditherImage({ algorithm })` now runs all 19 OKLab dither engines in zero-WebGL Canvas2D mode ([dither.md](dither.md)).
+- **CLI & Agent Discoverability**:
+  - Added `asciify-engine bg <preset>` (deterministic MP4/WebM/GIF/PNG/SVG/frame-sequence/`-f raw-rgba` FFmpeg pipes), `asciify-engine compress <video-or-gif>`, `--octant`, `--seed`, `--time`, `--palette`, `--finish`, and all 19 `--dither` algorithms ([cli.md](cli.md)).
+  - Added Official MCP Registry manifest (`server.json`), `smithery.yaml`, repo-root `AGENTS.md`, updated `context7.json`, shadcn registry docs (`https://asciify.org/r/<name>.json`), and new skill references `video-frameworks.md` and `dither.md`.

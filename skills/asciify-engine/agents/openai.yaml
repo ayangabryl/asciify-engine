@@ -1,8 +1,8 @@
 interface:
   display_name: "Asciify Engine"
-  short_description: "Asciify images, GIFs, video and 3D, and build ASCII UI"
+  short_description: "ASCII art, OKLab dithering, WebGL2 shader backgrounds, Remotion/Hyperframes video & React/shadcn UI"
   brand_color: "#F3BA32"
-  default_prompt: "Use $asciify-engine to turn the attached image, GIF, video or 3D model into ASCII art (text for the reply and an SVG to keep), or to build ASCII components, backgrounds and media for a site with readable HTML, explicit rendering budgets and clean lifecycles."
+  default_prompt: "Use $asciify-engine to convert images, GIFs, video or 3D models into ASCII, Braille or Unicode 16.0 octant art, apply 19-algorithm perceptual OKLab dithering, mount 25 WebGL2 shader backgrounds (11 optical finishes, 12 hovers, 8 clicks) or React/shadcn UI components, render deterministic Remotion/Hyperframes/FFmpeg video frames via asciify-engine/video, build interactive ASCII canvas editors, or connect the Asciify MCP server."
 
 policy:
   allow_implicit_invocation: true

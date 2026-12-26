@@ -2,6 +2,8 @@
  * asciify-engine/react: drop-in React components and hooks for every background, glyph field, hero, and kit primitive.
  *
  * - Drop-in JSX: `<AsciiBackground preset="halo" hover="liquid-glass" click="gold-bloom" />`, `<AsciiHero>`, `<AsciiField>`
+ * - Deterministic video / Remotion props: `frame`, `fps`, `time`, `seed`, `allowSoftware`, `preserveDrawingBuffer`
+ * - Zero Frame-0 blank flash with `preloadBackground(name)` + module-level preset cache
  * - Universal hook & element: `useAsciify(odometer, { value })`, `<Asciify mount={...} options={...} />`
  * - Design-system factory: `createAsciifyComponent(mountFn, 'span')`
  *
@@ -12,6 +14,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,8 +25,20 @@ import {
   type Ref,
   type RefCallback,
 } from 'react';
-import { background, loadBackground, type BackgroundHandle, type BackgroundOptions, type BackgroundPreset } from './backgrounds';
+import {
+  background,
+  resolveShaderPalette,
+  type BackgroundHandle,
+  type BackgroundOptions,
+  type BackgroundPreset,
+} from './backgrounds';
 import { mountGlyphField, type GlyphField, type GlyphFieldOptions } from './field';
+import { resolveDeterministicTime } from './field/field-model';
+import { getCachedBackground, preloadBackground, type BackgroundPresetName } from './video';
+
+export { preloadBackground, type BackgroundPresetName };
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 /** What a kit function returns: anything with `destroy()`, and usually `update()`. */
 export interface AsciifyHandle {
@@ -34,6 +49,21 @@ export interface AsciifyHandle {
 export type AsciifyMount<O, H extends AsciifyHandle, E extends HTMLElement = HTMLElement> = (element: E, options: O) => H;
 
 type Options = Record<string, unknown>;
+type SeekableHandle = { seek?: (seconds: number) => void; field?: { seek?: (seconds: number) => void } | null };
+
+function syncSeekable(handle: unknown, seconds: number): boolean {
+  if (!handle || typeof handle !== 'object') return false;
+  const h = handle as SeekableHandle;
+  if (typeof h.seek === 'function') {
+    h.seek(seconds);
+    return true;
+  }
+  if (h.field && typeof h.field.seek === 'function') {
+    h.field.seek(seconds);
+    return true;
+  }
+  return false;
+}
 
 /**
  * The binding the hook drives, without React: attach an element, set options as they change, detach. Functions in the
@@ -82,7 +112,19 @@ export function createAsciifyBinding<O, H extends AsciifyHandle, E extends HTMLE
         if (!Object.is(next[key], sent[key])) { changed[key] = next[key]; any = true; }
       }
       sent = next;
-      if (any) (handle.update as ((o: Options) => void) | undefined)?.(changed);
+      if (!any) return;
+      const changedKeys = Object.keys(changed);
+      const onlyClockChanged = changedKeys.every(k => k === 'time' || k === 'frame' || k === 'fps');
+      const det = resolveDeterministicTime({
+        time: typeof next.time === 'number' ? next.time : undefined,
+        frame: typeof next.frame === 'number' ? next.frame : undefined,
+        fps: typeof next.fps === 'number' ? next.fps : 30,
+      });
+      if (onlyClockChanged && det !== undefined && syncSeekable(handle, det)) return;
+      (handle.update as ((o: Options) => void) | undefined)?.(changed);
+      if (det !== undefined && (changedKeys.includes('time') || changedKeys.includes('frame') || changedKeys.includes('fps'))) {
+        syncSeekable(handle, det);
+      }
     },
     detach() { stop(); element = null; },
     get handle() { return handle; },
@@ -104,7 +146,7 @@ export function useAsciify<O, H extends AsciifyHandle, E extends HTMLElement = H
   const mounter = useRef(mount);
   mounter.current = mount;
   const ref = useCallback((node: E | null) => setElement(node), []);
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!element) return;
     const own = createAsciifyBinding<O, H, E>((el, o) => mounter.current(el, o), setHandle);
     binding.current = own;
@@ -112,7 +154,7 @@ export function useAsciify<O, H extends AsciifyHandle, E extends HTMLElement = H
     own.attach(element);
     return () => { own.detach(); if (binding.current === own) binding.current = null; };
   }, [element]);
-  useEffect(() => { binding.current?.set(options); });
+  useIsomorphicLayoutEffect(() => { binding.current?.set(options); });
   return [ref, handle];
 }
 
@@ -177,33 +219,69 @@ export function createAsciifyComponent<O, H extends AsciifyHandle>(
 
 // ─── First-Class Drop-In React Components & Hooks ──────────────────
 
-export type AsciiBackgroundPresetInput = BackgroundPreset | string;
+export type AsciiBackgroundPresetInput = BackgroundPreset | BackgroundPresetName;
 
 export interface UseAsciiBackgroundOptions extends Omit<BackgroundOptions, 'preset'> {
   /** A `BackgroundPreset` object (`halo`, `shaderArcs`, custom `defineBackground(...)`) OR any built-in preset name (`'halo'`, `'shaderArcs'`, `'topographic'`, ...). */
   preset: AsciiBackgroundPresetInput;
+  /** Called if loading a string preset name fails (e.g. an unknown preset id). */
+  onError?: (error: Error) => void;
+  /** Explicit deterministic simulation time in seconds (disables rAF auto-advance). */
+  time?: number;
+  /** Explicit deterministic frame index (used with `fps` to compute `frame / fps`). */
+  frame?: number;
+  /** Frame rate in FPS for deterministic `frame` mode. Default `30`. */
+  fps?: number;
+  /** Deterministic seed offset in seconds. */
+  seed?: number;
+  /** Allow mounting on software WebGL2 renderers (SwiftShader, llvmpipe, Remotion Lambda). */
+  allowSoftware?: boolean;
+  /** Preserve the WebGL drawing buffer for `toDataURL()` / screenshot readback. */
+  preserveDrawingBuffer?: boolean;
 }
+
+const isDevEnv = () => {
+  const proc = (globalThis as { process?: { env?: { NODE_ENV?: string } } }).process;
+  return !proc?.env?.NODE_ENV || proc.env.NODE_ENV !== 'production';
+};
 
 /**
  * React hook for mounting any Asciify background (built-in by name or object, or custom `defineBackground()`).
- * Supports every unified option (`hover`, `click`, `hoverOptions`, `clickOptions`, `finish`, `palette`, `post`, `depth`, `audio`).
+ * Supports every unified option (`hover`, `click`, `hoverOptions`, `clickOptions`, `finish`, `palette`, `post`, `depth`, `audio`)
+ * as well as deterministic video props (`time`, `frame`, `fps`, `seed`, `allowSoftware`, `preserveDrawingBuffer`).
  */
 export function useAsciiBackground<E extends HTMLElement = HTMLDivElement>(
   options: UseAsciiBackgroundOptions,
 ): [RefCallback<E>, BackgroundHandle | null] {
-  const { preset, ...rest } = options;
+  const { preset, onError, ...rest } = options;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   const [resolvedPreset, setResolvedPreset] = useState<BackgroundPreset | null>(() =>
-    typeof preset === 'string' ? null : preset,
+    typeof preset === 'string' ? (getCachedBackground(preset) ?? null) : preset,
   );
+
   useEffect(() => {
     if (typeof preset !== 'string') {
       setResolvedPreset(preset);
       return;
     }
+    const cached = getCachedBackground(preset);
+    if (cached) {
+      setResolvedPreset(cached);
+      return;
+    }
     let cancelled = false;
-    void loadBackground(preset).then(
+    void preloadBackground(preset).then(
       loaded => { if (!cancelled) setResolvedPreset(loaded); },
-      () => {},
+      err => {
+        if (cancelled) return;
+        const error = err instanceof Error ? err : new Error(String(err));
+        onErrorRef.current?.(error);
+        if (isDevEnv() && typeof console !== 'undefined' && typeof console.warn === 'function') {
+          console.warn(`[asciify-engine/react] Failed to load background preset "${preset}": ${error.message}`);
+        }
+      },
     );
     return () => { cancelled = true; };
   }, [preset]);
@@ -211,47 +289,50 @@ export function useAsciiBackground<E extends HTMLElement = HTMLDivElement>(
   const [element, setElement] = useState<E | null>(null);
   const [handle, setHandle] = useState<BackgroundHandle | null>(null);
   const binding = useRef<ReturnType<typeof createAsciifyBinding<BackgroundOptions, BackgroundHandle, E>> | null>(null);
-  const fullOptions = useMemo<BackgroundOptions | undefined>(
-    () => (resolvedPreset ? { ...(rest as Omit<BackgroundOptions, 'preset'>), preset: resolvedPreset } : undefined),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [resolvedPreset, ...Object.values(rest)],
-  );
+
+  // Build options cleanly without spreading variable-length Object.values() into a React dependency array.
+  const fullOptions: BackgroundOptions | undefined = resolvedPreset
+    ? { ...(rest as Omit<BackgroundOptions, 'preset'>), preset: resolvedPreset }
+    : undefined;
   const latest = useRef(fullOptions);
   latest.current = fullOptions;
   const ref = useCallback((node: E | null) => setElement(node), []);
+  const hasPreset = resolvedPreset !== null;
 
-  useEffect(() => {
-    if (!element || !resolvedPreset) return;
+  useIsomorphicLayoutEffect(() => {
+    if (!element || !hasPreset) return;
     const own = createAsciifyBinding<BackgroundOptions, BackgroundHandle, E>((el, o) => background(el, o), setHandle);
     binding.current = own;
     own.set(latest.current);
     own.attach(element);
     return () => { own.detach(); if (binding.current === own) binding.current = null; };
-  }, [element, !!resolvedPreset]);
+  }, [element, hasPreset]);
 
-  useEffect(() => {
-    if (fullOptions) binding.current?.set(fullOptions);
-  }, [fullOptions]);
+  // Synchronously diff options & seek deterministic frame/time before browser paint / screenshot capture.
+  useIsomorphicLayoutEffect(() => {
+    if (latest.current) binding.current?.set(latest.current);
+  });
 
   return [ref, handle];
 }
 
-export type AsciiBackgroundProps = Omit<HTMLAttributes<HTMLElement>, 'color' | 'onClick'> &
+export type AsciiBackgroundProps = Omit<HTMLAttributes<HTMLElement>, 'color' | 'onClick' | 'onError'> &
   UseAsciiBackgroundOptions & {
     /** Element tag to render. Default `'div'`. */
     as?: keyof HTMLElementTagNameMap;
     /** Called with the mounted `BackgroundHandle`, and with `null` on unmount. */
     onHandle?: (handle: BackgroundHandle | null) => void;
-    /** Standard DOM click handler (distinct from Asciify's `onCanvasClick` / `onClick` field callback if you need both). */
+    /** Standard DOM click handler (distinct from Asciify's `onClick` field callback if you need both). */
     onElementClick?: HTMLAttributes<HTMLElement>['onClick'];
   };
 
-const BG_OPTION_KEYS = new Set([
+export const BG_OPTION_KEYS = new Set([
   'preset', 'palette', 'color', 'accent', 'speed', 'cellSize', 'charset', 'hover', 'cursor', 'hoverOptions',
   'click', 'tap', 'clickOptions', 'effects', 'post', 'mark', 'texture', 'clear', 'clearPadding', 'clearSoftness',
   'clearStrength', 'opacity', 'dither', 'text', 'cpuFallback', 'finish', 'surface', 'audio', 'depth', 'scope',
   'sample', 'glyphOrder', 'brightness', 'contrast', 'gamma', 'invert', 'saturation', 'vignette', 'onClick',
-  'onHover', 'ink', 'look', 'reducedMotion', 'lazy', 'poster', 'globalLook', 'timing', 'draw',
+  'onHover', 'onError', 'ink', 'look', 'reducedMotion', 'lazy', 'poster', 'globalLook', 'timing', 'draw',
+  'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer',
 ]);
 
 /**
@@ -283,6 +364,7 @@ export const AsciiBackground = forwardRef<HTMLElement, AsciiBackgroundProps>(fun
 
 /**
  * React hook for mounting a GPU `GlyphField` on a `<canvas>`.
+ * Syncs deterministic `frame` / `time` changes synchronously via `useLayoutEffect` (SSR-safe).
  */
 export function useAsciiField(options: GlyphFieldOptions = {}): [RefCallback<HTMLCanvasElement>, GlyphField | null] {
   return useAsciify<GlyphFieldOptions, GlyphField, HTMLCanvasElement>(mountGlyphField, options);
@@ -292,9 +374,11 @@ export type AsciiFieldProps = Omit<CanvasHTMLAttributes<HTMLCanvasElement>, 'col
   GlyphFieldOptions & {
     /** Called with the mounted `GlyphField` handle, and with `null` on unmount. */
     onHandle?: (handle: GlyphField | null) => void;
+    /** Standard DOM click handler on the `<canvas>` element. */
+    onElementClick?: CanvasHTMLAttributes<HTMLCanvasElement>['onClick'];
   };
 
-const FIELD_OPTION_KEYS = new Set([
+export const FIELD_OPTION_KEYS = new Set([
   'source', 'scene', 'charset', 'cellSize', 'cellAspect', 'cellFit', 'font', 'fontWeight', 'glyphScale',
   'mark', 'surface', 'finish', 'dotScale', 'markAngle', 'accents', 'shuffle', 'sample', 'linePitch',
   'lineWeight', 'sparkle', 'textRepeat', 'glyphOrder', 'color', 'ink', 'highlight', 'ramp', 'background',
@@ -302,7 +386,8 @@ const FIELD_OPTION_KEYS = new Set([
   'fit', 'focus', 'vignette', 'drift', 'scale', 'clear', 'speed', 'hover', 'click', 'tap', 'hoverOptions',
   'clickOptions', 'fluid', 'lantern', 'trail', 'post', 'scope', 'depth', 'maxPixelRatio',
   'respectReducedMotion', 'interactionTarget', 'label', 'onError', 'onClick', 'onHover', 'effects',
-  'live', 'context', 'worker',
+  'live', 'context', 'worker', 'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer',
+  'calibrateCharset',
 ]);
 
 /**
@@ -312,7 +397,7 @@ const FIELD_OPTION_KEYS = new Set([
  * ```
  */
 export const AsciiField = forwardRef<HTMLCanvasElement, AsciiFieldProps>(function AsciiField(props, forwarded) {
-  const { onHandle, ...all } = props;
+  const { onHandle, onElementClick, ...all } = props;
   const fieldOpts: Record<string, unknown> = {};
   const canvasProps: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(all)) {
@@ -327,16 +412,40 @@ export const AsciiField = forwardRef<HTMLCanvasElement, AsciiFieldProps>(functio
     ref(node);
     assign<HTMLCanvasElement | null>(forwarded as Ref<HTMLCanvasElement | null>, node);
   }, [ref, forwarded]);
-  return createElement('canvas', { ...canvasProps, ref: both });
+  return createElement('canvas', { ...canvasProps, onClick: onElementClick, ref: both });
 });
 
-export type AsciiHeroProps = Omit<AsciiBackgroundProps, 'preset'> & {
+/** Resolves a `BackgroundOptions['palette']` into `{ ramp?, ink? }` for `<AsciiHero source={...}>`. */
+function resolveHeroPalette(palette: BackgroundOptions['palette']): { ramp?: string[]; ink?: string } {
+  if (!palette) return {};
+  if (Array.isArray(palette)) {
+    const stops = palette.filter((s): s is string => typeof s === 'string');
+    return stops.length >= 2 ? { ramp: stops, ink: stops[stops.length - 1] } : stops.length === 1 ? { ink: stops[0] } : {};
+  }
+  if (typeof palette === 'string') {
+    const named = resolveShaderPalette(palette);
+    if (named && named.length >= 2) return { ramp: named, ink: named[named.length - 1] };
+    return { ink: palette };
+  }
+  if (typeof palette === 'object') {
+    const dark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
+    const picked = (palette as { light?: string; dark?: string })[dark ? 'dark' : 'light']
+      ?? (palette as { light?: string; dark?: string }).dark
+      ?? (palette as { light?: string; dark?: string }).light;
+    return picked ? { ink: picked } : {};
+  }
+  return {};
+}
+
+export type AsciiHeroProps = Omit<AsciiBackgroundProps, 'preset' | 'onHandle'> & {
   /** Background preset name or object (`'halo'`, `'shaderArcs'`, custom `defineBackground(...)`). Default `'halo'`. */
   preset?: AsciiBackgroundPresetInput;
   /** Optional media / video / canvas source instead of a generated background preset. */
   source?: GlyphFieldOptions['source'];
   /** Automatically keep hero text / headings clear and readable. Default `true`. */
   autoClear?: boolean;
+  /** Called with the mounted `BackgroundHandle` (preset mode) or `GlyphField` (`source` mode), and with `null` on unmount. */
+  onHandle?(handle: BackgroundHandle | GlyphField | null): void;
 };
 
 /**
@@ -348,7 +457,7 @@ export type AsciiHeroProps = Omit<AsciiBackgroundProps, 'preset'> & {
  * ```
  */
 export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiHero(
-  { preset = 'halo', source, autoClear = true, as = 'section', style, children, clear, ...rest },
+  { preset = 'halo', source, autoClear = true, as = 'section', style, children, clear, onHandle, onElementClick, ...rest },
   forwarded,
 ) {
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -364,28 +473,81 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
   );
 
   if (source) {
+    const domProps: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rest)) {
+      if (!BG_OPTION_KEYS.has(k)) domProps[k] = v;
+    }
+    const { ramp: paletteRamp, ink: paletteInk } = resolveHeroPalette(rest.palette);
+    const isFieldColorMode = rest.color === 'ink' || rest.color === 'source';
+    const resolvedInk = rest.ink ?? (!isFieldColorMode && typeof rest.color === 'string' ? rest.color : undefined) ?? paletteInk;
+    const resolvedHover = rest.hover !== undefined
+      ? rest.hover
+      : rest.cursor === false
+        ? 'none'
+        : rest.cursor === true
+          ? undefined
+          : rest.cursor;
+    const reducedProps: Partial<GlyphFieldOptions> = rest.reducedMotion === true
+      ? { speed: 0, drift: 0, respectReducedMotion: true }
+      : rest.reducedMotion === false
+        ? { respectReducedMotion: false }
+        : {};
+
+    const fieldProps: AsciiFieldProps = {
+      ...(rest.look ?? {}),
+      source,
+      ...(paletteRamp && !rest.look?.ramp ? { ramp: paletteRamp } : {}),
+      ...(resolvedInk !== undefined ? { ink: resolvedInk } : {}),
+      ...(isFieldColorMode ? { color: rest.color as GlyphFieldOptions['color'] } : {}),
+      ...(rest.speed !== undefined ? { speed: rest.speed } : {}),
+      ...(rest.surface !== undefined ? { surface: rest.surface } : {}),
+      ...(rest.finish !== undefined ? { finish: rest.finish } : {}),
+      ...(resolvedHover !== undefined ? { hover: resolvedHover as GlyphFieldOptions['hover'] } : {}),
+      ...(rest.click !== undefined ? { click: rest.click as GlyphFieldOptions['click'] } : {}),
+      ...(rest.tap !== undefined ? { tap: rest.tap as GlyphFieldOptions['tap'] } : {}),
+      ...(rest.hoverOptions !== undefined ? { hoverOptions: rest.hoverOptions } : {}),
+      ...(rest.clickOptions !== undefined ? { clickOptions: rest.clickOptions } : {}),
+      ...(rest.mark !== undefined ? { mark: rest.mark } : {}),
+      ...(rest.charset !== undefined ? { charset: rest.charset } : {}),
+      ...(rest.cellSize !== undefined ? { cellSize: rest.cellSize } : {}),
+      ...(rest.scope !== undefined ? { scope: rest.scope } : {}),
+      ...(rest.sample !== undefined ? { sample: rest.sample } : {}),
+      ...(rest.glyphOrder !== undefined ? { glyphOrder: rest.glyphOrder } : {}),
+      ...(rest.brightness !== undefined ? { brightness: rest.brightness } : {}),
+      ...(rest.contrast !== undefined ? { contrast: rest.contrast } : {}),
+      ...(rest.gamma !== undefined ? { gamma: rest.gamma } : {}),
+      ...(rest.invert !== undefined ? { invert: rest.invert } : {}),
+      ...(rest.saturation !== undefined ? { saturation: rest.saturation } : {}),
+      ...(rest.vignette !== undefined ? { vignette: rest.vignette } : {}),
+      ...(rest.post !== undefined ? { post: rest.post } : {}),
+      ...(rest.depth !== undefined ? { depth: rest.depth } : {}),
+      ...(rest.effects !== undefined ? { effects: rest.effects } : {}),
+      ...(rest.onClick !== undefined ? { onClick: rest.onClick } : {}),
+      ...(rest.onHover !== undefined ? { onHover: rest.onHover } : {}),
+      ...(rest.onError !== undefined ? { onError: rest.onError } : {}),
+      ...(rest.time !== undefined ? { time: rest.time } : {}),
+      ...(rest.frame !== undefined ? { frame: rest.frame } : {}),
+      ...(rest.fps !== undefined ? { fps: rest.fps } : {}),
+      ...(rest.seed !== undefined ? { seed: rest.seed } : {}),
+      ...(rest.allowSoftware !== undefined ? { allowSoftware: rest.allowSoftware } : {}),
+      ...(rest.preserveDrawingBuffer !== undefined ? { preserveDrawingBuffer: rest.preserveDrawingBuffer } : {}),
+      ...reducedProps,
+      onHandle: onHandle as ((handle: GlyphField | null) => void) | undefined,
+      clear: clear !== undefined ? (clear as GlyphFieldOptions['clear']) : (autoClear && clearEl ? clearEl : false),
+      style: {
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        zIndex: -1,
+        ...(rest.opacity !== undefined ? { opacity: rest.opacity } : {}),
+      },
+    };
+
     return createElement(
       as,
-      { style: heroStyle, className: rest.className, id: rest.id, ref: forwarded },
-      createElement(AsciiField, {
-        source,
-        hover: rest.hover as GlyphFieldOptions['hover'],
-        click: rest.click as GlyphFieldOptions['click'],
-        tap: rest.tap as GlyphFieldOptions['tap'],
-        hoverOptions: rest.hoverOptions,
-        clickOptions: rest.clickOptions,
-        finish: rest.finish,
-        mark: rest.mark,
-        charset: rest.charset,
-        cellSize: rest.cellSize,
-        post: rest.post,
-        depth: rest.depth,
-        effects: rest.effects,
-        onClick: rest.onClick,
-        onHover: rest.onHover,
-        clear: clear !== undefined ? (clear as GlyphFieldOptions['clear']) : (clearEl ?? false),
-        style: { position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: -1 },
-      }),
+      { ...domProps, style: heroStyle, onClick: onElementClick, ref: forwarded },
+      createElement(AsciiField, fieldProps),
       createElement('div', { ref: setContent, style: { position: 'relative', zIndex: 1 } }, children),
     );
   }
@@ -397,6 +559,8 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       as,
       preset,
       style: heroStyle,
+      onHandle: onHandle as ((handle: BackgroundHandle | null) => void) | undefined,
+      onElementClick,
       clear: clear !== undefined ? clear : (autoClear && clearEl ? clearEl : false),
       ref: forwarded,
     },

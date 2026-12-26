@@ -31,7 +31,8 @@ void main() {
   gl_Position = vec4(p, 0.0, 1.0);
 }`;
 
-const FRAG = `#version 300 es
+/** @internal Fragment shader source kept bit-aligned with CPU `ditherPixels()` in `studio/dither.ts`. */
+export const STUDIO_DITHER_GPU_FRAG = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
@@ -44,11 +45,23 @@ uniform int uColorSpace; // 0=rgb, 1=luminance, 2=oklab
 uniform int uLinear;
 uniform float uAmount;
 uniform float uThreshold;
-uniform vec2 uDrift;
-uniform float uShimmer;
+uniform vec2 uDrift;     // integer (dx, dy) matching CPU Math.round(cos/sin * shift), subtracted from px
+uniform float uShift;    // continuous drift shift = time * speed * 3.0 for radial
+uniform float uPhase;    // shimmer phase = sin(time * speed * 2.0) * 0.15
 uniform int uPaletteCount;
 uniform vec3 uPaletteSrgb[32];
-uniform vec3 uPaletteSpace[32];
+uniform vec3 uPaletteSpace[32]; // rgb: palWork, luminance: (palLuma, 0, 0), oklab: palLab
+
+const float SPREAD_SCALE = 128.0 / 255.0;
+// Exact IEC 61966-2-1 linear values of the 6-level sRGB cube [0, 51, 102, 153, 204, 255] / 255
+const float CUBE_LINEAR[6] = float[6](
+  0.0,
+  0.033104766570885055,
+  0.132868321553818,
+  0.31854677812509186,
+  0.6038273388553378,
+  1.0
+);
 
 float srgbToLinear(float c) {
   return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
@@ -57,13 +70,38 @@ vec3 srgbToLinear3(vec3 c) {
   return vec3(srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
 }
 
+int nearestCubeLinear(float v) {
+  int best = 0;
+  float bestDist = abs(v - CUBE_LINEAR[0]);
+  for (int k = 1; k < 6; k++) {
+    float d = abs(v - CUBE_LINEAR[k]);
+    if (d < bestDist) {
+      bestDist = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+int blueNoiseCubeLinear(float v, float s) {
+  if (v <= CUBE_LINEAR[0]) return 0;
+  if (v >= CUBE_LINEAR[5]) return 5;
+  int lo = 0;
+  for (int k = 0; k < 4; k++) {
+    if (CUBE_LINEAR[k + 1] <= v) lo = k + 1;
+  }
+  float span = CUBE_LINEAR[lo + 1] - CUBE_LINEAR[lo];
+  float frac = span > 0.0 ? (v - CUBE_LINEAR[lo]) / span : 0.0;
+  return frac >= s ? lo + 1 : lo;
+}
+
 vec3 linearToOklab(vec3 c) {
   float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
   float m = 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b;
   float s = 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b;
-  float l_ = pow(max(0.0, l), 1.0 / 3.0);
-  float m_ = pow(max(0.0, m), 1.0 / 3.0);
-  float s_ = pow(max(0.0, s), 1.0 / 3.0);
+  float l_ = l > 0.0 ? pow(l, 1.0 / 3.0) : 0.0;
+  float m_ = m > 0.0 ? pow(m, 1.0 / 3.0) : 0.0;
+  float s_ = s > 0.0 ? pow(s, 1.0 / 3.0) : 0.0;
   return vec3(
     0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
     1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
@@ -86,95 +124,172 @@ float bayerN(ivec2 p, int bits) {
 }
 
 float hash21(vec2 p) {
-  float h = sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123;
+  float h = sin(dot(p, vec2(127.1, 311.7))) * 43758.5453;
   return fract(h) - 0.5;
 }
 
-vec3 blueNoise3(vec2 px) {
-  vec2 sp = px + uDrift;
-  vec2 bnUv = (mod(floor(sp), ${BLUE_NOISE_SIZE}.0) + 0.5) / ${BLUE_NOISE_SIZE}.0;
-  vec3 bn = texture(uBlueNoise, bnUv).rgb - 0.5;
-  if (uShimmer > 0.0) {
-    bn = fract(bn + 0.5 + uShimmer) - 0.5;
-  }
-  return bn;
+vec3 blueNoiseRgb(vec2 sp) {
+  ivec2 ip = ivec2(floor(sp));
+  int bx = ((ip.x % ${BLUE_NOISE_SIZE}) + ${BLUE_NOISE_SIZE}) % ${BLUE_NOISE_SIZE};
+  int by = ((ip.y % ${BLUE_NOISE_SIZE}) + ${BLUE_NOISE_SIZE}) % ${BLUE_NOISE_SIZE};
+  return texelFetch(uBlueNoise, ivec2(bx, by), 0).rgb;
 }
 
-float thresholdAt(vec2 px) {
-  vec2 sp = px + uDrift;
+float patternAt(vec2 px, vec2 sp) {
   ivec2 ip = ivec2(floor(sp));
   if (uAlgo == 1) return bayerN(ip, 1);
   if (uAlgo == 2) return bayerN(ip, 2);
   if (uAlgo == 3) return bayerN(ip, 3);
   if (uAlgo == 4) return bayerN(ip, 4);
-  if (uAlgo == 5) {
-    vec2 bnUv = (mod(floor(sp), ${BLUE_NOISE_SIZE}.0) + 0.5) / ${BLUE_NOISE_SIZE}.0;
-    return texture(uBlueNoise, bnUv).r - 0.5;
-  }
   if (uAlgo == 6) {
-    vec2 cell = mod(sp, 4.0) / 4.0 - 0.5;
-    return clamp(length(cell) * 1.41421356, 0.0, 1.0) - 0.5;
+    // Matches CPU 6x6 HALFTONE_LUT: hypot(mod(x - dx, 6) - 2.5, mod(y - dy, 6) - 2.5) / 3.54 - 0.5
+    vec2 hc = mod(floor(sp), 6.0) - 2.5;
+    return length(hc) / 3.54 - 0.5;
   }
-  if (uAlgo == 7) return fract(sp.y / 4.0) - 0.5;
-  if (uAlgo == 8) return fract(sp.x / 4.0) - 0.5;
-  if (uAlgo == 9) return fract((sp.x + sp.y) / 6.0) - 0.5;
+  if (uAlgo == 7) return mod(floor(sp.y), 4.0) / 3.0 - 0.5;
+  if (uAlgo == 8) return mod(floor(sp.x), 4.0) / 3.0 - 0.5;
+  if (uAlgo == 9) return mod(floor(sp.x) + floor(sp.y), 4.0) / 3.0 - 0.5;
   if (uAlgo == 10) {
-    vec2 d = (px - uSize * 0.5) / max(1.0, min(uSize.x, uSize.y));
-    return fract(length(d) * 18.0 + uDrift.x * 0.05) - 0.5;
+    // Matches CPU pixel-radius radial: mod(hypot(x - w*0.5, y - h*0.5) - shift, 6) / 6 - 0.5
+    float d = length(px - uSize * 0.5) - uShift;
+    return mod(d, 6.0) / 6.0 - 0.5;
   }
-  return hash21(floor(sp) + uShimmer * 17.0);
+  if (uAlgo == 11) return hash21(floor(sp));
+  return 0.0;
 }
 
 void main() {
   vec4 src = texture(uSource, vec2(vUv.x, 1.0 - vUv.y));
-  if (src.a < 0.004) {
+  if (src.a < 0.002) {
     outColor = vec4(0.0);
     return;
   }
   vec2 px = floor(vec2(vUv.x, 1.0 - vUv.y) * uSize);
-  float th = thresholdAt(px);
-  if (uShimmer > 0.0 && uAlgo != 11) {
-    th = fract(th + 0.5 + uShimmer) - 0.5;
-  }
-  float bias = (uThreshold - 0.5) * 0.65;
-  float spread = th * uAmount * 0.32;
+  vec2 sp = px - uDrift;
+
+  // CPU parity: baseOffset = (phase + (0.5 - threshold)) * (128 / 255)
+  float baseOffset = (uPhase + (0.5 - uThreshold)) * SPREAD_SCALE;
+  bool isBlueNoise = (uAlgo == 5);
+  float offset = isBlueNoise ? baseOffset : (patternAt(px, sp) * uAmount * SPREAD_SCALE + baseOffset);
+
+  vec3 work = uLinear == 1 ? srgbToLinear3(src.rgb) : src.rgb;
+  vec3 shifted = work + vec3(offset);
+  vec3 bn = isBlueNoise ? blueNoiseRgb(sp) : vec3(0.0);
 
   if (uPaletteCount <= 0) {
-    // Full-colour posterised dither ("original" palette) with 3-channel decorrelated 128x128 blue noise
-    vec3 c = uLinear == 1 ? srgbToLinear3(src.rgb) : src.rgb;
-    vec3 sp3 = uAlgo == 5 ? blueNoise3(px) * uAmount * 0.32 : vec3(spread);
-    vec3 q = clamp(floor((c + sp3 + bias) * 5.0 + 0.5) / 5.0, 0.0, 1.0);
+    // Full-colour posterised dither ("original" palette) matching CPU 6-level sRGB cube & CUBE_LINEAR
     if (uLinear == 1) {
-      q = pow(q, vec3(1.0 / 2.2));
+      if (isBlueNoise) {
+        vec3 s3 = clamp(vec3(0.5) + (bn - vec3(0.5)) * uAmount, 0.0, 1.0);
+        int ir = blueNoiseCubeLinear(shifted.r, s3.r);
+        int ig = blueNoiseCubeLinear(shifted.g, s3.g);
+        int ib = blueNoiseCubeLinear(shifted.b, s3.b);
+        outColor = vec4(float(ir) * 0.2, float(ig) * 0.2, float(ib) * 0.2, src.a);
+      } else {
+        int ir = nearestCubeLinear(shifted.r);
+        int ig = nearestCubeLinear(shifted.g);
+        int ib = nearestCubeLinear(shifted.b);
+        outColor = vec4(float(ir) * 0.2, float(ig) * 0.2, float(ib) * 0.2, src.a);
+      }
+    } else if (isBlueNoise) {
+      vec3 s3 = clamp(vec3(0.5) + (bn - vec3(0.5)) * uAmount, 0.0, 1.0);
+      vec3 q = clamp(floor(shifted * 5.0 + 1.0 - s3) * 0.2, 0.0, 1.0);
+      outColor = vec4(q, src.a);
+    } else {
+      vec3 q = clamp(floor(shifted * 5.0 + 0.5) * 0.2, 0.0, 1.0);
+      outColor = vec4(q, src.a);
     }
-    outColor = vec4(q, src.a);
     return;
   }
 
-  vec3 work = (uLinear == 1 || uColorSpace == 2) ? srgbToLinear3(src.rgb) : src.rgb;
-  vec3 shifted = clamp(work + vec3(spread + bias), 0.0, 1.0);
+  vec3 w = uLinear == 1 ? vec3(0.2126, 0.7152, 0.0722) : vec3(0.299, 0.587, 0.114);
+  int bestIdx = 0;
+  int secondIdx = 0;
+  float bestDist = 1e30;
+  float secondDist = 1e30;
 
   if (uColorSpace == 1) {
-    // Luminance ramp mapping
-    float lum = dot(shifted, vec3(0.2126, 0.7152, 0.0722));
-    int idx = clamp(int(floor(lum * float(uPaletteCount - 1) + 0.5)), 0, uPaletteCount - 1);
-    outColor = vec4(uPaletteSrgb[idx], src.a);
+    // Luminance search against actual per-entry palLuma (handles unsorted palettes like pico8/c64/risograph)
+    float tone = dot(shifted, w);
+    for (int i = 0; i < 32; i++) {
+      if (i >= uPaletteCount) break;
+      float dt = tone - uPaletteSpace[i].x;
+      float d = dt * dt;
+      if (d < bestDist) {
+        if (isBlueNoise) { secondDist = bestDist; secondIdx = bestIdx; }
+        bestDist = d;
+        bestIdx = i;
+      } else if (isBlueNoise && d < secondDist) {
+        secondDist = d;
+        secondIdx = i;
+      }
+    }
+    int chosen = bestIdx;
+    if (isBlueNoise && uAmount > 0.0 && secondDist < 1e29) {
+      float dl = uPaletteSpace[secondIdx].x - uPaletteSpace[bestIdx].x;
+      float denom = dl * dl;
+      float proj = (tone - uPaletteSpace[bestIdx].x) * dl;
+      float mixAmt = denom > 0.0 ? clamp((proj / denom) * uAmount, 0.0, 1.0) : 0.0;
+      if (bn.r < mixAmt) chosen = secondIdx;
+    }
+    outColor = vec4(uPaletteSrgb[chosen], src.a);
     return;
   }
 
-  vec3 target = uColorSpace == 2 ? linearToOklab(shifted) : shifted;
-  int bestIdx = 0;
-  float bestDist = 1e9;
+  if (uColorSpace == 0) {
+    // Luma-weighted RGB squared distance matching CPU wr/wg/wb
+    for (int i = 0; i < 32; i++) {
+      if (i >= uPaletteCount) break;
+      vec3 diff = shifted - uPaletteSpace[i];
+      float d = dot(diff * diff, w);
+      if (d < bestDist) {
+        if (isBlueNoise) { secondDist = bestDist; secondIdx = bestIdx; }
+        bestDist = d;
+        bestIdx = i;
+      } else if (isBlueNoise && d < secondDist) {
+        secondDist = d;
+        secondIdx = i;
+      }
+    }
+    int chosen = bestIdx;
+    if (isBlueNoise && uAmount > 0.0 && secondDist < 1e29) {
+      vec3 p0 = uPaletteSpace[bestIdx];
+      vec3 d10 = uPaletteSpace[secondIdx] - p0;
+      float denom = dot(d10 * d10, w);
+      float proj = dot((shifted - p0) * d10, w);
+      float mixAmt = denom > 0.0 ? clamp((proj / denom) * uAmount, 0.0, 1.0) : 0.0;
+      if (bn.r < mixAmt) chosen = secondIdx;
+    }
+    outColor = vec4(uPaletteSrgb[chosen], src.a);
+    return;
+  }
+
+  // uColorSpace == 2 (OKLab): match CPU linear vs sRGB-shifted linearisation
+  vec3 lin = uLinear == 1 ? max(shifted, vec3(0.0)) : srgbToLinear3(clamp(shifted, 0.0, 1.0));
+  vec3 target = linearToOklab(lin);
   for (int i = 0; i < 32; i++) {
     if (i >= uPaletteCount) break;
     vec3 diff = target - uPaletteSpace[i];
     float d = dot(diff, diff);
     if (d < bestDist) {
+      if (isBlueNoise) { secondDist = bestDist; secondIdx = bestIdx; }
       bestDist = d;
       bestIdx = i;
+    } else if (isBlueNoise && d < secondDist) {
+      secondDist = d;
+      secondIdx = i;
     }
   }
-  outColor = vec4(uPaletteSrgb[bestIdx], src.a);
+  int chosen = bestIdx;
+  if (isBlueNoise && uAmount > 0.0 && secondDist < 1e29) {
+    vec3 p0 = uPaletteSpace[bestIdx];
+    vec3 d10 = uPaletteSpace[secondIdx] - p0;
+    float denom = dot(d10, d10);
+    float proj = dot(target - p0, d10);
+    float mixAmt = denom > 0.0 ? clamp((proj / denom) * uAmount, 0.0, 1.0) : 0.0;
+    if (bn.r < mixAmt) chosen = secondIdx;
+  }
+  outColor = vec4(uPaletteSrgb[chosen], src.a);
 }`;
 
 function srgbToLin(v: number): number {
@@ -196,6 +311,89 @@ function linToOklab(r: number, g: number, b: number): [number, number, number] {
   ];
 }
 
+/** @internal Packed uniforms shared between the live WebGL2 renderer and parity tests. */
+export interface StudioGpuDitherUniforms {
+  algoId: number;
+  colorSpace: number;
+  linear: number;
+  amount: number;
+  threshold: number;
+  driftX: number;
+  driftY: number;
+  shift: number;
+  phase: number;
+  paletteCount: number;
+  paletteSrgb: Float32Array;
+  paletteSpace: Float32Array;
+}
+
+/** @internal Builds the exact uniform values consumed by `STUDIO_DITHER_GPU_FRAG`. */
+export function buildStudioGpuDitherUniforms(
+  settings: StudioSettings['dither'],
+  time: number,
+  srgbBuf = new Float32Array(32 * 3),
+  spaceBuf = new Float32Array(32 * 3),
+): StudioGpuDitherUniforms {
+  const algoId = GPU_ALGO_IDS[settings.algorithm] ?? 0;
+  const rawPalette =
+    settings.palette === 'custom'
+      ? settings.colors
+      : STUDIO_PALETTES[settings.palette] ?? STUDIO_PALETTES.mono;
+  const count = Math.min(32, rawPalette.length);
+  const cs = settings.colorSpace === 'oklab' ? 2 : settings.colorSpace === 'luminance' ? 1 : 0;
+  const linear = settings.linear ? 1 : 0;
+  const wr = linear ? 0.2126 : 0.299;
+  const wg = linear ? 0.7152 : 0.587;
+  const wb = linear ? 0.0722 : 0.114;
+
+  for (let i = 0; i < count; i++) {
+    const [r, g, b] = rgb(rawPalette[i]);
+    srgbBuf[i * 3] = r / 255;
+    srgbBuf[i * 3 + 1] = g / 255;
+    srgbBuf[i * 3 + 2] = b / 255;
+    if (cs === 2) {
+      const [L, A, B] = linToOklab(srgbToLin(r), srgbToLin(g), srgbToLin(b));
+      spaceBuf[i * 3] = L;
+      spaceBuf[i * 3 + 1] = A;
+      spaceBuf[i * 3 + 2] = B;
+    } else {
+      const pr = linear ? srgbToLin(r) : r / 255;
+      const pg = linear ? srgbToLin(g) : g / 255;
+      const pb = linear ? srgbToLin(b) : b / 255;
+      if (cs === 1) {
+        spaceBuf[i * 3] = pr * wr + pg * wg + pb * wb;
+        spaceBuf[i * 3 + 1] = 0;
+        spaceBuf[i * 3 + 2] = 0;
+      } else {
+        spaceBuf[i * 3] = pr;
+        spaceBuf[i * 3 + 1] = pg;
+        spaceBuf[i * 3 + 2] = pb;
+      }
+    }
+  }
+
+  const shift = settings.motion === 'drift' ? time * (settings.speed ?? 1) * 3 : 0;
+  const rad = ((settings.direction ?? 45) * Math.PI) / 180;
+  const driftX = Math.round(Math.cos(rad) * shift);
+  const driftY = Math.round(Math.sin(rad) * shift);
+  const phase = settings.motion === 'shimmer' ? Math.sin(time * (settings.speed ?? 1) * 2) * 0.15 : 0;
+
+  return {
+    algoId,
+    colorSpace: cs,
+    linear,
+    amount: settings.amount,
+    threshold: settings.threshold,
+    driftX,
+    driftY,
+    shift,
+    phase,
+    paletteCount: count,
+    paletteSrgb: srgbBuf,
+    paletteSpace: spaceBuf,
+  };
+}
+
 export interface StudioGpuDither {
   readonly canvas: HTMLCanvasElement;
   render(
@@ -210,7 +408,7 @@ export interface StudioGpuDither {
 
 /**
  * WebGL2 60fps ordered/blue-noise/halftone dither accelerator for Studio live video & interactive scrubbing.
- * Supports linear-light γ 2.2 and perceptual OKLab palette matching directly in GLSL.
+ * Matches CPU `ditherPixels()` across linear-light, sRGB, luminance, and perceptual OKLab modes directly in GLSL.
  * Returns `null` when WebGL2 is unavailable (e.g., headless Node or software environments).
  */
 export function createStudioGpuDither(): StudioGpuDither | null {
@@ -239,7 +437,7 @@ export function createStudioGpuDither(): StudioGpuDither | null {
   };
 
   const vs = compile(gl.VERTEX_SHADER, VERT);
-  const fs = compile(gl.FRAGMENT_SHADER, FRAG);
+  const fs = compile(gl.FRAGMENT_SHADER, STUDIO_DITHER_GPU_FRAG);
   if (!vs || !fs) {
     if (vs) gl.deleteShader(vs);
     if (fs) gl.deleteShader(fs);
@@ -265,27 +463,27 @@ export function createStudioGpuDither(): StudioGpuDither | null {
     return null;
   }
 
-  // Upload 128x128 GPU-baked Void-and-Cluster + Radial FFT 3-channel decorrelated RGB Blue Noise texture once
-  const bnBytes = new Uint8Array(BLUE_NOISE_SIZE * BLUE_NOISE_SIZE * 3);
+  // Upload 128x128 GPU-baked Void-and-Cluster + Radial FFT 3-channel RGB Blue Noise at full float32 precision
+  // (RGBA32F with NEAREST filtering is core WebGL2 with zero extension requirement and preserves all 14 bits of rank precision).
+  const bnFloats = new Float32Array(BLUE_NOISE_SIZE * BLUE_NOISE_SIZE * 4);
   const rgbTmp: [number, number, number] = [0, 0, 0];
   for (let y = 0; y < BLUE_NOISE_SIZE; y++) {
     for (let x = 0; x < BLUE_NOISE_SIZE; x++) {
       blueNoiseRgbAt(x, y, rgbTmp);
-      const o = (y * BLUE_NOISE_SIZE + x) * 3;
-      bnBytes[o] = Math.min(255, Math.round(rgbTmp[0] * 255));
-      bnBytes[o + 1] = Math.min(255, Math.round(rgbTmp[1] * 255));
-      bnBytes[o + 2] = Math.min(255, Math.round(rgbTmp[2] * 255));
+      const o = (y * BLUE_NOISE_SIZE + x) * 4;
+      bnFloats[o] = rgbTmp[0];
+      bnFloats[o + 1] = rgbTmp[1];
+      bnFloats[o + 2] = rgbTmp[2];
+      bnFloats[o + 3] = 1;
     }
   }
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, bnTex);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, BLUE_NOISE_SIZE, BLUE_NOISE_SIZE, 0, gl.RGB, gl.UNSIGNED_BYTE, bnBytes);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, BLUE_NOISE_SIZE, BLUE_NOISE_SIZE, 0, gl.RGBA, gl.FLOAT, bnFloats);
 
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, srcTex);
@@ -304,7 +502,8 @@ export function createStudioGpuDither(): StudioGpuDither | null {
     amount: gl.getUniformLocation(prog, 'uAmount'),
     threshold: gl.getUniformLocation(prog, 'uThreshold'),
     drift: gl.getUniformLocation(prog, 'uDrift'),
-    shimmer: gl.getUniformLocation(prog, 'uShimmer'),
+    shift: gl.getUniformLocation(prog, 'uShift'),
+    phase: gl.getUniformLocation(prog, 'uPhase'),
     paletteCount: gl.getUniformLocation(prog, 'uPaletteCount'),
     paletteSrgb: gl.getUniformLocation(prog, 'uPaletteSrgb'),
     paletteSpace: gl.getUniformLocation(prog, 'uPaletteSpace'),
@@ -316,53 +515,13 @@ export function createStudioGpuDither(): StudioGpuDither | null {
   return {
     canvas,
     render(sourceCanvas, cols, rows, settings, time) {
-      const algoId = GPU_ALGO_IDS[settings.algorithm];
-      if (!algoId || gl.isContextLost()) return false;
+      if (!isGpuDitherAlgorithm(settings.algorithm) || gl.isContextLost()) return false;
       if (canvas.width !== cols || canvas.height !== rows) {
         canvas.width = cols;
         canvas.height = rows;
       }
 
-      const rawPalette =
-        settings.palette === 'custom'
-          ? settings.colors
-          : STUDIO_PALETTES[settings.palette] ?? [];
-      const count = Math.min(32, rawPalette.length);
-      const cs = settings.colorSpace === 'oklab' ? 2 : settings.colorSpace === 'luminance' ? 1 : 0;
-      const linear = settings.linear ? 1 : 0;
-
-      for (let i = 0; i < count; i++) {
-        const [r, g, b] = rgb(rawPalette[i]);
-        srgbBuf[i * 3] = r / 255;
-        srgbBuf[i * 3 + 1] = g / 255;
-        srgbBuf[i * 3 + 2] = b / 255;
-        if (cs === 2) {
-          const [L, A, B] = linToOklab(srgbToLin(r), srgbToLin(g), srgbToLin(b));
-          spaceBuf[i * 3] = L;
-          spaceBuf[i * 3 + 1] = A;
-          spaceBuf[i * 3 + 2] = B;
-        } else if (linear) {
-          spaceBuf[i * 3] = srgbToLin(r);
-          spaceBuf[i * 3 + 1] = srgbToLin(g);
-          spaceBuf[i * 3 + 2] = srgbToLin(b);
-        } else {
-          spaceBuf[i * 3] = r / 255;
-          spaceBuf[i * 3 + 1] = g / 255;
-          spaceBuf[i * 3 + 2] = b / 255;
-        }
-      }
-
-      let driftX = 0;
-      let driftY = 0;
-      let shimmer = 0;
-      if (settings.motion === 'drift') {
-        const rad = ((settings.direction ?? 45) * Math.PI) / 180;
-        const dist = time * (settings.speed ?? 1) * 16;
-        driftX = Math.cos(rad) * dist;
-        driftY = Math.sin(rad) * dist;
-      } else if (settings.motion === 'shimmer') {
-        shimmer = (time * (settings.speed ?? 1) * 0.65) % 1;
-      }
+      const u = buildStudioGpuDitherUniforms(settings, time, srgbBuf, spaceBuf);
 
       gl.viewport(0, 0, cols, rows);
       gl.useProgram(prog);
@@ -376,17 +535,18 @@ export function createStudioGpuDither(): StudioGpuDither | null {
       gl.uniform1i(loc.source, 0);
       gl.uniform1i(loc.blueNoise, 1);
       gl.uniform2f(loc.size, cols, rows);
-      gl.uniform1i(loc.algo, algoId);
-      gl.uniform1i(loc.colorSpace, cs);
-      gl.uniform1i(loc.linear, linear);
-      gl.uniform1f(loc.amount, settings.amount);
-      gl.uniform1f(loc.threshold, settings.threshold);
-      gl.uniform2f(loc.drift, driftX, driftY);
-      gl.uniform1f(loc.shimmer, shimmer);
-      gl.uniform1i(loc.paletteCount, count);
-      if (count > 0) {
-        gl.uniform3fv(loc.paletteSrgb, srgbBuf);
-        gl.uniform3fv(loc.paletteSpace, spaceBuf);
+      gl.uniform1i(loc.algo, u.algoId);
+      gl.uniform1i(loc.colorSpace, u.colorSpace);
+      gl.uniform1i(loc.linear, u.linear);
+      gl.uniform1f(loc.amount, u.amount);
+      gl.uniform1f(loc.threshold, u.threshold);
+      gl.uniform2f(loc.drift, u.driftX, u.driftY);
+      gl.uniform1f(loc.shift, u.shift);
+      gl.uniform1f(loc.phase, u.phase);
+      gl.uniform1i(loc.paletteCount, u.paletteCount);
+      if (u.paletteCount > 0) {
+        gl.uniform3fv(loc.paletteSrgb, u.paletteSrgb);
+        gl.uniform3fv(loc.paletteSpace, u.paletteSpace);
       }
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);

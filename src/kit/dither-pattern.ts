@@ -9,24 +9,38 @@ function bayer(x: number, y: number, size: number): number {
   return (value + 0.5) / (size * size) - 0.5;
 }
 
-// GPU-baked 16×16 toroidal Void-and-Cluster + Multi-Level Radial FFT blue-noise micro-tile (256 bytes).
-// Seamless across 16×16 CSS tile boundaries (continuous LF15 ratio 4e-6) without importing the 128×128 studio tile.
-const BN16_B64 =
-  'eClNh/Af5ZVwCKXUGGMKV4zzmtMye6Ez+1XfhHXJ4zyzFGZGC7xdFcKXID2mJmvMOcCA+sVO5oNEsW7tDPyFE/FRqSpokNEh+ATXd1u2TKJ/ZQDgnxE0b5RYLcSZONol1Zi4Plbvp73efKsa6gZxrxAr9InHdh1SDzf9Z1OI9klf3GoXJ7Ri55vBj0HPpBm3fbJLntlAk9giXgfbL2TNli4J8o5a/wJ+Suyuer4SOumKyzFzDso/v52BNlT5i6hP/ke14lCjbR7hFtaNJGnDDVmGHJwo0PWSQlzGA+RD0qA73WzoNYIFYK3reXKsLHQbqsgBsGG6SM4juTBF95G77g==';
-const BN16_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const BN16_RANKS = (() => {
+// Canonical 32×32 slice of the 128×128 Void-and-Cluster + Multi-Level Radial FFT blue-noise table (`studio/blue-noise.ts`,
+// top-left 32×32 quantized 14-bit -> 8-bit `rank >> 6`, 1,024 bytes, ~1.07 KB gzip). Keeps dither-pattern self-contained
+// within a ~2 KB gzip budget while matching the canonical studio Void-and-Cluster table.
+const BN32_SIZE = 32;
+const BN32_B64 =
+  '7HXO3U7EO78qV6qADakvJqPQBmHJr9I94x6/g+yia39mTAm7kocl6gTXRWDU5VaE/hVEipEZ+bZ9MV9KJhPfJh2xizT2EVJtlifuGsCYCWYzdLj3K0dhBYmc/dK2jahA' +
+  'oVgy6F+iuPireoQ1b79Hx9eql99xnM4T30puBXf0XTVyys9zFkHXPQzE41P5JpDxDVkkAzzwpnwmw6kgNVfSG6EAR5CpxC6IY0qaDKYwXXTmOGWtxoNWkOxh1YTpnb9w' +
+  'I+i9ZvwceOYXvtxmg6/PBZ3GiuQWSh07vE0Nk7kWfy6BVCrhClOa7JQlVrwXx0t+uUH1XHPc/6EAcfkqZUcK5KoTxoFkvUOpM3z4Quc0+x9pLAeTuCxqhM+sRd6b+dFp' +
+  '1PGPP3/aEs1pzACfco9fr/DUWMqeBshg5CJ9Wcczlq5hQBqcM/eKXBw/34cuDVDLFow7cSDvUDoUmrQFG3eII95s98S4BkSh/5azXtW24pYqnNrrRo/YgfhFjtnyUNu9' +
+  'IbBPfjRZ4oPHLlQT7KJGdQCnW78TeK4qw3LpYiifAl0wzAuO1Wy0IhJyw3U3I2vY/k0llzzUnV4AOKhAhrX+Spk+ieYXntA7kvBenPmECso+44P1DGroGbXeEMN8Dc+O' +
+  'E/+vYSfwSnXhsQDbSKuRYKkfb8JVg0H7dJJU8yBqN+GzdlPIBISqGlAwRboYL+lPhQ+2nSbdUL2MOpzF6INaqisa1W03ul78osKH0md227Mo1kTuxBWnJ9kMX0wwv1jZ' +
+  'aZ5D996O0ScFe/OTVhrzOn36Yzd/lABu8rAW3Z8GfJXqtyt+IRNI5mxPNxTMowKkbwuvH4G46Vd4L9JwifwUzV/LAZ+wVoi5ptwk6K+DNNK6kV/fQv89xqFMkbVcPMSd' +
+  'SIz0Y9N88x9ho75yRl3jURntKtEPmjNkH+P2JQzsbCqqFk7gN8goBtM+jAf+KNaKQnKcwGivB9WHBUKoUcaL5u+oZiEOooBN83sYV8ShegjI+CV/U5F29bdunHO5OAN3' +
+  'jjbPtZXyaq7Aj+IyuGgesFiXFD7x5TNCyCbeZe7SQrUHWvt4S1jiNiVkq/BIkPY42mO+2QK+IJxWFucUkR6m/+UUpC69BJMSzkUAgFQQz6dAgy6dbFuL+plwPMAib4o5' +
+  'rWiEyhveonD7hp3UtXwp6BV0/eFBGNqBBdSwga5e4MHVTTPuYlW96TZgLPMQW45rxVIgjqhTwyp77FYv+kSeGByS9gl4qSkWeLzLlzWs8qAMu9EOZvO1P2W9G43JBHP4' +
+  'Kb+ac8xBjWvZDCRu40Ya3GU/734qodALQYzeaRPZrXbOSw7hzyb64UOyjFBzyocyS5iry0F5FuatwSNWfbg3Ig==';
+const BN32_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** @internal Canonical 32×32 blue-noise thresholds (8-bit ranks from `BLUE_NOISE_RANKS`). */
+export const BLUE_NOISE_PATTERN_RANKS = (() => {
   const lut = new Int8Array(128).fill(-1);
-  for (let i = 0; i < BN16_ALPHA.length; i++) lut[BN16_ALPHA.charCodeAt(i)] = i;
-  const out = new Uint8Array(256);
+  for (let i = 0; i < BN32_ALPHA.length; i++) lut[BN32_ALPHA.charCodeAt(i)] = i;
+  const total = BN32_SIZE * BN32_SIZE;
+  const out = new Uint8Array(total);
   let bi = 0;
-  for (let i = 0; i < BN16_B64.length && bi < 256; i += 4) {
-    const a = lut[BN16_B64.charCodeAt(i)] & 63;
-    const b = lut[BN16_B64.charCodeAt(i + 1)] & 63;
-    const c = BN16_B64.charCodeAt(i + 2) !== 61 ? lut[BN16_B64.charCodeAt(i + 2)] & 63 : 0;
-    const d = BN16_B64.charCodeAt(i + 3) !== 61 ? lut[BN16_B64.charCodeAt(i + 3)] & 63 : 0;
+  for (let i = 0; i < BN32_B64.length && bi < total; i += 4) {
+    const a = lut[BN32_B64.charCodeAt(i)] & 63;
+    const b = lut[BN32_B64.charCodeAt(i + 1)] & 63;
+    const c = BN32_B64.charCodeAt(i + 2) !== 61 ? lut[BN32_B64.charCodeAt(i + 2)] & 63 : 0;
+    const d = BN32_B64.charCodeAt(i + 3) !== 61 ? lut[BN32_B64.charCodeAt(i + 3)] & 63 : 0;
     out[bi++] = (a << 2) | (b >>> 4);
-    if (bi < 256) out[bi++] = ((b & 15) << 4) | (c >>> 2);
-    if (bi < 256) out[bi++] = ((c & 3) << 6) | d;
+    if (bi < total) out[bi++] = ((b & 15) << 4) | (c >>> 2);
+    if (bi < total) out[bi++] = ((c & 3) << 6) | d;
   }
   return out;
 })();
@@ -106,7 +120,7 @@ export function ditherPatternSvg(options: DitherPatternOptions = {}): string {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${pitch}" height="${pitch}" viewBox="0 0 ${pitch} ${pitch}" shape-rendering="crispEdges">${bg}<g fill="${ink}"${opAttr}>${rect}</g></svg>`;
   }
 
-  const grid = kind === 'bayer4' ? 4 : kind === 'blue-noise' ? 16 : 8;
+  const grid = kind === 'bayer4' ? 4 : kind === 'blue-noise' ? BN32_SIZE : 8;
   const pxSize = grid * scale;
   const segments: string[] = [];
   for (let y = 0; y < grid; y++) {
@@ -116,7 +130,7 @@ export function ditherPatternSvg(options: DitherPatternOptions = {}): string {
       if (x < grid) {
         let th: number;
         if (kind === 'blue-noise') {
-          const rank = BN16_RANKS[(y << 4) | x];
+          const rank = BLUE_NOISE_PATTERN_RANKS[(y << 5) | x];
           th = (rank + 0.5) / 256;
         } else {
           th = bayer(x, y, grid) + 0.5;
@@ -159,7 +173,7 @@ export function ditherPatternCss(options: DitherPatternOptions = {}): DitherPatt
   const tile = kind === 'bayer4'
     ? 4 * scale
     : kind === 'blue-noise'
-      ? 16 * scale
+      ? BN32_SIZE * scale
       : kind === 'halftone'
         ? Math.max(4, Math.round(scale * 4)) * 2
         : kind === 'dots'

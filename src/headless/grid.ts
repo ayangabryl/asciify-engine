@@ -1,5 +1,6 @@
 import { GLYPH_CELL_ASPECT, GLYPH_CHARS, GLYPH_COLS, GLYPH_COVERAGE, GLYPH_INK, GLYPH_ROWS } from './glyph-table';
 import type { AsciiMatcher } from './glyph-net';
+import { isWideCharset, resolveCharset } from '../studio/characters';
 export type { AsciiMatcher, AsciiMatcherInput } from './glyph-net';
 
 /* Pixels in, characters out, with no DOM: runs in Node, Deno, Bun, workers and edge runtimes as well as the browser. */
@@ -518,14 +519,16 @@ const matchCacheFor = new WeakMap<GlyphTable, Map<string, PreparedMatchCache>>()
 function getPreparedMatchCache(t: GlyphTable, charset: string | undefined, mode: 'shape' | 'tone'): PreparedMatchCache {
   let map = matchCacheFor.get(t);
   if (!map) matchCacheFor.set(t, (map = new Map()));
-  const key = `${mode}\u0000${charset || ''}`;
+  const resolved = resolveCharset(charset);
+  const key = `${mode}\u0000${resolved || ''}`;
   const hit = map.get(key);
   if (hit) return hit;
 
   const { mean } = t;
-  const pool = Array.from(charset || GLYPH_CHARS);
+  const pool = Array.from(resolved || GLYPH_CHARS);
   const known = pool.filter(char => GLYPH_CHARS.includes(char));
-  const glyphs = [...new Set(mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool)];
+  const hasNonAscii = known.length < pool.length;
+  const glyphs = [...new Set(hasNonAscii ? pool : (mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool))];
   const indicesArr = glyphs.map(char => GLYPH_CHARS.indexOf(char));
   const allKnown = indicesArr.every(i => i >= 0);
   const shapeMode = mode === 'shape' && allKnown;
@@ -716,9 +719,11 @@ export function levelsOf(tones: Float32Array): [number, number] {
 /** The glyphs a grid may use and their tones, as the CPU and GPU matchers both read them. @internal */
 export function prepareMatch(options: AsciiGridOptions, mode: 'shape' | 'tone') {
   const { mean } = glyphTable(options.glyphs);
-  const pool = Array.from(options.charset || GLYPH_CHARS);
+  const resolved = resolveCharset(options.charset);
+  const pool = Array.from(resolved || GLYPH_CHARS);
   const known = pool.filter(char => GLYPH_CHARS.includes(char));
-  const glyphs = [...new Set(mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool)];
+  const hasNonAscii = known.length < pool.length;
+  const glyphs = [...new Set(hasNonAscii ? pool : (mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool))];
   const indices = glyphs.map(char => GLYPH_CHARS.indexOf(char));
   const allKnown = indices.every(i => i >= 0);
   const sharpness = finite(options.sharpness, 1.8, 1, 4);
@@ -747,7 +752,9 @@ export const glyphTables = (glyphs?: AsciiGlyphs | null) => { const t = glyphTab
 
 /** The grid size and tone settings an options object asks for, read the same way by every matcher. @internal */
 export function gridParams(options: AsciiGridOptions, width: number, height: number) {
-  const cellAspect = finite(options.cellAspect, GLYPH_CELL_ASPECT, 0.25, 8);
+  const resolved = resolveCharset(options.charset);
+  const defaultAspect = resolved && isWideCharset(resolved) ? 1 : GLYPH_CELL_ASPECT;
+  const cellAspect = finite(options.cellAspect, defaultAspect, 0.25, 8);
   const columns = Math.round(finite(options.columns ?? options.cols, 80, 1, 2000));
   const rows = Math.round(finite(options.rows, Math.max(1, Math.round(columns * (height / width) / cellAspect)), 1, 2000));
   const light = options.background === 'light';

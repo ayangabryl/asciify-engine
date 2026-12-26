@@ -2,6 +2,38 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.3.0 (2026-12-26)
+
+### Added
+
+- **Deterministic Programmatic Video Pipeline (`asciify-engine/video`, 19th tree-shaken entry point):**
+  - Added `enableVideoRenderMode()`, `setRenderMode()` / `getRenderMode()`, `preloadBackground()`, `createVideoBackground()`, `createVideoField()`, `createDeterministicClock()`, `frameToTime()`, and `renderVideoFrameSequence()` with zero React dependencies for Remotion, Hyperframes, Motion Canvas, Puppeteer/Playwright, Three.js/R3F, and FFmpeg workflows.
+  - Added deterministic `frame`, `fps`, `time`, `seed`, `allowSoftware`, and `preserveDrawingBuffer` options across `<AsciiBackground>`, `<AsciiHero>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `background()`, and `mountGlyphField()`, plus synchronous `seek(seconds)`, `renderFrame(seconds?)`, and `resume()` handle methods.
+  - Added module-level preset preloading (`preloadBackground()`) so dynamic string presets mount synchronously on Frame 0 with zero blank flash when paired with Remotion `delayRender()` / `continueRender()`.
+- **Pure-Node Headless Pipeline (`asciify-engine/headless`):**
+  - Added `renderBackgroundFrame()` (`BACKGROUND_FRAME_PRESETS`) to render all 25 curated backgrounds deterministically in pure Node/Edge across all 11 finishes, all 31 `CHARACTER_SETS`, optional 19-algorithm OKLab dithering, and 6 formats (`'grid' | 'rgba' | 'png' | 'svg' | 'text' | 'ansi'`).
+  - Re-exported `ditherPixels()`, `DITHER_ALGORITHMS`, `STUDIO_PALETTES`, `rasterizeGrid()`, `encodePng()` (static PNG & animated APNG using pure `Uint8Array` with zero Node-only dependencies), `encodeGif()`, and `textBanner()` (`BANNER_FONTS`, `STUDIO_TEXT_FONTS`, `resolveFigletFont()` across all 31 bundled FIGlet fonts).
+- **Unicode 16.0 Block Octants & Full Vector SVG Rendering:**
+  - Added `mode: 'octant'` to `toBlockGrid()` (2×4 solid block octants, `U+1CD00..U+1CDE5` plus canonical legacy blocks) with globally optimal OKLab 2-color subset-sum DP partitioning.
+  - Extended `gridToSvg()` (`blocks: 'shapes'`) and `rasterizeGrid()` to render **Unicode 16.0 octants**, **Braille dots (`U+2800..U+28FF`)**, and **all 128 Box Drawing characters (`U+2500..U+257F`, including light/heavy/double lines, dashes, diagonals, and rounded corners `╭╮╯╰`)** as crisp font-independent vector geometry.
+- **Zero-WebGL 19-Algorithm OKLab `ditherImage`:**
+  - Added `algorithm`, `palette`, `colorSpace`, `linear`, `serpentine`, `scale`, `amount`, and `threshold` to `ditherImage()` (`asciify-engine/components`) so any of the 19 Studio OKLab dither engines run cleanly on Canvas2D with zero WebGL contexts alongside the default WebGL2 mark mode.
+- **CLI Generative Video, Compression & Dither Expansion:**
+  - Added `asciify-engine bg <preset>` for deterministic MP4, WebM, GIF, PNG/APNG, numbered PNG sequences, SVG, HTML, text, ANSI, and `-f raw-rgba` FFmpeg pipes (`--fps`, `--frames`, `--width`, `--height`, `--seed`, `--time`, `--palette`, `--finish`, `--charset`, `--dither`).
+  - Added `asciify-engine compress <video-or-gif>` for APF1 procedural hero generation, `--octant` / `-m octant`, and all 19 Studio OKLab algorithms on `--dither`.
+- **AI Discoverability & Official MCP Manifests:**
+  - Added `server.json` (Official MCP Registry `2025-12-11` schema covering both npm stdio and remote Streamable HTTP `https://asciify.org/mcp`), `smithery.yaml`, repo-root `AGENTS.md`, updated `context7.json`, shadcn registry documentation (`https://asciify.org/r/<name>.json`), and two new agent skill references: `references/video-frameworks.md` and `references/dither.md`.
+
+### Changed & Unified
+
+- **True API & Rendering Consistency Across Every Entry Point:**
+  - Expanded `CHARACTER_SETS` / `CHARSETS` to **31 canonical character sets** (`resolveCharset()` with case-insensitive & kebab-case lookup) working uniformly across `mountGlyphField()`, backgrounds, Studio, `toAsciiGrid()` (with automatic square `cellAspect: 1` for wide CJK/Kanji sets), and CLI; added `calibrateCharset` on `GlyphField` to order custom ramps monotonically by measured rendered ink.
+  - Enabled all **11 Retina & luxury optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`) and deterministic `time`/`frame`/`fps`/`seed` on custom `defineBackground({ shader })` presets.
+  - Statically registered all 11 GPU surface finishes and all built-in shader hovers & clicks (`liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`, `gravity`, `ripple`, `scatter`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`) plus `seek`/`renderFrame`/`resume` inside the OffscreenCanvas worker (`worker: true`) so they run off the main thread without falling back to the page.
+  - Aligned Studio CPU (`ditherPixels`) and WebGL2 GPU (`createStudioGpuDither`) OKLab + IEC linear-light dithering across all 11 GPU-accelerated algorithms (`bayer2`–`bayer16`, `blue-noise`, `halftone`, `lines`, `vertical-lines`, `diagonal-lines`, `radial`, `noise`).
+  - Unified all 31 bundled FIGlet fonts into a single shared lazy registry (`src/studio/figlet-fonts.ts`) across Studio, CLI, and headless `textBanner()`.
+  - Slimmed `skills/asciify-engine/SKILL.md` into a crisp progressive-disclosure router, eliminated stale counts and v3/v5 `CHARSETS` contradictions, and expanded `FIELD_HOVER_IDS` (12) and `STUDIO_HOVER_IDS` (19) on the unified taxonomy.
+
 ## 5.2.1 (2026-12-21)
 
 ### Fixed

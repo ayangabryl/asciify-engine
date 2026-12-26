@@ -9,7 +9,6 @@
  * reads rects from a function, and an interaction target other than the window. Without OffscreenCanvas WebGL2, or if the
  * worker cannot start, the field mounts on the page as usual.
  */
-import { isShaderHover, isShaderTap } from './pointer-looks';
 import { normalizeFieldSettings, type GlyphFieldInput, type GlyphFieldSettings } from './field-model';
 import { observeSize, observeView, watchMotionPreference, watchTheme, watchVisibility } from './field-gl';
 import { fieldGlyphPainter, measureGlyphShapes, mountGlyphField as mountHere, paintGlyphAtlas, type FieldSource, type GlyphField, type GlyphFieldOptions } from './glyph-field';
@@ -31,7 +30,7 @@ export function fieldWorkerSupported() {
   return supported;
 }
 
-/** Options a worker can take: plain data, nothing that reads the page or calls back into it. */
+/** Options a worker can take: plain data (including built-in shader hovers/taps and numeric hoverOptions/clickOptions), nothing that reads the page or calls back into it. */
 export function fieldWorkerFits(options: GlyphFieldOptions) {
   const clear = options.clear as unknown;
   const element = typeof HTMLElement === 'function' && (clear instanceof HTMLElement || (!!clear && typeof clear === 'object' && (clear as { element?: unknown }).element instanceof HTMLElement));
@@ -40,13 +39,13 @@ export function fieldWorkerFits(options: GlyphFieldOptions) {
   const hasCustom = (typeof options.hover === 'object' && options.hover !== null)
     || (typeof options.tap === 'object' && options.tap !== null)
     || (typeof options.click === 'object' && options.click !== null)
-    || !!options.hoverOptions || !!options.clickOptions || !!options.onClick || !!options.onHover;
-  return !options.effects?.length && !hasCustom && !isShaderHover(options.hover) && !isShaderTap(options.tap) && !isShaderTap(options.click) && !element && !rectsCall && (target == null || target === window);
+    || !!options.onClick || !!options.onHover;
+  return !options.effects?.length && !hasCustom && !element && !rectsCall && (target == null || target === window);
 }
 
 /** The options the worker is sent: the plain settings, without the source, callbacks or page objects. */
 const forWorker = (options: GlyphFieldOptions) => {
-  const { source: _source, onError: _error, onClick: _onClick, onHover: _onHover, effects: _effects, hoverOptions: _ho, clickOptions: _co, interactionTarget: _target, worker: _worker, label: _label, ...rest } = options as GlyphFieldOptions & { worker?: boolean };
+  const { source: _source, onError: _error, onClick: _onClick, onHover: _onHover, effects: _effects, interactionTarget: _target, worker: _worker, label: _label, ...rest } = options as GlyphFieldOptions & { worker?: boolean };
   return rest;
 };
 
@@ -295,7 +294,10 @@ export function mountFieldInWorker(canvas: HTMLCanvasElement, input: GlyphFieldO
       } else call('pulse', rest);
     },
     play() { call('play'); },
+    resume() { call('resume'); },
     pause() { call('pause'); },
+    seek(seconds: number) { call('seek', seconds); },
+    renderFrame(seconds?: number) { call('renderFrame', seconds); },
     resize() { if (fallback) fallback.resize(); else send({ type: 'box', box: box() }); },
     destroy() {
       if (destroyed) return;
