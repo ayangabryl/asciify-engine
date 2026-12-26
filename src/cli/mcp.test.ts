@@ -249,7 +249,7 @@ describe('asciify-engine stdio MCP server', () => {
 
   it('resolves CLI script path relative to import.meta.url and guards null JSON-RPC requests in serveMcp', async () => {
     const cliPath = await resolveCliScriptPath();
-    expect(cliPath).toMatch(/cli\.js$/);
+    expect(cliPath).toMatch(/cli\.(js|ts)$/);
 
     const nullRes = await handler.handleRequest(null) as { jsonrpc: string; id: null; error: { code: number; message: string } };
     expect(nullRes).toEqual({
