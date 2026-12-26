@@ -188,6 +188,8 @@ export interface VideoBackgroundHandle {
   readonly handle: BackgroundHandle;
   /** Active `<canvas>` element inside the host container (or `null`). */
   readonly canvas: HTMLCanvasElement | null;
+  /** Configured base offset in seconds applied by this handle. */
+  readonly offsetSeconds: number;
   /** Synchronously renders exact frame `frame` (converted via `fps` + `offsetSeconds`). */
   renderFrame(frame: number): void;
   /** Synchronously renders exact frame index `frame` (alias for `renderFrame(frame)`). */
@@ -203,6 +205,8 @@ export interface VideoBackgroundHandle {
   /** Tears down the mounted background and frees GPU resources. */
   destroy(): void;
 }
+
+const videoTargetMeta = new WeakMap<object, { offsetSeconds: number; seekAbsolute(t: number): void }>();
 
 type SeekableBackgroundHandle = BackgroundHandle & {
   seek?(seconds: number): void;
@@ -255,9 +259,9 @@ export function createVideoBackground(
   };
 
   const seekAbsolute = (t: number) => {
-    if (typeof bgHandle.seek === 'function') {
+    if (bgHandle.seekable !== false && typeof bgHandle.seek === 'function') {
       bgHandle.seek(t);
-    } else if (bgHandle.field && typeof bgHandle.field.seek === 'function') {
+    } else if (bgHandle.seekable !== false && bgHandle.field && typeof bgHandle.field.seek === 'function') {
       bgHandle.field.seek(t);
     } else {
       bgHandle.update({ time: t } as Partial<BackgroundOptions>);
@@ -273,9 +277,10 @@ export function createVideoBackground(
     seekAbsolute(frameToTime(frame, fps, offsetSeconds));
   };
 
-  return {
+  const result: VideoBackgroundHandle = {
     handle: bgHandle,
     get canvas() { return getCanvas(); },
+    offsetSeconds,
     renderFrame: renderFrameIndex,
     renderFrameIndex,
     renderFrameAt: seek,
@@ -289,6 +294,8 @@ export function createVideoBackground(
       bgHandle.destroy();
     },
   };
+  videoTargetMeta.set(result, { offsetSeconds, seekAbsolute });
+  return result;
 }
 
 export interface VideoFieldOptions extends GlyphFieldOptions {
@@ -303,6 +310,8 @@ export interface VideoFieldHandle {
   readonly field: GlyphField;
   /** Mounted `<canvas>` element. */
   readonly canvas: HTMLCanvasElement;
+  /** Configured base offset in seconds applied by this handle. */
+  readonly offsetSeconds: number;
   /** Synchronously renders exact frame `frame` (converted via `fps` + `offsetSeconds`). */
   renderFrame(frame: number): void;
   /** Synchronously renders exact frame index `frame` (alias for `renderFrame(frame)`). */
@@ -340,17 +349,21 @@ export function createVideoField(canvas: HTMLCanvasElement, options: VideoFieldO
     worker: false,
   });
 
+  const seekAbsolute = (t: number) => {
+    field.seek(t);
+  };
   const seek = (seconds: number) => {
     const t = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 0;
-    field.seek(t + offsetSeconds);
+    seekAbsolute(t + offsetSeconds);
   };
   const renderFrameIndex = (frame: number) => {
-    field.seek(frameToTime(frame, fps, offsetSeconds));
+    seekAbsolute(frameToTime(frame, fps, offsetSeconds));
   };
 
-  return {
+  const result: VideoFieldHandle = {
     field,
     get canvas() { return canvas; },
+    offsetSeconds,
     renderFrame: renderFrameIndex,
     renderFrameIndex,
     renderFrameAt: seek,
@@ -365,6 +378,8 @@ export function createVideoField(canvas: HTMLCanvasElement, options: VideoFieldO
       field.destroy();
     },
   };
+  videoTargetMeta.set(result, { offsetSeconds, seekAbsolute });
+  return result;
 }
 
 export interface VideoFrameContext {
@@ -396,6 +411,7 @@ export interface VideoFrameSequenceOptions {
     seek(seconds: number): void;
     getCanvas?(): HTMLCanvasElement | null;
     readonly canvas?: HTMLCanvasElement | null;
+    readonly offsetSeconds?: number;
   };
   /** Optional canvas element when driving a custom `render` callback directly. */
   canvas?: HTMLCanvasElement | null;
@@ -422,11 +438,17 @@ export async function renderVideoFrameSequence(options: VideoFrameSequenceOption
   const total = Math.max(0, Math.floor(Number.isFinite(options.frames) ? options.frames : 0));
   const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : 30;
   const startFrame = typeof options.startFrame === 'number' && Number.isFinite(options.startFrame) ? Math.floor(options.startFrame) : 0;
+  const targetMeta = options.target ? videoTargetMeta.get(options.target) : undefined;
+  const targetOffset = targetMeta?.offsetSeconds
+    ?? (typeof options.target?.offsetSeconds === 'number' && Number.isFinite(options.target.offsetSeconds)
+      ? options.target.offsetSeconds
+      : 0);
+  const effectiveOffset = options.offsetSeconds !== undefined ? options.offsetSeconds : targetOffset;
   const clock = createDeterministicClock({
     fps,
     durationInFrames: total > 0 ? startFrame + total : 0,
     seed: options.seed,
-    offsetSeconds: options.offsetSeconds,
+    offsetSeconds: effectiveOffset,
   });
 
   for (let i = 0; i < total; i++) {
@@ -437,7 +459,8 @@ export async function renderVideoFrameSequence(options: VideoFrameSequenceOption
     const time = clock.timeAt(frame);
     const progress = total > 1 ? i / (total - 1) : 0;
 
-    if (options.target) options.target.seek(time);
+    if (targetMeta) targetMeta.seekAbsolute(time);
+    else if (options.target) options.target.seek(targetOffset ? time - targetOffset : time);
     if (options.render) await options.render(frame, time);
 
     const canvas = options.target?.getCanvas?.() ?? options.target?.canvas ?? options.canvas ?? null;

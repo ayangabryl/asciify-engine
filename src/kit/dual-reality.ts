@@ -243,16 +243,26 @@ function loadImg(src: string | HTMLImageElement | HTMLCanvasElement | undefined 
  * Image A on a Light surface and Image B on a Dark surface simply by changing the backdrop behind it.
  */
 export function dualRealityField(element: HTMLElement, options: DualRealityFieldOptions): DualRealityFieldHandle {
+  const initialBackdropMode = (options.backdropMode ?? (options.splitView === false ? (options.polarity !== undefined && options.polarity > 0.5 ? 'light' : 'dark') : 'split')) as DualRealityBackdropMode;
+  const initialPolarity = clamp01(
+    options.polarity !== undefined
+      ? options.polarity
+      : initialBackdropMode === 'light'
+        ? 1
+        : initialBackdropMode === 'dark'
+          ? 0
+          : 0.5,
+  );
   const cfg = {
     lightSource: options.lightSource,
     darkSource: options.darkSource,
     style: options.style ?? ('optical' as 'optical' | 'ascii'),
-    backdropMode: (options.backdropMode ?? (options.splitView === false ? (options.polarity !== undefined && options.polarity > 0.5 ? 'light' : 'dark') : 'split')) as DualRealityBackdropMode,
+    backdropMode: initialBackdropMode,
     labels: options.labels ?? true,
     lightLabel: options.lightLabel ?? 'Light backdrop',
     darkLabel: options.darkLabel ?? 'Dark backdrop',
-    polarity: clamp01(options.polarity ?? 0.5),
-    splitView: options.splitView ?? true,
+    polarity: initialPolarity,
+    splitView: options.splitView ?? initialBackdropMode === 'split',
     interactive: options.interactive ?? true,
     charset: options.charset,
     cols: options.columns ?? options.cols,
@@ -264,6 +274,7 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
   let paused = false;
   let visible = true;
   let raf = 0;
+  let loadGen = 0;
   let splitPos = 0.5;
   let targetSplit = 0.5;
   let polarity = cfg.polarity;
@@ -467,8 +478,9 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     if (!userMoved && cfg.backdropMode === 'split' && !reduced) {
       targetSplit = 0.5 + Math.sin(now * 0.00075) * 0.24;
     }
-    splitPos += (targetSplit - splitPos) * 0.14;
-    polarity += (targetPolarity - polarity) * 0.14;
+    const ease = reduced ? 1 : 0.14;
+    splitPos += (targetSplit - splitPos) * ease;
+    polarity += (targetPolarity - polarity) * ease;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
@@ -484,11 +496,9 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
           ctx.fillRect(x, y, sq, sq);
         }
       }
-    } else if (cfg.backdropMode === 'light') {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, cw, ch);
-    } else if (cfg.backdropMode === 'dark') {
-      ctx.fillStyle = '#000000';
+    } else if (cfg.backdropMode === 'light' || cfg.backdropMode === 'dark') {
+      const lum = Math.round(clamp01(polarity) * 255);
+      ctx.fillStyle = `rgb(${lum},${lum},${lum})`;
       ctx.fillRect(0, 0, cw, ch);
     } else {
       const cutX = Math.round(cw * splitPos);
@@ -594,14 +604,18 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bakeIllusion(); paint(performance.now()); }) : null;
   ro?.observe(element);
 
-  Promise.all([loadImg(cfg.lightSource), loadImg(cfg.darkSource)]).then(([a, b]) => {
-    if (destroyed) return;
-    imgA = a;
-    imgB = b;
-    bakeIllusion();
-    paint(performance.now());
-    kick();
-  });
+  const loadSources = () => {
+    const gen = ++loadGen;
+    Promise.all([loadImg(cfg.lightSource), loadImg(cfg.darkSource)]).then(([a, b]) => {
+      if (destroyed || gen !== loadGen) return;
+      imgA = a;
+      imgB = b;
+      bakeIllusion();
+      paint(performance.now());
+      kick();
+    });
+  };
+  loadSources();
 
   return {
     get supported() { return Boolean(ctx2d) && !destroyed; },
@@ -609,16 +623,20 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
     setBackdropMode(mode: DualRealityBackdropMode) {
       cfg.backdropMode = mode;
       cfg.splitView = mode === 'split';
-      if (mode === 'light') targetPolarity = 1;
-      else if (mode === 'dark') targetPolarity = 0;
+      if (mode === 'light') { targetPolarity = 1; polarity = 1; }
+      else if (mode === 'dark') { targetPolarity = 0; polarity = 0; }
       paint(performance.now());
       kick();
     },
     setPolarity(v: number) {
       cfg.splitView = false;
-      cfg.backdropMode = v > 0.5 ? 'light' : 'dark';
+      const nextP = clamp01(v);
+      cfg.polarity = nextP;
+      cfg.backdropMode = nextP > 0.5 ? 'light' : 'dark';
       userMoved = true;
-      targetPolarity = clamp01(v);
+      targetPolarity = nextP;
+      if (cfg.reducedMotion ?? prefersReduced()) polarity = nextP;
+      paint(performance.now());
       kick();
     },
     setSplit(v: number) {
@@ -645,25 +663,40 @@ export function dualRealityField(element: HTMLElement, options: DualRealityField
       const nextFont = next.font ?? next.fontFamily;
       if (nextFont !== undefined && nextFont !== cfg.fontFamily) { cfg.fontFamily = nextFont; rebake = true; }
       if (next.reducedMotion !== undefined) cfg.reducedMotion = next.reducedMotion;
-      if (next.backdropMode !== undefined) { cfg.backdropMode = next.backdropMode; cfg.splitView = next.backdropMode === 'split'; }
       if (next.labels !== undefined) cfg.labels = next.labels;
       if (next.lightLabel !== undefined) cfg.lightLabel = next.lightLabel;
       if (next.darkLabel !== undefined) cfg.darkLabel = next.darkLabel;
-      if (next.splitView !== undefined) { cfg.splitView = next.splitView; if (next.splitView) cfg.backdropMode = 'split'; }
-      if (next.polarity !== undefined) { targetPolarity = clamp01(next.polarity); userMoved = true; }
+      if (next.polarity !== undefined) {
+        const nextP = clamp01(next.polarity);
+        cfg.polarity = nextP;
+        targetPolarity = nextP;
+        userMoved = true;
+        if (cfg.backdropMode === 'light' || cfg.backdropMode === 'dark') {
+          cfg.backdropMode = nextP > 0.5 ? 'light' : 'dark';
+        }
+      }
+      if (next.backdropMode !== undefined) {
+        cfg.backdropMode = next.backdropMode;
+        cfg.splitView = next.backdropMode === 'split';
+        if (next.backdropMode === 'light' && next.polarity === undefined) { targetPolarity = 1; polarity = 1; }
+        else if (next.backdropMode === 'dark' && next.polarity === undefined) { targetPolarity = 0; polarity = 0; }
+      } else if (next.splitView !== undefined) {
+        cfg.splitView = next.splitView;
+        if (next.splitView) {
+          cfg.backdropMode = 'split';
+        } else if (cfg.backdropMode === 'split') {
+          cfg.backdropMode = targetPolarity > 0.5 ? 'light' : 'dark';
+        }
+      }
       if (next.interactive !== undefined) cfg.interactive = next.interactive;
       if (next.lightSource !== undefined || next.darkSource !== undefined) {
         if (next.lightSource !== undefined) cfg.lightSource = next.lightSource;
         if (next.darkSource !== undefined) cfg.darkSource = next.darkSource;
-        Promise.all([loadImg(cfg.lightSource), loadImg(cfg.darkSource)]).then(([a, b]) => {
-          if (destroyed) return;
-          imgA = a; imgB = b;
-          bakeIllusion();
-          paint(performance.now());
-        });
+        loadSources();
         return;
       }
       if (rebake) bakeIllusion();
+      paint(performance.now());
       kick();
     },
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
@@ -730,6 +763,7 @@ const DEFAULT_MANIFESTO =
  * (`wght 120..900`) and GPU-calibrated perceptual opacity to sculpt any photograph at 120fps.
  */
 export function variableCopyField(element: HTMLElement, options: VariableCopyFieldOptions): VariableCopyFieldHandle {
+  let hasExplicitCols = options.columns !== undefined || options.cols !== undefined;
   const cfg = {
     source: options.source ?? options.image ?? '',
     text: (options.text?.trim() ? options.text.trim() + ' ' : DEFAULT_MANIFESTO),
@@ -745,6 +779,7 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
   let paused = false;
   let visible = true;
   let raf = 0;
+  let loadGen = 0;
   let ptrX = 0.5;
   let ptrY = 0.5;
   let ptrOn = 0;
@@ -782,7 +817,11 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
     baked.width = canvas.width;
     baked.height = canvas.height;
 
-    const cols = cw < 480 ? Math.min(cfg.cols, 60) : Math.max(cfg.cols, 104);
+    const cols = hasExplicitCols
+      ? cfg.cols
+      : cw < 480
+        ? Math.min(cfg.cols, 60)
+        : Math.max(cfg.cols, 104);
     const cellW = cw / cols;
     const cellH = Math.max(7.2, cellW * 1.18);
     const rows = Math.max(10, Math.ceil(ch / cellH));
@@ -962,14 +1001,16 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { bake(); paint(); }) : null;
   ro?.observe(element);
 
-  if (cfg.source) {
+  const loadSource = () => {
+    const gen = ++loadGen;
     loadImg(cfg.source).then((loaded) => {
-      if (destroyed) return;
+      if (destroyed || gen !== loadGen) return;
       img = loaded;
       bake();
       paint();
     });
-  }
+  };
+  if (cfg.source) loadSource();
 
   return {
     get supported() { return Boolean(ctx2d) && !destroyed; },
@@ -1007,7 +1048,8 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
       let rebake = false;
       if (next.text !== undefined) { cfg.text = next.text.trim() ? next.text.trim() + ' ' : DEFAULT_MANIFESTO; rebake = true; }
       const nextCols = next.columns ?? next.cols;
-      if (nextCols !== undefined) { cfg.cols = Math.max(28, Math.min(120, Math.round(nextCols))); rebake = true; }
+      if (nextCols !== undefined) { hasExplicitCols = true; cfg.cols = Math.max(28, Math.min(120, Math.round(nextCols))); rebake = true; }
+      else if (('cols' in next && next.cols === undefined) || ('columns' in next && next.columns === undefined)) { hasExplicitCols = false; cfg.cols = 68; rebake = true; }
       if (next.theme !== undefined) { cfg.theme = next.theme; rebake = true; }
       if (next.color !== undefined) { cfg.color = next.color; rebake = true; }
       const nextFont = next.font ?? next.fontFamily;
@@ -1024,12 +1066,7 @@ export function variableCopyField(element: HTMLElement, options: VariableCopyFie
       const nextSrc = next.source ?? next.image;
       if (nextSrc !== undefined) {
         cfg.source = nextSrc;
-        loadImg(cfg.source).then((loaded) => {
-          if (destroyed) return;
-          img = loaded;
-          bake();
-          paint();
-        });
+        loadSource();
         return;
       }
       if (rebake) bake();

@@ -132,19 +132,26 @@ function resolveDitherPalette(
 }
 
 function normalizeSourceUpdate(next: Partial<DitherImageOptions>): Partial<DitherImageOptions> {
-  if (next.source !== undefined && next.src === undefined) {
+  const hasSrc = 'src' in next;
+  const hasSource = 'source' in next;
+  if (hasSource && !hasSrc) {
     return { ...next, src: next.source };
   }
-  if (next.src !== undefined && next.source === undefined) {
+  if (hasSrc && !hasSource) {
     return { ...next, source: next.src };
   }
   return next;
+}
+
+function wantsCanvas2d(algorithm: DitherAlgorithm | undefined): boolean {
+  return Boolean(algorithm && algorithm !== 'none');
 }
 
 function mountCanvas2dDitherImage(
   element: HTMLElement,
   state: { current: ResolvedDitherImageOptions },
   own: HTMLImageElement | null,
+  revealState: { level: number },
 ): DitherImageHandle {
   const o = () => state.current;
   const source = o().src ?? o().source ?? own ?? null;
@@ -169,19 +176,25 @@ function mountCanvas2dDitherImage(
   styles.set(element, 'isolation', 'isolate');
   canvas.dataset.asciiKit = '';
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit;z-index:-1;image-rendering:pixelated';
-  const srcObj = o().src ?? o().source;
-  const label = o().label ?? (own?.alt || (typeof srcObj === 'object' ? (srcObj as HTMLImageElement).alt : '') || undefined);
-  if (label) {
-    canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', label);
-  } else {
-    canvas.setAttribute('aria-hidden', 'true');
-  }
+  const syncLabel = () => {
+    const srcObj = o().src ?? o().source;
+    const label = o().label ?? (own?.alt || (typeof srcObj === 'object' && srcObj ? (srcObj as HTMLImageElement).alt : '') || undefined);
+    if (label) {
+      canvas.removeAttribute?.('aria-hidden');
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', label);
+    } else {
+      canvas.removeAttribute?.('role');
+      canvas.removeAttribute?.('aria-label');
+      canvas.setAttribute('aria-hidden', 'true');
+    }
+  };
+  syncLabel();
   element.appendChild(canvas);
   if (own) styles.set(own, 'visibility', 'hidden');
 
   const still = () => !!(o().reducedMotion ?? prefersReduced());
-  let level = o().reveal === 'none' || still() ? 1 : 0;
+  if (o().reveal === 'none' || still()) revealState.level = 1;
   let start = -1;
   let frame = false;
   let paused = false;
@@ -224,8 +237,8 @@ function mountCanvas2dDitherImage(
     const data = imgData.data;
 
     // Apply reveal progression as brightness attenuation before quantization so prints develop cleanly.
-    if (level < 0.999) {
-      const shift = Math.round((1 - level) * 255);
+    if (revealState.level < 0.999) {
+      const shift = Math.round((1 - revealState.level) * 255);
       for (let i = 0; i < data.length; i += 4) {
         if (data[i + 3] === 0) continue;
         data[i] = Math.max(0, data[i] - shift);
@@ -280,37 +293,64 @@ function mountCanvas2dDitherImage(
     frame = false;
     if (destroyed || paused || start < 0) return;
     const k = clamp((kitNow(state) - start) / Math.max(1, o().duration));
-    level = house(k);
+    revealState.level = house(k);
     render();
     if (k < 1) { frame = true; requestFieldFrame(step); } else start = -1;
   };
   const replay = () => {
     if (destroyed) return;
-    if (still()) { level = 1; render(); return; }
+    if (still()) { revealState.level = 1; render(); return; }
     start = kitNow(state);
-    level = 0;
+    revealState.level = 0;
     render();
     if (!frame && !paused) { frame = true; requestFieldFrame(step); }
   };
   const onScroll = () => {
     if (destroyed || paused || still()) return;
     const next = entryProgress(element);
-    if (Math.abs(next - level) < 0.004) return;
-    level = next;
+    if (Math.abs(next - revealState.level) < 0.004) return;
+    revealState.level = next;
     render();
   };
 
-  let seen = false;
-  const view = o().reveal === 'visible' && typeof IntersectionObserver === 'function'
-    ? new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) replay(); seen = entry.isIntersecting; }, { threshold: 0.3 })
-    : null;
-  view?.observe(element);
+  let seen = revealState.level >= 0.999;
+  let view: IntersectionObserver | null = null;
+  let scrolling = false;
+  const teardownReveal = () => {
+    if (view) { view.disconnect(); view = null; }
+    if (scrolling && typeof window !== 'undefined') {
+      window.removeEventListener('scroll', onScroll);
+      scrolling = false;
+    }
+  };
+  const syncReveal = () => {
+    teardownReveal();
+    if (o().reveal === 'none' || still()) {
+      if (frame) { cancelFieldFrame(step); frame = false; }
+      start = -1;
+      revealState.level = 1;
+      seen = true;
+      return;
+    }
+    if (o().reveal === 'visible') {
+      if (typeof IntersectionObserver === 'function') {
+        view = new IntersectionObserver(([entry]) => {
+          if (entry.isIntersecting && !seen) replay();
+          seen = entry.isIntersecting;
+        }, { threshold: 0.3 });
+        view.observe(element);
+      }
+    } else if (o().reveal === 'scroll' && typeof window !== 'undefined') {
+      scrolling = true;
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    }
+  };
+  syncReveal();
   const resize = typeof ResizeObserver === 'function'
     ? new ResizeObserver(() => { if (!destroyed) render(); })
     : null;
   resize?.observe(element);
-  const scrolling = o().reveal === 'scroll' && typeof window !== 'undefined';
-  if (scrolling) { window.addEventListener('scroll', onScroll, { passive: true }); onScroll(); }
 
   return {
     get supported() { return !destroyed; },
@@ -318,11 +358,21 @@ function mountCanvas2dDitherImage(
     update(next) {
       if (destroyed) return;
       const normalized = normalizeSourceUpdate(next);
-      const prevSrc = state.current.src ?? state.current.source;
+      const prevSrc = state.current.src ?? state.current.source ?? own ?? null;
+      const prevReveal = state.current.reveal;
       state.current = mergeOptions(state.current, normalized) as ResolvedDitherImageOptions;
-      const nextSrc = state.current.src ?? state.current.source;
-      if ((normalized.src !== undefined || normalized.source !== undefined) && nextSrc !== prevSrc) {
-        bindSource(nextSrc ?? own ?? null);
+      if ('label' in normalized || 'src' in normalized || 'source' in normalized) {
+        syncLabel();
+      }
+      if ('reveal' in normalized || 'reducedMotion' in normalized) {
+        if ('reveal' in normalized && state.current.reveal === 'visible' && prevReveal !== 'visible' && revealState.level < 0.999) {
+          seen = false;
+        }
+        syncReveal();
+      }
+      const nextSrc = state.current.src ?? state.current.source ?? own ?? null;
+      if (('src' in normalized || 'source' in normalized) && nextSrc !== prevSrc) {
+        bindSource(nextSrc);
       } else {
         render();
       }
@@ -340,9 +390,8 @@ function mountCanvas2dDitherImage(
       if (destroyed) return;
       destroyed = true;
       if (frame) { cancelFieldFrame(step); frame = false; }
-      view?.disconnect();
+      teardownReveal();
       resize?.disconnect();
-      if (scrolling && typeof window !== 'undefined') window.removeEventListener('scroll', onScroll);
       if (img) img.removeEventListener?.('load', onImgLoad);
       if (ownedImg) ownedImg.src = '';
       canvas.remove();
@@ -355,12 +404,14 @@ function mountWebglDitherImage(
   element: HTMLElement,
   state: { current: ResolvedDitherImageOptions },
   own: HTMLImageElement | null,
+  revealState: { level: number },
 ): DitherImageHandle {
   const o = () => state.current;
   let currentSource: string | HTMLImageElement | null = o().src ?? o().source ?? own ?? null;
   const styles = styleKeeper();
   // 0 is blank, 1 fully developed. Under reduced motion, or with no reveal, the image is there at once.
-  let level = o().reveal === 'none' || (o().reducedMotion ?? prefersReduced()) ? 1 : 0, start = -1, frame = false, paused = false;
+  if (o().reveal === 'none' || (o().reducedMotion ?? prefersReduced())) revealState.level = 1;
+  let start = -1, frame = false, paused = false;
   const look = (dark: boolean): GlyphFieldOptions => {
     const ground = o().tones[0];
     const background = ground === 'transparent' ? 'transparent' : resolveColor(ground, element, dark ? '#000000' : '#ffffff') ?? 'transparent';
@@ -370,10 +421,10 @@ function mountWebglDitherImage(
     return {
       mark: o().mark, charset: ' .:-=+*#%@', cellSize: o().cellSize, cellAspect: 1, dotScale: 0.84, levels: 'auto', contrast: 1.1, fit: 'cover',
       focus: o().focus ?? { x: 0.5, y: 0.5 }, background,
-      ...(palRamp && palRamp.length >= 2 ? { ramp: palRamp } : {}),
+      ramp: palRamp && palRamp.length >= 2 ? palRamp : [],
       ...o().look,
       // The reveal lowers every tone together, so the screen fills in from its lightest marks to its darkest, as a print develops.
-      brightness: (o().look?.brightness ?? 0) - (1 - level),
+      brightness: (o().look?.brightness ?? 0) - (1 - revealState.level),
     };
   };
 
@@ -385,38 +436,38 @@ function mountWebglDitherImage(
     look,
     ink: () => o().ink ?? o().tones[1],
     source: currentSource,
-    label: o().label ?? (own?.alt || (typeof srcObj === 'object' ? (srcObj as HTMLImageElement).alt : '') || undefined),
+    label: o().label ?? (own?.alt || (typeof srcObj === 'object' && srcObj ? (srcObj as HTMLImageElement).alt : '') || undefined),
     kit: state,
     reducedMotion: () => o().reducedMotion,
     onFail: () => { page = null; styles.restore(); },
   });
   if (page && own) styles.set(own, 'visibility', 'hidden');
-  if (page?.still()) level = 1;
+  if (page?.still()) revealState.level = 1;
 
   const step = () => {
     frame = false;
     if (!page || paused || start < 0) return;
     const k = clamp((kitNow(state) - start) / Math.max(1, o().duration));
-    level = house(k);
+    revealState.level = house(k);
     page.refresh();
     if (k < 1) { frame = true; requestFieldFrame(step); } else start = -1;
   };
   const replay = () => {
     if (!page) return;
-    if (page.still()) { level = 1; page.refresh(); return; }
-    start = kitNow(state); level = 0;
+    if (page.still()) { revealState.level = 1; page.refresh(); return; }
+    start = kitNow(state); revealState.level = 0;
     page.refresh();
     if (!frame && !paused) { frame = true; requestFieldFrame(step); }
   };
   const onScroll = () => {
     if (!page || paused || page.still()) return;
     const next = entryProgress(element);
-    if (Math.abs(next - level) < 0.004) return;
-    level = next;
+    if (Math.abs(next - revealState.level) < 0.004) return;
+    revealState.level = next;
     page.refresh();
   };
 
-  let seen = false;
+  let seen = revealState.level >= 0.999;
   const view = page && o().reveal === 'visible' && typeof IntersectionObserver === 'function'
     ? new IntersectionObserver(([entry]) => { if (entry.isIntersecting && !seen) replay(); seen = entry.isIntersecting; }, { threshold: 0.3 })
     : null;
@@ -426,6 +477,7 @@ function mountWebglDitherImage(
   page?.refresh();
 
   const h = pageHandle(() => page, state, next => {
+    if (next.reveal === 'none' || page?.still()) revealState.level = 1;
     const nextSrc = next.src ?? next.source ?? own ?? null;
     if (nextSrc !== currentSource) {
       currentSource = nextSrc;
@@ -456,12 +508,14 @@ function mountWebglDitherImage(
 export function ditherImage(element: HTMLElement, options: DitherImageOptions = {}): DitherImageHandle {
   const initial = normalizeSourceUpdate(options);
   const state: { current: ResolvedDitherImageOptions } = { current: { ...DEFAULTS, ...initial } };
-  const own = (state.current.src ?? state.current.source) ? null : element.querySelector('img');
+  const own = element.querySelector('img');
+  const initialStill = !!(state.current.reducedMotion ?? prefersReduced());
+  const revealState = { level: state.current.reveal === 'none' || initialStill ? 1 : 0 };
 
-  let mode: '2d' | 'gl' = state.current.algorithm ? '2d' : 'gl';
+  let mode: '2d' | 'gl' = wantsCanvas2d(state.current.algorithm) ? '2d' : 'gl';
   let active: DitherImageHandle = mode === '2d'
-    ? mountCanvas2dDitherImage(element, state, own)
-    : mountWebglDitherImage(element, state, own);
+    ? mountCanvas2dDitherImage(element, state, own, revealState)
+    : mountWebglDitherImage(element, state, own, revealState);
   let paused = false;
   let destroyed = false;
 
@@ -471,14 +525,15 @@ export function ditherImage(element: HTMLElement, options: DitherImageOptions = 
     update(next) {
       if (destroyed) return;
       const normalized = normalizeSourceUpdate(next);
-      const wantMode: '2d' | 'gl' = ('algorithm' in normalized ? normalized.algorithm : state.current.algorithm) ? '2d' : 'gl';
+      const nextAlgo = 'algorithm' in normalized ? normalized.algorithm : state.current.algorithm;
+      const wantMode: '2d' | 'gl' = wantsCanvas2d(nextAlgo) ? '2d' : 'gl';
       if (wantMode !== mode) {
         state.current = mergeOptions(state.current, normalized) as ResolvedDitherImageOptions;
         active.destroy();
         mode = wantMode;
         active = mode === '2d'
-          ? mountCanvas2dDitherImage(element, state, own)
-          : mountWebglDitherImage(element, state, own);
+          ? mountCanvas2dDitherImage(element, state, own, revealState)
+          : mountWebglDitherImage(element, state, own, revealState);
         if (paused) active.pause();
       } else {
         active.update(normalized);

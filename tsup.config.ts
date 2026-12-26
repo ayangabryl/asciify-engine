@@ -191,6 +191,10 @@ export default defineConfig([
       for (const file of ['dist/kit.cjs', 'dist/video.js', 'dist/video.cjs', ...readdirSync('dist/kit').filter(name => name.endsWith('.js')).map(name => `dist/kit/${name}`)]) {
         if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} bundles its own copy of the field's shared context`);
       }
+      // Headless entry point must never bundle the WebGL2 GlyphField / DOM runtime.
+      for (const file of ['dist/headless.js', 'dist/headless.cjs']) {
+        if (readFileSync(file, 'utf8').includes('Glyph field program failed to link')) throw new Error(`${file} leaks the WebGL2 GlyphField runtime`);
+      }
     },
   },
 ]);

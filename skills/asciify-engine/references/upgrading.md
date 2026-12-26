@@ -231,3 +231,12 @@ Additive and backward-compatible consistency pass across the JS/TS engine, Studi
 - **Studio, CLI & MCP Consistency**: Documented `exportStudioText`/`Ansi`/`Svg`/`Html` and `font`/`fontWeight` on `/studio`, OKLab `--palette` support and `bg` controls (`--speed`, `--cols`, `--rows`, up to `8192` px) on CLI, 3D camera options on local stdio MCP `asciify_image`, and all 13 hosted HTTP / 16 local stdio MCP tools.
 - **Pure-Python Port Synced to `5.4.0` (`engine/python/`)**: Synced with all 31 `CHARACTER_SETS`, Unicode 16.0 `octant` blocks, 19 OKLab dither engines, and `AsciiCanvas`.
 - **Full Skill & Example Audit**: Refreshed all 28 reference guides and `engine/examples/*.ts` to canonical `hover:` / `click:` APIs, 25 curated backgrounds, 11 finishes, 23 GPU marks, 51 Studio styles, 128×128 blue noise, and 19 package entry points.
+
+## 5.4.1: Hardening, `canvas.md` (29th skill guide), 18 shadcn items & complete catalog parity
+
+Patch hardening release with zero breaking changes and zero visual regressions:
+
+- **Agent Skill Spec & Snippet Hardening**: Tightened `SKILL.md` frontmatter `description` strictly under the 1,024-character Agent Skills spec limit, updated the Remotion quickstart with `enableVideoRenderMode()`, fixed `live.md` PNG rasterization (`rasterizeGrid` + `encodePng([raster], [0], false)`), and fixed `video-frameworks.md` Three.js `renderVideoFrameSequence` (`target: vf`).
+- **New `references/canvas.md` (29th skill reference guide)**: Full type-verified reference for `asciify-engine/canvas` (`createAsciiCanvas`, `canvasFromGrid`, `canvasFromText`, `deserializeAsciiCanvas`, `diffAsciiGrids`, `createAsciiTimeline`) and Pure-Python `create_ascii_canvas` parity.
+- **Headless Dither & Palette Ergonomics**: Documented optional defaults and unified `PALETTES` resolution on `ditherPixels()` plus direct `palette` support on `toAsciiGrid(..., { dither, palette })` ([headless.md](headless.md)).
+- **Complete Component & Registry Parity**: Added `AsciiHero`, `spatialRelight`, `luxuryField`, `dualRealityField`, and `variableCopyField` reference sections to [kit.md](kit.md) (all **25** components in [components.md](components.md) now have Options & Methods docs), updated canonical counts everywhere to **18** shadcn registry items, **21** `SHADER_PALETTES` (incl. `sky-cobalt` + 4 WCAG AAA), **21** `PALETTES`, **29** `STUDIO_PALETTES`, **56** `KIT_STYLES`, **51** `STUDIO_STYLES`, **25** components, and **29** skill guides, and added `"python"` to `context7.json`.

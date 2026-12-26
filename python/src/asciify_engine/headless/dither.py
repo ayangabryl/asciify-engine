@@ -5,6 +5,7 @@
 # dither engines (Floyd-Steinberg, Atkinson, Stucki, Sierra, Sierra-Lite, Burkes, Jarvis, Bayer 2/4/8/16,
 # Void-and-Cluster Blue Noise, Riemersma Hilbert-curve, Halftone, Lines, Vertical/Diagonal lines, Radial, Noise).
 import math
+import re
 from array import array
 from typing import Any, Optional, Sequence
 
@@ -81,6 +82,31 @@ PALETTES = {
     **PALETTE_GROUPS['editorial'],
     **PALETTE_GROUPS['graphic'],
     **PALETTE_GROUPS['editor'],
+}
+
+# Shared 5-stop procedural shader palettes matching engine/src/kit/shader-palettes.ts (21 palettes).
+SHADER_PALETTES = {
+    'thermal-violet': ('#1a1a1c', '#4d44c4', '#6aa0b0', '#5d851e', '#d2f5ea'),
+    'thermal-lime': ('#1a1a1c', '#357a1c', '#e63c28', '#5e6cff', '#8cf2f6'),
+    'thermal-prism': ('#1a1a1c', '#c9431e', '#269a57', '#2596f3', '#dcf6ff'),
+    'wrapped-hyper': ('#080710', '#4321c8', '#ff2a85', '#1ed760', '#f7ff6b'),
+    'wrapped-sunset': ('#120711', '#991862', '#ff3b30', '#ff9f1c', '#fff4d6'),
+    'wrapped-cyan': ('#050a14', '#16347a', '#00d4ff', '#cdf564', '#f0fff4'),
+    'wrapped-aura': ('#0d0816', '#5e35b1', '#ff5ea8', '#ff9966', '#ffefc4'),
+    'wrapped-acid': ('#07080a', '#1638f5', '#f02997', '#1ed760', '#f4f7ec'),
+    'wrapped-solar': ('#0b090a', '#4c1dff', '#ff4f17', '#ffcb2e', '#fff8e6'),
+    'aurora': ('#0c1630', '#2563eb', '#8b5cf6', '#c4b5fd', '#e0f2fe'),
+    'ember': ('#1c0c07', '#c2410c', '#f97316', '#fbbf24', '#fff7ed'),
+    'cobalt': ('#040a18', '#0d2b6b', '#1c56c4', '#69abff', '#eef6ff'),
+    'sky-cobalt': ('#071326', '#0369a1', '#38bdf8', '#93c5fd', '#f0f9ff'),
+    'cyanotype': ('#061124', '#10346e', '#2d76d6', '#8ec7fa', '#f0f7ff'),
+    'riso-vermilion': ('#140907', '#7a190e', '#e8481e', '#f5ac6e', '#fcf3e8'),
+    'phosphor': ('#040906', '#0b381e', '#17a354', '#69ff9f', '#e8fff0'),
+    'editorial-ink': ('#f4f1ea', '#d6cfc2', '#8f887b', '#383530', '#121110'),
+    'wcag-cobalt': ('#0a0b0f', '#0529b2', '#5b92fd', '#e89906', '#fefcfd'),
+    'wcag-amber': ('#0a0b0f', '#4d20c1', '#ae3b11', '#fc9e0b', '#f6fefe'),
+    'wcag-teal': ('#0a0b0f', '#104d81', '#2f9ffa', '#fa950e', '#e9fdfe'),
+    'wcag-paper': ('#f5f2eb', '#8f90fe', '#1c25c2', '#c34808', '#121217'),
 }
 
 # Studio palettes from engine/src/studio/model.ts (unified with taxonomy PALETTES).
@@ -298,6 +324,9 @@ def _blue_noise_cube_linear(v: float, step: float) -> int:
     return lo + 1 if frac >= step else lo
 
 
+_HEX_COLOR_RE = re.compile(r'^#([0-9a-f]{3}|[0-9a-f]{6})$', re.IGNORECASE)
+
+
 def _parse_hex(color: str) -> tuple:
     s = color.strip()
     if s.startswith('#'):
@@ -309,27 +338,131 @@ def _parse_hex(color: str) -> tuple:
     return int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
 
 
+def _parse_hex_opt(color: str) -> Optional[tuple]:
+    m = _HEX_COLOR_RE.match(color.strip())
+    if not m:
+        return None
+    h = m.group(1)
+    if len(h) == 3:
+        h = h[0] * 2 + h[1] * 2 + h[2] * 2
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _to_hex_rgb(r: float, g: float, b: float) -> str:
+    return '#' + ''.join(f'{max(0, min(255, js_round(v))):02x}' for v in (r, g, b))
+
+
+def single_color_to_five_stops(color: str) -> Optional[tuple]:
+    """Expands a single `#rgb` / `#rrggbb` brand hex color into a 5-stop darkroom ramp
+    (deep ground -> shadow -> midtone -> brand ink -> luminous highlight)."""
+    if not isinstance(color, str):
+        return None
+    rgb = _parse_hex_opt(color)
+    if rgb is None:
+        return None
+    r, g, b = rgb
+    return (
+        _to_hex_rgb(r * 0.06 + 6, g * 0.06 + 7, b * 0.06 + 10),
+        _to_hex_rgb(r * 0.34, g * 0.34, b * 0.34),
+        _to_hex_rgb(r * 0.76, g * 0.76, b * 0.76),
+        _to_hex_rgb(r, g, b),
+        _to_hex_rgb(r + (255 - r) * 0.74, g + (255 - g) * 0.74, b + (255 - b) * 0.74),
+    )
+
+
+def _to_five_stops(stops: Sequence[str]) -> tuple:
+    n = len(stops)
+    if n == 5:
+        return tuple(stops)
+    if n > 5:
+        return tuple(stops[js_round((i / 4) * (n - 1))] for i in range(5))
+    parsed = [_parse_hex_opt(s) for s in stops]
+    if any(c is None for c in parsed):
+        return tuple(stops[js_round((i / 4) * (n - 1))] for i in range(5))
+    out = []
+    for i in range(5):
+        pos = (i / 4) * (n - 1)
+        lo = math.floor(pos)
+        hi = min(n - 1, math.ceil(pos))
+        t = pos - lo
+        a, b = parsed[lo], parsed[hi]
+        out.append(_to_hex_rgb(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t))
+    return tuple(out)
+
+
+def _named_shader_palette_stops(name: str) -> Optional[tuple]:
+    if name in PALETTES:
+        return PALETTES[name]
+    low = name.lower()
+    if low in PALETTES:
+        return PALETTES[low]
+    if name in SHADER_PALETTES:
+        return SHADER_PALETTES[name]
+    if low in SHADER_PALETTES:
+        return SHADER_PALETTES[low]
+    if name in STUDIO_PALETTES:
+        stops = STUDIO_PALETTES[name]
+        return stops if len(stops) >= 2 else None
+    if low in STUDIO_PALETTES:
+        stops = STUDIO_PALETTES[low]
+        return stops if len(stops) >= 2 else None
+    return None
+
+
+def resolve_shader_palette(palette: Any) -> Optional[tuple]:
+    """Resolves a named palette (`PALETTES` -> `SHADER_PALETTES` -> `STUDIO_PALETTES`, sampled/interpolated
+    to 5 stops) or multi-stop hex list (2-6 stops) to a tuple of hex strings, or None when invalid / single color."""
+    if isinstance(palette, str):
+        stops = _named_shader_palette_stops(palette.strip())
+        return _to_five_stops(stops) if stops is not None else None
+    if isinstance(palette, (list, tuple)) and len(palette) >= 2:
+        clean = tuple(c.strip() for c in palette if isinstance(c, str) and c.strip())[:6]
+        return clean if len(clean) >= 2 else None
+    return None
+
+
 def resolve_palette(palette: Any, colors: Optional[Sequence[str]] = None) -> tuple:
-    """Resolve a palette name (STUDIO_PALETTES or PALETTES), comma-separated hex string, or hex list to hex tuples."""
+    """Resolve a palette name (`PALETTES` -> `SHADER_PALETTES` -> `STUDIO_PALETTES`), single `#hex` (expanded to
+    a 5-stop darkroom ramp), comma-separated hex string, or hex list to a tuple of hex color strings."""
     if palette == 'custom' and colors is not None:
+        if len(colors) == 1 and isinstance(colors[0], str):
+            expanded = single_color_to_five_stops(colors[0])
+            if expanded is not None:
+                return expanded
         return tuple(colors)
     if isinstance(palette, (list, tuple)):
+        if len(palette) == 1 and isinstance(palette[0], str):
+            expanded = single_color_to_five_stops(palette[0])
+            if expanded is not None:
+                return expanded
         return tuple(palette)
     if isinstance(palette, str):
         p = palette.strip()
         if ',' in p or p.startswith('#'):
             parts = [part.strip() for part in p.split(',') if part.strip()]
+            if len(parts) == 1:
+                expanded = single_color_to_five_stops(parts[0])
+                if expanded is not None:
+                    return expanded
             return tuple(parts)
-        if p in STUDIO_PALETTES:
-            return STUDIO_PALETTES[p]
         low = p.lower()
-        if low in STUDIO_PALETTES:
-            return STUDIO_PALETTES[low]
         if p in PALETTES:
             return PALETTES[p]
         if low in PALETTES:
             return PALETTES[low]
+        if p in SHADER_PALETTES:
+            return SHADER_PALETTES[p]
+        if low in SHADER_PALETTES:
+            return SHADER_PALETTES[low]
+        if p in STUDIO_PALETTES:
+            return STUDIO_PALETTES[p]
+        if low in STUDIO_PALETTES:
+            return STUDIO_PALETTES[low]
     if colors is not None:
+        if len(colors) == 1 and isinstance(colors[0], str):
+            expanded = single_color_to_five_stops(colors[0])
+            if expanded is not None:
+                return expanded
         return tuple(colors)
     return STUDIO_PALETTES['mono']
 
@@ -821,6 +954,7 @@ __all__ = (
     'DITHER_ALIASES',
     'PALETTES',
     'PALETTE_GROUPS',
+    'SHADER_PALETTES',
     'STUDIO_DITHER_SET',
     'STUDIO_PALETTES',
     'bayer',
@@ -830,4 +964,6 @@ __all__ = (
     'noise',
     'resolve_dither_algorithm',
     'resolve_palette',
+    'resolve_shader_palette',
+    'single_color_to_five_stops',
 )

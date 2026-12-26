@@ -36,7 +36,7 @@
   </a>
 </p>
 
-**Asciify Engine (v5.4.0)** is the programmable creative engine where you can **build anything you imagine** in shape-matched **ASCII / Braille / Unicode 16.0 Octant / Kanji art**, **19 perceptual OKLab dithering engines** (Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, **128×128** Void-and-Cluster + Radial FFT Blue Noise, Bayer 2×2–16×16, Halftone, linear-light γ 2.2, serpentine, bit-aligned CPU↔GPU WebGL2 parity), **25 WebGL2 shader backgrounds** (11 Retina & luxury optical finishes, **23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`, 12 unified hovers, 8 clicks, unified `PALETTES`), **51 Studio styles** (24 core + 27 extra), **custom zero-GLSL or GLSL creative authoring** (`defineBackground({ scene | simulation | shader | paint | source })`, `defineHover` 11 modes + GLSL, `defineClick` 9 modes + GLSL, `mountCellProgram` in `asciify-engine/live`), **deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video**, **React & 10 shadcn UI components**, a **multi-layer ASCII canvas editor**, a **CLI**, a **Pure-Python v5.4.0 port (`engine/python/`)**, and an **MCP server** (**13** hosted HTTP / **16** local stdio tools, **18** recipes, **7** prompts) — all with **zero runtime dependencies** and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
+**Asciify Engine (v5.4.1)** is the programmable creative engine where you can **build anything you imagine** in shape-matched **ASCII / Braille / Unicode 16.0 Octant / Kanji art**, **19 perceptual OKLab dithering engines** (Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, **128×128** Void-and-Cluster + Radial FFT Blue Noise, Bayer 2×2–16×16, Halftone, linear-light γ 2.2, serpentine, bit-aligned CPU↔GPU WebGL2 parity), **25 WebGL2 shader backgrounds** (11 Retina & luxury optical finishes, **23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`, 12 unified hovers, 8 clicks, **21** unified `PALETTES` / **21** `SHADER_PALETTES` / **29** `STUDIO_PALETTES`), **51 Studio styles** (**56 `KIT_STYLES`** for live `setGlobalLook`), **custom zero-GLSL or GLSL creative authoring** (`defineBackground({ scene | simulation | shader | paint | source })`, `defineHover` 11 modes + GLSL, `defineClick` 9 modes + GLSL, `mountCellProgram` in `asciify-engine/live`), **deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video**, **25 React & 18 shadcn UI components**, a **multi-layer ASCII canvas editor**, a **CLI**, a **Pure-Python v5.4.1 port (`engine/python/`)**, and an **MCP server** (**13** hosted HTTP / **16** local stdio tools, **18** recipes, **7** prompts) — all with **zero runtime dependencies** and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
 
 ## Install
 
@@ -44,14 +44,14 @@
 # JavaScript / TypeScript (Node 18+, Browser, Edge, Cloudflare Workers, Deno, Bun)
 npm i asciify-engine
 
-# shadcn/ui copy-paste React + Tailwind components (10 registry items, incl. ascii-hero)
+# shadcn/ui copy-paste React + Tailwind components (18 registry items, incl. ascii-hero)
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 npx shadcn@latest add https://asciify.org/r/silk-veil.json
 
-# Pure-Python port (synced to v5.4.0: 31 charsets, Unicode 16.0 octants, 19 OKLab dithers, AsciiCanvas)
+# Pure-Python port (synced to v5.4.1: 31 charsets, Unicode 16.0 octants, 19 OKLab dithers, AsciiCanvas)
 pip install asciify-engine
 
-# Agent Skill (Claude Code, Codex, Cursor, Windsurf, skills.sh — 28 reference guides)
+# Agent Skill (Claude Code, Codex, Cursor, Windsurf, skills.sh — 29 reference guides)
 npx skills add ayangabryl/asciify-engine --skill asciify-engine
 ```
 
@@ -91,7 +91,7 @@ export function LandingHero() {
 }
 ```
 
-Or install any of **10 Tailwind/React components** straight into your repo via shadcn CLI (`ascii-hero`, `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, `wrapped-field`):
+Or install any of **18 Tailwind/React components** straight into your repo via shadcn CLI (`ascii-hero`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `asciify-background`, `wave-transition`, `wrapped-field`, `asciify-globe`, `silk-veil`, `voice-orb`, `text-decode`, `ascii-wordmark`, `ascii-compare`, `spatial-relight`, `luxury-field`, `glyph-odometer`, `stream-text`):
 
 ```bash
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
@@ -151,7 +151,7 @@ Object.assign(cardEl.style, ditherPatternCss({ kind: 'blue-noise', ink: '#111110
 
 ### 4. Create anything custom (zero-GLSL or full GLSL — never hand-roll `<canvas>` loops)
 
-Presets are just the starting point. All **25 curated backgrounds** AND your own custom creations share identical `hover` (12 built-in or `defineHover`), `click` (8 built-in or `defineClick`), `finish` (11 Retina & luxury optical finishes: `plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), `mark` (**23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`), `palette` (20 `SHADER_PALETTES` incl. 4 WCAG AAA palettes, 21 `PALETTES`, or custom stops), `charset` (31 canonical `CHARACTER_SETS`), `post`, on-device 3D `depth`, `clear`, `audio`/`bpm`, `onHover`, `onClick`, and deterministic `time`/`frame`/`fps`/`seed` video clocks:
+Presets are just the starting point. All **25 curated backgrounds** AND your own custom creations share identical `hover` (12 built-in or `defineHover`), `click` (8 built-in or `defineClick`), `finish` (11 Retina & luxury optical finishes: `plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), `mark` (**23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`), `palette` (**21** `SHADER_PALETTES` incl. `sky-cobalt` + 4 WCAG AAA palettes, **21** `PALETTES`, **29** `STUDIO_PALETTES`, or custom stops), `charset` (31 canonical `CHARACTER_SETS`), `post`, on-device 3D `depth`, `clear`, `audio`/`bpm`, `onHover`, `onClick`, and deterministic `time`/`frame`/`fps`/`seed` video clocks:
 
 ```ts
 import { background, defineBackground, defineHover, defineClick } from 'asciify-engine/backgrounds';
@@ -274,7 +274,7 @@ args = ["-y", "asciify-engine", "mcp"]
 | --- | --- |
 | `asciify-engine` | Root quickstart (`asciify`, `asciifyVideo`, `asciifyGif`) + unified registries (`CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS`, `STUDIO_HOVER_IDS`) |
 | `asciify-engine/backgrounds` | All 25 curated GPU backgrounds, `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground()`, `defineHover()`, `defineClick()`, 4 NCA physics fields, APF1 procedural heroes, WCAG 2.2 guardrails |
-| `asciify-engine/components` | All 24 flagship UI, AI, reveal, optical & dither components (`silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `spatialRelight`, `infiniteAsciiCanvas`, `globe`, `voiceOrb`, `streamText`, `thinking`, `wordmark`, `odometer`, etc.) |
+| `asciify-engine/components` | All 25 catalog UI, AI, reveal, optical & dither components (24 kit components + `<AsciiHero>`: `silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `spatialRelight`, `infiniteAsciiCanvas`, `globe`, `voiceOrb`, `streamText`, `thinking`, `wordmark`, `odometer`, etc.) |
 | `asciify-engine/react` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `preloadBackground` (2.0 KB gz, SSR, StrictMode & Remotion safe) |
 | `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField` with `renderFrameIndex(frame)`, `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`) |
 | `asciify-engine/field` | Low-level WebGL2 glyph field (`mountGlyphField`, `<asciify-field>`, **23 GPU marks** incl. true 2×4 GPU `braille` & `octant`, `worker: true` with shader hovers/clicks & all 11 finishes, `live: true` 3D sources, `seek(sec)`, `renderFrameAt(sec)` / `renderFrame(sec?)`, `calibrateCharset`, `defineFieldEffect`) |

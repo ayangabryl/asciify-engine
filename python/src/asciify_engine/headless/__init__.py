@@ -21,6 +21,7 @@ from .dither import (
     DITHER_ALIASES,
     PALETTE_GROUPS,
     PALETTES,
+    SHADER_PALETTES,
     STUDIO_DITHER_SET,
     STUDIO_PALETTES,
     bayer,
@@ -30,6 +31,8 @@ from .dither import (
     noise,
     resolve_dither_algorithm,
     resolve_palette,
+    resolve_shader_palette,
+    single_color_to_five_stops,
 )
 from .format import (
     block_shape,
@@ -81,6 +84,7 @@ __all__ = [
     'PALETTES',
     'PALETTE_GROUPS',
     'SEXTANT',
+    'SHADER_PALETTES',
     'STUDIO_DITHER_SET',
     'STUDIO_PALETTES',
     'UNICODE_SHAPE_PRESETS',
@@ -114,6 +118,8 @@ __all__ = [
     'resolve_charset',
     'resolve_dither_algorithm',
     'resolve_palette',
+    'resolve_shader_palette',
+    'single_color_to_five_stops',
     'to_ascii_grid',
     'to_block_grid',
     'to_unicode_shape_grid',

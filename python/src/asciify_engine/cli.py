@@ -17,6 +17,7 @@ from .headless import (
     grid_to_text,
     image_to_grid,
 )
+from .headless.grid import resolve_headless_dither_palette
 
 BLOCK_MODES = ('braille', 'half', 'quad', 'sextant', 'octant')
 ALL_MODES = ('shape', 'tone', *BLOCK_MODES)
@@ -50,7 +51,7 @@ def _parser():
     for mode in BLOCK_MODES:
         blocks.add_argument(f'--{mode}', dest='block', action='store_const', const=mode, help=f'{mode} characters')
     p.add_argument('--dither', type=_parse_dither, default=None, help='dither mode: diffuse, ordered, none, or any of the 19 OKLab dither engines (e.g. floyd-steinberg, atkinson, bayer8, blue-noise, riemersma)')
-    p.add_argument('--palette', help='palette name (e.g. dracula, pico8, nord, risograph) or comma-separated hex colors (#000,#fff) for OKLab dithering')
+    p.add_argument('--palette', help='palette name (e.g. dracula, sky-cobalt, pico8, nord, risograph), single #hex, or comma-separated hex colors (#000,#fff) for OKLab dithering (defaults --dither to floyd-steinberg when omitted)')
     p.add_argument('--color', action='store_true', help='keep the colours (ANSI truecolor by default)')
     p.add_argument('--256', dest='color_256', action='store_true', help='use OKLab-matched 256-colour ANSI output (implies --color)')
     p.add_argument('--light', action='store_true', help='for a light background: dark characters')
@@ -64,11 +65,15 @@ def _parser():
 def main(argv=None):
     args = _parser().parse_args(argv)
     if args.fix:
-        if args.input and args.input != '-':
-            with open(args.input, encoding='utf-8') as f:
-                text = f.read()
-        else:
-            text = sys.stdin.read()
+        try:
+            if args.input and args.input != '-':
+                with open(args.input, encoding='utf-8') as f:
+                    text = f.read()
+            else:
+                text = sys.stdin.read()
+        except (OSError, UnicodeDecodeError) as error:
+            print(f'asciify-py: {error}', file=sys.stderr)
+            return 1
         result = fix_diagram(text)
         sys.stdout.write(result.text)
         if not result.text.endswith('\n'):
@@ -89,14 +94,19 @@ def main(argv=None):
     }
     if args.dither is not None:
         options['dither'] = args.dither
+    elif args.palette is not None:
+        options['dither'] = 'floyd-steinberg'
     if args.palette is not None:
+        if resolve_headless_dither_palette(args.palette) is None:
+            print(f'asciify-py: Unknown or invalid --palette {args.palette!r}', file=sys.stderr)
+            return 1
         options['palette'] = args.palette
     if mode not in BLOCK_MODES and args.charset is not None:
         options['charset'] = args.charset
     try:
         grid = image_to_grid(args.input, **options)
-    except ImportError as error:
-        print(error, file=sys.stderr)
+    except (ImportError, OSError, ValueError) as error:
+        print(f'asciify-py: {error}', file=sys.stderr)
         return 1
     fmt = args.format or ('ansi' if use_color else 'text')
     if fmt == 'ansi':

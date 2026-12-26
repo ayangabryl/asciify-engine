@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "asciify-engine"
-version = "5.4.0"
+version = "5.4.1"
 description = "Pixels to ASCII, braille, Unicode 16.0 octants and block characters, 19-engine OKLab dithering, multi-layer AsciiCanvas, text/ANSI/SVG/HTML writers, and text diagrams that line up: a pure-Python port of asciify-engine, character for character."
 readme = "README.md"
 license = "MIT"
@@ -40,7 +40,8 @@ asciify-py = "asciify_engine.cli:main"
 packages = ["src/asciify_engine"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/asciify_engine", "tests", "tools/*.mjs", "tools/*.py", "README.md", "LICENSE", "pyproject.toml"]
+include = ["src/asciify_engine", "README.md", "LICENSE", "pyproject.toml"]
+exclude = ["tests/fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

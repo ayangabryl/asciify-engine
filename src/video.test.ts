@@ -301,4 +301,79 @@ describe('asciify-engine/video', () => {
 
     field.destroy();
   });
+
+  it('prevents double-applying offsetSeconds in renderVideoFrameSequence and checks seekable !== false in createVideoBackground', async () => {
+    // 1. VideoFieldHandle with offsetSeconds: 2.0 passed to renderVideoFrameSequence (both with and without offsetSeconds on sequence)
+    const { gl, uniforms } = makeFakeGl();
+    const canvas = fakeCanvas(gl);
+    const vf = createVideoField(canvas as unknown as HTMLCanvasElement, { scene: 'swell', fps: 30, offsetSeconds: 2.0 });
+    expect(vf.offsetSeconds).toBe(2.0);
+
+    const timesA: number[] = [];
+    await renderVideoFrameSequence({
+      frames: 3,
+      fps: 30,
+      target: vf,
+      onFrame: ({ time }) => { timesA.push(time); },
+    });
+    expect(timesA[0]).toBeCloseTo(2.0, 6);
+    expect(timesA[2]).toBeCloseTo(2.0 + 2 / 30, 6);
+    expect(uniforms.get('uTime')).toBeCloseTo(2.0 + 2 / 30, 6); // NOT 4.0 + 2/30!
+
+    await renderVideoFrameSequence({
+      frames: 3,
+      fps: 30,
+      offsetSeconds: 2.0,
+      target: vf,
+      onFrame: () => {},
+    });
+    expect(uniforms.get('uTime')).toBeCloseTo(2.0 + 2 / 30, 6); // Still NOT double-applied!
+    vf.destroy();
+
+    // 2. createVideoBackground with non-seekable preset (seekable: false) falls back to update({ time }) instead of no-op seek()
+    const fakeEl = {
+      style: { getPropertyValue: () => '', setProperty() {}, removeProperty() {} },
+      querySelector: () => fakeCanvas(),
+    } as unknown as HTMLElement;
+    const seenTimes: (number | undefined)[] = [];
+    const mockCanvas = fakeCanvas();
+    const nonSeekablePreset: BackgroundPreset = {
+      id: 'legacy-2d',
+      name: 'Legacy 2D',
+      description: '',
+      cellSize: 12,
+      speed: 1,
+      cursor: false,
+      mount(ctx) {
+        seenTimes.push(ctx.settings().time);
+        return {
+          field: null,
+          canvas: mockCanvas as unknown as HTMLCanvasElement,
+          refresh() { seenTimes.push(ctx.settings().time); },
+          play() {},
+          pause() {},
+          destroy() {},
+        };
+      },
+    };
+    const vbg = createVideoBackground(fakeEl, nonSeekablePreset, { fps: 30, offsetSeconds: 1.5 });
+    expect(vbg.handle.seekable).toBe(false);
+    vbg.renderFrame(15); // t = 0.5 + 1.5 = 2.0 -> must advance via update({ time: 2.0 })
+    expect(seenTimes.at(-1)).toBeCloseTo(2.0, 6);
+    vbg.destroy();
+
+    // 3. GlyphField.renderFrame(seconds) locks/pauses rAF (matching seek(seconds))
+    const { mountGlyphField } = await import('./field/glyph-field');
+    rafCount = 0;
+    let cancelCount = 0;
+    vi.stubGlobal('cancelAnimationFrame', () => { cancelCount++; });
+    const liveField = mountGlyphField(fakeCanvas(gl) as unknown as HTMLCanvasElement, { scene: 'swell', fps: 30 });
+    expect(rafCount).toBeGreaterThan(0);
+    const rafBefore = rafCount;
+    liveField.renderFrame(1.75);
+    expect(cancelCount).toBeGreaterThan(0);
+    expect(uniforms.get('uTime')).toBeCloseTo(1.75, 6);
+    expect(rafCount).toBe(rafBefore);
+    liveField.destroy();
+  });
 });

@@ -84,4 +84,34 @@ describe('asciify-engine/live', () => {
     expect(roundTrip.colors).toEqual(['#ff0000', '#00ff00', '#0000ff']);
     expect(roundTrip.backgrounds).toEqual([null, null, null]);
   });
+
+  it('preserves alpha without backgrounds and avoids spurious ANSI resets on wide-char continuation cells', () => {
+    const withAlpha = asciiGridToLiveFrame({
+      columns: 3,
+      rows: 1,
+      lines: ['AB '],
+      colors: new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 0]),
+      backgrounds: null,
+      alpha: new Uint8Array([255, 128, 0]),
+      background: 'dark',
+      cellAspect: 2,
+    });
+    expect(Array.from(withAlpha.alpha!)).toEqual([255, 128, 0]);
+    const back = liveFrameToAsciiGrid(withAlpha);
+    expect(Array.from(back.alpha!)).toEqual([255, 128, 0]);
+
+    const wideLive = asciiGridToLiveFrame({
+      columns: 4,
+      rows: 1,
+      lines: ['日本'],
+      colors: new Uint8Array([255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0]),
+      backgrounds: null,
+      background: 'dark',
+      cellAspect: 2,
+    });
+    expect(wideLive.colors[1]).toBe('#ff0000');
+    const ansi = liveFrameToAnsi(wideLive);
+    // Single color sequence for both '日' and '本', ending with one trailing reset (no mid-word reset!).
+    expect(ansi).toBe('\x1b[38;2;255;0;0;49m日本\x1b[0m');
+  });
 });

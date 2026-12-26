@@ -4,7 +4,7 @@ import { MOTION_STYLES, resolveMotion, type AmbientMotion } from '../surface/amb
 import { normalizeStudioCurves, type StudioCurves } from './curves';
 import { normalizeStudioWarps, type StudioWarp, type StudioWarpEdge } from './warps';
 import { DEFAULT_STUDIO_PRINT, STUDIO_PRINT_STYLE_IDS, isStudioPrintStyle, normalizeStudioPrint, type StudioPrintSettings } from './print-model';
-import { STUDIO_EXTRA_STYLE_IDS } from './extra-styles';
+import { PICO8_PALETTE, STUDIO_EXTRA_STYLE_IDS } from './extra-styles';
 import { resolveCharset } from './characters';
 import { PALETTES } from '../taxonomy';
 /** Serializable, media-independent editing state. No DOM work at import time. */
@@ -81,24 +81,7 @@ export const STUDIO_PALETTES: Record<string, readonly string[]> = {
   "asciify-gold": ["#080808", "#625b38", "#a19558", "#e8b900"],
   gameboy: ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"],
   cga: ["#000000", "#55ffff", "#ff55ff", "#ffffff"],
-  pico8: [
-    "#000000",
-    "#1d2b53",
-    "#7e2553",
-    "#008751",
-    "#ab5236",
-    "#5f574f",
-    "#c2c3c7",
-    "#fff1e8",
-    "#ff004d",
-    "#ffa300",
-    "#ffec27",
-    "#00e436",
-    "#29adff",
-    "#83769c",
-    "#ff77a8",
-    "#ffccaa",
-  ],
+  pico8: PICO8_PALETTE,
   c64: [
     "#000000",
     "#ffffff",

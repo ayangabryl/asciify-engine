@@ -35,7 +35,28 @@ let atlas: Uint8Array | null = null, extra: Uint8Array | null = null, extraWide:
 // The named character sets' narrow non-ASCII characters (dots, shapes, math, stars, half-width katakana) and wide Kanji.
 const extraAt = new Map(Array.from(EXTRA_GLYPHS.chars, (char, i) => [char.codePointAt(0)!, i]));
 const extraWideAt = new Map(Array.from(EXTRA_WIDE_GLYPHS.chars, (char, i) => [char.codePointAt(0)!, i]));
+const MAX_SCALED_CACHE = 64;
 const scaled = new Map<string, Uint8Array>();
+
+function getScaled(key: string): Uint8Array | undefined {
+  const hit = scaled.get(key);
+  if (hit !== undefined) {
+    scaled.delete(key);
+    scaled.set(key, hit);
+  }
+  return hit;
+}
+
+function setScaled(key: string, mask: Uint8Array): Uint8Array {
+  if (scaled.has(key)) scaled.delete(key);
+  scaled.set(key, mask);
+  while (scaled.size > MAX_SCALED_CACHE) {
+    const oldest = scaled.keys().next().value;
+    if (oldest === undefined) break;
+    scaled.delete(oldest);
+  }
+  return mask;
+}
 
 function scaleAtlasMask(table: Uint8Array, base: number, AW: number, AH: number, w: number, h: number, squareFit = false): Uint8Array {
   const mask = new Uint8Array(w * h);
@@ -71,7 +92,7 @@ function glyphMask(code: number, w: number, h: number): Uint8Array | null {
   const wideIdx = narrowIdx === undefined ? extraWideAt.get(code) : undefined;
   if (narrowIdx === undefined && wideIdx === undefined) return null;
   const key = `${code}:${w}:${h}`;
-  const known = scaled.get(key);
+  const known = getScaled(key);
   if (known) return known;
   let mask: Uint8Array;
   if (wideIdx !== undefined) {
@@ -85,8 +106,7 @@ function glyphMask(code: number, w: number, h: number): Uint8Array | null {
     const AH = ascii ? GLYPH_ATLAS.height : EXTRA_GLYPHS.height;
     mask = scaleAtlasMask(table, narrowIdx! * AW * AH, AW, AH, w, h, false);
   }
-  scaled.set(key, mask);
-  return mask;
+  return setScaled(key, mask);
 }
 
 /** Distance from point (px, py) to line segment (ax, ay)-(bx, by). */
@@ -100,7 +120,7 @@ function distToSeg(px: number, py: number, ax: number, ay: number, bx: number, b
 /** A shape's mask: block elements/shades/sextants/octants from rectangles, braille as round dots, box-drawing as anti-aliased strokes. */
 function shapeMask(ch: string, w: number, h: number): Uint8Array | null {
   const key = `${ch}:${w}:${h}`;
-  const known = scaled.get(key);
+  const known = getScaled(key);
   if (known) return known;
   const code = ch.codePointAt(0) ?? 0, block = blockShape(ch);
   let mask: Uint8Array | null = null;
@@ -163,7 +183,7 @@ function shapeMask(ch: string, w: number, h: number): Uint8Array | null {
       }
     }
   }
-  if (mask) scaled.set(key, mask);
+  if (mask) setScaled(key, mask);
   return mask;
 }
 

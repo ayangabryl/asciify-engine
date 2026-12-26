@@ -2,8 +2,7 @@ import { gridToAnsi, gridToHtml, gridToSvg, gridToText, gridsToAnimatedSvg, toAs
 import type { CliDither, CliFormat, CliMode } from './args';
 import { glyphNet } from '../glyph-net';
 import { autoTone } from '../glyph-net';
-import { ditherPixels } from '../studio/dither';
-import { STUDIO_PALETTES, type DitherAlgorithm } from '../studio/model';
+import { STUDIO_PALETTES } from '../studio/model';
 import { SHADER_PALETTES, resolveShaderPalette, singleColorToFiveStops } from '../kit/shader-palettes';
 import { PALETTES } from '../taxonomy';
 
@@ -173,42 +172,14 @@ export function resolveDitherPalette(
 function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | null): AsciiGrid {
   let picture = s.invert ? inverted(pixels) : pixels;
   const background = s.light ? 'light' : 'dark';
-  let gridDither: 'diffuse' | 'ordered' | false | null = null;
-  if (s.dither === false || s.dither === 'diffuse' || s.dither === 'ordered' || s.dither === null) {
-    gridDither = s.dither;
-  } else {
-    // One of the 19 Studio OKLab dither algorithms: pre-dither the source pixels in RGBA with perceptual OKLab matching.
-    const ch = picture.channels ?? 4;
-    const rgba = new Uint8ClampedArray(picture.width * picture.height * 4);
-    for (let i = 0, n = picture.width * picture.height; i < n; i++) {
-      const si = i * ch, di = i * 4;
-      rgba[di] = picture.data[si];
-      rgba[di + 1] = ch >= 3 ? picture.data[si + 1] : picture.data[si];
-      rgba[di + 2] = ch >= 3 ? picture.data[si + 2] : picture.data[si];
-      rgba[di + 3] = ch === 4 ? picture.data[si + 3] : 255;
-    }
-    const resolvedPal = resolveDitherPalette(s.palette);
-    ditherPixels(rgba, picture.width, picture.height, {
-      algorithm: s.dither as DitherAlgorithm,
-      palette: resolvedPal.palette,
-      colors: resolvedPal.colors,
-      colorSpace: 'oklab',
-      linear: true,
-      serpentine: true,
-      amount: 1,
-      threshold: s.threshold ?? 0.5,
-      scale: 1,
-      motion: 'none',
-      speed: 1,
-    });
-    picture = { data: rgba, width: picture.width, height: picture.height, channels: 4 };
-    gridDither = false;
-  }
+  const palette = s.palette && s.palette.trim() ? s.palette.trim() : undefined;
   if (s.mode === 'braille' || s.mode === 'half' || s.mode === 'quad' || s.mode === 'sextant' || s.mode === 'octant') {
     if (s.contrast !== null || s.brightness !== null || s.gamma !== null) picture = toned(picture, s.contrast ?? 1, s.brightness ?? 0, s.gamma ?? 1);
     return toBlockGrid(picture, {
       columns: s.columns, rows: s.rows, mode: s.mode, color: s.color, background, cellAspect: s.cellAspect,
-      ...(gridDither !== null ? { dither: gridDither } : {}), ...(s.threshold !== null ? { threshold: s.threshold } : {}),
+      ...(s.dither !== null ? { dither: s.dither } : {}),
+      ...(palette ? { palette } : {}),
+      ...(s.threshold !== null ? { threshold: s.threshold } : {}),
     });
   }
   const tone = s.auto ? autoTone(picture) : null;
@@ -216,7 +187,9 @@ function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | nu
     ...(tone ? { contrast: tone.contrast, gamma: tone.gamma, brightness: tone.brightness } : {}),
     ...(s.net && s.mode === 'shape' && !previous ? { matcher: glyphNet } : {}),
     columns: s.columns, rows: s.rows, mode: s.mode, color: s.color, background, cellAspect: s.cellAspect,
-    ...(s.charset ? { charset: s.charset } : {}), ...(gridDither !== null ? { dither: gridDither } : {}),
+    ...(s.charset ? { charset: s.charset } : {}),
+    ...(s.dither !== null ? { dither: s.dither } : {}),
+    ...(palette ? { palette } : {}),
     ...(s.contrast !== null ? { contrast: s.contrast } : {}), ...(s.brightness !== null ? { brightness: s.brightness } : {}),
     ...(s.gamma !== null ? { gamma: s.gamma } : {}), ...(previous ? { previous } : {}),
   });

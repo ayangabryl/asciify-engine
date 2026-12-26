@@ -1,4 +1,4 @@
-import { levelsOf, type AsciiGrid, type AsciiPixels } from './grid';
+import { levelsOf, resolveHeadlessDitherPalette, type AsciiGrid, type AsciiPixels } from './grid';
 import { ditherPixels } from '../studio/dither';
 import { DITHER_ALGORITHMS, type DitherAlgorithm } from '../studio/model';
 
@@ -32,6 +32,12 @@ export interface BlockGridOptions {
    * Also honoured when `color: true` (pre-dithers sub-pixels in perceptual OKLab before 2-colour partitioning).
    */
   dither?: boolean | 'diffuse' | 'ordered' | DitherAlgorithm;
+  /**
+   * Optional target palette for OKLab dithering or colour quantization: a named palette from `PALETTES`, `SHADER_PALETTES`,
+   * or `STUDIO_PALETTES` (`'nord'`, `'thermal-violet'`, `'gameboy'`, `'pico8'`, …), a single `#hex`, comma-separated `#hex`
+   * stops, or a custom `#hex[]` array.
+   */
+  palette?: string | readonly string[];
   /** `'auto'` stretches the 1st to 99th percentile of tone to full range (default); `'none'` keeps it. */
   levels?: 'auto' | 'none';
   /** Tone threshold, 0–1, for lit pixels without colour. Default 0.5. */
@@ -126,15 +132,53 @@ const dpA = new Float64Array(128);
 const dpB = new Float64Array(128);
 const dpCnt = new Uint8Array(128);
 
+const finiteBound = (v: unknown, fallback: number, min: number, max: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+
+function quantizeRgbBufferOklab(
+  rgb: Uint8Array,
+  columns: number,
+  rows: number,
+  pal: { palette: string; colors: string[] },
+): void {
+  const n = columns * rows;
+  const rgba = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    rgba[i * 4] = rgb[i * 3];
+    rgba[i * 4 + 1] = rgb[i * 3 + 1];
+    rgba[i * 4 + 2] = rgb[i * 3 + 2];
+    rgba[i * 4 + 3] = 255;
+  }
+  ditherPixels(rgba, columns, rows, {
+    algorithm: 'bayer8',
+    palette: pal.palette,
+    colors: pal.colors,
+    colorSpace: 'oklab',
+    linear: true,
+    serpentine: true,
+    amount: 0,
+    threshold: 0.5,
+    scale: 1,
+    motion: 'none',
+    speed: 0,
+  });
+  for (let i = 0; i < n; i++) {
+    rgb[i * 3] = rgba[i * 4];
+    rgb[i * 3 + 1] = rgba[i * 4 + 1];
+    rgb[i * 3 + 2] = rgba[i * 4 + 2];
+  }
+}
+
 /** Pixels to a grid of sub-cell characters (see `BlockMode`). Pure and synchronous, like `toAsciiGrid`. */
 export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {}): AsciiGrid {
   const { width, height, data } = pixels, channels = pixels.channels ?? 4;
   if (!(width > 0 && height > 0) || data.length < width * height * channels) throw new Error('toBlockGrid needs width × height × channels pixel values.');
   const mode = options.mode ?? 'braille', [sx, sy] = LAYOUT[mode];
-  const columns = Math.max(1, Math.round(options.columns ?? options.cols ?? 80));
-  const cellAspect = options.cellAspect && options.cellAspect > 0 ? options.cellAspect : 2;
-  const rows = Math.max(1, Math.round(options.rows ?? (columns * (height / width)) / cellAspect));
+  const columns = Math.round(finiteBound(options.columns ?? options.cols, 80, 1, 2000));
+  const cellAspect = finiteBound(options.cellAspect, 2, 0.25, 8);
+  const rows = Math.round(finiteBound(options.rows, Math.max(1, Math.round((columns * (height / width)) / cellAspect)), 1, 2000));
   const light = options.background === 'light', color = !!options.color;
+  const explicitPal = resolveHeadlessDitherPalette(options.palette);
   const pw = columns * sx, ph = rows * sy, n = pw * ph;
   const glyphMap = mode === 'half' ? HALF_MAP : mode === 'quad' ? QUAD : mode === 'sextant' ? SEXTANT : mode === 'octant' ? OCTANT_MAP : BRAILLE_MAP;
 
@@ -230,7 +274,8 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
       const k = count[p] > 1 ? count[p] : 1;
       red[p] /= k; green[p] /= k; blue[p] /= k;
     }
-    // Honor explicit `dither` even when `color: true` by pre-dithering the sub-pixel buffer in OKLab before 2-color partitioning.
+    // Honor explicit `dither` and/or `palette` when `color: true` by pre-dithering/quantizing sub-pixels in OKLab,
+    // preserving transparent pixel alpha (0) so transparent regions never bleed error into opaque edges.
     const explicitColorDither: DitherAlgorithm | null =
       options.dither === true || options.dither === 'diffuse'
         ? 'floyd-steinberg'
@@ -239,32 +284,50 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
           : typeof options.dither === 'string' && OKLAB_DITHER_SET.has(options.dither)
             ? options.dither as DitherAlgorithm
             : null;
-    if (explicitColorDither) {
+    if (explicitColorDither || explicitPal) {
       const rgba = new Uint8ClampedArray(n * 4);
       for (let p = 0; p < n; p++) {
-        rgba[p * 4] = toSrgb(red[p]);
-        rgba[p * 4 + 1] = toSrgb(green[p]);
-        rgba[p * 4 + 2] = toSrgb(blue[p]);
-        rgba[p * 4 + 3] = 255;
+        const covA = cover && count[p] > 0 ? cover[p] / count[p] : 1;
+        if (covA < 0.5) {
+          rgba[p * 4] = 0; rgba[p * 4 + 1] = 0; rgba[p * 4 + 2] = 0; rgba[p * 4 + 3] = 0;
+        } else {
+          const sr = covA < 1 ? Math.max(0, Math.min(1, (red[p] - ground * (1 - covA)) / covA)) : red[p];
+          const sg = covA < 1 ? Math.max(0, Math.min(1, (green[p] - ground * (1 - covA)) / covA)) : green[p];
+          const sb = covA < 1 ? Math.max(0, Math.min(1, (blue[p] - ground * (1 - covA)) / covA)) : blue[p];
+          rgba[p * 4] = toSrgb(sr);
+          rgba[p * 4 + 1] = toSrgb(sg);
+          rgba[p * 4 + 2] = toSrgb(sb);
+          rgba[p * 4 + 3] = Math.max(1, Math.round(covA * 255));
+        }
       }
       ditherPixels(rgba, pw, ph, {
-        algorithm: explicitColorDither,
-        palette: 'original',
-        colors: [],
+        algorithm: explicitColorDither ?? 'bayer8',
+        palette: explicitPal ? explicitPal.palette : 'original',
+        colors: explicitPal ? explicitPal.colors : [],
         colorSpace: 'oklab',
         linear: true,
         serpentine: true,
-        amount: 1,
+        amount: explicitColorDither ? 1 : 0,
         threshold: options.threshold ?? 0.5,
         scale: 1,
         motion: 'none',
         speed: 0,
       });
       for (let p = 0; p < n; p++) {
-        if (cover && count[p] > 0 && cover[p] / count[p] < 0.5) continue;
-        red[p] = LINEAR[rgba[p * 4]];
-        green[p] = LINEAR[rgba[p * 4 + 1]];
-        blue[p] = LINEAR[rgba[p * 4 + 2]];
+        const covA = cover && count[p] > 0 ? cover[p] / count[p] : 1;
+        if (covA < 0.5) continue;
+        const dr = LINEAR[rgba[p * 4]];
+        const dg = LINEAR[rgba[p * 4 + 1]];
+        const db = LINEAR[rgba[p * 4 + 2]];
+        if (covA < 1) {
+          red[p] = dr * covA + ground * (1 - covA);
+          green[p] = dg * covA + ground * (1 - covA);
+          blue[p] = db * covA + ground * (1 - covA);
+        } else {
+          red[p] = dr;
+          green[p] = dg;
+          blue[p] = db;
+        }
       }
     }
     const M = sx * sy;
@@ -397,6 +460,10 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
       }
       lines.push(line);
     }
+    if (explicitPal) {
+      if (fg) quantizeRgbBufferOklab(fg, columns, rows, explicitPal);
+      if (bg) quantizeRgbBufferOklab(bg, columns, rows, explicitPal);
+    }
     return { columns, rows, lines, colors: fg, backgrounds: bg, alpha, background: light ? 'light' : 'dark', cellAspect };
   }
 
@@ -421,11 +488,17 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
   const oklabAlgo: DitherAlgorithm | null = typeof rawDither === 'string' && OKLAB_DITHER_SET.has(rawDither) ? rawDither as DitherAlgorithm : null;
   const lit = new Uint8Array(n);
   if (oklabAlgo) {
-    // 1-bit perceptual OKLab dither directly on the sub-pixel grid using any of the 19 Studio algorithms.
+    // 1-bit perceptual OKLab dither directly on the sub-pixel grid using any of the 19 Studio algorithms,
+    // keeping transparent pixels at alpha = 0 so transparent margins never bleed dither error.
     const rgba = new Uint8ClampedArray(n * 4);
     for (let p = 0; p < n; p++) {
-      const v = Math.max(0, Math.min(255, Math.round(want[p] * 255)));
-      rgba[p * 4] = v; rgba[p * 4 + 1] = v; rgba[p * 4 + 2] = v; rgba[p * 4 + 3] = 255;
+      const covA = cover && count[p] > 0 ? cover[p] / count[p] : 1;
+      if (covA < 0.5) {
+        rgba[p * 4] = 0; rgba[p * 4 + 1] = 0; rgba[p * 4 + 2] = 0; rgba[p * 4 + 3] = 0;
+      } else {
+        const v = Math.max(0, Math.min(255, Math.round(want[p] * 255)));
+        rgba[p * 4] = v; rgba[p * 4 + 1] = v; rgba[p * 4 + 2] = v; rgba[p * 4 + 3] = Math.max(1, Math.round(covA * 255));
+      }
     }
     ditherPixels(rgba, pw, ph, {
       algorithm: oklabAlgo,
@@ -440,19 +513,24 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
       motion: 'none',
       speed: 0,
     });
-    for (let p = 0; p < n; p++) lit[p] = rgba[p * 4] >= 128 ? 1 : 0;
+    for (let p = 0; p < n; p++) lit[p] = rgba[p * 4 + 3] > 0 && rgba[p * 4] >= 128 ? 1 : 0;
     if (color) {
       const cRgba = new Uint8ClampedArray(n * 4);
       for (let p = 0; p < n; p++) {
-        cRgba[p * 4] = toSrgb(red[p]);
-        cRgba[p * 4 + 1] = toSrgb(green[p]);
-        cRgba[p * 4 + 2] = toSrgb(blue[p]);
-        cRgba[p * 4 + 3] = 255;
+        const covA = cover && count[p] > 0 ? cover[p] / count[p] : 1;
+        if (covA < 0.5) {
+          cRgba[p * 4] = 0; cRgba[p * 4 + 1] = 0; cRgba[p * 4 + 2] = 0; cRgba[p * 4 + 3] = 0;
+        } else {
+          cRgba[p * 4] = toSrgb(red[p]);
+          cRgba[p * 4 + 1] = toSrgb(green[p]);
+          cRgba[p * 4 + 2] = toSrgb(blue[p]);
+          cRgba[p * 4 + 3] = Math.max(1, Math.round(covA * 255));
+        }
       }
       ditherPixels(cRgba, pw, ph, {
         algorithm: oklabAlgo,
-        palette: 'original',
-        colors: [],
+        palette: explicitPal ? explicitPal.palette : 'original',
+        colors: explicitPal ? explicitPal.colors : [],
         colorSpace: 'oklab',
         linear: true,
         serpentine: true,
@@ -463,6 +541,7 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
         speed: 0,
       });
       for (let p = 0; p < n; p++) {
+        if (cRgba[p * 4 + 3] === 0) continue;
         red[p] = LINEAR[cRgba[p * 4]];
         green[p] = LINEAR[cRgba[p * 4 + 1]];
         blue[p] = LINEAR[cRgba[p * 4 + 2]];
@@ -532,6 +611,9 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
       line += glyphMap[bits];
     }
     lines.push(line);
+  }
+  if (fg && explicitPal) {
+    quantizeRgbBufferOklab(fg, columns, rows, explicitPal);
   }
   return { columns, rows, lines, colors: fg, backgrounds: null, background: light ? 'light' : 'dark', cellAspect };
 }

@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { buildImageCliArgs, buildTextCliArgs, createStdioMcpHandler, MCP_IMAGE_TYPES, sanitizeCliSource } from './mcp';
+import { buildImageCliArgs, buildTextCliArgs, createStdioMcpHandler, MCP_IMAGE_TYPES, resolveCliScriptPath, sanitizeCliSource, serveMcp } from './mcp';
 import {
   MCP_BACKGROUNDS,
   MCP_CLICKS,
@@ -10,14 +11,16 @@ import {
   MCP_CURSORS,
   MCP_DITHER_ENGINES,
   MCP_FINISHES,
+  MCP_KIT_STYLES,
   MCP_PROMPTS,
   MCP_RECIPES,
+  MCP_SHADCN_ITEMS,
 } from '../mcp';
 import { CHARACTER_SETS } from '../studio/characters';
 import { SHADER_PALETTES } from '../kit/shader-palettes';
 
 describe('asciify-engine stdio MCP server', () => {
-  const handler = createStdioMcpHandler('5.3.0');
+  const handler = createStdioMcpHandler('5.4.1');
 
   it('negotiates protocol versions including 2025-11-25 and advertises tools, resources, and prompts', async () => {
     const res = await handler.handleRequest({
@@ -27,7 +30,7 @@ describe('asciify-engine stdio MCP server', () => {
       params: { protocolVersion: '2025-11-25' },
     }) as { result: { protocolVersion: string; capabilities: Record<string, unknown>; serverInfo: { name: string; version: string }; instructions: string } };
     expect(res.result.protocolVersion).toBe('2025-11-25');
-    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.3.0' });
+    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.4.1' });
     expect(res.result.capabilities).toHaveProperty('tools');
     expect(res.result.capabilities).toHaveProperty('resources');
     expect(res.result.capabilities).toHaveProperty('prompts');
@@ -70,6 +73,13 @@ describe('asciify-engine stdio MCP server', () => {
     expect(buildImageCliArgs('photo.png', { mode: 'octant', dither: 'atkinson', color: true })).toEqual([
       'photo.png', '--mode', 'octant', '--dither', 'atkinson', '--color', '--still',
     ]);
+    // Do NOT append --still when frames is explicitly requested!
+    expect(buildImageCliArgs('loop.gif', { frames: 12 })).toEqual([
+      'loop.gif', '--frames', '12',
+    ]);
+    expect(buildImageCliArgs('loop.gif', { frames: 12, format: 'text' })).toEqual([
+      'loop.gif', '--frames', '12', '--format', 'text',
+    ]);
     expect(buildImageCliArgs('torus', {
       palette: 'nord', yaw: 45, pitch: -15, zoom: 1.5, fov: 50, up: 'z', shade: 'toon', paint: '#ff8800', outline: 0.4, spin: 60, output: 'torus.svg',
     })).toEqual([
@@ -88,9 +98,13 @@ describe('asciify-engine stdio MCP server', () => {
     for (const k of ['palette', 'yaw', 'pitch', 'zoom', 'fov', 'up', 'shade', 'paint', 'outline', 'spin']) {
       expect(imageTool?.inputSchema.properties).toHaveProperty(k);
     }
+    const bgFrameDef = res.result.tools.find(t => t.name === 'asciify_background_frame');
+    for (const k of ['text', 'mark', 'glyphOrder', 'texture', 'contrast', 'brightness', 'gamma', 'cellAspect']) {
+      expect(bgFrameDef?.inputSchema.properties).toHaveProperty(k);
+    }
   });
 
-  it('returns the full v5.3 catalog with structuredContent', async () => {
+  it('returns the full v5.4.1 catalog with structuredContent', async () => {
     const res = await handler.handleRequest({
       jsonrpc: '2.0',
       id: 3,
@@ -103,12 +117,16 @@ describe('asciify-engine stdio MCP server', () => {
     expect(data.counts.finishes).toBe(11);
     expect(data.counts.hovers).toBe(12);
     expect(data.counts.clicks).toBe(8);
+    expect(data.counts.kitStyles).toBe(56);
     expect(data.counts.shaderPalettes).toBe(Object.keys(SHADER_PALETTES).length);
     expect(data.counts.charsets).toBe(Object.keys(CHARACTER_SETS).length);
-    expect(data.counts.components).toBe(24);
+    expect(data.counts.components).toBe(25);
+    expect(data.counts.shadcnItems).toBe(18);
     expect(data.counts.recipes).toBe(18);
     expect(MCP_BACKGROUNDS).toHaveLength(25);
-    expect(MCP_COMPONENTS).toHaveLength(24);
+    expect(MCP_COMPONENTS).toHaveLength(25);
+    expect(MCP_KIT_STYLES).toHaveLength(56);
+    expect(MCP_SHADCN_ITEMS).toHaveLength(18);
     expect(MCP_FINISHES).toHaveLength(11);
     expect(MCP_CURSORS).toHaveLength(12);
     expect(MCP_CLICKS).toHaveLength(8);
@@ -178,6 +196,71 @@ describe('asciify-engine stdio MCP server', () => {
     }) as { result: { isError?: boolean; content: { text: string }[] } };
     expect(spaceRamp.result.isError).toBeUndefined();
     expect(spaceRamp.result.content[0].text).toContain(' ');
+
+    // Rejects invalid format instead of silently falling back to text
+    const badFormat = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 56,
+      method: 'tools/call',
+      params: { name: 'asciify_background_frame', arguments: { preset: 'halo', format: 'webp' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(badFormat.result.isError).toBe(true);
+    expect(badFormat.result.content[0].text).toContain('Unsupported `format`');
+
+    // Accepts text, mark, glyphOrder, texture, contrast, brightness, gamma, cellAspect
+    const styledFrame = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 57,
+      method: 'tools/call',
+      params: {
+        name: 'asciify_background_frame',
+        arguments: {
+          preset: 'wordField',
+          cols: 24,
+          rows: 8,
+          text: 'ASCIIFY',
+          mark: 'glyph',
+          glyphOrder: 'text',
+          texture: 'ramp',
+          contrast: 1.25,
+          brightness: 0.05,
+          gamma: 1.1,
+          cellAspect: 1.8,
+          format: 'json',
+        },
+      },
+    }) as { result: { isError?: boolean; structuredContent?: { cellAspect: number; columns: number; rows: number } } };
+    expect(styledFrame.result.isError).toBeUndefined();
+    expect(styledFrame.result.structuredContent?.cellAspect).toBe(1.8);
+    expect(styledFrame.result.structuredContent?.columns).toBe(24);
+    expect(styledFrame.result.structuredContent?.rows).toBe(8);
+  });
+
+  it('resolves CLI script path relative to import.meta.url and guards null JSON-RPC requests in serveMcp', async () => {
+    const cliPath = await resolveCliScriptPath();
+    expect(cliPath).toMatch(/cli\.js$/);
+
+    const nullRes = await handler.handleRequest(null) as { jsonrpc: string; id: null; error: { code: number; message: string } };
+    expect(nullRes).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'Invalid Request' },
+    });
+
+    const outLines: string[] = [];
+    const input = Readable.from([
+      'null\n',
+      '[]\n',
+      '[null]\n',
+      '{not-json\n',
+      '{"jsonrpc":"2.0","id":7,"method":"ping"}\n',
+    ]);
+    await serveMcp('5.4.1', { input, output: { write: chunk => outLines.push(chunk) } });
+    const responses = outLines.map(l => JSON.parse(l) as { id: number | null; error?: { code: number; message: string }; result?: unknown });
+    expect(responses).toHaveLength(5);
+    expect(responses.filter(r => r.error?.code === -32600)).toHaveLength(3);
+    expect(responses.filter(r => r.error?.code === -32700)).toHaveLength(1);
+    expect(responses.find(r => r.id === 7)).toEqual({ jsonrpc: '2.0', id: 7, result: {} });
   });
 
   it('returns valid custom-hover-effect, ascii-canvas-editor, react-nextjs-setup, and remotion-video recipes', async () => {

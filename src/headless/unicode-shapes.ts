@@ -7,6 +7,7 @@
  * so horizons pick horizontal strokes, cheekbones pick diagonals, and architecture picks frames.
  */
 import { levelsOf, type AsciiGrid, type AsciiPixels } from './grid';
+import { graphemes } from '../diagram/width';
 
 export type UnicodeShapePresetName = 'kanji' | 'katakana';
 
@@ -39,10 +40,16 @@ export interface UnicodeShapeGridOptions {
   levels?: 'auto' | 'none';
   /** Contrast multiplier around midtone. Default `1.1`. */
   contrast?: number;
+  /** Additive brightness offset (`-1..1`). Default `0`. */
+  brightness?: number;
+  /** Tone gamma curve (`0.1..5`). Above 1 opens shadows. Default `1`. */
+  gamma?: number;
   /** Per-cell shape contrast push (`1..3.5`). Higher emphasizes strokes/edges. Default `1.8`. */
   sharpness?: number;
-  /** Serpentine tone error diffusion (`true`, default) or `false`. */
-  dither?: boolean;
+  /** Dithering: `'diffuse'` / `true` (serpentine error diffusion, default), `'ordered'` (8×8 Bayer, flicker-free for video), or `false`. */
+  dither?: boolean | 'diffuse' | 'ordered';
+  /** Optional previous frame grid for temporal stability (keeps cells whose previous glyph stays nearly optimal). */
+  previous?: AsciiGrid | null;
   /** Preserve per-cell average RGB color. Default `false`. */
   color?: boolean;
 }
@@ -107,6 +114,19 @@ for (let i = 0; i < 256; i++) {
 }
 const toSrgbByte = (v: number) => Math.max(0, Math.min(255, Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.max(0, v) ** (1 / 2.4) - 0.055))));
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const finiteBound = (v: unknown, fallback: number, min: number, max: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+
+const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const BAYER8 = new Float32Array(64);
+for (let y = 0; y < 8; y++) {
+  for (let x = 0; x < 8; x++) {
+    const q = BAYER4[(y >> 1) * 4 + (x >> 1)];
+    const sub = ((y & 1) << 1) | (x & 1);
+    const subRank = sub === 0 ? 0 : sub === 3 ? 1 : sub === 2 ? 2 : 3;
+    BAYER8[y * 8 + x] = (q * 4 + subRank + 0.5) / 64;
+  }
+}
 
 /**
  * Converts any RGBA/RGB/grey pixel buffer into a 3×5 shape-matched Japanese Kanji or Katakana `AsciiGrid`.
@@ -121,13 +141,16 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
 
   const presetName = options.preset ?? 'kanji';
   const preset = getUnicodeShapePreset(presetName);
-  const columns = Math.max(1, Math.round(options.columns ?? options.cols ?? (presetName === 'kanji' ? 56 : 80)));
-  const cellAspect = options.cellAspect && options.cellAspect > 0 ? options.cellAspect : preset.cellAspect;
-  const rows = Math.max(1, Math.round(options.rows ?? (columns * (height / width)) / cellAspect));
+  const columns = Math.round(finiteBound(options.columns ?? options.cols, presetName === 'kanji' ? 56 : 80, 1, 2000));
+  const cellAspect = finiteBound(options.cellAspect, preset.cellAspect, 0.25, 8);
+  const rows = Math.round(finiteBound(options.rows, Math.max(1, Math.round((columns * (height / width)) / cellAspect)), 1, 2000));
   const light = options.background === 'light';
-  const contrast = options.contrast ?? 1.12;
-  const sharpness = Math.max(1, Math.min(3.5, options.sharpness ?? 1.8));
-  const useDither = options.dither !== false;
+  const contrast = finiteBound(options.contrast, 1.12, 0, 3);
+  const brightness = finiteBound(options.brightness, 0, -1, 1);
+  const gamma = finiteBound(options.gamma, 1, 0.1, 5);
+  const sharpness = finiteBound(options.sharpness, 1.8, 1, 3.5);
+  const ditherMode: 'diffuse' | 'ordered' | 'none' =
+    options.dither === false ? 'none' : options.dither === 'ordered' ? 'ordered' : 'diffuse';
   const useColor = !!options.color;
 
   // Sample into a 3×5 sub-cell buffer (`pw = cols*3`, `ph = rows*5`)
@@ -142,21 +165,28 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
   const cellCnt = useColor ? new Float32Array(columns * rows) : null;
   const ground = light ? 1 : 0;
 
+  const sampleLinearRgb = (x: number, y: number, out: [number, number, number]) => {
+    const i = (y * width + x) * channels;
+    let r: number, g: number, b: number;
+    if (channels === 1) r = g = b = TO_LIN[data[i] & 255];
+    else { r = TO_LIN[data[i] & 255]; g = TO_LIN[data[i + 1] & 255]; b = TO_LIN[data[i + 2] & 255]; }
+    if (channels === 4) {
+      const a = (data[i + 3] & 255) / 255;
+      r = r * a + ground * (1 - a);
+      g = g * a + ground * (1 - a);
+      b = b * a + ground * (1 - a);
+    }
+    out[0] = r; out[1] = g; out[2] = b;
+  };
+  const rgbTmp: [number, number, number] = [0, 0, 0];
+
   for (let y = 0; y < height; y++) {
     const sy = Math.min(ph - 1, Math.floor((y * ph) / height));
     const cr = Math.min(rows - 1, Math.floor(sy / 5));
     for (let x = 0; x < width; x++) {
       const sx = Math.min(pw - 1, Math.floor((x * pw) / width));
-      const i = (y * width + x) * channels;
-      let r: number, g: number, b: number;
-      if (channels === 1) r = g = b = TO_LIN[data[i] & 255];
-      else { r = TO_LIN[data[i] & 255]; g = TO_LIN[data[i + 1] & 255]; b = TO_LIN[data[i + 2] & 255]; }
-      if (channels === 4) {
-        const a = (data[i + 3] & 255) / 255;
-        r = r * a + ground * (1 - a);
-        g = g * a + ground * (1 - a);
-        b = b * a + ground * (1 - a);
-      }
+      sampleLinearRgb(x, y, rgbTmp);
+      const r = rgbTmp[0], g = rgbTmp[1], b = rgbTmp[2];
       const p = sy * pw + sx;
       subLuma[p] += 0.2126 * r + 0.7152 * g + 0.0722 * b;
       subCnt[p]++;
@@ -176,19 +206,19 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
       const sx = p % pw, sy = (p / pw) | 0;
       const x = Math.min(width - 1, Math.floor(((sx + 0.5) * width) / pw));
       const y = Math.min(height - 1, Math.floor(((sy + 0.5) * height) / ph));
-      const i = (y * width + x) * channels;
-      l = channels === 1
-        ? TO_LIN[data[i] & 255]
-        : 0.2126 * TO_LIN[data[i] & 255] + 0.7152 * TO_LIN[data[i + 1] & 255] + 0.0722 * TO_LIN[data[i + 2] & 255];
+      sampleLinearRgb(x, y, rgbTmp);
+      l = 0.2126 * rgbTmp[0] + 0.7152 * rgbTmp[1] + 0.0722 * rgbTmp[2];
     }
     subLuma[p] = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
   }
 
   const [lo, hi] = options.levels === 'none' ? [0, 1] : levelsOf(subLuma);
   const span = 1 / Math.max(hi - lo, 1e-3);
+  const invGamma = 1 / Math.max(0.05, gamma);
   for (let p = 0; p < nSub; p++) {
     let t = clamp01((subLuma[p] - lo) * span);
-    t = clamp01((t - 0.5) * contrast + 0.5);
+    t = clamp01((t - 0.5) * contrast + 0.5 + brightness);
+    if (gamma !== 1) t = t ** invGamma;
     subLuma[p] = light ? 1 - t : t;
   }
 
@@ -205,6 +235,11 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
     for (let k = 0; k < 15; k++) gCov[g * 15 + k] = preset.coverage[g * 15 + k] / maxCov;
   }
 
+  const prevLines = options.previous && options.previous.columns === columns && options.previous.rows === rows
+    ? options.previous.lines
+    : null;
+  const charIndex = prevLines ? new Map(preset.chars.map((ch, idx) => [ch, idx])) : null;
+
   const errCur = new Float32Array(columns + 2);
   const errNext = new Float32Array(columns + 2);
   const target = new Float32Array(15);
@@ -213,12 +248,17 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
 
   for (let r = 0; r < rows; r++) {
     const rowChars: string[] = new Array(columns);
-    const rev = (r & 1) === 1;
+    const prevRow = prevLines ? graphemes(prevLines[r] ?? '') : null;
+    const rev = ditherMode === 'diffuse' && (r & 1) === 1;
     errNext.fill(0);
 
     for (let step = 0; step < columns; step++) {
       const c = rev ? columns - 1 - step : step;
-      const err = useDither ? errCur[c + 1] : 0;
+      const err = ditherMode === 'diffuse'
+        ? errCur[c + 1]
+        : ditherMode === 'ordered'
+          ? (BAYER8[(r & 7) * 8 + (c & 7)] - 0.5) * 0.22
+          : 0;
 
       // Read cell's 15 sub-cells and compute mean & local shape contrast
       let mean = 0;
@@ -261,9 +301,25 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
         }
       }
 
+      if (prevRow && charIndex) {
+        const prevCh = prevRow[c];
+        const prevG = prevCh !== undefined ? charIndex.get(prevCh) : undefined;
+        if (prevG !== undefined && prevG !== bestG) {
+          const gOff = prevG * 15;
+          let shapeErr = 0;
+          for (let k = 0; k < 15; k++) {
+            const d = target[k] - gCov[gOff + k];
+            shapeErr += d * d;
+          }
+          const toneDiff = wantTone - gNormInk[prevG];
+          const prevCost = shapeErr * 0.72 + toneDiff * toneDiff * 6.8;
+          if (prevCost <= bestCost + 0.18) bestG = prevG;
+        }
+      }
+
       rowChars[c] = preset.chars[bestG];
 
-      if (useDither) {
+      if (ditherMode === 'diffuse') {
         const leftover = Math.max(-0.35, Math.min(0.35, wantTone - gNormInk[bestG]));
         const dir = rev ? -1 : 1;
         errCur[c + 1 + dir] += leftover * (7 / 16);
@@ -274,10 +330,20 @@ export function toUnicodeShapeGrid(pixels: AsciiPixels, options: UnicodeShapeGri
 
       if (colors) {
         const ci = r * columns + c;
-        const cnt = Math.max(1, cellCnt![ci]);
-        colors[ci * 3] = toSrgbByte(cellR![ci] / cnt);
-        colors[ci * 3 + 1] = toSrgbByte(cellG![ci] / cnt);
-        colors[ci * 3 + 2] = toSrgbByte(cellB![ci] / cnt);
+        const cnt = cellCnt![ci];
+        if (cnt > 0) {
+          colors[ci * 3] = toSrgbByte(cellR![ci] / cnt);
+          colors[ci * 3 + 1] = toSrgbByte(cellG![ci] / cnt);
+          colors[ci * 3 + 2] = toSrgbByte(cellB![ci] / cnt);
+        } else {
+          // Upscaling: fill empty cells by nearest-neighbor sampling the source pixel (with alpha over ground).
+          const sx = Math.min(width - 1, Math.floor(((c + 0.5) * width) / columns));
+          const sy = Math.min(height - 1, Math.floor(((r + 0.5) * height) / rows));
+          sampleLinearRgb(sx, sy, rgbTmp);
+          colors[ci * 3] = toSrgbByte(rgbTmp[0]);
+          colors[ci * 3 + 1] = toSrgbByte(rgbTmp[1]);
+          colors[ci * 3 + 2] = toSrgbByte(rgbTmp[2]);
+        }
       }
     }
 

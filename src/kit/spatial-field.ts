@@ -494,40 +494,52 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     }
   };
 
-  const syncDepthSource = () => {
+  /** Returns true when depth state is synchronously ready (cleared or loaded), false when waiting on async image load. */
+  const syncDepthSource = (): boolean => {
     const src = cfg.depthMap;
     const token = ++depthToken;
     loadedDepthEl = null;
-    if (!src) return;
+    if (!src) return true;
     if (typeof src === 'string') {
-      if (typeof Image === 'undefined') return;
+      if (typeof Image === 'undefined') return true;
       const dImg = new Image();
       dImg.crossOrigin = 'anonymous';
       dImg.decoding = 'async';
       dImg.onload = () => {
         if (destroyed || token !== depthToken) return;
+        dImg.onload = null;
         loadedDepthEl = dImg;
         uploadSpatial();
         draw();
       };
+      dImg.onerror = () => {
+        if (destroyed || token !== depthToken) return;
+        loadedDepthEl = null;
+        if (!spatial) { uploadSpatial(); draw(); }
+      };
       dImg.src = src;
-      if (dImg.complete && dImg.naturalWidth > 1) loadedDepthEl = dImg;
-      return;
+      if (dImg.complete && dImg.naturalWidth > 1) {
+        dImg.onload = null;
+        loadedDepthEl = dImg;
+        return true;
+      }
+      return false;
     }
     if (typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement) {
       if (src.complete && src.naturalWidth > 1) {
         loadedDepthEl = src;
-      } else {
-        src.addEventListener('load', () => {
-          if (destroyed || token !== depthToken) return;
-          loadedDepthEl = src;
-          uploadSpatial();
-          draw();
-        }, { once: true });
+        return true;
       }
-      return;
+      src.addEventListener('load', () => {
+        if (destroyed || token !== depthToken) return;
+        loadedDepthEl = src;
+        uploadSpatial();
+        draw();
+      }, { once: true });
+      return false;
     }
     loadedDepthEl = src;
+    return true;
   };
 
   const draw = () => {
@@ -593,12 +605,20 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
   element.addEventListener('pointerleave', onLeave, { passive: true });
 
   syncDepthSource();
-  const img0 = getImg();
+  let boundImg: HTMLImageElement | null = null;
   const onImgLoad = () => { if (!destroyed) { uploadSpatial(); draw(); } };
-  if (img0) {
-    if (img0.complete && img0.naturalWidth > 1) uploadSpatial();
-    else img0.addEventListener('load', onImgLoad, { once: true });
-  }
+  const bindImg = () => {
+    const next = getImg();
+    if (boundImg && boundImg !== next) {
+      boundImg.removeEventListener('load', onImgLoad);
+      boundImg = null;
+    }
+    if (!next) return;
+    boundImg = next;
+    if (next.complete && next.naturalWidth > 1) uploadSpatial();
+    else next.addEventListener('load', onImgLoad, { once: true });
+  };
+  bindImg();
 
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
@@ -639,13 +659,17 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     refresh() { uploadSpatial(); draw(); },
     update(patch: Partial<SpatialRelightOptions>) {
       if (destroyed) return;
-      const depthChanged = patch.depthMap !== undefined && patch.depthMap !== cfg.depthMap;
-      const imgChanged = patch.image !== undefined || patch.source !== undefined;
+      const depthChanged = 'depthMap' in patch && patch.depthMap !== cfg.depthMap;
+      const imgChanged = 'image' in patch || 'source' in patch;
       Object.assign(cfg, patch);
-      if (patch.source !== undefined && patch.image === undefined) cfg.image = patch.source;
+      if ('source' in patch && !('image' in patch)) cfg.image = patch.source ?? null;
       if (patch.resolution !== undefined) cfg.resolution = Math.max(32, Math.min(64, patch.resolution));
-      if (depthChanged) syncDepthSource();
-      if (imgChanged || patch.resolution !== undefined || depthChanged) uploadSpatial();
+      const depthReadyNow = depthChanged ? syncDepthSource() : true;
+      if (imgChanged) {
+        bindImg();
+      } else if (patch.resolution !== undefined || (depthChanged && depthReadyNow)) {
+        uploadSpatial();
+      }
       draw();
     },
     play() {
@@ -664,7 +688,8 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
       if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);
-      img0?.removeEventListener('load', onImgLoad);
+      boundImg?.removeEventListener('load', onImgLoad);
+      boundImg = null;
       if (gl) {
         if (texPhoto) gl.deleteTexture(texPhoto);
         if (texSpatial) gl.deleteTexture(texSpatial);

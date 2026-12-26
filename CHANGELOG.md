@@ -2,6 +2,25 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.4.1 (2026-12-26)
+
+### Hardening & Bug Fixes
+
+- **Mobile GPU GLSL ES 3.00 Precision (`precision highp int;`):**
+  - Added `precision highp int;` to all 32-bit `uint` PCG fragment shaders (`studio/dither-gpu.ts`, `kit/nca-field.ts`, `kit/procedural-hero.ts`, `kit/wave-transition.ts`) preventing 16-bit `mediump uint` hash collapse on mobile GPUs, backed by a recursive CI shader audit in `src/field/field-shaders.test.ts`.
+- **Headless Bundle Purity (-43% ESM / -58% CJS) & `renderBackgroundFrame()`:**
+  - Extracted pure zero-DOM `Capillary`, `Estuary`, and `Shockwave` simulations (`*-sim.ts`), cutting `dist/headless.js` from 447 KB → **256 KB** and `dist/headless.cjs` from 990 KB → **419 KB** with a permanent `tsup.config.ts` no-WebGL2 build assertion. Bounded `cli/raster.ts` glyph mask cache to 64 entries.
+  - Guarded `renderBackgroundFrame()` against `NaN` dimensions, capped internal simulation grids (`240px`/`384px`) with bilinear upsampling for fast 1080p renders, eliminated double-dithering & 24K gold `foil` re-quantization, added 2×4 `'braille'`/`'octant'` mark rendering, auto-upgraded shader finishes to `'hybrid'` when `charset` is passed, and aligned `fluid` clock + `background` handling.
+- **`AsciiCanvas` Wide-Char & Alpha Data-Loss Fixes (TS & Python):**
+  - Fixed `serialize()` / `deserializeAsciiCanvas()` / `clone()` wiping CJK/emoji wide characters and `canvasFromGrid()` / `blit()` erasing adjacent columns on wide-packed Kanji grids, plus fixed wide-char & alpha handling across `eraseCell`, `clear`, `flip*`, `rotate90`, `shift`, `resize`, `crop`, `copyRegion`, and `diffAsciiGrids`.
+- **OKLab Dither, `ditherPixels()`, Grid/Terminal/Live & CLI Fixes:**
+  - Updated `ditherPixels()` (`studio/dither.ts`) to resolve unified `PALETTES → SHADER_PALETTES → STUDIO_PALETTES` and accept ergonomic `Partial<StudioSettings['dither']>` options with OKLab defaults; added `palette` option to `toAsciiGrid()` & `toBlockGrid()` and fixed `toUnicodeShapeGrid()` upscaling pure-black cell/alpha bugs.
+  - Fixed `terminalFrameToAsciiGrid()`, `VirtualTerminal.putChar()` wide-char advance, `terminal/svg.ts` `prefers-reduced-motion`, `asciiGridToLiveFrame()` alpha/wide-char handling, and CLI `raw-rgba`/`bg`/`compress`/`--palette` edge cases.
+- **Backgrounds, Audio Autoplay, `ditherImage`, React, Video & Wave-2/3:**
+  - Fixed `attachMediaAnalyser` suspended `AudioContext` auto-resume on `'play'` & closed-context recovery, audio persistence across wrapped ↔ unified shader hot-swaps, `shaders.ts` `accent` & `dither` vs `charset` precedence, `update({ opt: undefined })` reset, `wrappedField`/`GlyphField` `renderFrame(seconds)` rAF lock + `renderFrameAt`/`renderFrameIndex` on offscreen workers, `ditherImage` `algorithm: 'none'` & live mode-switch reveal preservation, `<AsciiHero>` live `watchTheme` + CSS var resolution + explicit prop precedence over `globalLook`, `video.ts` `offsetSeconds` dedup, `voiceOrb` deterministic `time: 0`, `spatialRelight` unloaded `<img>`, and `dualRealityField` `polarity`/`splitView`.
+- **MCP, Agent Skills (`29` guides), Pure-Python `5.4.1` & CI Guardrails:**
+  - Fixed all 6 broken 404 shadcn registry URLs in `src/mcp.ts` (expanded `MCP_SHADCN_ITEMS` from 10 → **18** verified against `registry.json`), fixed `null\n` stdio JSON-RPC crash, fixed all broken MCP/Skill snippets (`color:` vs `tint:`, `border:` vs `style:`, 1-arg `addLayer`, `orb.speak()`, `live.md` `encodePng`, `video-frameworks.md` `target: vf`, `SKILL.md` Remotion `enableVideoRenderMode()`), fixed 5 shader preset defaults in `MCP_BACKGROUNDS`, added `references/canvas.md` (29th guide), tightened `SKILL.md` frontmatter description to **957 chars** (`<= 1,024` spec limit), added `src/docs-snippets.test.ts` CI guardrails, and synced `engine/python/` to `5.4.1` (all 21 `SHADER_PALETTES`, single-hex 5-stop expansion, full `AsciiCanvas` wide-char & alpha parity, slimmed sdist).
+
 ## 5.4.0 (2026-12-26)
 
 ### Fixed & Unified (Deep Consistency Release)

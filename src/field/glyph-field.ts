@@ -2138,6 +2138,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     renderFrame(seconds?: number) {
       if (destroyed) return;
       if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+        manualSeek = true;
+        if (raf) { cancelFieldFrame(frame); raf = false; }
         time = seconds + seedOffset(settings.seed);
       } else {
         const det = resolveDeterministicTime(settings);
@@ -2148,6 +2150,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     },
     renderFrameAt(seconds: number) {
       if (destroyed || typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
+      manualSeek = true;
+      if (raf) { cancelFieldFrame(frame); raf = false; }
       time = seconds + seedOffset(settings.seed);
       dirty = true;
       renderSync();
@@ -2155,6 +2159,8 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     renderFrameIndex(frameIndex: number, fps?: number) {
       if (destroyed || typeof frameIndex !== 'number' || !Number.isFinite(frameIndex)) return;
       const rate = typeof fps === 'number' && Number.isFinite(fps) && fps > 0 ? fps : (settings.fps || 30);
+      manualSeek = true;
+      if (raf) { cancelFieldFrame(frame); raf = false; }
       time = frameIndex / rate + seedOffset(settings.seed);
       dirty = true;
       renderSync();

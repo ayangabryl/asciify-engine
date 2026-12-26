@@ -700,12 +700,20 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
     });
   }
 
-  const img0 = getImg();
+  let boundImg: HTMLImageElement | null = null;
   const onImgLoad = () => { if (!destroyed) { analyze(); draw(); } };
-  if (img0) {
-    if (img0.complete && img0.naturalWidth > 1) { analyze(); draw(); }
-    else img0.addEventListener('load', onImgLoad, { once: true });
-  }
+  const bindImg = () => {
+    const next = getImg();
+    if (boundImg && boundImg !== next) {
+      boundImg.removeEventListener('load', onImgLoad);
+      boundImg = null;
+    }
+    if (!next) return;
+    boundImg = next;
+    if (next.complete && next.naturalWidth > 1) { analyze(); draw(); }
+    else next.addEventListener('load', onImgLoad, { once: true });
+  };
+  bindImg();
 
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
@@ -744,14 +752,14 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
     refresh() { analyze(); draw(); },
     update(patch: Partial<ContourFieldOptions>) {
       if (destroyed) return;
-      const imgChanged = patch.image !== undefined || patch.source !== undefined;
+      const imgChanged = 'image' in patch || 'source' in patch;
       Object.assign(cfg, patch);
-      if (patch.source !== undefined && patch.image === undefined) cfg.image = patch.source;
+      if ('source' in patch && !('image' in patch)) cfg.image = patch.source ?? null;
       const nextFont = patch.font ?? patch.fontFamily;
       if (nextFont !== undefined) cfg.fontFamily = nextFont;
       const nextCols = patch.columns ?? patch.cols;
       if (nextCols !== undefined) cfg.cols = nextCols;
-      if (imgChanged) analyze();
+      if (imgChanged) bindImg();
       else bakeBase();
       draw();
     },
@@ -771,7 +779,8 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
       if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);
-      img0?.removeEventListener('load', onImgLoad);
+      boundImg?.removeEventListener('load', onImgLoad);
+      boundImg = null;
       if (gl) {
         if (texBase) gl.deleteTexture(texBase);
         if (texSpatial) gl.deleteTexture(texSpatial);

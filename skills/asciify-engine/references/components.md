@@ -1,6 +1,6 @@
 # Asciify components
 
-Ready-made optical, photographic, shader, typography, and AI components drawn in characters on the GPU (`asciify-engine` v5.4.0). Each entry below includes the exact prompt a person pastes into Claude, Cursor, or Codex alongside the canonical v5 implementation. See every component running live at https://asciify.org/components.
+Ready-made optical, photographic, shader, typography, and AI components drawn in characters on the GPU (`asciify-engine` v5.4.1). Each entry below includes the exact prompt a person pastes into Claude, Cursor, or Codex alongside the canonical v5 implementation. See every component running live at https://asciify.org/components.
 
 Every component imports from `asciify-engine/components` or `asciify-engine/backgrounds` (with full backward-compatible re-exports on `asciify-engine/kit`) and shares canonical `hover:` / `click:` interaction options and unified `PALETTES`. See [the kit reference](kit.md) for every option and method. Each component:
 
@@ -13,27 +13,35 @@ Build components in the host project's own framework, tokens, and lifecycle. In 
 
 ## Install via shadcn Registry (React + Tailwind)
 
-Ten ready-to-customize React components are hosted as a standard shadcn registry (`https://asciify.org/r/registry.json`):
+Eighteen ready-to-customize React components are hosted as a standard shadcn registry (`https://asciify.org/r/registry.json`):
 
 ```sh
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 npx shadcn@latest add https://asciify.org/r/silk-veil.json
 ```
 
-Available registry items (`https://asciify.org/r/<name>.json`, **10** total):
+Available registry items (`https://asciify.org/r/<name>.json`, **18** total):
 
 | Registry item | Install command | Purpose |
 | --- | --- | --- |
 | `ascii-hero` | `npx shadcn@latest add https://asciify.org/r/ascii-hero.json` | Turnkey `<AsciiHero>` section with all 25 GPU backgrounds, 11 finishes, 23 GPU marks, 12 hovers, 8 clicks, `autoClear`, and deterministic Remotion `frame`/`fps` |
-| `asciify-background` | `npx shadcn@latest add https://asciify.org/r/asciify-background.json` | Full-bleed interactive WebGL2/CPU background with clear zones |
-| `asciify-globe` | `npx shadcn@latest add https://asciify.org/r/asciify-globe.json` | Interactive 3D dotted/ASCII/optical globe with markers & arcs |
 | `dither-gradient` | `npx shadcn@latest add https://asciify.org/r/dither-gradient.json` | 64-level Bayer 8×8 ambient dither glow panel |
 | `dither-image` | `npx shadcn@latest add https://asciify.org/r/dither-image.json` | Dual-mode GPU mark & zero-WebGL 19-engine OKLab photo dithering |
 | `dither-pattern` | `npx shadcn@latest add https://asciify.org/r/dither-pattern.json` | Zero-WebGL pure SVG/CSS tileable dither background (SSR-safe) |
 | `dither-studio` | `npx shadcn@latest add https://asciify.org/r/dither-studio.json` | 19-algorithm photographic OKLab dither canvas |
-| `silk-veil` | `npx shadcn@latest add https://asciify.org/r/silk-veil.json` | Content-aware 3D depth-mask image generation & portrait reveal veil |
+| `asciify-background` | `npx shadcn@latest add https://asciify.org/r/asciify-background.json` | Full-bleed interactive WebGL2/CPU background with clear zones & deterministic Remotion `frame`/`fps` |
 | `wave-transition` | `npx shadcn@latest add https://asciify.org/r/wave-transition.json` | Zero-shift optical wave view/slide transition |
 | `wrapped-field` | `npx shadcn@latest add https://asciify.org/r/wrapped-field.json` | Audio/BPM-reactive editorial shader plate across all 11 finishes |
+| `asciify-globe` | `npx shadcn@latest add https://asciify.org/r/asciify-globe.json` | Interactive 3D dotted/ASCII/optical globe with markers & arcs |
+| `silk-veil` | `npx shadcn@latest add https://asciify.org/r/silk-veil.json` | Content-aware 3D depth-mask image generation & portrait reveal veil |
+| `voice-orb` | `npx shadcn@latest add https://asciify.org/r/voice-orb.json` | Self-contained WebGL2 AI voice orb (3D geodesic sculptures & shader spheres) with mic/audio reactivity |
+| `text-decode` | `npx shadcn@latest add https://asciify.org/r/text-decode.json` | Kinetic headline decode through optical glyphs or multi-script alphabets with hover/scroll triggers |
+| `ascii-wordmark` | `npx shadcn@latest add https://asciify.org/r/ascii-wordmark.json` | Background-respecting reactive glyph wordmark with transparent WebGL2 canvas & stroke-area hovers |
+| `ascii-compare` | `npx shadcn@latest add https://asciify.org/r/ascii-compare.json` | Draggable before/after photo-to-ASCII comparison lens with keyboard navigation |
+| `spatial-relight` | `npx shadcn@latest add https://asciify.org/r/spatial-relight.json` | On-device 3D depth parallax & cursor relighting from any 2D photo via `SpatialUNetV2` |
+| `luxury-field` | `npx shadcn@latest add https://asciify.org/r/luxury-field.json` | Single-pass physically-based Liquid Mercury, Prismatic Glass, 24K Gold Foil & Kinetic Silk surface |
+| `glyph-odometer` | `npx shadcn@latest add https://asciify.org/r/glyph-odometer.json` | Live metric counter rolling changed digits through optical character frames into tabular numerals |
+| `stream-text` | `npx shadcn@latest add https://asciify.org/r/stream-text.json` | Streaming AI token renderer with phototypeset ink/shutter/decode wavefronts & zero layout shift |
 
 ## ascii-hero: ASCII & Shader Hero (React + shadcn)
 Category: Shaders
@@ -295,7 +303,7 @@ import { background, topographic } from 'asciify-engine/backgrounds';
 
 const bg = background(heroSection, topographic, {
   finish: 'hybrid',      // any of 11 finishes: plain | ascii | hybrid | grain | gradient | bayer | halftone | mercury | prism | foil | silk
-  palette: 'cobalt',     // unified PALETTES, 20 SHADER_PALETTES (incl. 4 WCAG AAA), CSS token, or custom stops
+  palette: 'cobalt',     // 21 unified PALETTES, 21 SHADER_PALETTES (incl. sky-cobalt + 4 WCAG AAA), 29 STUDIO_PALETTES, CSS token, or custom stops
   hover: 'liquid-glass', // any of 12 built-in hovers or defineHover()
   click: 'gold-bloom',   // any of 8 built-in clicks or defineClick()
   clear: heroText,

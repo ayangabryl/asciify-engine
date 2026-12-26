@@ -26,7 +26,7 @@ import type { DitherAlgorithm } from '../studio/model';
 
 /*
  * `asciify-engine mcp`: the engine as a Model Context Protocol server over stdio, for agents (Claude Code, Cursor, Codex, VS Code, Windsurf, Zed, Antigravity …).
- * Shares the pure v5.3 catalog, recipes, validator, recommender, background & component code generators, zero-WebGL SVG dithers, diagrams, resources, URI templates, and prompts
+ * Shares the pure v5.4.1 catalog, recipes, validator, recommender, background & component code generators, zero-WebGL SVG dithers, diagrams, resources, URI templates, and prompts
  * with `https://asciify.org/mcp` via `asciify-engine/mcp`, and layers on local binary media/3D/FIGlet/background-frame tools isolated so nothing printed can corrupt the stdio JSON-RPC stream.
  */
 
@@ -148,6 +148,14 @@ const LOCAL_TOOLS: readonly McpToolDef[] = [
         finish: { type: 'string', enum: [...MCP_FINISHES], description: `Visual finish: ${MCP_FINISHES.join(', ')}.` },
         palette: { type: 'string', description: 'Named palette (SHADER_PALETTES, PALETTES, STUDIO_PALETTES), single #hex, or comma-separated #hex stops.' },
         charset: { type: 'string', description: `Named character set (${Object.keys(CHARACTER_SETS).join(', ')}) or custom string.` },
+        text: { type: 'string', description: 'Word or phrase rendered by `wordField` (and `glyphOrder: "text"`).' },
+        mark: { type: 'string', enum: ['glyph', 'dot'], description: 'Cell mark: "glyph" (characters) or "dot" (halftone dots).' },
+        glyphOrder: { type: 'string', enum: ['tone', 'text', 'scatter'], description: 'Character ordering: "tone" (brightness ramp), "text" (sequential words), or "scatter" (lit letters).' },
+        texture: { type: 'string', enum: ['ramp', 'letters'], description: 'Texture style for simulations: "letters" or "ramp".' },
+        contrast: number('Optional contrast override (0–4).', 0, 4),
+        brightness: number('Optional brightness override (-1–1).', -1, 1),
+        gamma: number('Optional gamma override (0.2–5).', 0.2, 5),
+        cellAspect: number('Cell height/width ratio (2 for monospace, 1 for wide CJK/Kanji).', 0.2, 5),
         frame: number('Deterministic frame index (paired with `fps`). Default 0.', 0),
         fps: number('Frame rate in FPS for `frame / fps`. Default 30.', 0.1, 240),
         time: number('Explicit simulation timestamp in seconds (overrides `frame / fps`).', 0),
@@ -202,11 +210,30 @@ export function createDiskDocsProvider(): McpDocsProvider {
   };
 }
 
-function run(args: string[], timeout = 180_000): Promise<{ stdout: Buffer; stderr: string; code: number }> {
+/** Resolves the built CLI entry point relative to `import.meta.url`, falling back to `process.argv[1]`. */
+export async function resolveCliScriptPath(): Promise<string> {
+  const candidates = [
+    new URL('./cli.js', import.meta.url),
+    new URL('../cli.js', import.meta.url),
+    new URL('../../dist/cli.js', import.meta.url),
+  ];
+  for (const url of candidates) {
+    try {
+      const filePath = fileURLToPath(url);
+      if (await stat(filePath).catch(() => null)) return filePath;
+    } catch {
+      // Ignore non-file module URLs and try next candidate.
+    }
+  }
+  return process.argv[1] ?? '';
+}
+
+async function run(args: string[], timeout = 180_000): Promise<{ stdout: Buffer; stderr: string; code: number }> {
+  const cliScript = await resolveCliScriptPath();
   return new Promise(resolvePromise => {
     execFile(
       process.execPath,
-      [process.argv[1], ...args],
+      [cliScript, ...args],
       { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' } },
       (error, stdout, stderr) =>
         resolvePromise({ stdout: stdout ?? Buffer.alloc(0), stderr: String(stderr ?? '').trim(), code: error ? (typeof error.code === 'number' ? error.code : 1) : 0 }),
@@ -243,8 +270,9 @@ export function buildImageCliArgs(source: string, input: Json): string[] {
   })];
   if (input.color === false) args.push('--no-color');
   if (format) args.push('--format', format);
+  const hasFrames = typeof input.frames === 'number' && Number.isFinite(input.frames) && input.frames > 0;
   if (output) args.push('-o', output);
-  else if (!format || format === 'text') args.push('--still');
+  else if ((!format || format === 'text') && !hasFrames) args.push('--still');
   return args;
 }
 
@@ -299,10 +327,8 @@ async function textTool(input: Json): Promise<McpToolResult> {
   return text(stdout.toString('utf8'));
 }
 
-function inferBgFrameFormat(output: string | null, explicit: string | null): (typeof BG_FRAME_FORMATS)[number] {
-  if (explicit && (BG_FRAME_FORMATS as readonly string[]).includes(explicit)) {
-    return explicit as (typeof BG_FRAME_FORMATS)[number];
-  }
+function inferBgFrameFormat(output: string | null, explicit: (typeof BG_FRAME_FORMATS)[number] | null): (typeof BG_FRAME_FORMATS)[number] {
+  if (explicit) return explicit;
   if (output) {
     const ext = extname(output).toLowerCase();
     if (ext === '.png') return 'png';
@@ -313,12 +339,38 @@ function inferBgFrameFormat(output: string | null, explicit: string | null): (ty
   return 'text';
 }
 
+const BG_FRAME_MARKS = ['glyph', 'dot'] as const;
+const BG_FRAME_GLYPH_ORDERS = ['tone', 'text', 'scatter'] as const;
+const BG_FRAME_TEXTURES = ['ramp', 'letters'] as const;
+
 async function backgroundFrameTool(input: Json): Promise<McpToolResult> {
   const preset = typeof input.preset === 'string' ? input.preset.trim() : '';
   if (!preset) return failure(`Give \`preset\`, one of the ${MCP_BACKGROUNDS.length} background IDs (e.g. "shaderArcs", "topographic", "fluid").`);
 
+  let explicitFormat: (typeof BG_FRAME_FORMATS)[number] | null = null;
+  if (input.format !== undefined && input.format !== null && input.format !== '') {
+    if (typeof input.format !== 'string') {
+      return failure(`Invalid \`format\`. Supported formats: ${BG_FRAME_FORMATS.join(', ')}.`);
+    }
+    const norm = input.format.trim().toLowerCase();
+    if (!(BG_FRAME_FORMATS as readonly string[]).includes(norm)) {
+      return failure(`Unsupported \`format\` "${input.format}". Supported formats: ${BG_FRAME_FORMATS.join(', ')}.`);
+    }
+    explicitFormat = norm as (typeof BG_FRAME_FORMATS)[number];
+  }
+
+  if (input.mark !== undefined && (typeof input.mark !== 'string' || !(BG_FRAME_MARKS as readonly string[]).includes(input.mark))) {
+    return failure(`Unsupported \`mark\` ${JSON.stringify(input.mark)}. Supported marks: ${BG_FRAME_MARKS.join(', ')}.`);
+  }
+  if (input.glyphOrder !== undefined && (typeof input.glyphOrder !== 'string' || !(BG_FRAME_GLYPH_ORDERS as readonly string[]).includes(input.glyphOrder))) {
+    return failure(`Unsupported \`glyphOrder\` ${JSON.stringify(input.glyphOrder)}. Supported values: ${BG_FRAME_GLYPH_ORDERS.join(', ')}.`);
+  }
+  if (input.texture !== undefined && (typeof input.texture !== 'string' || !(BG_FRAME_TEXTURES as readonly string[]).includes(input.texture))) {
+    return failure(`Unsupported \`texture\` ${JSON.stringify(input.texture)}. Supported values: ${BG_FRAME_TEXTURES.join(', ')}.`);
+  }
+
   const output = typeof input.output === 'string' && input.output.trim() ? input.output.trim() : null;
-  const format = inferBgFrameFormat(output, typeof input.format === 'string' ? input.format.trim().toLowerCase() : null);
+  const format = inferBgFrameFormat(output, explicitFormat);
 
   const rawPalette = typeof input.palette === 'string' ? input.palette.trim() : '';
   const palette: string | string[] | undefined = rawPalette
@@ -329,6 +381,14 @@ async function backgroundFrameTool(input: Json): Promise<McpToolResult> {
     ...(typeof input.finish === 'string' ? { finish: input.finish as BackgroundFrameFinish } : {}),
     ...(palette !== undefined ? { palette } : {}),
     ...(typeof input.charset === 'string' && input.charset.length > 0 ? { charset: input.charset } : {}),
+    ...(typeof input.text === 'string' && input.text.length > 0 ? { text: input.text } : {}),
+    ...(typeof input.mark === 'string' ? { mark: input.mark as 'glyph' | 'dot' } : {}),
+    ...(typeof input.glyphOrder === 'string' ? { glyphOrder: input.glyphOrder as 'tone' | 'text' | 'scatter' } : {}),
+    ...(typeof input.texture === 'string' ? { texture: input.texture as 'ramp' | 'letters' } : {}),
+    ...(typeof input.contrast === 'number' && Number.isFinite(input.contrast) ? { contrast: input.contrast } : {}),
+    ...(typeof input.brightness === 'number' && Number.isFinite(input.brightness) ? { brightness: input.brightness } : {}),
+    ...(typeof input.gamma === 'number' && Number.isFinite(input.gamma) && input.gamma > 0 ? { gamma: input.gamma } : {}),
+    ...(typeof input.cellAspect === 'number' && Number.isFinite(input.cellAspect) && input.cellAspect > 0 ? { cellAspect: input.cellAspect } : {}),
     ...(typeof input.frame === 'number' && Number.isFinite(input.frame) ? { frame: input.frame } : {}),
     ...(typeof input.fps === 'number' && Number.isFinite(input.fps) ? { fps: input.fps } : {}),
     ...(typeof input.time === 'number' && Number.isFinite(input.time) ? { time: input.time } : {}),
@@ -407,19 +467,41 @@ export function createStdioMcpHandler(version: string) {
   });
 }
 
-/** Serves MCP on stdin and stdout until stdin closes. */
-export async function serveMcp(version: string) {
+/** Serves MCP on stdin and stdout (or custom streams for testing) until input closes. */
+export async function serveMcp(
+  version: string,
+  io?: { input?: NodeJS.ReadableStream; output?: { write(chunk: string): unknown } },
+) {
   const handler = createStdioMcpHandler(version);
-  const send = (message: Json) => process.stdout.write(`${JSON.stringify(message)}\n`);
-  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const input = io?.input ?? process.stdin;
+  const output = io?.output ?? process.stdout;
+  const send = (message: Json) => output.write(`${JSON.stringify(message)}\n`);
+  const lines = createInterface({ input, crlfDelay: Infinity });
   const pending = new Set<Promise<void>>();
   for await (const line of lines) {
     if (!line.trim()) continue;
-    let message: Json;
-    try { message = JSON.parse(line) as Json; } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); continue; }
-    const batch = Array.isArray(message) ? message as Json[] : [message];
+    let message: unknown;
+    try { message = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); continue; }
+    if (Array.isArray(message) && message.length === 0) {
+      send({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+      continue;
+    }
+    const batch = Array.isArray(message) ? message : [message];
     for (const item of batch) {
-      const job = handler.handleRequest(item).then(res => { if (res) send(res); }).finally(() => pending.delete(job));
+      const id = item && typeof item === 'object' && !Array.isArray(item) && 'id' in item
+        ? ((item as Record<string, unknown>).id as string | number | null)
+        : null;
+      const job = handler
+        .handleRequest(item)
+        .then(res => { if (res) send(res); })
+        .catch(err => {
+          send({
+            jsonrpc: '2.0',
+            id,
+            error: { code: -32603, message: (err as Error)?.message ?? String(err) },
+          });
+        })
+        .finally(() => pending.delete(job));
       pending.add(job);
     }
   }

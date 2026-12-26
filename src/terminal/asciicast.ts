@@ -5,7 +5,7 @@
  * that can be exported to animated SVG, animated GIF/APNG via `AsciiGrid`, or plain text.
  */
 import type { AsciiGrid } from '../headless/grid';
-import { graphemes, graphemeWidth } from '../diagram/width';
+import { graphemes, graphemeWidth, textWidth } from '../diagram/width';
 import { PALETTES } from '../taxonomy';
 
 export interface AsciicastHeader {
@@ -55,6 +55,12 @@ export interface TerminalFrame {
   rows: number;
   /** Row-major array of rows, each row containing `cols` cells. */
   cells: TerminalCell[][];
+  /** Optional cell height/width aspect ratio preserved from an `AsciiGrid`. */
+  cellAspect?: number;
+  /** Optional per-cell coverage alpha (`0..255`, row-major) preserved from an `AsciiGrid`. */
+  alpha?: Uint8Array | null;
+  /** True when originating from a monochrome `AsciiGrid` (`colors: null`). */
+  monochrome?: boolean;
 }
 
 export interface TerminalTheme {
@@ -288,11 +294,25 @@ class VirtualTerminal {
   }
 
   private putChar(ch: string) {
-    if (this.cx >= this.cols) {
+    const gw = graphemeWidth(ch);
+    if (gw === 0) {
+      // Zero-width combining mark: attach to preceding cell when available.
+      const prevCol = this.cx > 0 ? (this.grid[this.cy][this.cx - 1].char === '' && this.cx > 1 ? this.cx - 2 : this.cx - 1) : -1;
+      if (prevCol >= 0) this.grid[this.cy][prevCol].char += ch;
+      return;
+    }
+    const w = gw >= 2 ? 2 : 1;
+    if (this.cx >= this.cols || (w === 2 && this.cx + 1 >= this.cols && this.cols >= 2)) {
       this.cx = 0;
       this.newline();
     }
-    this.grid[this.cy][this.cx] = {
+    const row = this.grid[this.cy];
+    // Clean up torn wide-char partners if overwriting a continuation or leading wide cell.
+    if (row[this.cx].char === '' && this.cx > 0) row[this.cx - 1] = blankCell();
+    if (row[this.cx].char && graphemeWidth(row[this.cx].char) === 2 && this.cx + 1 < this.cols && row[this.cx + 1].char === '') {
+      row[this.cx + 1] = blankCell();
+    }
+    row[this.cx] = {
       char: ch,
       fg: this.pen.fg,
       bg: this.pen.bg,
@@ -302,7 +322,22 @@ class VirtualTerminal {
       underline: this.pen.underline,
       inverse: this.pen.inverse,
     };
-    this.cx += 1;
+    if (w === 2 && this.cx + 1 < this.cols) {
+      if (row[this.cx + 1].char && graphemeWidth(row[this.cx + 1].char) === 2 && this.cx + 2 < this.cols && row[this.cx + 2].char === '') {
+        row[this.cx + 2] = blankCell();
+      }
+      row[this.cx + 1] = {
+        char: '',
+        fg: this.pen.fg,
+        bg: this.pen.bg,
+        bold: this.pen.bold,
+        dim: this.pen.dim,
+        italic: this.pen.italic,
+        underline: this.pen.underline,
+        inverse: this.pen.inverse,
+      };
+    }
+    this.cx += w;
   }
 
   private applySgr(params: number[]) {
@@ -482,11 +517,21 @@ class VirtualTerminal {
       if (code === 0x09) { this.cx = Math.min(this.cols - 1, (Math.floor(this.cx / 8) + 1) * 8); i++; continue; }
       if (code < 0x20 || code === 0x7f) { i++; continue; }
 
-      // Handle surrogate pairs cleanly.
-      const cp = data.codePointAt(i)!;
-      const ch = String.fromCodePoint(cp);
-      this.putChar(ch);
-      i += ch.length;
+      if (code >= 0x20 && code <= 0x7e) {
+        this.putChar(data[i]);
+        i++;
+        continue;
+      }
+
+      // Collect non-ASCII printable text run and segment by grapheme clusters so ZWJ emoji & combining marks stay intact.
+      let j = i;
+      while (j < data.length) {
+        const c = data.charCodeAt(j);
+        if (c < 0x20 || c === 0x7f || c === 0x1b) break;
+        j++;
+      }
+      for (const g of graphemes(data.slice(i, j))) this.putChar(g);
+      i = j;
     }
   }
 
@@ -586,7 +631,7 @@ export function textFramesToTerminalFrames(
     for (const f of frames) {
       const lines = f.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\r\n/g, '\n').split('\n');
       if (!options.rows) rows = Math.max(rows, lines.length);
-      if (!options.cols) for (const l of lines) cols = Math.max(cols, [...l].length);
+      if (!options.cols) for (const l of lines) cols = Math.max(cols, textWidth(l));
     }
   }
 
@@ -617,14 +662,18 @@ export function terminalFrameToAsciiGrid(
   const defaultFg = hexToRgbTuple(t.foreground);
   const defaultBg = hexToRgbTuple(t.background);
   const lines: string[] = [];
-  const colors = new Uint8Array(frame.cols * frame.rows * 3);
+  let hasFg = false;
   let hasBg = false;
-  for (let r = 0; r < frame.rows && !hasBg; r++) {
+  for (let r = 0; r < frame.rows; r++) {
     for (let c = 0; c < frame.cols; c++) {
       const cell = frame.cells[r][c];
-      if (cell.bg || cell.inverse) { hasBg = true; break; }
+      if (cell.fg || cell.inverse) hasFg = true;
+      if (cell.bg || cell.inverse) hasBg = true;
     }
   }
+  const monochrome = frame.monochrome === true && !hasFg && !hasBg;
+  const emitColors = !monochrome && hasFg;
+  const colors = emitColors ? new Uint8Array(frame.cols * frame.rows * 3) : null;
   const backgrounds = hasBg ? new Uint8Array(frame.cols * frame.rows * 3) : null;
 
   for (let r = 0; r < frame.rows; r++) {
@@ -632,12 +681,14 @@ export function terminalFrameToAsciiGrid(
     for (let c = 0; c < frame.cols; c++) {
       const cell = frame.cells[r][c];
       line += cell.char;
-      const fgHex = cell.inverse ? (cell.bg ?? t.background) : (cell.fg ?? t.foreground);
-      const fg = cell.fg || cell.inverse ? hexToRgbTuple(fgHex) : defaultFg;
       const at = (r * frame.cols + c) * 3;
-      colors[at] = fg[0];
-      colors[at + 1] = fg[1];
-      colors[at + 2] = fg[2];
+      if (colors) {
+        const fgHex = cell.inverse ? (cell.bg ?? t.background) : (cell.fg ?? t.foreground);
+        const fg = cell.fg || cell.inverse ? hexToRgbTuple(fgHex) : defaultFg;
+        colors[at] = fg[0];
+        colors[at + 1] = fg[1];
+        colors[at + 2] = fg[2];
+      }
       if (backgrounds) {
         const bgHex = cell.inverse ? (cell.fg ?? t.foreground) : (cell.bg ?? t.background);
         const bg = cell.bg || cell.inverse ? hexToRgbTuple(bgHex) : defaultBg;
@@ -649,14 +700,18 @@ export function terminalFrameToAsciiGrid(
     lines.push(line);
   }
   const bgLum = (defaultBg[0] * 0.2126 + defaultBg[1] * 0.7152 + defaultBg[2] * 0.0722) / 255;
+  const preservedAlpha = frame.alpha && frame.alpha.length === frame.cols * frame.rows
+    ? new Uint8Array(frame.alpha)
+    : undefined;
   return {
     columns: frame.cols,
     rows: frame.rows,
     lines,
     colors,
     backgrounds,
+    ...(preservedAlpha ? { alpha: preservedAlpha } : {}),
     background: bgLum > 0.5 ? 'light' : 'dark',
-    cellAspect: 2,
+    cellAspect: typeof frame.cellAspect === 'number' && frame.cellAspect > 0 ? frame.cellAspect : 2,
   };
 }
 
@@ -694,5 +749,14 @@ export function asciiGridToTerminalFrame(
     cells[r] = row;
   }
 
-  return { timeMs, durationMs, cols, rows, cells };
+  return {
+    timeMs,
+    durationMs,
+    cols,
+    rows,
+    cells,
+    ...(typeof grid.cellAspect === 'number' && grid.cellAspect > 0 ? { cellAspect: grid.cellAspect } : {}),
+    ...(srcAlpha ? { alpha: new Uint8Array(srcAlpha) } : {}),
+    ...(!grid.colors && !grid.backgrounds ? { monochrome: true } : {}),
+  };
 }

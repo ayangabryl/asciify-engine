@@ -107,4 +107,32 @@ describe('command-line flags', () => {
       expect(ok).toBe(true);
     }
   });
+
+  it('parses --format and --mode case-insensitively, accepts string --seed, and applies --palette on non-dithered and diffuse/ordered renders', () => {
+    expect(parseArgs(['x.png', '-f', 'SVG', '-m', 'OCTANT', '--seed', 'studio-hero'])).toMatchObject({
+      format: 'svg',
+      mode: 'octant',
+      seed: 'studio-hero',
+    });
+    expect(parseArgs(['x.png', '--seed', '42']).seed).toBe(42);
+    expect(parseArgs(['x.png', '--format', 'RAW-RGBA']).format).toBe('raw-rgba');
+
+    // --palette applies even without an OKLab dither algorithm (null, false, diffuse, ordered).
+    const data = new Uint8Array(16 * 8 * 4);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) {
+      const i = (y * 16 + x) * 4, v = Math.round((x / 15) * 255);
+      data[i] = v; data[i + 1] = 255 - v; data[i + 2] = 128; data[i + 3] = 255;
+    }
+    for (const dither of [null, false, 'diffuse', 'ordered'] as const) {
+      const grid = toGrid({ data, width: 16, height: 8, channels: 4 }, {
+        columns: 8, rows: 4, mode: 'shape', cellAspect: 2, charset: null, color: true, light: false,
+        dither, palette: '#102030,#f0e0d0', contrast: null, brightness: null, gamma: null, invert: false, threshold: null,
+      });
+      for (let i = 0; i < grid.colors!.length; i += 3) {
+        const r = grid.colors![i], g = grid.colors![i + 1], b = grid.colors![i + 2];
+        const ok = (r === 0x10 && g === 0x20 && b === 0x30) || (r === 0xf0 && g === 0xe0 && b === 0xd0);
+        expect(ok, `dither=${String(dither)}`).toBe(true);
+      }
+    }
+  });
 });

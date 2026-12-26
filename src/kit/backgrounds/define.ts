@@ -30,6 +30,8 @@ import {
   FIELD_GRAPHITE,
   LETTERS,
   SCENE_GRAPHITE,
+  applyAccentToRamp,
+  createOverrideCleaner,
   deterministicOptions,
   dotCells,
   glyphCells,
@@ -85,7 +87,7 @@ type SharedCustomDefaults = {
   finish?: WrappedFinish;
   /** Default palette (CSS hex, named shader palette, or 2–6 stop array). */
   palette?: string | ShaderPaletteName | readonly string[];
-  /** Default mark (`'glyph'`, `'dot'`, or any of the 21 `FIELD_MARKS`). */
+  /** Default mark (`'glyph'`, `'dot'`, or any of the 23 `FIELD_MARKS`). */
   mark?: FieldMark;
   /** Default post-processing passes. */
   post?: Partial<FieldPostOptions>;
@@ -111,7 +113,7 @@ export type SimulationBackgroundSpec = SharedCustomDefaults &
 
 /**
  * 3. Custom GLSL shader background: write a few lines of GLSL that set `tone` (0–1) and optionally `ink` / `inkAmount`.
- * Runs natively on Asciify's shared WebGL2 pipeline with every charset, all 21 marks, all 11 finishes, all hovers,
+ * Runs natively on Asciify's shared WebGL2 pipeline with every charset, all 23 marks, all 11 finishes, all hovers,
  * all clicks, and clear zones automatically.
  */
 export type ShaderBackgroundSpec<P extends FieldEffectParams = FieldEffectParams> = SharedCustomDefaults & {
@@ -294,6 +296,7 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
       const pointer = { x: 0.5, y: 0.5, active: false };
       let clicks: { x: number; y: number; born: number }[] = [];
       let mountedDark: (() => boolean) | null = null;
+      const cleanOverrides = createOverrideCleaner();
 
       const look = (): GlyphFieldOptions => {
         const s = getSettings();
@@ -302,14 +305,15 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
         const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
         const baseMark = shaderChars && (s.mark ?? spec.mark) === 'dot' ? 'glyph' : markOf(s, spec.mark ?? 'glyph');
         const mark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' : baseMark;
-        let ramp = s.ramp;
+        const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
+        let ramp: string[] | undefined = s.ramp;
         if (!ramp && surface !== 'plain') {
           const customInk = getInk(dark);
           ramp = (customInk && singleColorToFiveStops(customInk)) || [...SHADER_PALETTES['thermal-violet']];
         }
+        ramp = applyAccentToRamp(ramp, accentHex);
         const useLetters = s.texture === 'letters' && mark !== 'dot' && s.glyphOrder === undefined;
-        const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
-        return {
+        return cleanOverrides({
           color: spec.color ?? 'ink',
           shade: 0,
           background: 'transparent',
@@ -341,7 +345,7 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
           ...(deterministicOptions(s) as GlyphFieldOptions),
           ...pointerLook(s, spec.hover ?? true, s.effects ?? []),
           ...s.look,
-        };
+        });
       };
 
       const paint = (frame: PaintFrame) => {

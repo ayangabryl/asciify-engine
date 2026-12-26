@@ -60,6 +60,8 @@ export interface LiveFrame {
   backgrounds: (string | null)[];
   /** Cell height-to-width aspect ratio (default `1 / 0.62` ≈ `1.6129` matching `mountCellProgram`). */
   cellAspect?: number;
+  /** Optional per-cell coverage alpha (`0..255`, row-major) preserved from an `AsciiGrid`. */
+  alpha?: Uint8Array | null;
 }
 
 export interface MountCellProgramOptions {
@@ -223,6 +225,9 @@ export function liveFrameToAnsi(frame: LiveFrame, defaultColor = '#e8e6df'): str
     let lastBg = '';
     for (let x = 0; x < frame.cols; x++) {
       const idx = y * frame.cols + x;
+      const ch = frame.chars[idx];
+      // Skip empty wide-char continuation cells so they never emit spurious ANSI resets.
+      if (ch === '') continue;
       const fg = frame.colors[idx] ?? '';
       const bg = frame.backgrounds[idx] ?? '';
       if (fg !== lastFg || bg !== lastBg) {
@@ -247,7 +252,7 @@ export function liveFrameToAnsi(frame: LiveFrame, defaultColor = '#e8e6df'): str
         lastFg = fg;
         lastBg = bg;
       }
-      row += frame.chars[idx];
+      row += ch;
     }
     if (lastFg || lastBg) row += '\x1b[0m';
     rows.push(row);
@@ -272,9 +277,9 @@ export function liveFrameToAsciiGrid(
   const colors = new Uint8Array(total * 3);
   const anyBg = frame.backgrounds.some(b => b !== null);
   const backgrounds = anyBg ? new Uint8Array(total * 3) : null;
-  let alpha: Uint8Array | null = null;
-  let anyTransparentBg = false;
-  if (anyBg) alpha = new Uint8Array(total).fill(255);
+  const hasFrameAlpha = !!(frame.alpha && frame.alpha.length === total);
+  let alpha: Uint8Array | null = hasFrameAlpha ? new Uint8Array(frame.alpha!) : (anyBg ? new Uint8Array(total).fill(255) : null);
+  let emitAlpha = hasFrameAlpha;
 
   for (let i = 0; i < total; i++) {
     const fg = frame.colors[i] ? parseColorRgb(frame.colors[i]!, defFg) : defFg;
@@ -288,8 +293,8 @@ export function liveFrameToAsciiGrid(
         backgrounds[i * 3 + 1] = bg[1];
         backgrounds[i * 3 + 2] = bg[2];
       } else {
-        anyTransparentBg = true;
-        alpha![i] = frame.chars[i] === ' ' && !frame.colors[i] ? 0 : 254;
+        emitAlpha = true;
+        if (alpha![i] === 255) alpha![i] = frame.chars[i] === ' ' && !frame.colors[i] ? 0 : 254;
       }
     }
   }
@@ -300,7 +305,7 @@ export function liveFrameToAsciiGrid(
     lines: frame.lines,
     colors,
     backgrounds,
-    ...(anyTransparentBg ? { alpha } : {}),
+    ...(emitAlpha && alpha ? { alpha } : {}),
     background: bgLum > 0.5 ? 'light' : 'dark',
     cellAspect: typeof frame.cellAspect === 'number' && frame.cellAspect > 0 ? frame.cellAspect : DEFAULT_CELL_ASPECT,
   };
@@ -336,7 +341,11 @@ export function asciiGridToLiveFrame(grid: AsciiGrid): LiveFrame {
       if (grid.backgrounds && cov === 255) {
         backgrounds[idx] = rgbToHex(grid.backgrounds[at], grid.backgrounds[at + 1], grid.backgrounds[at + 2]);
       }
-      if (step === 2 && col + 1 < cols) chars[idx + 1] = '';
+      if (step === 2 && col + 1 < cols) {
+        chars[idx + 1] = '';
+        colors[idx + 1] = colors[idx];
+        backgrounds[idx + 1] = backgrounds[idx];
+      }
       col += step;
     }
   }
@@ -348,6 +357,7 @@ export function asciiGridToLiveFrame(grid: AsciiGrid): LiveFrame {
     colors,
     backgrounds,
     ...(typeof grid.cellAspect === 'number' && grid.cellAspect > 0 ? { cellAspect: grid.cellAspect } : {}),
+    ...(srcAlpha ? { alpha: new Uint8Array(srcAlpha) } : {}),
   };
 }
 

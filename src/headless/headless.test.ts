@@ -413,4 +413,61 @@ describe('Unicode charsets, Kanji aspect, Unicode 16.0 octants & SVG vectorizati
     const f2 = toAsciiGrid(grad, { columns: 10, rows: 2, mode: 'tone', charset: emojiCs, dither: false, previous: f1 });
     expect(f2.lines).toEqual(f1.lines);
   });
+
+  it('supports palette on toAsciiGrid/toBlockGrid, monochrome grayscale OKLab dithering, transparent block dithering, kanji shape delegation options, and unicode-shapes upscaling', () => {
+    const grad = picture(32, 16, (x, y) => (x * 2 + y) / 80);
+
+    // 1. toAsciiGrid & toBlockGrid palette option quantizes colors strictly onto the custom palette.
+    const palAscii = toAsciiGrid(grad, { columns: 12, rows: 6, color: true, dither: 'atkinson', palette: ['#102030', '#f0e0d0'] });
+    for (let i = 0; i < palAscii.colors!.length; i += 3) {
+      const r = palAscii.colors![i], g = palAscii.colors![i + 1], b = palAscii.colors![i + 2];
+      expect((r === 0x10 && g === 0x20 && b === 0x30) || (r === 0xf0 && g === 0xe0 && b === 0xd0)).toBe(true);
+    }
+    const palBlock = toBlockGrid(grad, { columns: 12, rows: 6, mode: 'half', color: true, dither: 'atkinson', palette: ['#102030', '#f0e0d0'] });
+    for (let i = 0; i < palBlock.colors!.length; i += 3) {
+      const r = palBlock.colors![i], g = palBlock.colors![i + 1], b = palBlock.colors![i + 2];
+      expect((r === 0x10 && g === 0x20 && b === 0x30) || (r === 0xf0 && g === 0xe0 && b === 0xd0)).toBe(true);
+    }
+
+    // 2. Monochrome OKLab dithering in tone mode skips edgeSharpened and stays smooth without RGB cube artifacts.
+    const monoOklab = toAsciiGrid(grad, { columns: 16, rows: 8, mode: 'tone', color: false, dither: 'atkinson' });
+    expect(monoOklab.colors).toBeNull();
+    expect(monoOklab.lines).toHaveLength(8);
+
+    // 3. toBlockGrid with transparent half and OKLab dither keeps transparent cells at alpha = 0 without bleeding.
+    const halfClear = new Uint8Array(20 * 10 * 4);
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) halfClear.set([200, 120, 40, 255], (y * 20 + x) * 4);
+    const blockTrans = toBlockGrid({ data: halfClear, width: 20, height: 10 }, { columns: 4, rows: 2, mode: 'half', color: true, dither: 'floyd-steinberg' });
+    expect(Array.from(blockTrans.alpha!)).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
+
+    // 4. toAsciiGrid({ mode: 'shape', charset: 'kanji' }) honors brightness, gamma, ordered dither, previous, and palette color quantization.
+    const kBase = toAsciiGrid(grad, { columns: 10, rows: 5, mode: 'shape', charset: 'kanji', levels: 'none' });
+    const kBright = toAsciiGrid(grad, { columns: 10, rows: 5, mode: 'shape', charset: 'kanji', levels: 'none', brightness: 0.45 });
+    const kGamma = toAsciiGrid(grad, { columns: 10, rows: 5, mode: 'shape', charset: 'kanji', levels: 'none', gamma: 2.5 });
+    expect(kBright.lines).not.toEqual(kBase.lines);
+    expect(kGamma.lines).not.toEqual(kBase.lines);
+
+    const kOrd = toAsciiGrid(grad, { columns: 10, rows: 5, mode: 'shape', charset: 'kanji', dither: 'ordered' });
+    const kPrev = toAsciiGrid(grad, { columns: 10, rows: 5, mode: 'shape', charset: 'kanji', dither: 'ordered', previous: kOrd });
+    expect(kPrev.lines).toEqual(kOrd.lines);
+
+    const kPal = toAsciiGrid(grad, { columns: 10, rows: 5, mode: 'shape', charset: 'kanji', color: true, dither: 'atkinson', palette: ['#102030', '#f0e0d0'] });
+    for (let i = 0; i < kPal.colors!.length; i += 3) {
+      const r = kPal.colors![i], g = kPal.colors![i + 1], b = kPal.colors![i + 2];
+      expect((r === 0x10 && g === 0x20 && b === 0x30) || (r === 0xf0 && g === 0xe0 && b === 0xd0)).toBe(true);
+    }
+
+    // 5. toUnicodeShapeGrid upscaling a tiny 2x2 image to 8x6 never produces (0,0,0) black stripes and respects alpha.
+    const tiny = new Uint8Array(2 * 2 * 4);
+    for (let i = 0; i < tiny.length; i += 4) { tiny[i] = 220; tiny[i + 1] = 140; tiny[i + 2] = 80; tiny[i + 3] = 255; }
+    const upscaled = toUnicodeShapeGrid({ data: tiny, width: 2, height: 2, channels: 4 }, { columns: 8, rows: 6, color: true, levels: 'none' });
+    for (let i = 0; i < upscaled.colors!.length; i += 3) {
+      expect(upscaled.colors![i]).toBeGreaterThan(180);
+      expect(upscaled.colors![i + 1]).toBeGreaterThan(100);
+    }
+    const tinyTransparent = new Uint8Array(2 * 2 * 4);
+    for (let i = 0; i < tinyTransparent.length; i += 4) { tinyTransparent[i] = 255; tinyTransparent[i + 1] = 255; tinyTransparent[i + 2] = 255; tinyTransparent[i + 3] = 0; }
+    const upClear = toUnicodeShapeGrid({ data: tinyTransparent, width: 2, height: 2, channels: 4 }, { columns: 6, rows: 4, background: 'dark', levels: 'none', dither: false });
+    expect(upClear.lines.join('').trim()).toBe('');
+  });
 });

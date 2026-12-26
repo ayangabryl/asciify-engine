@@ -51,4 +51,23 @@ describe('wrappedField', () => {
     h.play();
     h.destroy();
   });
+
+  it('exposes renderFrameAt and renderFrameIndex and locks rAF when renderFrame(seconds) is given finite seconds', () => {
+    const fakeEl = {
+      style: { position: 'relative' },
+      dataset: {} as Record<string, string>,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 400 }),
+      addEventListener() {},
+      removeEventListener() {},
+      insertBefore() {},
+    } as unknown as HTMLElement;
+
+    const h = wrappedField(fakeEl, { style: 'ribbon', finish: 'hybrid', fps: 24 });
+    expect(typeof h.renderFrameAt).toBe('function');
+    expect(typeof h.renderFrameIndex).toBe('function');
+    expect(() => h.renderFrame(1.5)).not.toThrow();
+    expect(() => h.renderFrameAt(2.0)).not.toThrow();
+    expect(() => h.renderFrameIndex(12, 24)).not.toThrow();
+    h.destroy();
+  });
 });

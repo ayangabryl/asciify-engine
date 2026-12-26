@@ -15,7 +15,16 @@ from typing import Any, Optional, Sequence
 
 from .._js import js_pow, js_round, to_uint8
 from ..diagram.width import grapheme_width, graphemes
-from .dither import DITHER_ALIASES, STUDIO_DITHER_SET, dither_pixels
+from .dither import (
+    DITHER_ALIASES,
+    PALETTES,
+    SHADER_PALETTES,
+    STUDIO_DITHER_SET,
+    STUDIO_PALETTES,
+    dither_pixels,
+    resolve_shader_palette,
+    single_color_to_five_stops,
+)
 from .glyph_table import GLYPH_CELL_ASPECT, GLYPH_CHARS, GLYPH_COLS, GLYPH_COVERAGE, GLYPH_INK, GLYPH_ROWS
 
 # All 31 canonical character sets from engine/src/studio/characters.ts (empty to dense by measured glyph ink).
@@ -914,7 +923,72 @@ def _is_studio_dither(dither) -> bool:
     return low in STUDIO_DITHER_SET or low in DITHER_ALIASES
 
 
-def _pre_dither_oklab(data, width, height, channels, dw, dh, algorithm, light, palette=None):
+_HEX6_RE = re.compile(r'^#?([0-9a-f]{3}|[0-9a-f]{6})$', re.IGNORECASE)
+
+
+def _normalize_hex6(raw: str) -> Optional[str]:
+    m = _HEX6_RE.match(raw.strip())
+    if not m:
+        return None
+    h = m.group(1)
+    if len(h) == 3:
+        h = h[0] * 2 + h[1] * 2 + h[2] * 2
+    return f'#{h.lower()}'
+
+
+def resolve_headless_dither_palette(palette: Any) -> Optional[tuple]:
+    """Resolves a headless `palette` option across custom `#hex[]`, comma-separated `#hex`, single `#hex`,
+    `SHADER_PALETTES`, `PALETTES`, and `STUDIO_PALETTES`. Returns `(palette_name, colors_tuple)` or `None`."""
+    if palette is None:
+        return None
+    if isinstance(palette, (list, tuple)):
+        parsed = [c for c in (_normalize_hex6(x) if isinstance(x, str) else None for x in palette) if c is not None]
+        if len(parsed) >= 2:
+            return ('custom', tuple(parsed))
+        if len(parsed) == 1:
+            stops = single_color_to_five_stops(parsed[0])
+            if stops is not None:
+                return ('custom', stops)
+        return None
+    if not isinstance(palette, str):
+        return None
+    raw = palette.strip()
+    if not raw:
+        return None
+    if ',' in raw:
+        parsed = [c for c in (_normalize_hex6(part) for part in raw.split(',')) if c is not None]
+        if len(parsed) >= 2:
+            return ('custom', tuple(parsed))
+    single_hex = _normalize_hex6(raw)
+    if single_hex is not None:
+        stops = single_color_to_five_stops(single_hex)
+        if stops is not None:
+            return ('custom', stops)
+    lower = raw.lower()
+    for key in (raw, lower):
+        if key in SHADER_PALETTES or key in PALETTES:
+            stops = resolve_shader_palette(key)
+            if stops is not None and len(stops) >= 2:
+                return ('custom', stops)
+    for key in (raw, lower):
+        if key in STUDIO_PALETTES:
+            return (key, ())
+    fallback_stops = resolve_shader_palette(raw)
+    if fallback_stops is not None and len(fallback_stops) >= 2:
+        return ('custom', fallback_stops)
+    return None
+
+
+def _grayscale_ramp_hex(steps: int) -> tuple:
+    n = max(2, min(8, js_round(steps)))
+    out = []
+    for i in range(n):
+        v = js_round((i / (n - 1)) * 255)
+        out.append(f'#{v:02x}{v:02x}{v:02x}')
+    return tuple(out)
+
+
+def _pre_dither_oklab(data, width, height, channels, dw, dh, algorithm, light, pal, amount=1.0):
     """Downsamples (or copies) pixels to dw x dh RGBA and runs perceptual OKLab dither_pixels()."""
     rgba = bytearray(dw * dh * 4)
     ground = 255 if light else 0
@@ -967,19 +1041,47 @@ def _pre_dither_oklab(data, width, height, channels, dw, dh, algorithm, light, p
     dither_pixels(
         rgba, dw, dh,
         algorithm=algorithm,
-        palette='original' if palette is None else palette,
+        palette=pal[0],
+        colors=pal[1],
         color_space='oklab',
         linear=True,
         serpentine=True,
-        amount=1.0,
+        amount=amount,
         threshold=0.5,
     )
     return bytes(rgba), dw, dh, 4
 
 
+def _quantize_cell_colors_oklab(colors: bytes, columns: int, rows: int, algorithm: str, pal: tuple, amount: float) -> bytes:
+    n = columns * rows
+    cell_rgba = bytearray(n * 4)
+    for i in range(n):
+        cell_rgba[i * 4] = colors[i * 3]
+        cell_rgba[i * 4 + 1] = colors[i * 3 + 1]
+        cell_rgba[i * 4 + 2] = colors[i * 3 + 2]
+        cell_rgba[i * 4 + 3] = 255
+    dither_pixels(
+        cell_rgba, columns, rows,
+        algorithm=algorithm,
+        palette=pal[0],
+        colors=pal[1],
+        color_space='oklab',
+        linear=True,
+        serpentine=True,
+        amount=amount,
+        threshold=0.5,
+    )
+    quant_colors = bytearray(n * 3)
+    for i in range(n):
+        quant_colors[i * 3] = cell_rgba[i * 4]
+        quant_colors[i * 3 + 1] = cell_rgba[i * 4 + 1]
+        quant_colors[i * 3 + 2] = cell_rgba[i * 4 + 2]
+    return bytes(quant_colors)
+
+
 def to_ascii_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[float] = None, mode: str = 'shape', charset: Optional[str] = None,
                   background: str = 'dark', levels: str = 'auto', contrast: Optional[float] = 1, brightness: Optional[float] = 0,
-                  gamma: Optional[float] = 1, dither: Any = 'diffuse', previous: Optional[AsciiGrid] = None, sharpness: Optional[float] = 1.8,
+                  gamma: Optional[float] = 1, dither: Any = None, previous: Optional[AsciiGrid] = None, sharpness: Optional[float] = 1.8,
                   color: bool = False, cell_aspect: Optional[float] = None, glyphs: Any = None, cols: Optional[float] = None,
                   palette: Any = None) -> AsciiGrid:
     """Converts pixels to a grid of characters. Pure, synchronous and deterministic.
@@ -1004,15 +1106,45 @@ def to_ascii_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
         elif raw_key == 'katakana' or resolved_charset == CHARACTER_SETS['katakana']:
             unicode_preset = 'katakana'
 
-    data, width, height, channels = orig_data, orig_w, orig_h, orig_channels
+    explicit_pal = resolve_headless_dither_palette(palette)
+    effective_oklab_algo = oklab_dither
+    effective_oklab_amount = 1.0
+    effective_oklab_pal = None
+
     if oklab_dither is not None:
+        if explicit_pal is not None:
+            effective_oklab_pal = explicit_pal
+        elif not want_color:
+            cs_len = len(_split_cells(resolved_charset)) if resolved_charset else 8
+            effective_oklab_pal = ('custom', _grayscale_ramp_hex(min(8, max(2, cs_len))))
+        else:
+            effective_oklab_pal = ('original', ())
+    elif explicit_pal is not None:
+        effective_oklab_pal = explicit_pal
+        if ordered:
+            effective_oklab_algo = 'bayer8'
+            effective_oklab_amount = 1.0
+        elif dither == 'diffuse' or dither is True:
+            effective_oklab_algo = 'floyd-steinberg'
+            effective_oklab_amount = 1.0
+        else:
+            effective_oklab_algo = 'bayer8'
+            effective_oklab_amount = 0.0
+
+    data, width, height, channels = orig_data, orig_w, orig_h, orig_channels
+    if effective_oklab_algo is not None and effective_oklab_pal is not None:
         dw = columns if mode == 'tone' else min(orig_w, columns * GLYPH_COLS)
         dh = rows if mode == 'tone' else min(orig_h, rows * GLYPH_ROWS)
-        data, width, height, channels = _pre_dither_oklab(orig_data, orig_w, orig_h, orig_channels, dw, dh, oklab_dither, light, palette=palette)
+        data, width, height, channels = _pre_dither_oklab(
+            orig_data, orig_w, orig_h, orig_channels, dw, dh,
+            effective_oklab_algo, light, effective_oklab_pal, effective_oklab_amount,
+        )
+
+    suppress_cell_dither = (oklab_dither is not None) or (explicit_pal is not None and effective_oklab_amount > 0)
 
     if unicode_preset is not None:
         from .unicode_shapes import to_unicode_shape_grid
-        return to_unicode_shape_grid(
+        result = to_unicode_shape_grid(
             {'data': data, 'width': width, 'height': height, 'channels': channels},
             columns=columns,
             rows=rows,
@@ -1021,10 +1153,19 @@ def to_ascii_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
             background='light' if light else 'dark',
             levels=levels,
             contrast=contrast,
+            brightness=brightness,
+            gamma=gamma,
             sharpness=sharpness,
-            dither=False if oklab_dither is not None else (dither is not False and dither != 'none'),
+            dither=False if suppress_cell_dither else ('ordered' if ordered else 'diffuse' if diffuse else False),
+            previous=previous,
             color=want_color,
         )
+        if effective_oklab_algo is not None and effective_oklab_pal is not None and result.colors is not None:
+            q_colors = _quantize_cell_colors_oklab(
+                result.colors, columns, rows, effective_oklab_algo, effective_oklab_pal, effective_oklab_amount,
+            )
+            return AsciiGrid(result.columns, result.rows, result.lines, q_colors, result.background, result.cell_aspect, result.backgrounds, result.alpha)
+        return result
 
     ground = 1 if light else 0
     rgb = _f32(3)
@@ -1120,33 +1261,18 @@ def to_ascii_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
     target, sharpen = _f32(len(tones)), powered_table(sharpness)
     tone_cells = not shape_mode
     fill_targets(tones, target, lo, hi, contrast * TONE_CONTRAST if tone_cells else contrast, brightness, gamma if tone_cells else gamma * SHAPE_GAMMA, light)
-    cells = edge_sharpened(target if stride == 1 else cell_means(target, stride), columns, rows, TONE_EDGE) if tone_cells else target
+    cells = (
+        ((target if stride == 1 else cell_means(target, stride))
+         if (oklab_dither is not None or (explicit_pal is not None and effective_oklab_amount > 0))
+         else edge_sharpened(target if stride == 1 else cell_means(target, stride), columns, rows, TONE_EDGE))
+        if tone_cells else target
+    )
     prev = _get(previous, 'lines') if previous is not None and _get(previous, 'columns') == columns and _get(previous, 'rows') == rows else None
     lines, colors = match_cells(columns, rows, cells, glyph_list, indices, table.shape, table.weight, table, tone_of, stroke_tone, fill, shape_mode,
-                                sharpness, sharpen, diffuse, ordered, prev, cell_rgb if want_color else None, 1 if tone_cells else stride)
-    if oklab_dither is not None and colors is not None and mode == 'shape':
-        cell_rgba = bytearray(columns * rows * 4)
-        for i in range(columns * rows):
-            cell_rgba[i * 4] = colors[i * 3]
-            cell_rgba[i * 4 + 1] = colors[i * 3 + 1]
-            cell_rgba[i * 4 + 2] = colors[i * 3 + 2]
-            cell_rgba[i * 4 + 3] = 255
-        dither_pixels(
-            cell_rgba, columns, rows,
-            algorithm=oklab_dither,
-            palette='original' if palette is None else palette,
-            color_space='oklab',
-            linear=True,
-            serpentine=True,
-            amount=1.0,
-            threshold=0.5,
-        )
-        quant_colors = bytearray(columns * rows * 3)
-        for i in range(columns * rows):
-            quant_colors[i * 3] = cell_rgba[i * 4]
-            quant_colors[i * 3 + 1] = cell_rgba[i * 4 + 1]
-            quant_colors[i * 3 + 2] = cell_rgba[i * 4 + 2]
-        colors = bytes(quant_colors)
+                                sharpness, sharpen, False if suppress_cell_dither else diffuse, False if suppress_cell_dither else ordered,
+                                prev, cell_rgb if want_color else None, 1 if tone_cells else stride)
+    if effective_oklab_algo is not None and effective_oklab_pal is not None and colors is not None and (mode == 'shape' or explicit_pal is not None):
+        colors = _quantize_cell_colors_oklab(colors, columns, rows, effective_oklab_algo, effective_oklab_pal, effective_oklab_amount)
     return AsciiGrid(columns, rows, lines, colors, 'light' if light else 'dark', cell_aspect)
 
 

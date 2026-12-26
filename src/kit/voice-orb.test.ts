@@ -158,4 +158,86 @@ describe('voiceOrb', () => {
     expect(canvas.style.opacity).toBe('1');
     orb.destroy();
   });
+
+  it('avoids silkGl for non-silk modes even with 3D styles, preserves paused state across mode swaps, and cleans up AudioContext on MediaStream error', () => {
+    const webglRequests: string[] = [];
+    const origCreate = document.createElement;
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const node = origCreate.call(document, tag);
+      if (tag.toLowerCase() === 'canvas') {
+        const origGetCtx = (node as unknown as { getContext: (k: string) => unknown }).getContext.bind(node);
+        (node as unknown as { getContext: (k: string) => unknown }).getContext = (k: string) => {
+          if (k === 'webgl2') webglRequests.push(k);
+          return origGetCtx(k);
+        };
+      }
+      return node;
+    }) as typeof document.createElement);
+
+    const el = element('BUTTON');
+    const orb = voiceOrb(as(el), { mode: 'dots', style: 'moon' });
+    expect(webglRequests).toHaveLength(0);
+    orb.pause();
+    expect(env.field.pause).toHaveBeenCalled();
+    orb.update({ mode: 'braille', style: 'topographic' });
+    expect(webglRequests).toHaveLength(0);
+    expect(env.field.pause).toHaveBeenCalledTimes(2);
+    orb.destroy();
+
+    // MediaStream error closes newly created AudioContext instead of leaking it
+    const close = vi.fn(async () => {});
+    class FakeMediaStream { getAudioTracks() { return []; } }
+    class FailingContext {
+      createAnalyser() { return { fftSize: 256, smoothingTimeConstant: 0.78, frequencyBinCount: 128 }; }
+      createMediaStreamSource() { throw new Error('stream failed'); }
+      close = close;
+      resume = vi.fn(async () => {});
+    }
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    vi.stubGlobal('AudioContext', FailingContext);
+    const orb2 = voiceOrb(as(element('BUTTON')), { audio: new FakeMediaStream() as unknown as MediaStream });
+    expect(close).toHaveBeenCalledTimes(1);
+    orb2.destroy();
+
+    // Deterministic time: 0 / frame: 0 stops scheduling rAF after painting the deterministic frame (surface) and schedules 0 rAF (silkGl)
+    env.frames.clear();
+    const detOrb = voiceOrb(as(element('BUTTON')), { time: 0, frame: 0, mode: 'ascii' });
+    advance();
+    expect(env.frames.size).toBe(0);
+    detOrb.destroy();
+
+    // Test silkGl path specifically with time: 0 -> uTime must receive 0 (not performance.now()) and schedule 0 rAF
+    const seenUniforms = new Map<string, number>();
+    const locNames = new Map<object, string>();
+    const fakeGl = new Proxy({
+      VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
+      ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, DEPTH_TEST: 8, LEQUAL: 9,
+      BLEND: 10, ONE: 11, ONE_MINUS_SRC_ALPHA: 12, COLOR_BUFFER_BIT: 13, DEPTH_BUFFER_BIT: 14,
+      TRIANGLES: 15, POINTS: 16,
+      createShader: () => ({}),
+      createProgram: () => ({}),
+      createVertexArray: () => ({}),
+      createBuffer: () => ({}),
+      getShaderParameter: () => true,
+      getProgramParameter: () => true,
+      getUniformLocation: (_p: unknown, name: string) => { const loc = { name }; locNames.set(loc, name); return loc; },
+      uniform1f: (loc: object, v: number) => { const n = locNames.get(loc); if (n) seenUniforms.set(n, v); },
+    } as Record<string, unknown>, {
+      get(target, prop: string) { return prop in target ? target[prop] : () => {}; },
+    });
+    vi.restoreAllMocks();
+    const createEl = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const node = createEl(tag);
+      if (tag.toLowerCase() === 'canvas') {
+        (node as unknown as { getContext: (k: string) => unknown }).getContext = (k: string) => (k === 'webgl2' ? fakeGl : null);
+      }
+      return node;
+    }) as typeof document.createElement);
+    env.frames.clear();
+    const silkDetOrb = voiceOrb(as(element('BUTTON')), { time: 0, mode: 'silk' });
+    expect(seenUniforms.get('uTime')).toBe(0);
+    expect(env.frames.size).toBe(0);
+    silkDetOrb.destroy();
+  });
 });

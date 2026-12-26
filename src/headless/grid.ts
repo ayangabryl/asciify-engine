@@ -2,7 +2,9 @@ import { GLYPH_CELL_ASPECT, GLYPH_CHARS, GLYPH_COLS, GLYPH_COVERAGE, GLYPH_INK, 
 import type { AsciiMatcher } from './glyph-net';
 import { CHARACTER_SETS, isWideCharset, resolveCharset } from '../studio/characters';
 import { ditherPixels } from '../studio/dither';
-import { DITHER_ALGORITHMS, type DitherAlgorithm } from '../studio/model';
+import { DITHER_ALGORITHMS, STUDIO_PALETTES, type DitherAlgorithm } from '../studio/model';
+import { SHADER_PALETTES, resolveShaderPalette, singleColorToFiveStops } from '../kit/shader-palettes';
+import { PALETTES } from '../taxonomy';
 import { graphemes } from '../diagram/width';
 import { toUnicodeShapeGrid } from './unicode-shapes';
 export type { AsciiMatcher, AsciiMatcherInput } from './glyph-net';
@@ -55,6 +57,12 @@ export interface AsciiGridOptions {
    * before glyph and colour mapping. `false` or `'none'` for none.
    */
   dither?: boolean | 'diffuse' | 'ordered' | DitherAlgorithm;
+  /**
+   * Optional target palette for OKLab dithering or colour quantization: a named palette from `PALETTES`, `SHADER_PALETTES`,
+   * or `STUDIO_PALETTES` (`'nord'`, `'thermal-violet'`, `'gameboy'`, `'pico8'`, …), a single `#hex`, comma-separated `#hex`
+   * stops, or a custom `#hex[]` array.
+   */
+  palette?: string | readonly string[];
   /**
    * The grid this one follows, such as the last frame of a video: a cell keeps its character while that is still nearly as
    * good a match, so still parts of the picture stay still. Ignored if its size differs.
@@ -786,8 +794,76 @@ export function gridParams(options: AsciiGridOptions, width: number, height: num
   return { columns, rows, cellAspect, light, mode, contrast, brightness, gamma, diffuse, ordered, oklabDither, wantColor: !!options.color };
 }
 
+function normalizeHex6(raw: string): string | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(raw.trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+  return `#${h.toLowerCase()}`;
+}
+
+/**
+ * Resolves a headless `palette` option across custom `#hex[]`, comma-separated `#hex`, single `#hex`,
+ * `SHADER_PALETTES`, `PALETTES`, and `STUDIO_PALETTES`. Returns `null` when omitted or empty. @internal
+ */
+export function resolveHeadlessDitherPalette(
+  palette: string | readonly string[] | null | undefined,
+): { palette: string; colors: string[] } | null {
+  if (palette == null) return null;
+  if (Array.isArray(palette)) {
+    const parsed = palette.map(c => (typeof c === 'string' ? normalizeHex6(c) : null)).filter((c): c is string => c !== null);
+    return parsed.length >= 2 ? { palette: 'custom', colors: parsed } : null;
+  }
+  if (typeof palette !== 'string') return null;
+  const raw = palette.trim();
+  if (!raw) return null;
+  if (raw.includes(',')) {
+    const parsed = raw.split(',').map(normalizeHex6).filter((c): c is string => c !== null);
+    if (parsed.length >= 2) return { palette: 'custom', colors: parsed };
+  }
+  const singleHex = normalizeHex6(raw);
+  if (singleHex) {
+    const stops = singleColorToFiveStops(singleHex);
+    if (stops) return { palette: 'custom', colors: stops };
+  }
+  const lower = raw.toLowerCase();
+  for (const key of [raw, lower]) {
+    if (Object.prototype.hasOwnProperty.call(SHADER_PALETTES, key) || Object.prototype.hasOwnProperty.call(PALETTES, key)) {
+      const stops = resolveShaderPalette(key);
+      if (stops && stops.length >= 2) return { palette: 'custom', colors: stops };
+    }
+  }
+  for (const key of [raw, lower]) {
+    if (Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, key)) {
+      return { palette: key, colors: [] };
+    }
+  }
+  const fallbackStops = resolveShaderPalette(raw);
+  if (fallbackStops && fallbackStops.length >= 2) {
+    return { palette: 'custom', colors: fallbackStops };
+  }
+  return null;
+}
+
+function grayscaleRampHex(steps: number): string[] {
+  const n = Math.max(2, Math.min(8, Math.round(steps)));
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const v = Math.round((i / (n - 1)) * 255).toString(16).padStart(2, '0');
+    out.push(`#${v}${v}${v}`);
+  }
+  return out;
+}
+
 /** Downsamples (or copies) `pixels` to `dw × dh` RGBA and runs perceptual OKLab `ditherPixels()` in-place. */
-function preDitherOklab(pixels: AsciiPixels, dw: number, dh: number, algorithm: DitherAlgorithm, light: boolean): AsciiPixels {
+function preDitherOklab(
+  pixels: AsciiPixels,
+  dw: number,
+  dh: number,
+  algorithm: DitherAlgorithm,
+  light: boolean,
+  pal: { palette: string; colors: string[] },
+  amount = 1,
+): AsciiPixels {
   const { width, height, data } = pixels;
   const channels = pixels.channels ?? 4;
   const rgba = new Uint8ClampedArray(dw * dh * 4);
@@ -839,18 +915,54 @@ function preDitherOklab(pixels: AsciiPixels, dw: number, dh: number, algorithm: 
   }
   ditherPixels(rgba, dw, dh, {
     algorithm,
-    palette: 'original',
-    colors: [],
+    palette: pal.palette,
+    colors: pal.colors,
     colorSpace: 'oklab',
     linear: true,
     serpentine: true,
-    amount: 1,
+    amount,
     threshold: 0.5,
     scale: 1,
     motion: 'none',
     speed: 0,
   });
   return { data: rgba, width: dw, height: dh, channels: 4 };
+}
+
+function quantizeCellColorsOklab(
+  colors: Uint8Array,
+  columns: number,
+  rows: number,
+  algorithm: DitherAlgorithm,
+  pal: { palette: string; colors: string[] },
+  amount: number,
+): void {
+  const n = columns * rows;
+  const cellRgba = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    cellRgba[i * 4] = colors[i * 3];
+    cellRgba[i * 4 + 1] = colors[i * 3 + 1];
+    cellRgba[i * 4 + 2] = colors[i * 3 + 2];
+    cellRgba[i * 4 + 3] = 255;
+  }
+  ditherPixels(cellRgba, columns, rows, {
+    algorithm,
+    palette: pal.palette,
+    colors: pal.colors,
+    colorSpace: 'oklab',
+    linear: true,
+    serpentine: true,
+    amount,
+    threshold: 0.5,
+    scale: 1,
+    motion: 'none',
+    speed: 0,
+  });
+  for (let i = 0; i < n; i++) {
+    colors[i * 3] = cellRgba[i * 4];
+    colors[i * 3 + 1] = cellRgba[i * 4 + 1];
+    colors[i * 3 + 2] = cellRgba[i * 4 + 2];
+  }
 }
 
 /**
@@ -876,15 +988,46 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
             : null)
       : null;
 
-  let src = pixels;
+  const explicitPal = resolveHeadlessDitherPalette(options.palette);
+  let effectiveOklabAlgo: DitherAlgorithm | null = oklabDither;
+  let effectiveOklabAmount = 1;
+  let effectiveOklabPal: { palette: string; colors: string[] } | null = null;
+
   if (oklabDither) {
-    const dw = mode === 'tone' ? columns : Math.min(origW, columns * GLYPH_COLS);
-    const dh = mode === 'tone' ? rows : Math.min(origH, rows * GLYPH_ROWS);
-    src = preDitherOklab(pixels, dw, dh, oklabDither, light);
+    if (explicitPal) {
+      effectiveOklabPal = explicitPal;
+    } else if (!wantColor) {
+      const csLen = resolvedCharset ? splitCells(resolvedCharset).length : 8;
+      effectiveOklabPal = { palette: 'custom', colors: grayscaleRampHex(Math.min(8, Math.max(2, csLen))) };
+    } else {
+      effectiveOklabPal = { palette: 'original', colors: [] };
+    }
+  } else if (explicitPal) {
+    effectiveOklabPal = explicitPal;
+    if (ordered) {
+      effectiveOklabAlgo = 'bayer8';
+      effectiveOklabAmount = 1;
+    } else if (options.dither === 'diffuse' || options.dither === true) {
+      effectiveOklabAlgo = 'floyd-steinberg';
+      effectiveOklabAmount = 1;
+    } else {
+      // Non-dithered palette quantization (or default when palette is passed without explicit dither).
+      effectiveOklabAlgo = 'bayer8';
+      effectiveOklabAmount = 0;
+    }
   }
 
+  let src = pixels;
+  if (effectiveOklabAlgo && effectiveOklabPal) {
+    const dw = mode === 'tone' ? columns : Math.min(origW, columns * GLYPH_COLS);
+    const dh = mode === 'tone' ? rows : Math.min(origH, rows * GLYPH_ROWS);
+    src = preDitherOklab(pixels, dw, dh, effectiveOklabAlgo, light, effectiveOklabPal, effectiveOklabAmount);
+  }
+
+  const suppressCellDither = !!oklabDither || (!!explicitPal && effectiveOklabAmount > 0);
+
   if (unicodePreset) {
-    return toUnicodeShapeGrid(src, {
+    const result = toUnicodeShapeGrid(src, {
       preset: unicodePreset,
       columns,
       rows,
@@ -892,10 +1035,17 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
       background: light ? 'light' : 'dark',
       levels: options.levels,
       contrast,
+      brightness,
+      gamma,
       sharpness: options.sharpness,
-      dither: oklabDither ? false : options.dither !== false && options.dither !== 'none',
+      dither: suppressCellDither ? false : ordered ? 'ordered' : diffuse ? 'diffuse' : false,
+      previous: options.previous,
       color: wantColor,
     });
+    if (effectiveOklabAlgo && effectiveOklabPal && result.colors) {
+      quantizeCellColorsOklab(result.colors, columns, rows, effectiveOklabAlgo, effectiveOklabPal, effectiveOklabAmount);
+    }
+    return result;
   }
 
   const { width, height, data } = src;
@@ -986,40 +1136,23 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
   const toneCells = !shapeMode;
   fillTargets(tones, target, lo, hi, toneCells ? contrast * TONE_CONTRAST : contrast, brightness, toneCells ? gamma : gamma * SHAPE_GAMMA, light);
   if (options.matcher && shapeMode) return matchedGrid(options.matcher, tones, stride, lo, hi, contrast, brightness, gamma, light, glyphTableNow, indices, columns, rows, cellRgb, cellAspect);
-  const cells = toneCells ? edgeSharpened(stride === 1 ? target : cellMeans(target, stride), columns, rows, TONE_EDGE) : target;
+  // Skip post-dither unsharp masking (`edgeSharpened`) in tone mode when OKLab pre-dithering already shaped pixel contrast.
+  const cells = toneCells
+    ? (oklabDither || (explicitPal && effectiveOklabAmount > 0)
+        ? (stride === 1 ? target : cellMeans(target, stride))
+        : edgeSharpened(stride === 1 ? target : cellMeans(target, stride), columns, rows, TONE_EDGE))
+    : target;
   const { out, colors } = matchCells({
-    columns, rows, target: cells, glyphs, indices, shape, weight, table: glyphTableNow, toneOf, strokeTone, fill, shapeMode, sharpness, sharpen, diffuse, ordered,
+    columns, rows, target: cells, glyphs, indices, shape, weight, table: glyphTableNow, toneOf, strokeTone, fill, shapeMode, sharpness, sharpen,
+    diffuse: suppressCellDither ? false : diffuse,
+    ordered: suppressCellDither ? false : ordered,
     previous: options.previous && options.previous.columns === columns && options.previous.rows === rows ? options.previous.lines : null,
     cellRgb: wantColor ? cellRgb : null, stride: toneCells ? 1 : stride, cache,
   });
-  // When an OKLab dither algorithm was requested in shape mode with `color: true`, quantize per-cell colors in OKLab
-  // so sub-cell averaging does not wash out the palette dither on `grid.colors`.
-  if (oklabDither && colors && mode === 'shape') {
-    const cellRgba = new Uint8ClampedArray(columns * rows * 4);
-    for (let i = 0, n = columns * rows; i < n; i++) {
-      cellRgba[i * 4] = colors[i * 3];
-      cellRgba[i * 4 + 1] = colors[i * 3 + 1];
-      cellRgba[i * 4 + 2] = colors[i * 3 + 2];
-      cellRgba[i * 4 + 3] = 255;
-    }
-    ditherPixels(cellRgba, columns, rows, {
-      algorithm: oklabDither,
-      palette: 'original',
-      colors: [],
-      colorSpace: 'oklab',
-      linear: true,
-      serpentine: true,
-      amount: 1,
-      threshold: 0.5,
-      scale: 1,
-      motion: 'none',
-      speed: 0,
-    });
-    for (let i = 0, n = columns * rows; i < n; i++) {
-      colors[i * 3] = cellRgba[i * 4];
-      colors[i * 3 + 1] = cellRgba[i * 4 + 1];
-      colors[i * 3 + 2] = cellRgba[i * 4 + 2];
-    }
+  // When an OKLab dither algorithm or palette was requested with `color: true`, quantize per-cell colors in OKLab
+  // so sub-cell averaging does not wash out the palette on `grid.colors`.
+  if (effectiveOklabAlgo && effectiveOklabPal && colors && (mode === 'shape' || explicitPal)) {
+    quantizeCellColorsOklab(colors, columns, rows, effectiveOklabAlgo, effectiveOklabPal, effectiveOklabAmount);
   }
   return { columns, rows, lines: out, colors, background: light ? 'light' : 'dark', cellAspect };
 }

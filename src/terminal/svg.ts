@@ -124,8 +124,9 @@ export function framesToAnimatedSvg(frames: readonly TerminalFrame[], options: A
   const totalSec = +(totalMs / 1000).toFixed(3);
 
   // Build CSS keyframes for each frame (single frame needs no animation).
+  const safeCss = (v: string) => v.replace(/</g, '');
   const cssLines: string[] = [
-    `.t-txt{font-family:${fontFamily};font-size:${fontSize}px;fill:${theme.foreground};white-space:pre}`,
+    `.t-txt{font-family:${safeCss(fontFamily)};font-size:${fontSize}px;fill:${safeCss(theme.foreground)};white-space:pre}`,
     `.t-b{font-weight:700}.t-i{font-style:italic}.t-u{text-decoration:underline}.t-d{opacity:.55}`,
   ];
 
@@ -148,6 +149,7 @@ export function framesToAnimatedSvg(frames: readonly TerminalFrame[], options: A
       cssLines.push(`@keyframes f${idx}{${kf}}`);
       cssLines.push(`.f${idx}{opacity:0;animation:f${idx} ${totalSec}s step-end ${iter}}`);
     });
+    cssLines.push(`@media (prefers-reduced-motion: reduce){.t-f{animation:none;opacity:0}.f${frames.length - 1}{opacity:1}}`);
   }
 
   const frameGroups = frames.map((frame, idx) => {
@@ -178,7 +180,7 @@ export function framesToAnimatedSvg(frames: readonly TerminalFrame[], options: A
         texts.push(`<text y="${yBaseline}" class="t-txt" xml:space="preserve">${tspans.join('')}</text>`);
       }
     }
-    const cls = animated ? ` class="f${idx}"` : '';
+    const cls = animated ? ` class="f${idx} t-f"` : '';
     return `<g${cls}>${rects.join('')}${texts.join('')}</g>`;
   });
 
@@ -195,7 +197,7 @@ export function framesToAnimatedSvg(frames: readonly TerminalFrame[], options: A
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img"${options.title ? ` aria-label="${escapeXml(options.title)}"` : ''}>`,
-    `<style>${cssLines.join('')}</style>`,
+    `<style>${cssLines.join('').replace(/</g, '')}</style>`,
     `<rect width="${width}" height="${height}" rx="${radius}" fill="${escapeXml(theme.background)}"/>`,
     chrome,
     ...frameGroups,

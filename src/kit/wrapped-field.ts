@@ -67,8 +67,12 @@ export interface WrappedFieldHandle extends KitHandle<WrappedFieldOptions> {
   setAudioLevels(bass: number, mid?: number, treble?: number): void;
   /** Jumps directly to `seconds`, pauses auto-advance rAF, and synchronously renders the exact frame. */
   seek(seconds: number): void;
-  /** Synchronously renders the exact frame at `seconds` (or current deterministic/simulation time if omitted). */
+  /** Synchronously renders the exact frame at `seconds` (pausing auto-advance rAF when `seconds` is provided). */
   renderFrame(seconds?: number): void;
+  /** Synchronously renders the exact frame at `seconds`, pausing auto-advance rAF. */
+  renderFrameAt(seconds: number): void;
+  /** Synchronously renders deterministic frame index `frame` at `fps` (defaults to current `fps` option or `30`), pausing auto-advance rAF. */
+  renderFrameIndex(frame: number, fps?: number): void;
   /** Resumes automatic rAF playback after `pause()` or `seek()`. */
   resume(): void;
 }
@@ -889,19 +893,27 @@ export function wrappedField(
     const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
       ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
+    let ctx: AudioContext | null = null;
     try {
-      audioCtx = new AC();
-      ownedCtx = true;
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.78;
+      ctx = new AC();
+      const nextAnalyser = ctx.createAnalyser();
+      nextAnalyser.fftSize = 256;
+      nextAnalyser.smoothingTimeConstant = 0.78;
       if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
-        const node = audioCtx.createMediaStreamSource(src);
-        node.connect(analyser);
+        const node = ctx.createMediaStreamSource(src);
+        node.connect(nextAnalyser);
       }
+      if (typeof ctx.resume === 'function') void ctx.resume().catch(() => {});
+      audioCtx = ctx;
+      ownedCtx = true;
+      analyser = nextAnalyser;
       freqBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     } catch {
+      if (ctx && typeof ctx.close === 'function') void ctx.close().catch(() => {});
+      audioCtx = null;
+      ownedCtx = false;
       analyser = null;
+      freqBuf = null;
     }
   };
 
@@ -1283,11 +1295,39 @@ export function wrappedField(
       renderFrame(seconds?: number) {
         if (destroyed) return;
         if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+          manualSeek = true;
+          if (rafId && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
           simTime = seconds + seedOffset(state.current.seed);
         } else {
           const det = detTimeOf(state.current);
           if (det !== undefined) simTime = det + seedOffset(state.current.seed);
         }
+        renderFrame(0);
+      },
+      renderFrameAt(seconds: number) {
+        if (destroyed || typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
+        manualSeek = true;
+        if (rafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        simTime = seconds + seedOffset(state.current.seed);
+        renderFrame(0);
+      },
+      renderFrameIndex(frameIndex: number, fps?: number) {
+        if (destroyed || typeof frameIndex !== 'number' || !Number.isFinite(frameIndex)) return;
+        const rate = typeof fps === 'number' && Number.isFinite(fps) && fps > 0
+          ? fps
+          : (typeof state.current.fps === 'number' && Number.isFinite(state.current.fps) && state.current.fps > 0 ? state.current.fps : 30);
+        manualSeek = true;
+        if (rafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        simTime = frameIndex / rate + seedOffset(state.current.seed);
         renderFrame(0);
       },
       resume: resumeLive,

@@ -15,6 +15,7 @@ function makeMockDom() {
     removed = false;
     setAttribute(k: string, v: string) { this.attrs[k] = v; }
     getAttribute(k: string) { return this.attrs[k] ?? null; }
+    removeAttribute(k: string) { delete this.attrs[k]; }
     remove() { this.removed = true; }
     getContext(kind: string) {
       if (kind.startsWith('webgl')) {
@@ -101,11 +102,13 @@ describe('ditherImage zero-WebGL algorithm path', () => {
   let cleanup: (() => void) | null = null;
   afterEach(() => { cleanup?.(); cleanup = null; });
 
-  it('supports every studio dither algorithm via zero-WebGL OKLab Canvas2D without touching WebGL2', () => {
+  it('supports all 19 OKLab studio dither algorithms via zero-WebGL Canvas2D and routes algorithm: "none" to WebGL2', () => {
     const env = makeMockDom();
     cleanup = env.restore;
 
-    for (const algorithm of DITHER_ALGORITHMS) {
+    const algorithms = DITHER_ALGORITHMS.filter(a => a !== 'none');
+    expect(algorithms).toHaveLength(19);
+    for (const algorithm of algorithms) {
       const handle = ditherImage(env.host, {
         src: env.img,
         algorithm,
@@ -131,22 +134,62 @@ describe('ditherImage zero-WebGL algorithm path', () => {
       handle.destroy();
     }
     expect(env.wasWebglRequested()).toBe(false);
+
+    // algorithm: 'none' routes to WebGL2 (which is unavailable in this mock DOM)
+    const noneHandle = ditherImage(env.host, {
+      src: env.img,
+      algorithm: 'none',
+      reveal: 'none',
+    });
+    expect(noneHandle.supported).toBe(false);
+    noneHandle.destroy();
   });
 
-  it('resolves named STUDIO_PALETTES and SHADER_PALETTES and updates cleanly', () => {
+  it('resolves named STUDIO_PALETTES and SHADER_PALETTES, reverts update({ src: undefined }) to own <img>, and honors live label & reveal updates', () => {
     const env = makeMockDom();
     cleanup = env.restore;
+
+    const ownImg = {
+      complete: true,
+      naturalWidth: 16,
+      naturalHeight: 16,
+      width: 16,
+      height: 16,
+      alt: 'Host fallback',
+      style: {
+        getPropertyValue: () => '',
+        setProperty() {},
+        removeProperty() {},
+      },
+      addEventListener() {},
+      removeEventListener() {},
+    } as unknown as HTMLImageElement;
+    (env.host as unknown as { querySelector: (sel: string) => unknown }).querySelector = (sel: string) => (sel === 'img' ? ownImg : null);
 
     const handle = ditherImage(env.host, {
       src: env.img,
       algorithm: 'atkinson',
       palette: 'gameboy',
       scale: 4,
-      reveal: 'none',
+      reveal: 'visible',
+      label: 'Initial label',
     });
     expect(handle.supported).toBe(true);
-    expect(env.getPutData()!.width).toBe(8);
-    expect(env.getPutData()!.height).toBe(6);
+    const canvas = env.children.at(-1)!;
+    expect(canvas.getAttribute('aria-label')).toBe('Initial label');
+    expect(canvas.getAttribute('role')).toBe('img');
+
+    // Live update({ label, reveal: 'none' }) updates aria-label and reveals immediately to full level
+    handle.update({ label: 'Updated label', reveal: 'none', palette: ['#111111', '#f5f2eb'], scale: 2 });
+    expect(canvas.getAttribute('aria-label')).toBe('Updated label');
+    const litPixels = env.getPutData()!.data.filter((v, idx) => idx % 4 === 0 && v === 0xf5).length;
+    expect(litPixels).toBeGreaterThan(0);
+
+    // Clearing src to undefined reverts cleanly to ownImg instead of staying stuck on old source
+    handle.update({ src: undefined });
+    expect(canvas.getAttribute('aria-label')).toBe('Updated label');
+    handle.update({ label: '' });
+    expect(canvas.getAttribute('aria-hidden')).toBe('true');
 
     handle.update({ algorithm: 'blue-noise', palette: 'thermal-violet', scale: 2 });
     expect(env.getPutData()!.width).toBe(16);

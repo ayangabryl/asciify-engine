@@ -6,6 +6,7 @@
 import json
 import math
 import re
+from array import array
 from dataclasses import dataclass
 from typing import Any, List, Optional, Sequence, Tuple, Union
 
@@ -26,6 +27,7 @@ class CanvasCell:
     ch: str
     fg: Optional[RgbColor] = None
     bg: Optional[RgbColor] = None
+    alpha: int = 255
 
 
 @dataclass
@@ -54,6 +56,7 @@ class AsciiCellPatch:
     ch: str
     fg: Optional[RgbColor]
     bg: Optional[RgbColor]
+    alpha: Optional[int] = None
 
 
 @dataclass
@@ -124,8 +127,20 @@ for _tbl in _BOX_JOIN_TABLES.values():
             _CHAR_TO_MASK[_ch] = _mask
 
 
+def _parse_alpha(value: Any) -> int:
+    if value is None:
+        return 255
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 255
+    if not math.isfinite(v):
+        return 255
+    return max(0, min(255, js_round(max(0.0, min(1.0, v)) * 255.0)))
+
+
 class _InternalLayer:
-    __slots__ = ('id', 'name', 'visible', 'locked', 'opacity', 'blend_mode', 'offset_x', 'offset_y', 'chars', 'flags', 'fg', 'bg')
+    __slots__ = ('id', 'name', 'visible', 'locked', 'opacity', 'blend_mode', 'offset_x', 'offset_y', 'chars', 'flags', 'fg', 'bg', 'alpha')
 
     def __init__(self, layer_id: str, name: str, size: int, visible: bool = True, locked: bool = False,
                  opacity: float = 1.0, blend_mode: str = 'normal', offset_x: int = 0, offset_y: int = 0):
@@ -138,10 +153,11 @@ class _InternalLayer:
         self.offset_x = js_round(offset_x)
         self.offset_y = js_round(offset_y)
         self.chars = [''] * size
-        # Bit 0 = has fg, Bit 1 = has bg, Bit 2 = wide-char continuation cell
+        # Bit 0 = has fg, Bit 1 = has bg, Bit 2 = wide-char continuation cell, Bit 3 = explicit cell alpha (< 255)
         self.flags = bytearray(size)
         self.fg = bytearray(size * 3)
         self.bg = bytearray(size * 3)
+        self.alpha = bytearray(b'\xff' * size)
 
     def clone(self) -> '_InternalLayer':
         copy = _InternalLayer(self.id, self.name, 0, self.visible, self.locked, self.opacity, self.blend_mode, self.offset_x, self.offset_y)
@@ -149,10 +165,24 @@ class _InternalLayer:
         copy.flags = bytearray(self.flags)
         copy.fg = bytearray(self.fg)
         copy.bg = bytearray(self.bg)
+        copy.alpha = bytearray(self.alpha)
         return copy
 
     def to_info(self) -> CanvasLayerInfo:
         return CanvasLayerInfo(self.id, self.name, self.visible, self.locked, self.opacity, self.blend_mode, self.offset_x, self.offset_y)
+
+
+def _sanitize_wide_cont(l: _InternalLayer, cols: int, rows: int) -> None:
+    """Clears any orphaned wide-char continuation flags (`flags & 4`) after geometric transforms."""
+    for y in range(rows):
+        row = y * cols
+        for x in range(cols):
+            i = row + x
+            if l.flags[i] & 4:
+                if x == 0 or not (l.chars[i - 1] and grapheme_width(l.chars[i - 1]) == 2) or (l.flags[i - 1] & 4):
+                    l.chars[i] = ''
+                    l.flags[i] = 0
+                    l.alpha[i] = 255
 
 
 def _blend_rgb(dr: int, dg: int, db: int, sr: int, sg: int, sb: int, alpha: float, mode: str) -> RgbColor:
@@ -254,7 +284,8 @@ class AsciiCanvas:
         self._active_id = snap['active_layer_id']
         self._layers = [l.clone() for l in snap['layers']]
 
-    def _write_cell_raw(self, l: _InternalLayer, x: int, y: int, ch: str, fg: Any, bg: Any) -> None:
+    def _write_cell_raw(self, l: _InternalLayer, x: int, y: int, ch: str, fg: Any, bg: Any,
+                        cell_alpha: int = 255, occupy_wide: bool = True) -> None:
         if x < 0 or x >= self._cols or y < 0 or y >= self._rows:
             return
         i = y * self._cols + x
@@ -264,8 +295,15 @@ class AsciiCanvas:
         if l.chars[i] and grapheme_width(l.chars[i]) == 2 and x + 1 < self._cols and (l.flags[i + 1] & 4):
             l.chars[i + 1] = ''
             l.flags[i + 1] = 0
+            l.alpha[i + 1] = 255
         l.flags[i] &= ~4
         l.chars[i] = ch
+        a8 = max(0, min(255, js_round(cell_alpha)))
+        l.alpha[i] = a8
+        if a8 < 255:
+            l.flags[i] |= 8
+        else:
+            l.flags[i] &= ~8
         c3 = i * 3
         if fg is not _UNSET:
             if fg is None:
@@ -279,13 +317,15 @@ class AsciiCanvas:
             else:
                 l.flags[i] |= 2
                 l.bg[c3], l.bg[c3 + 1], l.bg[c3 + 2] = bg[0], bg[1], bg[2]
-        if ch and grapheme_width(ch) == 2 and x + 1 < self._cols:
+        if occupy_wide and ch and grapheme_width(ch) == 2 and x + 1 < self._cols:
             ni = i + 1
             if l.chars[ni] and grapheme_width(l.chars[ni]) == 2 and x + 2 < self._cols and (l.flags[ni + 1] & 4):
                 l.chars[ni + 1] = ''
                 l.flags[ni + 1] = 0
+                l.alpha[ni + 1] = 255
             l.chars[ni] = ''
-            l.flags[ni] = 4
+            l.flags[ni] = 4 | (8 if a8 < 255 else 0)
+            l.alpha[ni] = a8
             if fg is not _UNSET and fg is not None:
                 l.flags[ni] |= 1
                 l.fg[ni * 3], l.fg[ni * 3 + 1], l.fg[ni * 3 + 2] = fg[0], fg[1], fg[2]
@@ -295,7 +335,7 @@ class AsciiCanvas:
 
     def _read_cell_raw(self, l: _InternalLayer, x: int, y: int) -> CanvasCell:
         if x < 0 or x >= self._cols or y < 0 or y >= self._rows:
-            return CanvasCell('', None, None)
+            return CanvasCell('', None, None, 255)
         i = y * self._cols + x
         fl = l.flags[i]
         c3 = i * 3
@@ -303,6 +343,7 @@ class AsciiCanvas:
             l.chars[i],
             (l.fg[c3], l.fg[c3 + 1], l.fg[c3 + 2]) if (fl & 1) else None,
             (l.bg[c3], l.bg[c3 + 1], l.bg[c3 + 2]) if (fl & 2) else None,
+            l.alpha[i],
         )
 
     def _composite_grid(self):
@@ -312,17 +353,21 @@ class AsciiCanvas:
         has_fg = bytearray(n)
         has_bg = bytearray(n)
         wide_cont = bytearray(n)
+        comp_alpha = array('f', bytes(4 * n))
         fg = bytearray(n * 3)
         bg = bytearray(n * 3)
         any_fg = False
         any_bg = False
+        any_explicit_alpha = False
         default_ink = 235 if self._background == 'dark' else 24
         default_ground = 12 if self._background == 'dark' else 248
 
         for l in self._layers:
             if not l.visible or l.opacity <= 0:
                 continue
-            alpha = max(0.0, min(1.0, l.opacity))
+            layer_opacity = max(0.0, min(1.0, l.opacity))
+            if layer_opacity < 1.0:
+                any_explicit_alpha = True
             mode = l.blend_mode
             ox, oy = l.offset_x, l.offset_y
             for sy in range(rows):
@@ -337,27 +382,42 @@ class AsciiCanvas:
                     si = s_row + sx
                     ch = l.chars[si]
                     fl = l.flags[si]
-                    if ch == '' and fl == 0 and mode != 'replace':
+                    has_explicit_cell_alpha = (fl & 8) != 0
+                    if has_explicit_cell_alpha:
+                        any_explicit_alpha = True
+                    if ch == '' and (fl & 7) == 0 and mode != 'replace':
                         continue
                     di = d_row + dx
                     s3, d3 = si * 3, di * 3
+                    if ch == '' and (fl & 7) == 0:
+                        cell_alpha = (l.alpha[si] / 255.0 if has_explicit_cell_alpha else 0.0) * layer_opacity
+                    else:
+                        cell_alpha = (l.alpha[si] / 255.0 if has_explicit_cell_alpha else 1.0) * layer_opacity
+                    if mode == 'replace':
+                        comp_alpha[di] = cell_alpha
+                    else:
+                        comp_alpha[di] = cell_alpha + comp_alpha[di] * (1.0 - cell_alpha)
                     if fl & 4:
                         wide_cont[di] = 1
                         chars[di] = ''
                     elif ch != '' or mode == 'replace':
                         if wide_cont[di] and dx > 0:
                             chars[di - 1] = self._empty_char
+                        src_has_cont = (sx + 1 < cols) and ((l.flags[si + 1] & 4) != 0)
+                        if dx + 1 < cols and wide_cont[di + 1] and not src_has_cont:
+                            wide_cont[di + 1] = 0
+                            chars[di + 1] = self._empty_char
                         wide_cont[di] = 0
                         chars[di] = ch or self._empty_char
-                        if ch and grapheme_width(ch) == 2 and dx + 1 < cols:
+                        if src_has_cont and dx + 1 < cols:
                             wide_cont[di + 1] = 1
                             chars[di + 1] = ''
                     if fl & 1:
                         any_fg = True
                         if has_fg[di]:
-                            r, g, b = _blend_rgb(fg[d3], fg[d3 + 1], fg[d3 + 2], l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], alpha, mode)
+                            r, g, b = _blend_rgb(fg[d3], fg[d3 + 1], fg[d3 + 2], l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], cell_alpha, mode)
                         else:
-                            r, g, b = _blend_rgb(default_ink, default_ink, default_ink, l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], alpha, mode)
+                            r, g, b = _blend_rgb(default_ink, default_ink, default_ink, l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], cell_alpha, mode)
                             has_fg[di] = 1
                         fg[d3], fg[d3 + 1], fg[d3 + 2] = r, g, b
                     elif mode == 'replace':
@@ -365,9 +425,9 @@ class AsciiCanvas:
                     if fl & 2:
                         any_bg = True
                         if has_bg[di]:
-                            r, g, b = _blend_rgb(bg[d3], bg[d3 + 1], bg[d3 + 2], l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], alpha, mode)
+                            r, g, b = _blend_rgb(bg[d3], bg[d3 + 1], bg[d3 + 2], l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], cell_alpha, mode)
                         else:
-                            r, g, b = _blend_rgb(default_ground, default_ground, default_ground, l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], alpha, mode)
+                            r, g, b = _blend_rgb(default_ground, default_ground, default_ground, l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], cell_alpha, mode)
                             has_bg[di] = 1
                         bg[d3], bg[d3 + 1], bg[d3 + 2] = r, g, b
                     elif mode == 'replace':
@@ -378,12 +438,22 @@ class AsciiCanvas:
                 if not has_fg[i]:
                     c3 = i * 3
                     fg[c3] = fg[c3 + 1] = fg[c3 + 2] = default_ink
-        if any_bg:
+        # Emit `alpha` when any cell has < 255 alpha OR when some cells have `backgrounds` while others stay transparent.
+        # Never backfill transparent cells in `bg` with an opaque default ground colour.
+        out_alpha: Optional[bytes] = None
+        if any_bg or any_explicit_alpha:
+            a_arr = bytearray(n)
+            any_sub_opaque = False
             for i in range(n):
-                if not has_bg[i]:
-                    c3 = i * 3
-                    bg[c3] = bg[c3 + 1] = bg[c3 + 2] = default_ground
-        return chars, (bytes(fg) if any_fg else None), (bytes(bg) if any_bg else None), has_fg, has_bg, wide_cont
+                a8 = max(0, min(255, js_round(comp_alpha[i] * 255.0)))
+                if any_bg and not has_bg[i] and a8 == 255:
+                    a8 = 0 if (chars[i] == self._empty_char and not has_fg[i]) else 254
+                a_arr[i] = a8
+                if a8 < 255:
+                    any_sub_opaque = True
+            if any_sub_opaque:
+                out_alpha = bytes(a_arr)
+        return chars, (bytes(fg) if any_fg else None), (bytes(bg) if any_bg else None), out_alpha, has_fg, has_bg, wide_cont
 
     # ── Layer management ──
 
@@ -485,37 +555,73 @@ class AsciiCanvas:
                         continue
                     si, di = sy * cols + sx, dy * cols + dx
                     ch, fl = top.chars[si], top.flags[si]
-                    if ch == '' and fl == 0 and top.blend_mode != 'replace':
+                    if ch == '' and (fl & 7) == 0 and top.blend_mode != 'replace':
+                        if (fl & 8) and bot.chars[di] == '' and (bot.flags[di] & 7) == 0:
+                            bot.flags[di] |= 8
+                            bot.alpha[di] = top.alpha[si]
                         continue
-                    if ch != '' or top.blend_mode == 'replace':
+                    bot_was_empty = (bot.chars[di] == '' and (bot.flags[di] & 7) == 0)
+                    if fl & 4:
+                        bot.flags[di] |= 4
+                        bot.chars[di] = ''
+                    elif ch != '' or top.blend_mode == 'replace':
+                        if (bot.flags[di] & 4) and dx > 0:
+                            bot.chars[di - 1] = ''
+                            bot.flags[di - 1] &= ~4
+                        src_has_cont = (sx + 1 < cols) and ((top.flags[si + 1] & 4) != 0)
+                        if bot.chars[di] and grapheme_width(bot.chars[di]) == 2 and dx + 1 < cols and (bot.flags[di + 1] & 4) and not src_has_cont:
+                            bot.chars[di + 1] = ''
+                            bot.flags[di + 1] = 0
+                            bot.alpha[di + 1] = 255
+                        bot.flags[di] &= ~4
                         bot.chars[di] = ch
                     s3, d3 = si * 3, di * 3
+                    cell_a = ((top.alpha[si] / 255.0) if (fl & 8) else 1.0) * alpha
                     if fl & 1:
                         if bot.flags[di] & 1:
                             r, g, b = _blend_rgb(bot.fg[d3], bot.fg[d3 + 1], bot.fg[d3 + 2],
-                                                 top.fg[s3], top.fg[s3 + 1], top.fg[s3 + 2], alpha, top.blend_mode)
+                                                 top.fg[s3], top.fg[s3 + 1], top.fg[s3 + 2], cell_a, top.blend_mode)
                         else:
                             bot.flags[di] |= 1
                             r, g, b = top.fg[s3], top.fg[s3 + 1], top.fg[s3 + 2]
                         bot.fg[d3], bot.fg[d3 + 1], bot.fg[d3 + 2] = r, g, b
+                    elif top.blend_mode == 'replace':
+                        bot.flags[di] &= ~1
                     if fl & 2:
                         if bot.flags[di] & 2:
                             r, g, b = _blend_rgb(bot.bg[d3], bot.bg[d3 + 1], bot.bg[d3 + 2],
-                                                 top.bg[s3], top.bg[s3 + 1], top.bg[s3 + 2], alpha, top.blend_mode)
+                                                 top.bg[s3], top.bg[s3 + 1], top.bg[s3 + 2], cell_a, top.blend_mode)
                         else:
                             bot.flags[di] |= 2
                             r, g, b = top.bg[s3], top.bg[s3 + 1], top.bg[s3 + 2]
                         bot.bg[d3], bot.bg[d3 + 1], bot.bg[d3 + 2] = r, g, b
+                    elif top.blend_mode == 'replace':
+                        bot.flags[di] &= ~2
+                    if (fl & 8) or alpha < 1.0:
+                        src_a = ((top.alpha[si] / 255.0) if (fl & 8) else (0.0 if (ch == '' and (fl & 7) == 0) else 1.0)) * alpha
+                        dst_a = 0.0 if bot_was_empty else ((bot.alpha[di] / 255.0) if (bot.flags[di] & 8) else 1.0)
+                        next_a = src_a if top.blend_mode == 'replace' else src_a + dst_a * (1.0 - src_a)
+                        a8 = max(0, min(255, js_round(next_a * 255.0)))
+                        bot.alpha[di] = a8
+                        if a8 < 255:
+                            bot.flags[di] |= 8
+                        else:
+                            bot.flags[di] &= ~8
+            _sanitize_wide_cont(bot, cols, rows)
         self._layers.pop(idx)
         self._active_id = bot.id
         return True
 
     def flatten(self) -> CanvasLayerInfo:
-        chars, fg, bg, has_fg, has_bg, _ = self._composite_grid()
+        chars, fg, bg, alpha, has_fg, has_bg, wide_cont = self._composite_grid()
         n = self._cols * self._rows
         flat = _InternalLayer(self._next_id(), 'Flattened', n)
         for i in range(n):
-            flat.chars[i] = '' if (chars[i] == self._empty_char and not has_fg[i] and not has_bg[i]) else chars[i]
+            if wide_cont[i]:
+                flat.chars[i] = ''
+                flat.flags[i] |= 4
+            else:
+                flat.chars[i] = '' if (chars[i] == self._empty_char and not has_fg[i] and not has_bg[i]) else chars[i]
             c3 = i * 3
             if fg is not None and has_fg[i]:
                 flat.flags[i] |= 1
@@ -523,6 +629,9 @@ class AsciiCanvas:
             if bg is not None and has_bg[i]:
                 flat.flags[i] |= 2
                 flat.bg[c3], flat.bg[c3 + 1], flat.bg[c3 + 2] = bg[c3], bg[c3 + 1], bg[c3 + 2]
+            if alpha is not None and alpha[i] < 255:
+                flat.flags[i] |= 8
+                flat.alpha[i] = alpha[i]
         self._layers = [flat]
         self._active_id = flat.id
         return flat.to_info()
@@ -531,22 +640,23 @@ class AsciiCanvas:
 
     def get_cell(self, x: int, y: int, layer_id: Optional[str] = None) -> CanvasCell:
         l = self._find_layer(layer_id)
-        return self._read_cell_raw(l, js_round(x), js_round(y)) if l is not None else CanvasCell('', None, None)
+        return self._read_cell_raw(l, js_round(x), js_round(y)) if l is not None else CanvasCell('', None, None, 255)
 
     def get_composite_cell(self, x: int, y: int) -> CanvasCell:
         ix, iy = js_round(x), js_round(y)
         if ix < 0 or ix >= self._cols or iy < 0 or iy >= self._rows:
-            return CanvasCell(self._empty_char, None, None)
-        chars, fg, bg, has_fg, has_bg, _ = self._composite_grid()
+            return CanvasCell(self._empty_char, None, None, 255)
+        chars, fg, bg, alpha, has_fg, has_bg, _ = self._composite_grid()
         i = iy * self._cols + ix
         c3 = i * 3
         return CanvasCell(
             chars[i],
             (fg[c3], fg[c3 + 1], fg[c3 + 2]) if (fg is not None and has_fg[i]) else None,
             (bg[c3], bg[c3 + 1], bg[c3 + 2]) if (bg is not None and has_bg[i]) else None,
+            alpha[i] if alpha is not None else 255,
         )
 
-    def set_cell(self, x: int, y: int, ch: str, *, fg: Any = _UNSET, bg: Any = _UNSET,
+    def set_cell(self, x: int, y: int, ch: str, *, fg: Any = _UNSET, bg: Any = _UNSET, alpha: Optional[float] = None,
                  style: Optional[dict] = None, layer_id: Optional[str] = None) -> 'AsciiCanvas':
         l = self._writable_layer(layer_id)
         if l is None:
@@ -556,9 +666,12 @@ class AsciiCanvas:
                 fg = style['fg']
             if bg is _UNSET and 'bg' in style:
                 bg = style['bg']
+            if alpha is None and 'alpha' in style:
+                alpha = style['alpha']
         fg_val = _UNSET if fg is _UNSET else _parse_color(fg)
         bg_val = _UNSET if bg is _UNSET else _parse_color(bg)
-        self._write_cell_raw(l, js_round(x), js_round(y), ch, fg_val, bg_val)
+        cell_alpha = _parse_alpha(alpha)
+        self._write_cell_raw(l, js_round(x), js_round(y), ch, fg_val, bg_val, cell_alpha)
         return self
 
     def erase_cell(self, x: int, y: int, layer_id: Optional[str] = None) -> 'AsciiCanvas':
@@ -568,26 +681,46 @@ class AsciiCanvas:
         ix, iy = js_round(x), js_round(y)
         if 0 <= ix < self._cols and 0 <= iy < self._rows:
             i = iy * self._cols + ix
+            if (l.flags[i] & 4) and ix > 0:
+                l.chars[i - 1] = ''
+                l.flags[i - 1] = 0
+                l.alpha[i - 1] = 255
+            if l.chars[i] and grapheme_width(l.chars[i]) == 2 and ix + 1 < self._cols and (l.flags[i + 1] & 4):
+                l.chars[i + 1] = ''
+                l.flags[i + 1] = 0
+                l.alpha[i + 1] = 255
             l.chars[i] = ''
             l.flags[i] = 0
+            l.alpha[i] = 255
         return self
 
     def clear(self, rect: Any = None, layer_id: Optional[str] = None) -> 'AsciiCanvas':
         l = self._writable_layer(layer_id)
         if l is None:
             return self
+        n = self._cols * self._rows
         if rect is None:
-            l.chars = [''] * (self._cols * self._rows)
-            l.flags = bytearray(self._cols * self._rows)
+            l.chars = [''] * n
+            l.flags = bytearray(n)
+            l.alpha = bytearray(b'\xff' * n)
             return self
         rx, ry, rw, rh = _rect_tuple(rect)
         x0, y0 = max(0, rx), max(0, ry)
         x1, y1 = min(self._cols, rx + rw), min(self._rows, ry + rh)
         for y in range(y0, y1):
             row = y * self._cols
+            if x0 < x1 and x0 > 0 and (l.flags[row + x0] & 4):
+                l.chars[row + x0 - 1] = ''
+                l.flags[row + x0 - 1] = 0
+                l.alpha[row + x0 - 1] = 255
+            if x0 < x1 and x1 < self._cols and (l.flags[row + x1] & 4):
+                l.chars[row + x1] = ''
+                l.flags[row + x1] = 0
+                l.alpha[row + x1] = 255
             for x in range(x0, x1):
                 l.chars[row + x] = ''
                 l.flags[row + x] = 0
+                l.alpha[row + x] = 255
         return self
 
     # ── Drawing & editing primitives ──
@@ -862,6 +995,7 @@ class AsciiCanvas:
             return self
 
         grid = source.to_grid() if isinstance(source, AsciiCanvas) else source
+        src_alpha = getattr(grid, 'alpha', None)
         for r in range(grid.rows):
             ln = grid.lines[r] if r < len(grid.lines) else ''
             glyphs = graphemes(ln)
@@ -871,17 +1005,36 @@ class AsciiCanvas:
                 if col >= grid.columns:
                     break
                 step = max(1, grapheme_width(ch)) if wide_step else 1
-                if not transparent_spaces or ch != ' ':
-                    idx3 = (r * grid.columns + col) * 3
+                cell_idx = r * grid.columns + col
+                cell_alpha = src_alpha[cell_idx] if src_alpha is not None else 255
+                if cell_alpha == 0 and bg_override is _UNSET:
+                    tx, ty = ix + col, iy + r
+                    if 0 <= tx < self._cols and 0 <= ty < self._rows:
+                        di = ty * self._cols + tx
+                        if not transparent_spaces or (l.chars[di] == '' and (l.flags[di] & 7) == 0):
+                            if (l.flags[di] & 4) and tx > 0:
+                                l.chars[di - 1] = ''
+                                l.flags[di - 1] &= ~4
+                            if l.chars[di] and grapheme_width(l.chars[di]) == 2 and tx + 1 < self._cols and (l.flags[di + 1] & 4):
+                                l.chars[di + 1] = ''
+                                l.flags[di + 1] = 0
+                                l.alpha[di + 1] = 255
+                            l.chars[di] = ''
+                            l.flags[di] = 8
+                            l.alpha[di] = 0
+                elif not transparent_spaces or ch != ' ' or cell_alpha < 255:
+                    idx3 = cell_idx * 3
                     cell_fg = (
                         fg_override if fg_override is not _UNSET
                         else (grid.colors[idx3], grid.colors[idx3 + 1], grid.colors[idx3 + 2]) if grid.colors is not None else _UNSET
                     )
                     cell_bg = (
                         bg_override if bg_override is not _UNSET
-                        else (grid.backgrounds[idx3], grid.backgrounds[idx3 + 1], grid.backgrounds[idx3 + 2]) if getattr(grid, 'backgrounds', None) is not None else _UNSET
+                        else (grid.backgrounds[idx3], grid.backgrounds[idx3 + 1], grid.backgrounds[idx3 + 2])
+                        if (getattr(grid, 'backgrounds', None) is not None and cell_alpha == 255)
+                        else (None if not transparent_spaces else _UNSET)
                     )
-                    self._write_cell_raw(l, ix + col, iy + r, ch, cell_fg, cell_bg)
+                    self._write_cell_raw(l, ix + col, iy + r, ch, cell_fg, cell_bg, cell_alpha, occupy_wide=wide_step)
                 col += step
         return self
 
@@ -897,9 +1050,9 @@ class AsciiCanvas:
             for c in range(w):
                 px, py = ix + c, iy + r
                 if composite and comp is not None:
-                    chars, fg, bg, has_fg, has_bg, _ = comp
+                    chars, fg, bg, alpha, has_fg, has_bg, _ = comp
                     if px < 0 or px >= self._cols or py < 0 or py >= self._rows:
-                        cells.append(CanvasCell('', None, None))
+                        cells.append(CanvasCell('', None, None, 255))
                     else:
                         i = py * self._cols + px
                         c3 = i * 3
@@ -907,9 +1060,10 @@ class AsciiCanvas:
                             chars[i],
                             (fg[c3], fg[c3 + 1], fg[c3 + 2]) if (fg is not None and has_fg[i]) else None,
                             (bg[c3], bg[c3 + 1], bg[c3 + 2]) if (bg is not None and has_bg[i]) else None,
+                            alpha[i] if alpha is not None else 255,
                         ))
                 else:
-                    cells.append(self._read_cell_raw(l, px, py) if l is not None else CanvasCell('', None, None))
+                    cells.append(self._read_cell_raw(l, px, py) if l is not None else CanvasCell('', None, None, 255))
         return CanvasRegion(w, h, cells)
 
     def paste_region(self, region: CanvasRegion, dx: int, dy: int, *, transparent_spaces: bool = True,
@@ -921,13 +1075,36 @@ class AsciiCanvas:
         fg_o = _UNSET if fg is _UNSET else _parse_color(fg)
         bg_o = _UNSET if bg is _UNSET else _parse_color(bg)
         for r in range(region.height):
-            for c in range(region.width):
+            c = 0
+            while c < region.width:
                 cell = region.cells[r * region.width + c]
-                if transparent_spaces and cell.ch in ('', ' '):
+                cell_alpha = cell.alpha
+                is_wide_with_cont = (
+                    bool(cell.ch)
+                    and grapheme_width(cell.ch) == 2
+                    and c + 1 < region.width
+                    and region.cells[r * region.width + c + 1].ch == ''
+                )
+                if transparent_spaces and cell.ch in ('', ' ') and (cell_alpha == 0 or (cell_alpha == 255 and cell.bg is None)):
+                    c += 1
                     continue
-                self._write_cell_raw(l, ix + c, iy + r, cell.ch,
-                                     fg_o if fg_o is not _UNSET else cell.fg,
-                                     bg_o if bg_o is not _UNSET else cell.bg)
+                if cell.ch == '' and cell_alpha == 0 and bg_o is _UNSET and cell.bg is None:
+                    self._write_cell_raw(l, ix + c, iy + r, '', None, None, 0, occupy_wide=False)
+                else:
+                    occupy_wide = is_wide_with_cont or not (
+                        bool(cell.ch)
+                        and grapheme_width(cell.ch) == 2
+                        and c + 1 < region.width
+                        and region.cells[r * region.width + c + 1].ch != ''
+                    )
+                    self._write_cell_raw(
+                        l, ix + c, iy + r, cell.ch,
+                        fg_o if fg_o is not _UNSET else cell.fg,
+                        bg_o if bg_o is not _UNSET else cell.bg,
+                        cell_alpha,
+                        occupy_wide=occupy_wide,
+                    )
+                c += 2 if is_wide_with_cont else 1
         return self
 
     def flip_horizontal(self, rect: Any = None) -> 'AsciiCanvas':
@@ -939,13 +1116,46 @@ class AsciiCanvas:
             x0, y0, x1, y1 = max(0, rx), max(0, ry), min(self._cols, rx + rw), min(self._rows, ry + rh)
         else:
             x0, y0, x1, y1 = 0, 0, self._cols, self._rows
-        half = (x1 - x0) // 2
+        if x1 - x0 <= 1 or y1 <= y0:
+            return self
+        cols = self._cols
         for y in range(y0, y1):
-            for x in range(half):
-                a = self._read_cell_raw(l, x0 + x, y)
-                b = self._read_cell_raw(l, x1 - 1 - x, y)
-                self._write_cell_raw(l, x0 + x, y, b.ch, b.fg, b.bg)
-                self._write_cell_raw(l, x1 - 1 - x, y, a.ch, a.fg, a.bg)
+            row = y * cols
+            if x0 > 0 and (l.flags[row + x0] & 4):
+                l.chars[row + x0 - 1] = ''
+                l.flags[row + x0 - 1] = 0
+                l.alpha[row + x0 - 1] = 255
+                l.chars[row + x0] = ''
+                l.flags[row + x0] = 0
+                l.alpha[row + x0] = 255
+            if x1 < cols and (l.flags[row + x1] & 4):
+                l.chars[row + x1] = ''
+                l.flags[row + x1] = 0
+                l.alpha[row + x1] = 255
+            units = []
+            x = x0
+            while x < x1:
+                i = row + x
+                if x + 1 < x1 and (l.flags[i + 1] & 4):
+                    units.append((
+                        (l.chars[i], l.flags[i], l.fg[i * 3:i * 3 + 3], l.bg[i * 3:i * 3 + 3], l.alpha[i]),
+                        (l.chars[i + 1], l.flags[i + 1], l.fg[(i + 1) * 3:(i + 1) * 3 + 3], l.bg[(i + 1) * 3:(i + 1) * 3 + 3], l.alpha[i + 1]),
+                    ))
+                    x += 2
+                else:
+                    units.append(((l.chars[i], l.flags[i], l.fg[i * 3:i * 3 + 3], l.bg[i * 3:i * 3 + 3], l.alpha[i]),))
+                    x += 1
+            units.reverse()
+            x = x0
+            for unit in units:
+                for ch, fl, fg3, bg3, al in unit:
+                    di = row + x
+                    l.chars[di] = ch
+                    l.flags[di] = fl
+                    l.fg[di * 3:di * 3 + 3] = fg3
+                    l.bg[di * 3:di * 3 + 3] = bg3
+                    l.alpha[di] = al
+                    x += 1
         return self
 
     def flip_vertical(self, rect: Any = None) -> 'AsciiCanvas':
@@ -957,13 +1167,38 @@ class AsciiCanvas:
             x0, y0, x1, y1 = max(0, rx), max(0, ry), min(self._cols, rx + rw), min(self._rows, ry + rh)
         else:
             x0, y0, x1, y1 = 0, 0, self._cols, self._rows
+        if x1 <= x0 or y1 - y0 <= 1:
+            return self
+        cols = self._cols
+        if x0 > 0 or x1 < cols:
+            for y in range(y0, y1):
+                row = y * cols
+                if x0 > 0 and (l.flags[row + x0] & 4):
+                    l.chars[row + x0 - 1] = ''
+                    l.flags[row + x0 - 1] = 0
+                    l.alpha[row + x0 - 1] = 255
+                    l.chars[row + x0] = ''
+                    l.flags[row + x0] = 0
+                    l.alpha[row + x0] = 255
+                if x1 < cols and (l.flags[row + x1] & 4):
+                    l.chars[row + x1] = ''
+                    l.flags[row + x1] = 0
+                    l.alpha[row + x1] = 255
         half = (y1 - y0) // 2
         for y in range(half):
+            row_a = (y0 + y) * cols
+            row_b = (y1 - 1 - y) * cols
             for x in range(x0, x1):
-                a = self._read_cell_raw(l, x, y0 + y)
-                b = self._read_cell_raw(l, x, y1 - 1 - y)
-                self._write_cell_raw(l, x, y0 + y, b.ch, b.fg, b.bg)
-                self._write_cell_raw(l, x, y1 - 1 - y, a.ch, a.fg, a.bg)
+                ia, ib = row_a + x, row_b + x
+                l.chars[ia], l.chars[ib] = l.chars[ib], l.chars[ia]
+                l.flags[ia], l.flags[ib] = l.flags[ib], l.flags[ia]
+                l.alpha[ia], l.alpha[ib] = l.alpha[ib], l.alpha[ia]
+                fg_a = l.fg[ia * 3:ia * 3 + 3]
+                l.fg[ia * 3:ia * 3 + 3] = l.fg[ib * 3:ib * 3 + 3]
+                l.fg[ib * 3:ib * 3 + 3] = fg_a
+                bg_a = l.bg[ia * 3:ia * 3 + 3]
+                l.bg[ia * 3:ia * 3 + 3] = l.bg[ib * 3:ib * 3 + 3]
+                l.bg[ib * 3:ib * 3 + 3] = bg_a
         return self
 
     def rotate90(self) -> 'AsciiCanvas':
@@ -975,10 +1210,14 @@ class AsciiCanvas:
             for y in range(rows):
                 for x in range(cols):
                     si = y * cols + x
+                    # Horizontal wide-char continuation cells are invalid after 90-degree rotation.
+                    if old.flags[si] & 4:
+                        continue
                     nx, ny = rows - 1 - y, x
                     di = ny * new_cols + nx
                     nxt.chars[di] = old.chars[si]
-                    nxt.flags[di] = old.flags[si]
+                    nxt.flags[di] = old.flags[si] & ~4
+                    nxt.alpha[di] = old.alpha[si]
                     nxt.fg[di * 3:di * 3 + 3] = old.fg[si * 3:si * 3 + 3]
                     nxt.bg[di * 3:di * 3 + 3] = old.bg[si * 3:si * 3 + 3]
             new_layers.append(nxt)
@@ -997,6 +1236,7 @@ class AsciiCanvas:
         cols, rows = self._cols, self._rows
         l.chars = [''] * (cols * rows)
         l.flags = bytearray(cols * rows)
+        l.alpha = bytearray(b'\xff' * (cols * rows))
         for y in range(rows):
             for x in range(cols):
                 tx = (x + sx) % cols if wrap else x + sx
@@ -1006,8 +1246,10 @@ class AsciiCanvas:
                 si, di = y * cols + x, ty * cols + tx
                 l.chars[di] = copy.chars[si]
                 l.flags[di] = copy.flags[si]
+                l.alpha[di] = copy.alpha[si]
                 l.fg[di * 3:di * 3 + 3] = copy.fg[si * 3:si * 3 + 3]
                 l.bg[di * 3:di * 3 + 3] = copy.bg[si * 3:si * 3 + 3]
+        _sanitize_wide_cont(l, cols, rows)
         return self
 
     def resize(self, columns: int, rows: int) -> 'AsciiCanvas':
@@ -1023,8 +1265,10 @@ class AsciiCanvas:
                     si, di = y * self._cols + x, y * nc + x
                     nxt.chars[di] = old.chars[si]
                     nxt.flags[di] = old.flags[si]
+                    nxt.alpha[di] = old.alpha[si]
                     nxt.fg[di * 3:di * 3 + 3] = old.fg[si * 3:si * 3 + 3]
                     nxt.bg[di * 3:di * 3 + 3] = old.bg[si * 3:si * 3 + 3]
+            _sanitize_wide_cont(nxt, nc, nr)
             new_layers.append(nxt)
         self._layers = new_layers
         self._cols, self._rows = nc, nr
@@ -1042,8 +1286,10 @@ class AsciiCanvas:
                     si, di = (iy + r) * self._cols + (ix + c), r * nc + c
                     nxt.chars[di] = old.chars[si]
                     nxt.flags[di] = old.flags[si]
+                    nxt.alpha[di] = old.alpha[si]
                     nxt.fg[di * 3:di * 3 + 3] = old.fg[si * 3:si * 3 + 3]
                     nxt.bg[di * 3:di * 3 + 3] = old.bg[si * 3:si * 3 + 3]
+            _sanitize_wide_cont(nxt, nc, nr)
             new_layers.append(nxt)
         self._layers = new_layers
         self._cols, self._rows = nc, nr
@@ -1087,13 +1333,13 @@ class AsciiCanvas:
     # ── Export & serialization ──
 
     def to_grid(self) -> AsciiGrid:
-        chars, fg, bg, _, _, wide_cont = self._composite_grid()
+        chars, fg, bg, alpha, _, _, wide_cont = self._composite_grid()
         cols, rows = self._cols, self._rows
         lines = []
         for r in range(rows):
             off = r * cols
             lines.append(''.join(chars[off + c] for c in range(cols) if not wide_cont[off + c]))
-        return AsciiGrid(cols, rows, lines, fg, self._background, self._cell_aspect, bg, None)
+        return AsciiGrid(cols, rows, lines, fg, self._background, self._cell_aspect, bg, alpha)
 
     def to_text(self) -> str:
         return grid_to_text(self.to_grid())
@@ -1109,11 +1355,15 @@ class AsciiCanvas:
 
     def serialize(self) -> dict:
         layers_out = []
-        n = self._cols * self._rows
+        cols = self._cols
+        n = cols * self._rows
         for l in self._layers:
             cells = []
             for i in range(n):
                 ch, fl = l.chars[i], l.flags[i]
+                # Skip wide-char trailing continuation cells; deserialize reconstructs them from the leading cell.
+                if (fl & 4) and ch == '':
+                    continue
                 if ch == '' and fl == 0:
                     continue
                 entry: dict = {'i': i, 'ch': ch}
@@ -1121,6 +1371,10 @@ class AsciiCanvas:
                     entry['fg'] = [l.fg[i * 3], l.fg[i * 3 + 1], l.fg[i * 3 + 2]]
                 if fl & 2:
                     entry['bg'] = [l.bg[i * 3], l.bg[i * 3 + 1], l.bg[i * 3 + 2]]
+                if (fl & 8) and l.alpha[i] < 255:
+                    entry['a'] = l.alpha[i]
+                if ch and grapheme_width(ch) == 2 and (i % cols) + 1 < cols and not (l.flags[i + 1] & 4):
+                    entry['p'] = 1
                 cells.append(entry)
             layers_out.append({
                 'id': l.id,
@@ -1189,6 +1443,7 @@ def deserialize_ascii_canvas(data: Union[dict, str]) -> AsciiCanvas:
     )
     first_default_id = canvas.active_layer_id
     added = 0
+    cols = canvas.columns
     for spec in obj.get('layers', []):
         info = canvas.add_layer(
             id=spec.get('id'),
@@ -1200,10 +1455,23 @@ def deserialize_ascii_canvas(data: Union[dict, str]) -> AsciiCanvas:
             offset_x=spec.get('offsetX', spec.get('offset_x', 0)),
             offset_y=spec.get('offsetY', spec.get('offset_y', 0)),
         )
-        cols = obj['columns']
-        for cell in spec.get('cells', []):
+        layer_obj = canvas._find_layer(info.id)
+        spec_cells = spec.get('cells', [])
+        cell_by_idx = {c['i']: c for c in spec_cells}
+        for cell in spec_cells:
             idx = cell['i']
-            canvas.set_cell(idx % cols, idx // cols, cell['ch'], fg=cell.get('fg'), bg=cell.get('bg'), layer_id=info.id)
+            x, y = idx % cols, idx // cols
+            ch = cell['ch']
+            # Skip legacy serialized wide-char continuation cells so older JSON payloads never erase wide glyphs.
+            if ch == '' and layer_obj is not None and 0 <= idx < len(layer_obj.flags) and (layer_obj.flags[idx] & 4):
+                continue
+            nxt_cell = cell_by_idx.get(idx + 1) if (x + 1 < cols) else None
+            occupy_wide = not (cell.get('p') == 1 or cell.get('w') == 1 or (nxt_cell is not None and nxt_cell.get('ch', '') != ''))
+            cell_fg = _parse_color(cell.get('fg')) if cell.get('fg') is not None else None
+            cell_bg = _parse_color(cell.get('bg')) if cell.get('bg') is not None else None
+            cell_a = cell['a'] if ('a' in cell and cell['a'] is not None) else 255
+            if layer_obj is not None:
+                canvas._write_cell_raw(layer_obj, x, y, ch, cell_fg, cell_bg, cell_a, occupy_wide=occupy_wide)
         if spec.get('locked'):
             canvas.update_layer(info.id, locked=True)
         added += 1
@@ -1215,8 +1483,34 @@ def deserialize_ascii_canvas(data: Union[dict, str]) -> AsciiCanvas:
     return canvas
 
 
+_PLAIN_ASCII_LINE = re.compile(r'^[\x20-\x7e]*$')
+
+
+def _line_to_columns(line: str, cols: int) -> List[str]:
+    """Expands a grid line into `cols` column-aligned cell strings (double-width CJK/emoji place '' in trailing col)."""
+    out = [' '] * cols
+    if _PLAIN_ASCII_LINE.match(line):
+        n = min(cols, len(line))
+        for i in range(n):
+            out[i] = line[i]
+        return out
+    glyphs = graphemes(line)
+    wide_step = len(glyphs) < cols
+    col = 0
+    for g in glyphs:
+        if col >= cols:
+            break
+        step = max(1, grapheme_width(g)) if wide_step else 1
+        out[col] = g
+        if step == 2 and col + 1 < cols:
+            out[col + 1] = ''
+        col += step
+    return out
+
+
 def diff_ascii_grids(prev: Optional[AsciiGrid], next_grid: AsciiGrid) -> AsciiGridDiff:
-    """Computes the minimal list of changed cells between two `AsciiGrid` frames."""
+    """Computes the minimal list of changed cells between two `AsciiGrid` frames —
+    properly aligns double-width CJK/emoji graphemes and tracks `alpha` coverage changes."""
     cols, rows = next_grid.columns, next_grid.rows
     patches: List[AsciiCellPatch] = []
     same_size = prev is not None and prev.columns == cols and prev.rows == rows
@@ -1224,31 +1518,43 @@ def diff_ascii_grids(prev: Optional[AsciiGrid], next_grid: AsciiGrid) -> AsciiGr
     n_cols = next_grid.colors
     p_bg = getattr(prev, 'backgrounds', None) if same_size else None
     n_bg = getattr(next_grid, 'backgrounds', None)
+    p_alpha = getattr(prev, 'alpha', None) if same_size else None
+    n_alpha = getattr(next_grid, 'alpha', None)
+    emit_alpha = (p_alpha is not None) or (n_alpha is not None)
 
     for y in range(rows):
-        p_line = graphemes(prev.lines[y] if y < len(prev.lines) else '') if same_size else None
-        n_line = graphemes(next_grid.lines[y] if y < len(next_grid.lines) else '')
+        p_cells = _line_to_columns(prev.lines[y] if y < len(prev.lines) else '', cols) if same_size else None
+        n_cells = _line_to_columns(next_grid.lines[y] if y < len(next_grid.lines) else '', cols)
         for x in range(cols):
-            ch = n_line[x] if x < len(n_line) else ' '
-            idx3 = (y * cols + x) * 3
-            ch_changed = p_line is None or (p_line[x] if x < len(p_line) else ' ') != ch
-            fg_changed = ((p_cols is None) != (n_cols is None)) or (
-                p_cols is not None and n_cols is not None and (
+            ch = n_cells[x]
+            cell_idx = y * cols + x
+            idx3 = cell_idx * 3
+            pa = p_alpha[cell_idx] if p_alpha is not None else 255
+            na = n_alpha[cell_idx] if n_alpha is not None else 255
+            p_has_fg = (p_cols is not None) and pa > 0
+            n_has_fg = (n_cols is not None) and na > 0
+            p_has_bg = (p_bg is not None) and pa == 255
+            n_has_bg = (n_bg is not None) and na == 255
+            ch_changed = p_cells is None or p_cells[x] != ch
+            fg_changed = (p_has_fg != n_has_fg) or (
+                p_has_fg and n_has_fg and (
                     p_cols[idx3] != n_cols[idx3] or p_cols[idx3 + 1] != n_cols[idx3 + 1] or p_cols[idx3 + 2] != n_cols[idx3 + 2]
                 )
             )
-            bg_changed = ((p_bg is None) != (n_bg is None)) or (
-                p_bg is not None and n_bg is not None and (
+            bg_changed = (p_has_bg != n_has_bg) or (
+                p_has_bg and n_has_bg and (
                     p_bg[idx3] != n_bg[idx3] or p_bg[idx3 + 1] != n_bg[idx3 + 1] or p_bg[idx3 + 2] != n_bg[idx3 + 2]
                 )
             )
-            if ch_changed or fg_changed or bg_changed:
+            alpha_changed = same_size and pa != na
+            if ch_changed or fg_changed or bg_changed or alpha_changed:
                 patches.append(AsciiCellPatch(
                     x=x,
                     y=y,
                     ch=ch,
-                    fg=(n_cols[idx3], n_cols[idx3 + 1], n_cols[idx3 + 2]) if n_cols is not None else None,
-                    bg=(n_bg[idx3], n_bg[idx3 + 1], n_bg[idx3 + 2]) if n_bg is not None else None,
+                    fg=(n_cols[idx3], n_cols[idx3 + 1], n_cols[idx3 + 2]) if n_has_fg else None,
+                    bg=(n_bg[idx3], n_bg[idx3 + 1], n_bg[idx3 + 2]) if n_has_bg else None,
+                    alpha=na if emit_alpha else None,
                 ))
     return AsciiGridDiff(cols, rows, patches, len(patches))
 

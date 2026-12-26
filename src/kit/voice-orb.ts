@@ -1010,7 +1010,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   };
   let silkGl: SilkGl | null = null;
   let silkRaf = 0;
-  let silkPaused = false;
+  let paused = false;
   let orbDestroyed = false;
   let ownedAudioCtx: AudioContext | null = null;
   let audioAnalyser: AnalyserNode | null = null;
@@ -1051,16 +1051,19 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
         ?? win?.webkitAudioContext
         ?? (globalThis as unknown as { AudioContext?: typeof AudioContext }).AudioContext;
       if (!AC) return;
+      let ctx: AudioContext | null = null;
       try {
-        const ctx = new AC();
+        ctx = new AC();
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         analyser.smoothingTimeConstant = 0.78;
         ctx.createMediaStreamSource(src as MediaStream).connect(analyser);
+        if (typeof ctx.resume === 'function') void ctx.resume().catch(() => {});
         ownedAudioCtx = ctx;
         audioAnalyser = analyser;
         audioBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount || 128));
       } catch {
+        if (ctx && typeof ctx.close === 'function') void ctx.close().catch(() => {});
         audioAnalyser = null;
       }
     }
@@ -1079,10 +1082,11 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   const wantsSilkGl = (o: VoiceOrbOptions): boolean => {
     if (o.charset !== undefined || o.ink !== undefined || o.draw !== undefined) return false;
     if (o.look && Object.keys(o.look).length > 0) return false;
-    const is3dStyle = o.style !== undefined && o.style !== 'silk';
-    const isSilkMode = o.mode === undefined || o.mode === 'silk';
-    return isSilkMode || is3dStyle;
+    return o.mode === undefined || o.mode === 'silk';
   };
+  const isDeterministic = () =>
+    (typeof state.current.time === 'number' && Number.isFinite(state.current.time))
+    || (typeof state.current.frame === 'number' && Number.isFinite(state.current.frame));
   const canvasStyle = (s: Surface) => { s.canvas.style.filter = !s.dark() && stops.length ? 'brightness(.68) saturate(1.35)' : ''; };
   const swell = (lv: number) => {
     element.style.setProperty('--ascii-level', lv.toFixed(3));
@@ -1117,22 +1121,26 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
   const drawSilkNow = (now: number) => {
     if (!silkGl || orbDestroyed) return;
     const still = !!(state.current.reducedMotion ?? prefersReduced());
-    stepLevel(now, still);
-    silkGl.render(still ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', state.current.mode ?? 'silk', state.current.style ?? 'silk', phase);
+    const det = isDeterministic();
+    stepLevel(now, still || det);
+    silkGl.render(still && !det ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', state.current.mode ?? 'silk', state.current.style ?? 'silk', phase);
   };
   const silkTick = (now: number) => {
     silkRaf = 0;
-    if (orbDestroyed || silkPaused || !silkGl) return;
+    if (orbDestroyed || paused || !silkGl) return;
     const still = !!(state.current.reducedMotion ?? prefersReduced());
-    drawSilkNow(kitNow(state) || now);
-    if (!still && typeof requestAnimationFrame === 'function') {
+    const det = isDeterministic();
+    const kt = kitNow(state);
+    drawSilkNow(kt ?? now);
+    if (!still && !det && typeof requestAnimationFrame === 'function') {
       silkRaf = requestAnimationFrame(silkTick);
     }
   };
   const kickSilk = () => {
-    if (orbDestroyed || silkPaused || !silkGl) return;
+    if (orbDestroyed || paused || !silkGl) return;
     const still = !!(state.current.reducedMotion ?? prefersReduced());
-    if (still) {
+    if (still || isDeterministic()) {
+      stopSilkLoop();
       drawSilkNow(kitNow(state));
       return;
     }
@@ -1153,12 +1161,16 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       onTheme: () => surface && canvasStyle(surface),
       onFail: () => { surface = null; },
       paint: ({ pen, w, h, now, still }) => {
-        stepLevel(now, still);
-        paintOrb(pen, w, h, still ? 0 : now / 1000, shown, stops);
-        return true;
+        const det = isDeterministic();
+        stepLevel(now, still || det);
+        paintOrb(pen, w, h, still && !det ? 0 : now / 1000, shown, stops);
+        return !det;
       },
     });
-    if (surface) canvasStyle(surface);
+    if (surface) {
+      canvasStyle(surface);
+      if (paused) surface.pause();
+    }
   };
 
   const syncRenderer = () => {
@@ -1176,11 +1188,11 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
             surface.destroy();
             surface = null;
           }
-          kickSilk();
+          if (!paused) kickSilk();
           return;
         }
       } else {
-        kickSilk();
+        if (!paused) kickSilk();
         return;
       }
     } else if (silkGl) {
@@ -1188,21 +1200,37 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       silkGl.destroy();
       silkGl = null;
     }
+    const created = !surface;
     ensureGlyphSurface();
     if (surface) {
       surface.canvas.style.opacity = '1';
-      surface.refresh();
+      if (!created) surface.refresh();
       canvasStyle(surface);
+      if (paused) surface.pause();
     }
   };
 
   syncRenderer();
 
-  const silkSurfaceShim = {
-    field: null,
-    play() { silkPaused = false; kickSilk(); },
-    pause() { silkPaused = true; stopSilkLoop(); },
-    destroy() { stopSilkLoop(); silkGl?.destroy(); silkGl = null; },
+  const activeSurfaceShim = {
+    get field() { return surface?.field ?? null; },
+    play() {
+      paused = false;
+      if (silkGl) kickSilk();
+      else surface?.play();
+    },
+    pause() {
+      paused = true;
+      stopSilkLoop();
+      surface?.pause();
+    },
+    destroy() {
+      stopSilkLoop();
+      silkGl?.destroy();
+      silkGl = null;
+      surface?.destroy();
+      surface = null;
+    },
   } as unknown as Surface;
 
   const endMic = () => {
@@ -1219,10 +1247,10 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     element.dataset.state = next;
     if (!surface && !silkGl) swell(next === 'listening' ? raw : 0);
     if (silkGl) kickSilk();
-    else surface?.kick();
+    else if (!paused) surface?.kick();
   };
 
-  return handle(() => surface ?? (silkGl ? silkSurfaceShim : null), state, next => {
+  return handle(() => (surface || silkGl ? activeSurfaceShim : null), state, next => {
     stops = stopsOf(next.palette);
     if (next.level !== undefined) raw = clamp(next.level);
     syncAudio(next.audio);
@@ -1232,7 +1260,7 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
       raw = clamp(Number.isFinite(value) ? value : 0);
       if (!surface && !silkGl && phase === 'listening') swell(raw);
       if (silkGl) kickSilk();
-      else surface?.kick();
+      else if (!paused) surface?.kick();
     },
     listen: () => show('listening'),
     think: () => show('thinking'),
@@ -1243,14 +1271,27 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     async mic() {
       endMic();
       const ticket = asking, media = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
-      const Context = (globalThis as { AudioContext?: typeof AudioContext }).AudioContext;
+      const win = typeof window !== 'undefined' ? (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }) : undefined;
+      const Context = win?.AudioContext
+        ?? win?.webkitAudioContext
+        ?? (globalThis as { AudioContext?: typeof AudioContext }).AudioContext;
       if (!media?.getUserMedia || !Context) return false;
       let stream: MediaStream;
       try { stream = await media.getUserMedia({ audio: true }); } catch { return false; }
       if (ticket !== asking) { stream.getTracks().forEach(track => track.stop()); return false; }
-      const context = new Context(), analyser = context.createAnalyser();
-      analyser.fftSize = 1024;
-      context.createMediaStreamSource(stream).connect(analyser);
+      let context: AudioContext | null = null;
+      let analyser: AnalyserNode;
+      try {
+        context = new Context();
+        analyser = context.createAnalyser();
+        analyser.fftSize = 1024;
+        context.createMediaStreamSource(stream).connect(analyser);
+        if (typeof context.resume === 'function') void context.resume().catch(() => {});
+      } catch {
+        stream.getTracks().forEach(track => track.stop());
+        if (context && typeof context.close === 'function') void context.close().catch(() => {});
+        return false;
+      }
       const samples = new Uint8Array(analyser.fftSize);
       mic = {
         stream, context,

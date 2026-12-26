@@ -5,7 +5,7 @@ import { clearOf, type BackgroundContext, type BackgroundPreset, type Background
 import { isDark, mountSurface, resolveColor, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
-import { deterministicOptions, dotCells, markOf, ownsTap, pointerLook } from './gpu';
+import { applyAccentToRamp, createOverrideCleaner, deterministicOptions, dotCells, markOf, ownsTap, pointerLook } from './gpu';
 
 /** The original Asciify hero ramp. */
 const RAMP = ' .:+-=xICA$FY#@';
@@ -29,6 +29,7 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
   const samples: { x: number; y: number }[] = [];
   const size = (w: number, h: number) => fontFor(context.settings().cellSize, w, h);
   let mountedDark: (() => boolean) | null = null;
+  const cleanOverrides = createOverrideCleaner();
   const look = (): GlyphFieldOptions => {
       const s = context.settings();
       const dark = mountedDark ? mountedDark() : isDark(host);
@@ -37,7 +38,7 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
       const baseMark = s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? s.mark : shaderChars ? 'glyph' : markOf(s, 'glyph');
       const mark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' : baseMark;
       const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
-      let ramp = s.ramp;
+      let ramp: string[] | undefined = s.ramp;
       if (!ramp && surface !== 'plain') {
         const customInk = context.ink(dark);
         if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
@@ -46,9 +47,10 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
           ramp = [...SHADER_PALETTES['thermal-violet']];
         }
       }
+      ramp = applyAccentToRamp(ramp, accentHex);
       const defaultBrightness = surface !== 'plain' ? 0 : (0.5 - 128 / 255) * (CONTRAST - 1) - 0.5 / Math.max(1, Array.from(s.charset ?? RAMP).length - 1);
       const defaultContrast = surface !== 'plain' ? 1.05 : CONTRAST;
-      return {
+      return cleanOverrides({
         ...(mark === 'dot'
           ? { mark: 'dot' as const, ...dotCells(s) }
           : {
@@ -89,7 +91,7 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
         surface,
         ...pointerLook(s, false, s.effects ?? []),
         ...s.look,
-      };
+      });
     };
   const resolution = (w: number, h: number): [number, number] => {
       const detail = Math.max(192, Math.min(384, Math.ceil(Math.max(w, h * CHAR_ASPECT) / size(w, h)))), aspect = w / h;

@@ -73,10 +73,16 @@ interface Plan {
   ink: Rgb | null;
 }
 
+const MAX_GRID_DIM = 2000;
+const capGridDim = (n: number | null) => (n !== null ? Math.max(1, Math.min(MAX_GRID_DIM, Math.round(n))) : null);
+
 function plan(o: CliOptions, output: string | null, several = false): Plan {
   if (output && !o.format && !formatOf(output)) throw new CliError(`Cannot tell what to write from ${basename(output)}: use .txt, .ans, .svg, .html, .json, .png, .gif, .mp4, .webm or .mjs, or --format.`);
   const tty = !!out.isTTY && !output;
   const format = o.format ?? (output ? formatOf(output)! : out.isTTY ? 'ansi' : 'text');
+  if (format === 'raw-rgba') {
+    throw new CliError('--format raw-rgba is only supported with `asciify-engine bg <preset>`.');
+  }
   const terminal = terminalColors();
   // --ink and --dark-ink ask for one colour: the picture's own are off unless --color says otherwise.
   const oneInk = !!(o.ink || o.darkInk);
@@ -96,10 +102,10 @@ function plan(o: CliOptions, output: string | null, several = false): Plan {
 /** The grid's size for a picture of `width` × `height`: as asked, or filling the terminal, or 80 / 100 columns. */
 function gridSize(p: Plan, width: number, height: number, reserve = 0): { columns: number; rows: number } {
   const { o, cellAspect } = p, aspect = height / width;
-  const reqW = o.cols ?? o.width, reqH = o.rows ?? o.height;
+  const reqW = capGridDim(o.cols ?? o.width), reqH = capGridDim(o.rows ?? o.height);
   if (reqW && reqH) return { columns: reqW, rows: reqH };
-  if (reqW) return { columns: reqW, rows: Math.max(1, Math.round((reqW * aspect) / cellAspect)) };
-  if (reqH) return { columns: Math.max(1, Math.round((reqH * cellAspect) / aspect)), rows: reqH };
+  if (reqW) return { columns: reqW, rows: Math.min(MAX_GRID_DIM, Math.max(1, Math.round((reqW * aspect) / cellAspect))) };
+  if (reqH) return { columns: Math.min(MAX_GRID_DIM, Math.max(1, Math.round((reqH * cellAspect) / aspect))), rows: reqH };
   // A splash for another command: narrow enough for any terminal.
   if (p.format === 'module') return { columns: 48, rows: Math.max(1, Math.round((48 * aspect) / cellAspect)) };
   if (!p.tty) {
@@ -335,7 +341,7 @@ async function model(p: Plan, model: AsciiModel, name: string) {
 
 // A banner in a figlet font, as text or any of the other formats.
 async function banner(p: Plan, text: string) {
-  const art = await figletBanner(text, p.o.font ?? 'Standard', p.o.cols ?? p.o.width ?? (p.tty ? terminalSize().columns : 100));
+  const art = await figletBanner(text, p.o.font ?? 'Standard', capGridDim(p.o.cols ?? p.o.width) ?? (p.tty ? terminalSize().columns : 100));
   if (art === null) throw new CliError(`No figlet font called "${p.o.font}" comes with the engine. It has ${BANNER_FONTS.join(', ')}. For any other figlet font, install figlet beside it (npm i figlet).`);
   const lines = art.replace(/\s+$/, '').split('\n');
   const columns = Math.max(1, ...lines.map(line => line.length));
@@ -360,7 +366,7 @@ async function asciicast(p: Plan, input: string) {
   const raw = await readFile(input, 'utf8');
   const cast = parseAsciicast(raw);
   const theme = p.light ? 'light' : 'dark';
-  const frames = replayAsciicast(cast, { theme, cols: (p.o.cols ?? p.o.width) ?? undefined, rows: (p.o.rows ?? p.o.height) ?? undefined });
+  const frames = replayAsciicast(cast, { theme, cols: capGridDim(p.o.cols ?? p.o.width) ?? undefined, rows: capGridDim(p.o.rows ?? p.o.height) ?? undefined });
 
   if (p.format === 'svg') {
     const svg = framesToAnimatedSvg(frames, { theme, title: cast.header.title });
@@ -451,15 +457,15 @@ const COMPRESS_USAGE = [
   'Usage: asciify-engine compress <video-or-gif> [options]',
   '',
   'Options:',
-  '  -o, --output <file>   Write APF1 JSON payload to a file (default: stdout).',
-  '  -w, --width <n>       Field width in cells, 4 to 256 (default: 48).',
-  '  -H, --height <n>      Field height in cells, 4 to 256 (default: 28).',
-  '  --rank <n>            SVD spatial basis rank, 1 to 32 (default: 5).',
-  '  --harmonics <n>       Temporal Fourier harmonics, 1 to 32 (default: 5).',
-  '  --fps <n>             Video sampling frame rate, 0.1 to 60.',
-  '  --frames <n>          Maximum frames to sample, 1 to 500 (default: 48/60).',
-  '  --start <time>        Start offset for video (seconds, mm:ss or hh:mm:ss).',
-  '  -h, --help            Show this help.',
+  '  -o, --output <file>        Write APF1 JSON payload to a file (default: stdout).',
+  '  -w, --width, --cols <n>    Field width in cells, 4 to 256 (default: 48).',
+  '  -H, --height, --rows <n>   Field height in cells, 4 to 256 (default: 28).',
+  '  --rank <n>                 SVD spatial basis rank, 1 to 32 (default: 5).',
+  '  --harmonics <n>            Temporal Fourier harmonics, 1 to 32 (default: 5).',
+  '  --fps <n>                  Video sampling frame rate, 0.1 to 60.',
+  '  --frames <n>               Maximum frames to sample, 1 to 500 (default: 48/60).',
+  '  --start <time>             Start offset for video (seconds, mm:ss or hh:mm:ss).',
+  '  -h, --help                 Show this help.',
   '',
 ].join('\n');
 
@@ -501,14 +507,17 @@ async function compressHero(rawArgs: string[]) {
       case '-o': case '--output': output = needVal(a); break;
       case '--rank': rank = Math.round(needNum(a, 1, 32)); break;
       case '--harmonics': harmonics = Math.round(needNum(a, 1, 32)); break;
-      case '-w': case '--width': width = Math.round(needNum(a, 4, 256)); break;
-      case '-H': case '--height': height = Math.round(needNum(a, 4, 256)); break;
+      case '-w': case '--width': case '--cols': case '--columns': width = Math.round(needNum(a, 4, 256)); break;
+      case '-H': case '--height': case '--rows': height = Math.round(needNum(a, 4, 256)); break;
       case '--fps': fpsOpt = needNum(a, 0.1, 60); break;
       case '--frames': framesOpt = Math.round(needNum(a, 1, 500)); break;
       case '--start': startOpt = parseSec(a, needVal(a)); break;
       default:
         if (a.startsWith('-') && a.length > 1) {
           throw new CliError(`Unknown option ${a} for compress. Run asciify-engine compress --help.`);
+        }
+        if (input) {
+          throw new CliError(`Unexpected extra argument "${a}" for compress. Pass a single <video-or-gif> input.`);
         }
         input = a;
     }
@@ -536,6 +545,9 @@ async function compressHero(rawArgs: string[]) {
   } else {
     throw new CliError('compress requires an animated GIF or video input.');
   }
+  if (frames.length === 0) {
+    throw new CliError(`No frames could be sampled from ${input}. Check --start or verify the input has video/animation frames.`);
+  }
   const payload = encodeProceduralField(frames, { width, height, rank, harmonics, durationSec });
   const json = JSON.stringify(payload);
   if (output) {
@@ -545,6 +557,32 @@ async function compressHero(rawArgs: string[]) {
   } else {
     out.write(json + '\n');
   }
+}
+
+/** Writes a binary chunk to stdout without hanging on EPIPE / broken pipe closure. */
+function writeStdoutChunk(chunk: Uint8Array): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    if (out.destroyed || out.writableEnded) { resolve(false); return; }
+    let settled = false;
+    const done = (ok: boolean, error?: Error) => {
+      if (settled) return;
+      settled = true;
+      out.off('drain', onDrain);
+      out.off('close', onClose);
+      out.off('error', onError);
+      if (error) reject(error); else resolve(ok);
+    };
+    const onDrain = () => done(true);
+    const onClose = () => done(false);
+    const onError = (e: NodeJS.ErrnoException) => {
+      if (e?.code === 'EPIPE' || e?.code === 'ERR_STREAM_DESTROYED') done(false);
+      else done(false, e);
+    };
+    out.once('close', onClose);
+    out.once('error', onError);
+    if (out.write(chunk)) done(true);
+    else out.once('drain', onDrain);
+  });
 }
 
 /** `asciify-engine bg <preset> [options]`: deterministic generative background rendering for Remotion, Hyperframes, FFmpeg & web assets. */
@@ -562,9 +600,10 @@ async function renderBgCommand(args: string[]) {
   const output = o.output;
   const seqPattern = output && /%0?\d*d/.test(output) ? output : null;
   const inferred = output ? formatOf(output.replace(/%0?\d*d/, '0001')) : null;
-  const format = o.format ?? inferred ?? (out.isTTY ? 'ansi' : 'text');
+  const format: CliFormat = o.format ?? inferred ?? (seqPattern ? 'png' : (out.isTTY ? 'ansi' : 'text'));
   const fps = o.fps ?? 30;
-  const isSequence = !!seqPattern || format === 'mp4' || format === 'webm' || format === 'gif' || format === 'raw-rgba' || (o.frames !== null && o.frames > 1);
+  // Respect explicit `--frame N` or `--still` as a single frame unless `--frames N` is also given.
+  const isSequence = !o.still && o.frame === null && (!!seqPattern || format === 'mp4' || format === 'webm' || format === 'gif' || format === 'raw-rgba' || (o.frames !== null && o.frames > 1));
   const frameCount = o.frames ?? (isSequence ? 60 : 1);
   const startFrame = o.frame ?? 0;
   const seed = o.seed ?? 1;
@@ -575,8 +614,9 @@ async function renderBgCommand(args: string[]) {
   const isPixelOut = format === 'png' || format === 'gif' || format === 'mp4' || format === 'webm' || format === 'raw-rgba';
   const width = o.width ?? (isPixelOut ? 640 : 80);
   const height = o.height ?? (isPixelOut ? 360 : 30);
-  const cols = isPixelOut ? (o.cols ?? undefined) : (o.cols ?? o.width ?? 80);
-  const rows = isPixelOut ? (o.rows ?? undefined) : (o.rows ?? o.height ?? 30);
+  const cols = isPixelOut ? (capGridDim(o.cols) ?? undefined) : (capGridDim(o.cols ?? o.width) ?? 80);
+  const rows = isPixelOut ? (capGridDim(o.rows) ?? undefined) : (capGridDim(o.rows ?? o.height) ?? 30);
+  const mark = o.mode === 'braille' || o.mode === 'octant' ? o.mode : undefined;
   const common = {
     ...(isPixelOut ? { width, height, ...(cols !== undefined ? { cols } : {}), ...(rows !== undefined ? { rows } : {}) } : { cols, rows }),
     fps,
@@ -584,13 +624,18 @@ async function renderBgCommand(args: string[]) {
     ...(o.speed !== null ? { speed: o.speed } : {}),
     ...(palette !== undefined ? { palette } : {}),
     ...(finish ? { finish } : {}),
+    ...(mark ? { mark } : {}),
     ...(o.charset ? { charset: o.charset } : {}),
+    ...(o.text !== null ? { text: o.text } : {}),
+    ...(o.contrast !== null ? { contrast: o.contrast } : {}),
+    ...(o.brightness !== null ? { brightness: o.brightness } : {}),
+    ...(o.gamma !== null ? { gamma: o.gamma } : {}),
     ...(ditherAlgorithm ? { ditherAlgorithm } : ditherBool !== undefined ? { dither: ditherBool } : {}),
     ...(o.cellAspect ? { cellAspect: o.cellAspect } : {}),
     ...(o.background && o.background !== 'transparent' ? { background: o.background } : {}),
   };
 
-  if (format === 'raw-rgba') {
+  if (format === 'raw-rgba' && !seqPattern) {
     if (output) {
       await mkdir(dirname(output), { recursive: true });
       const fh = await open(output, 'w');
@@ -607,25 +652,55 @@ async function renderBgCommand(args: string[]) {
       wrote(output, `${preset} ${width}×${height} raw-rgba, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
     } else {
       for (let i = 0; i < frameCount; i++) {
+        if (out.destroyed || out.writableEnded) break;
         const fIdx = startFrame + i;
         const t = o.time !== null ? o.time + i / fps : undefined;
         const rgba = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'rgba' }) as Uint8Array;
-        if (!out.write(rgba)) await new Promise<void>(resolve => out.once('drain', resolve));
+        const ok = await writeStdoutChunk(rgba);
+        if (!ok) break;
       }
     }
     return;
   }
 
   if (seqPattern) {
+    if (format === 'mp4' || format === 'webm' || format === 'module') {
+      throw new CliError(`Numbered sequence output "${seqPattern}" does not support format "${format}". Use .png, .svg, .txt, .ans, .html, .json, .gif or --format raw-rgba.`);
+    }
     await mkdir(dirname(seqPattern), { recursive: true });
+    const delayMs = Math.max(16, Math.round(1000 / fps));
     for (let i = 0; i < frameCount; i++) {
       const fIdx = startFrame + i;
       const t = o.time !== null ? o.time + i / fps : undefined;
+      const frameTiming = t !== undefined ? { time: t } : { frame: fIdx };
       const file = seqPattern.replace(/%0?(\d*)d/, (_, pad: string) => String(fIdx).padStart(Number(pad) || 1, '0'));
-      const pngBytes = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'png' }) as Uint8Array;
-      await writeFile(file, pngBytes);
+      if (format === 'png') {
+        const bytes = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'png' }) as Uint8Array;
+        await writeFile(file, bytes);
+      } else if (format === 'raw-rgba') {
+        const bytes = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'rgba' }) as Uint8Array;
+        await writeFile(file, bytes);
+      } else if (format === 'gif') {
+        const data = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'rgba' }) as Uint8Array;
+        const bytes = await encodeGif([{ data, width, height }], [delayMs], false);
+        await writeFile(file, bytes);
+      } else if (format === 'svg') {
+        const svg = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'svg' }) as string;
+        await writeFile(file, svg);
+      } else if (format === 'text') {
+        const text = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'text' }) as string;
+        await writeFile(file, `${text}\n`);
+      } else if (format === 'ansi') {
+        const ansi = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'ansi' }) as string;
+        await writeFile(file, `${ansi}\n`);
+      } else {
+        const g = renderBackgroundFrame(preset, { ...common, ...frameTiming, format: 'grid' }) as AsciiGrid;
+        const formatted = formatGrids([g], [delayMs], format, writeSettings(plan({ ...o, format }, file), fps, false));
+        await writeFile(file, formatted);
+      }
     }
-    note(`Wrote ${frameCount} frames for ${preset} (${width}×${height} @ ${fps}fps) to ${seqPattern}.`);
+    const dimLabel = isPixelOut ? `${width}×${height}` : `${cols}×${rows}`;
+    note(`Wrote ${frameCount} ${format} frame${frameCount === 1 ? '' : 's'} for ${preset} (${dimLabel} @ ${fps}fps) to ${seqPattern}.`);
     return;
   }
 

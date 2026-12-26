@@ -175,4 +175,42 @@ describe('silkVeil audio reuse, source alias, and style restoration', () => {
     expect(hostA.style.getPropertyValue('position')).toBe('');
     expect(hostA.style.getPropertyValue('overflow')).toBe('');
   });
+
+  it('supports webkitAudioContext fallback, closes AudioContext on MediaStream error, and binds onload when update({ image }) receives an unloaded image', () => {
+    const close = vi.fn(async () => {});
+    const resume = vi.fn(async () => {});
+    class FakeMediaStream {}
+    class WebkitCtx {
+      createAnalyser() { return { fftSize: 256, frequencyBinCount: 128 }; }
+      createMediaStreamSource() { throw new Error('boom'); }
+      close = close;
+      resume = resume;
+    }
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    vi.stubGlobal('AudioContext', undefined);
+    (window as unknown as { AudioContext?: unknown; webkitAudioContext?: unknown }).AudioContext = undefined;
+    (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext = WebkitCtx;
+
+    const host = element('DIV');
+    const imgA = new FakeImage();
+    imgA.complete = true;
+    imgA.naturalWidth = 16;
+    imgA.naturalHeight = 16;
+    const veil = silkVeil(as(host), {
+      image: imgA as unknown as HTMLImageElement,
+      audio: new FakeMediaStream() as unknown as MediaStream,
+      reducedMotion: true,
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+
+    // update({ source }) with an unloaded image attaches a load listener
+    const unloaded = new FakeImage();
+    unloaded.complete = false;
+    unloaded.naturalWidth = 0;
+    const addSpy = vi.spyOn(unloaded, 'addEventListener');
+    veil.update({ source: unloaded as unknown as HTMLImageElement });
+    expect(addSpy).toHaveBeenCalledWith('load', expect.any(Function), { once: true });
+
+    veil.destroy();
+  });
 });

@@ -191,4 +191,85 @@ describe('pure-Node headless frame-render pipeline', () => {
     const ditherG = renderBackgroundFrame('shaderRibbon', { cols: 32, rows: 16, time: 0.7, palette: ['#111111', '#f5f2eb'], ditherAlgorithm: 'atkinson', format: 'grid' });
     expect(ditherG.lines).not.toEqual(plainG.lines);
   });
+
+  it('guards NaN/Infinity inputs, caps sim resolution for high-res frames, avoids double-dithering foil, auto-upgrades shader charset, supports 2x4 braille/octant marks, plain shader graphite, and honors background', () => {
+    // Non-finite numeric inputs never throw in sampleStops() or allocate invalid buffers.
+    const safeGrid = renderBackgroundFrame('shaderArcs', {
+      cols: Number.NaN,
+      rows: Number.POSITIVE_INFINITY,
+      width: Number.NaN,
+      height: Number.NEGATIVE_INFINITY,
+      time: Number.NaN,
+      frame: Number.NaN,
+      fps: Number.NaN,
+      speed: Number.NaN,
+      cellSize: Number.NaN,
+      contrast: Number.NaN,
+      brightness: Number.NaN,
+      gamma: Number.NaN,
+      format: 'grid',
+    });
+    expect(safeGrid.columns).toBeGreaterThanOrEqual(2);
+    expect(safeGrid.rows).toBeGreaterThanOrEqual(2);
+
+    // High-res simulation renders stay fast via capped sim grid + bilinear upsampling.
+    const t0 = performance.now();
+    const hdCap = renderBackgroundFrame('capillary', { width: 640, height: 360, time: 0.8, finish: 'gradient', format: 'rgba' });
+    expect(hdCap.length).toBe(640 * 360 * 4);
+    expect(performance.now() - t0).toBeLessThan(1500);
+
+    // Foil + ditherAlgorithm must NEVER re-quantize 24K gold into paletteHex (e.g. pure cyan/blue).
+    const foilDither = renderBackgroundFrame('shaderRibbon', {
+      width: 48,
+      height: 24,
+      time: 0.7,
+      finish: 'foil',
+      palette: ['#0000ff', '#00ffff'],
+      ditherAlgorithm: 'atkinson',
+      format: 'rgba',
+    });
+    let warmGold = 0;
+    for (let i = 0; i < foilDither.length; i += 4) {
+      if (foilDither[i] > 80 && foilDither[i] >= foilDither[i + 1] && foilDither[i + 1] > foilDither[i + 2] + 20) warmGold++;
+    }
+    expect(warmGold).toBeGreaterThan(20);
+
+    // Passing explicit charset on a grain/gradient/halftone shader auto-upgrades to hybrid so glyphs render in rgba.
+    const sA = renderBackgroundFrame('shaderGrain', { width: 64, height: 32, time: 0.7, charset: ' .', format: 'rgba' });
+    const sB = renderBackgroundFrame('shaderGrain', { width: 64, height: 32, time: 0.7, charset: ' @', format: 'rgba' });
+    let charsetDiff = 0;
+    for (let i = 0; i < sA.length; i += 4) if (sA[i] !== sB[i] || sA[i + 1] !== sB[i + 1] || sA[i + 2] !== sB[i + 2]) charsetDiff++;
+    expect(charsetDiff).toBeGreaterThan(20);
+    const arcA = renderBackgroundFrame('shaderArcs', { width: 96, height: 64, cols: 16, rows: 10, time: 0.7, charset: ' .', format: 'rgba' });
+    const arcB = renderBackgroundFrame('shaderArcs', { width: 96, height: 64, cols: 16, rows: 10, time: 0.7, charset: ' @', format: 'rgba' });
+    let arcDiff = 0;
+    for (let i = 0; i < arcA.length; i += 4) if (arcA[i] !== arcB[i] || arcA[i + 1] !== arcB[i + 1] || arcA[i + 2] !== arcB[i + 2]) arcDiff++;
+    expect(arcDiff).toBeGreaterThan(20);
+
+    // 2x4 braille & octant marks in frame-render.
+    const br = renderBackgroundFrame('halo', { cols: 20, rows: 10, time: 0.5, mark: 'braille', format: 'grid' });
+    expect([...br.lines.join('')].every(ch => { const cp = ch.codePointAt(0)!; return cp >= 0x2800 && cp <= 0x28ff; })).toBe(true);
+    const oc = renderBackgroundFrame('halo', { cols: 20, rows: 10, time: 0.5, mark: 'octant', format: 'grid' });
+    expect([...oc.lines.join('')].some(ch => ch !== ' ')).toBe(true);
+    const ocRgba = renderBackgroundFrame('halo', { width: 64, height: 32, time: 0.5, mark: 'octant', format: 'rgba' });
+    expect(ocRgba.length).toBe(64 * 32 * 4);
+
+    // shader* with finish: 'plain' and no explicit palette renders monochrome graphite.
+    const plainShader = renderBackgroundFrame('shaderArcs', { cols: 24, rows: 12, time: 0.7, finish: 'plain', format: 'grid' });
+    const pc = plainShader.colors!;
+    for (let i = 0; i < pc.length; i += 3) {
+      expect(Math.abs(pc[i] - pc[i + 2])).toBeLessThanOrEqual(16);
+    }
+
+    // options.background is honored on pixel shader finishes (gradient & hybrid).
+    const customBg = renderBackgroundFrame('halo', { width: 32, height: 16, time: 0.5, finish: 'gradient', background: '#224466', format: 'rgba' });
+    // Corner pixel of halo is tone ~0 -> grounded to #224466
+    expect(Math.abs(customBg[0] - 0x22)).toBeLessThanOrEqual(8);
+    expect(Math.abs(customBg[1] - 0x44)).toBeLessThanOrEqual(8);
+    expect(Math.abs(customBg[2] - 0x66)).toBeLessThanOrEqual(8);
+    const customHybridBg = renderBackgroundFrame('halo', { width: 32, height: 16, time: 0.5, finish: 'hybrid', background: '#224466', format: 'rgba' });
+    expect(Math.abs(customHybridBg[0] - 0x22)).toBeLessThanOrEqual(8);
+    expect(Math.abs(customHybridBg[1] - 0x44)).toBeLessThanOrEqual(8);
+    expect(Math.abs(customHybridBg[2] - 0x66)).toBeLessThanOrEqual(8);
+  });
 });

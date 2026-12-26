@@ -50,8 +50,8 @@ export interface CliOptions {
   frame: number | null;
   /** Explicit deterministic timestamp in seconds (backgrounds & video frames). */
   time: number | null;
-  /** Deterministic PRNG seed (backgrounds & video frames). */
-  seed: number | null;
+  /** Deterministic PRNG seed (number or string for backgrounds & video frames). */
+  seed: number | string | null;
   /** Animation speed multiplier (backgrounds, 0–5). */
   speed: number | null;
   /** Palette name or hex stops (backgrounds & OKLab dither). */
@@ -161,7 +161,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--fix': o.fix = true; break;
       case '-o': case '--output': o.output = value(arg); break;
       case '-f': case '--format': {
-        const f = value(arg) as CliFormat;
+        const f = value(arg).trim().toLowerCase() as CliFormat;
         if (!FORMATS.includes(f)) throw new CliError(`--format is one of ${FORMATS.join(', ')}.`);
         o.format = f; break;
       }
@@ -171,7 +171,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--rows': o.rows = Math.round(number(arg, 1, 2000)); break;
       case '--cell-aspect': o.cellAspect = number(arg, 0.25, 8); break;
       case '-m': case '--mode': {
-        const m = value(arg) as CliMode;
+        const m = value(arg).trim().toLowerCase() as CliMode;
         if (!MODES.includes(m)) throw new CliError(`--mode is one of ${MODES.join(', ')}.`);
         o.mode = m; break;
       }
@@ -208,7 +208,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--relief': o.relief = true; break;
       case '--threshold': o.threshold = number(arg, 0, 1); break;
       case '--flip': {
-        const f = value(arg);
+        const f = value(arg).trim().toLowerCase();
         if (f !== 'h' && f !== 'v' && f !== 'hv' && f !== 'vh') throw new CliError('--flip is h (left to right), v (upside down) or hv.');
         o.flip = f === 'vh' ? 'hv' : f; break;
       }
@@ -220,7 +220,13 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--start': o.start = seconds(arg, value(arg)); break;
       case '--frame': o.frame = Math.round(number(arg, 0, 1e7)); break;
       case '--time': o.time = number(arg, 0, 1e7); break;
-      case '--seed': o.seed = Math.round(number(arg, -1e9, 1e9)); break;
+      case '--seed': {
+        const raw = value(arg).trim();
+        if (!raw) throw new CliError('--seed needs a value.');
+        const n = Number(raw);
+        o.seed = Number.isFinite(n) ? Math.round(Math.max(-1e9, Math.min(1e9, n))) : raw;
+        break;
+      }
       case '--speed': o.speed = number(arg, 0, 5); break;
       case '--fps': o.fps = number(arg, 0.1, 120); break;
       case '--frames': o.frames = Math.round(number(arg, 1, 10000)); break;
@@ -238,12 +244,12 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--zoom': o.zoom = number(arg, 0.05, 20); break;
       case '--fov': o.fov = number(arg, 0, 150); break;
       case '--up': {
-        const u = value(arg);
+        const u = value(arg).trim().toLowerCase();
         if (u !== 'y' && u !== 'z') throw new CliError('--up is y or z.');
         o.up = u; break;
       }
       case '--shade': {
-        const s = value(arg);
+        const s = value(arg).trim().toLowerCase();
         if (s !== 'lit' && s !== 'toon' && s !== 'normals' && s !== 'depth') throw new CliError('--shade is lit, toon, normals or depth.');
         o.shade = s; break;
       }
@@ -252,7 +258,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--font-size': o.fontSize = number(arg, 1, 400); break;
       case '--title': o.title = value(arg); break;
       case '--background': case '--bg': {
-        const next = args[0];
+        const next = args[0]?.trim().toLowerCase();
         if (next === 'transparent' || next === 'none') { args.shift(); o.background = 'transparent'; } else o.background = hex(arg);
         break;
       }

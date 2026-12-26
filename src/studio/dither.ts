@@ -3,6 +3,8 @@ import {
   type StudioSettings,
   type DitherAlgorithm,
 } from "./model";
+import { PALETTES } from "../taxonomy";
+import { SHADER_PALETTES } from "../kit/shader-palettes";
 import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE, blueNoiseRgbAt } from './blue-noise';
 
 const pcg32 = (v: number): number => {
@@ -224,28 +226,50 @@ const histR = new Float64Array(RIEMERSMA_SIZE);
 const histG = new Float64Array(RIEMERSMA_SIZE);
 const histB = new Float64Array(RIEMERSMA_SIZE);
 
+/** Resolves a dither palette across `PALETTES` -> `SHADER_PALETTES` -> `STUDIO_PALETTES` (with `'custom'` and `'original'` support). */
+export function resolveDitherPaletteColors(
+  palette: string,
+  customColors: readonly string[] = [],
+): readonly string[] {
+  if (palette === "custom") return customColors;
+  if (Object.prototype.hasOwnProperty.call(PALETTES, palette)) {
+    return PALETTES[palette as keyof typeof PALETTES];
+  }
+  if (Object.prototype.hasOwnProperty.call(SHADER_PALETTES, palette)) {
+    return SHADER_PALETTES[palette as keyof typeof SHADER_PALETTES];
+  }
+  if (Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, palette)) {
+    return STUDIO_PALETTES[palette];
+  }
+  return STUDIO_PALETTES.mono;
+}
+
 /** In-place palette quantization supporting linear-light accuracy, serpentine error diffusion, OKLab matching, and Riemersma Hilbert-curve dithering. */
 export function ditherPixels(
   data: Uint8ClampedArray,
   width: number,
   height: number,
-  options: StudioSettings["dither"],
+  options: Partial<StudioSettings["dither"]> = {},
   time = 0,
 ) {
-  const { algorithm, amount, threshold } = options;
-  const linear = options.linear === true;
-  const serpentine = options.serpentine === true;
+  const algorithm = options.algorithm ?? "atkinson";
+  const amount = options.amount ?? 1;
+  const threshold = options.threshold ?? 0.5;
+  const palette = options.palette ?? "original";
+  const customColors = options.colors ?? [];
+  const colorSpace = options.colorSpace ?? "oklab";
+  const linear = options.linear ?? true;
+  const serpentine = options.serpentine ?? true;
+  const motion = options.motion ?? "none";
+  const speed = options.speed ?? 1;
   const blueNoise = algorithm === 'blue-noise';
   const riemersma = algorithm === 'riemersma';
   const orderedSize = algorithm.startsWith("bayer") ? Number(algorithm.slice(5)) : 0;
   const ordered = orderedTables.get(orderedSize);
   const orderedMask = orderedSize - 1;
-  const luminanceMapping = options.colorSpace === "luminance";
-  const oklabMapping = options.colorSpace === "oklab";
-  const colors =
-    options.palette === "custom"
-      ? options.colors
-      : (STUDIO_PALETTES[options.palette] ?? STUDIO_PALETTES.mono);
+  const luminanceMapping = colorSpace === "luminance";
+  const oklabMapping = colorSpace === "oklab";
+  const colors = resolveDitherPaletteColors(palette, customColors);
 
   const palLen = colors.length;
   const palSrgbR = new Uint8Array(palLen);
@@ -290,13 +314,13 @@ export function ditherPixels(
   }
 
   const fk = flatKernels[algorithm];
-  const shift = options.motion === "drift" ? time * options.speed * 3 : 0;
+  const shift = motion === "drift" ? time * speed * 3 : 0;
   const direction = (options.direction ?? 45) * Math.PI / 180;
   const dx = Math.round(Math.cos(direction) * shift);
   const dy = Math.round(Math.sin(direction) * shift);
   const phase =
-    options.motion === "shimmer"
-      ? Math.sin(time * options.speed * 2) * 0.15
+    motion === "shimmer"
+      ? Math.sin(time * speed * 2) * 0.15
       : 0;
   const baseOffset = (phase + (0.5 - threshold)) * 128;
 

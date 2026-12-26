@@ -6,7 +6,7 @@ vectorized SVG or HTML. Also text diagrams that line up: boxes, tables and trees
 edges have drifted.
 
 This is a pure-Python port of the headless converter, OKLab ditherer, `AsciiCanvas` and diagram tools in the
-[asciify-engine](https://www.npmjs.com/package/asciify-engine) npm package (`v5.4.0`). It gives the same characters and
+[asciify-engine](https://www.npmjs.com/package/asciify-engine) npm package (`v5.4.1`). It gives the same characters and
 colours as the JavaScript engine for the same pixels and options, and is tested against fixtures written by the engine itself.
 It needs Python 3.9 or newer and has zero runtime dependencies. [Pillow](https://pypi.org/project/Pillow/) is optional and
 only used to read image files.
@@ -65,7 +65,8 @@ svg = grid_to_svg(blocks)  # exact vector <path> geometry for octants, blocks, b
 `dither_pixels()` ports all 19 Studio dither engines (`DITHER_ALGORITHMS`: `floyd-steinberg`, `atkinson`, `stucki`, `sierra`,
 `sierra-lite`, `burkes`, `jarvis`, `bayer2`, `bayer4`, `bayer8`, `bayer16`, `blue-noise`, `riemersma`, `halftone`, `lines`,
 `vertical-lines`, `diagonal-lines`, `radial`, `noise`) with linear-light OKLab matching, canonical `PALETTES` (21 curated
-palettes), `STUDIO_PALETTES` (unified with `PALETTES` plus retro/print sets), or custom hex lists:
+palettes), `SHADER_PALETTES` (21 5-stop procedural palettes including `sky-cobalt`, `thermal-violet`, and WCAG AAA sets),
+`STUDIO_PALETTES`, single `#hex` 5-stop expansion, or custom hex lists:
 
 ```python
 from asciify_engine import PALETTES, dither_pixels, to_ascii_grid

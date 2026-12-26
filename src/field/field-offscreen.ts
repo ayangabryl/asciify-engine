@@ -298,6 +298,17 @@ export function mountFieldInWorker(canvas: HTMLCanvasElement, input: GlyphFieldO
     pause() { call('pause'); },
     seek(seconds: number) { call('seek', seconds); },
     renderFrame(seconds?: number) { call('renderFrame', seconds); },
+    renderFrameAt(seconds: number) {
+      if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
+      if (fallback) { fallback.renderFrameAt?.(seconds); return; }
+      send({ type: 'call', method: 'renderFrame', args: [seconds] });
+    },
+    renderFrameIndex(frameIndex: number, fps?: number) {
+      if (typeof frameIndex !== 'number' || !Number.isFinite(frameIndex)) return;
+      const rate = typeof fps === 'number' && Number.isFinite(fps) && fps > 0 ? fps : (settings.fps || 30);
+      if (fallback) { fallback.renderFrameIndex?.(frameIndex, rate); return; }
+      send({ type: 'call', method: 'renderFrame', args: [frameIndex / rate] });
+    },
     resize() { if (fallback) fallback.resize(); else send({ type: 'box', box: box() }); },
     destroy() {
       if (destroyed) return;

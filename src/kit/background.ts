@@ -39,7 +39,7 @@ export type BackgroundCursor = BackgroundHover;
  * - Any custom click from `defineClick()` / `defineEffect()`
  */
 export type BackgroundClick = boolean | TapStyle | FieldTap | ShaderTap | FieldEffect;
-/** What GPU backgrounds draw in each cell: `'glyph'`, `'dot'`, or any of the 21 `FIELD_MARKS`. */
+/** What GPU backgrounds draw in each cell: `'glyph'`, `'dot'`, or any of the 23 `FIELD_MARKS`. */
 export type BackgroundMark = FieldMark;
 /** How the characters carry the picture: a ramp from empty to dense, or scattered letters lit by the tone. */
 export type BackgroundTexture = 'ramp' | 'letters';
@@ -89,7 +89,7 @@ export interface BackgroundOptions extends KitOptions {
   effects?: readonly FieldEffect[];
   /** GPU post-processing passes (`bloom`, `scanlines`, `grain`, `chroma`, `curvature`, `vignette`, `glitch`, `dust`, `tint`). */
   post?: Partial<FieldPostOptions>;
-  /** GPU presets: characters (`'glyph'`), halftone dots (`'dot'`), or any of the 21 `FIELD_MARKS`. Default: the preset's own; a `charset` asks for characters. */
+  /** GPU presets: characters (`'glyph'`), halftone dots (`'dot'`), or any of the 23 `FIELD_MARKS`. Default: the preset's own; a `charset` asks for characters. */
   mark?: BackgroundMark;
   /** Composable surface finish across every GPU & shader background (`'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk'`). Alias: `surface`. */
   finish?: WrappedFinish;
@@ -489,6 +489,7 @@ export function background(
             analyser = audioCtx.createAnalyser();
             analyser.fftSize = 256;
             audioCtx.createMediaStreamSource(src).connect(analyser);
+            if (typeof audioCtx.resume === 'function') void audioCtx.resume().catch(() => {});
           } catch {
             if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = null; }
             ownsAudioCtx = false;
@@ -532,9 +533,10 @@ export function background(
       if (rest.poster && state.current.poster) setPosterSource(state, rest.poster);
       if (preset && preset !== state.current.preset) { setPreset(preset); syncAudioDriver(); return; }
       if (!run) return;
+      const prevField = run.field;
       run.canvas.style.opacity = opacity();
       run.refresh();
-      if ('audio' in rest) syncAudioDriver();
+      if ('audio' in rest || 'reducedMotion' in rest || run.field !== prevField) syncAudioDriver();
     },
     play() { if (destroyed || !paused) return; paused = false; run?.play(); syncAudioDriver(); },
     resume() { handle.play(); },

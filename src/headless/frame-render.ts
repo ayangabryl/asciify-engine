@@ -14,10 +14,10 @@ import {
   type Raster,
   type RasterSettings,
 } from '../cli/raster';
-import { Capillary } from '../kit/backgrounds/capillary';
+import { Capillary } from '../kit/backgrounds/capillary-sim';
 import { sceneTones } from '../kit/backgrounds/cpu-scenes';
-import { Estuary } from '../kit/backgrounds/estuary';
-import { Shockwave } from '../kit/backgrounds/shockwave';
+import { Estuary } from '../kit/backgrounds/estuary-sim';
+import { Shockwave } from '../kit/backgrounds/shockwave-sim';
 import {
   SHADER_PALETTES,
   resolveShaderPalette,
@@ -42,6 +42,7 @@ import {
 } from '../studio/model';
 import { FluidField, paintLiquidSource } from '../surface/fluid-field';
 import { BACKGROUND_GROUPS, type CuratedBackgroundId } from '../taxonomy';
+import { OCTANT_MAP } from './blocks';
 import { gridToAnsi, gridToSvg, gridToText } from './format';
 import type { AsciiGrid } from './grid';
 
@@ -103,8 +104,10 @@ export interface BackgroundFrameOptions {
   palette?: string | readonly string[];
   /** Visual surface finish. Default: preset's own finish. */
   finish?: BackgroundFrameFinish;
-  /** Cell mark: `'glyph'` (characters) or `'dot'` (halftone dots, default for `swell` and `zine`). */
-  mark?: 'glyph' | 'dot';
+  /** Cell mark: `'glyph'` (characters), `'dot'` (halftone dots, default for `swell` and `zine`), or 2×4 sub-cell `'braille'` / `'octant'`. */
+  mark?: 'glyph' | 'dot' | 'braille' | 'octant';
+  /** Optional cell size in pixels (used to derive default `cols`/`rows` from `width`/`height`). Default `8`. */
+  cellSize?: number;
   /** Character ordering: `'tone'` (brightness ramp), `'text'` (sequential words), or `'scatter'` (lit letters, default for simulations). */
   glyphOrder?: 'tone' | 'text' | 'scatter';
   /** Word or phrase rendered by `wordField` (and `glyphOrder: 'text'`). */
@@ -271,7 +274,7 @@ function sampleStops(
   t: number,
   out: [number, number, number],
 ): void {
-  const clamped = t < 0 ? 0 : t > 1 ? 1 : t;
+  const clamped = !Number.isFinite(t) ? 0 : t < 0 ? 0 : t > 1 ? 1 : t;
   const maxIdx = stops.length - 1;
   if (maxIdx <= 0) {
     out[0] = stops[0][0];
@@ -288,7 +291,7 @@ function sampleStops(
   out[2] = stops[lo][2] + (stops[hi][2] - stops[lo][2]) * f;
 }
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp01 = (v: number) => (!Number.isFinite(v) || v < 0 ? 0 : v > 1 ? 1 : v);
 const smoothstep = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / Math.max(1e-6, b - a));
   return t * t * (3 - 2 * t);
@@ -297,6 +300,51 @@ const cellHash = (x: number, y: number) => {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return s - Math.floor(s);
 };
+
+const MAX_SIM_DIM = 240;
+const MAX_FLUID_DIM = 384;
+
+function cappedGridDims(cols: number, rows: number, maxDim: number): [number, number] {
+  const longest = Math.max(cols, rows);
+  if (longest <= maxDim) return [cols, rows];
+  const k = maxDim / longest;
+  return [Math.max(8, Math.round(cols * k)), Math.max(8, Math.round(rows * k))];
+}
+
+function upsampleBilinear(src: Float32Array, sw: number, sh: number, dw: number, dh: number): Float32Array {
+  if (sw === dw && sh === dh) return src;
+  const dst = new Float32Array(dw * dh);
+  const sxScale = sw > 1 && dw > 1 ? (sw - 1) / (dw - 1) : 0;
+  const syScale = sh > 1 && dh > 1 ? (sh - 1) / (dh - 1) : 0;
+  for (let y = 0; y < dh; y++) {
+    const gy = y * syScale;
+    const y0 = gy | 0;
+    const y1 = y0 + 1 < sh ? y0 + 1 : y0;
+    const fy = gy - y0;
+    const row0 = y0 * sw, row1 = y1 * sw, dRow = y * dw;
+    for (let x = 0; x < dw; x++) {
+      const gx = x * sxScale;
+      const x0 = gx | 0;
+      const x1 = x0 + 1 < sw ? x0 + 1 : x0;
+      const fx = gx - x0;
+      const top = src[row0 + x0] * (1 - fx) + src[row0 + x1] * fx;
+      const bot = src[row1 + x0] * (1 - fx) + src[row1 + x1] * fx;
+      dst[dRow + x] = top * (1 - fy) + bot * fy;
+    }
+  }
+  return dst;
+}
+
+const BRAILLE_2X4: readonly string[] = (() => {
+  const bits = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+  const out = new Array<string>(256);
+  for (let m = 0; m < 256; m++) {
+    let code = 0;
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) if (m & (1 << (y * 2 + x))) code |= bits[y][x];
+    out[m] = String.fromCharCode(0x2800 + code);
+  }
+  return out;
+})();
 
 function applyToneCurve(
   tones: Float32Array,
@@ -351,59 +399,56 @@ function evaluateTones(
   }
 
   if (spec.kind === 'fluid') {
-    const rgba = new Uint8ClampedArray(cols * rows * 4);
+    const [sw, sh] = cappedGridDims(cols, rows, MAX_FLUID_DIM);
+    const rgba = new Uint8ClampedArray(sw * sh * 4);
     const flow = new FluidField(aspect);
-    // Smooth deterministic fluid evolution over a decaying 1.2s window ending at `t`
-    // so consecutive frames flow continuously without needing stateful cross-call mutation.
-    const warmupSec = 1.2;
-    const steps = 12;
-    const dt = warmupSec / steps;
-    for (let s = 0; s < steps; s++) {
-      const ts = t - warmupSec + (s + 1) * dt;
-      const ux = 0.5 + 0.30 * Math.sin(ts * 0.68 + seedShift * 0.4);
-      const uy = 0.5 + 0.24 * Math.cos(ts * 0.53 + seedShift * 0.7);
-      flow.move(ux, uy);
-      flow.step(dt);
-    }
-    paintLiquidSource(rgba, cols, rows, aspect, t + 12, flow);
+    // Align deterministic clock with browser kit/backgrounds/fluid.ts (idle flow, exact `t` clock).
+    paintLiquidSource(rgba, sw, sh, aspect, t, flow);
+    const simOut = sw === cols && sh === rows ? out : new Float32Array(sw * sh);
     const opaqueSurface = finish !== 'plain';
-    for (let i = 0; i < out.length; i++) {
+    for (let i = 0; i < simOut.length; i++) {
       const raw = rgba[i * 4];
       if (opaqueSurface) {
-        out[i] = raw < 10 ? 0 : Math.min(1, ((raw / 255) ** 0.88) * (285 / 255));
+        simOut[i] = raw < 10 ? 0 : Math.min(1, ((raw / 255) ** 0.88) * (285 / 255));
       } else {
         const v = raw < 10 ? 0 : Math.min(255, raw * 1.45);
-        out[i] = (0.299 * v + 0.587 * (v * (185 / 232))) / 255;
+        simOut[i] = (0.299 * v + 0.587 * (v * (185 / 232))) / 255;
       }
     }
-    applyToneCurve(out, contrast, brightness, gamma);
-    return out;
+    const result = upsampleBilinear(simOut, sw, sh, cols, rows);
+    applyToneCurve(result, contrast, brightness, gamma);
+    return result;
   }
 
   if (spec.kind === 'estuary') {
+    const [sw, sh] = cappedGridDims(cols, rows, MAX_SIM_DIM);
+    const simOut = sw === cols && sh === rows ? out : new Float32Array(sw * sh);
     const sim = new Estuary(seedNum);
-    sim.resize(cols, rows);
+    sim.resize(sw, sh);
     sim.t = t * 0.16;
-    sim.render(out);
+    sim.render(simOut);
     // Match kit/backgrounds/estuary.ts shaderTone so resting currents have clean darkroom ground & crisp contrast.
-    for (let i = 0; i < out.length; i++) {
-      const v = out[i];
-      if (v <= 0.018) out[i] = 0;
-      else if (v <= 0.225) out[i] = Math.pow((v - 0.018) / 0.207, 0.84) * 0.68;
-      else out[i] = Math.min(1, 0.68 + ((v - 0.225) / 0.725) * 0.32);
+    for (let i = 0; i < simOut.length; i++) {
+      const v = simOut[i];
+      if (v <= 0.018) simOut[i] = 0;
+      else if (v <= 0.225) simOut[i] = Math.pow((v - 0.018) / 0.207, 0.84) * 0.68;
+      else simOut[i] = Math.min(1, 0.68 + ((v - 0.225) / 0.725) * 0.32);
     }
-    applyToneCurve(out, contrast, brightness, gamma);
-    return out;
+    const result = upsampleBilinear(simOut, sw, sh, cols, rows);
+    applyToneCurve(result, contrast, brightness, gamma);
+    return result;
   }
 
   if (spec.kind === 'capillary') {
+    const [sw, sh] = cappedGridDims(cols, rows, MAX_SIM_DIM);
+    const simOut = sw === cols && sh === rows ? out : new Float32Array(sw * sh);
     const sim = new Capillary(seedNum);
-    sim.resize(cols, rows);
+    sim.resize(sw, sh);
     const period = 2.8;
     const cycle = ((time % period) + period) % period;
     const idx = Math.floor(time / period);
-    const px = cols * (0.28 + 0.44 * hash1(seedNum + idx * 3.1));
-    const py = rows * (0.28 + 0.44 * hash1(seedNum * 1.7 + idx * 5.3 + 2));
+    const px = sw * (0.28 + 0.44 * hash1(seedNum + idx * 3.1));
+    const py = sh * (0.28 + 0.44 * hash1(seedNum * 1.7 + idx * 5.3 + 2));
     sim.press(px, py, 'surface');
     const steps = Math.max(1, Math.min(48, Math.round(cycle * 24)));
     const dt = cycle > 0 ? cycle / steps : 1 / 60;
@@ -411,39 +456,43 @@ function evaluateTones(
       sim.step(dt, 1);
       sim.intro = 1;
     }
-    sim.render(out);
+    sim.render(simOut);
     // Match kit/backgrounds/capillary.ts shaderTone.
-    for (let i = 0; i < out.length; i++) {
-      const v = out[i];
-      if (v <= 0.005) out[i] = 0;
-      else if (v <= 0.17) out[i] = Math.pow((v - 0.005) / 0.165, 0.78) * 0.64;
-      else out[i] = Math.min(1, 0.64 + ((v - 0.17) / 0.83) * 0.36);
+    for (let i = 0; i < simOut.length; i++) {
+      const v = simOut[i];
+      if (v <= 0.005) simOut[i] = 0;
+      else if (v <= 0.17) simOut[i] = Math.pow((v - 0.005) / 0.165, 0.78) * 0.64;
+      else simOut[i] = Math.min(1, 0.64 + ((v - 0.17) / 0.83) * 0.36);
     }
-    applyToneCurve(out, contrast, brightness, gamma);
-    return out;
+    const result = upsampleBilinear(simOut, sw, sh, cols, rows);
+    applyToneCurve(result, contrast, brightness, gamma);
+    return result;
   }
 
   // Shockwave: analytical continuous ring age + drifting wind gusts, mapped via kit/backgrounds/shockwave.ts tone curve.
+  const [sw, sh] = cappedGridDims(cols, rows, MAX_SIM_DIM);
+  const simOut = sw === cols && sh === rows ? out : new Float32Array(sw * sh);
   const sim = new Shockwave(seedNum);
-  sim.resize(cols, rows);
+  sim.resize(sw, sh);
   sim.t = t;
   const period = 3.2;
   const phase = ((time % period) + period) % period;
   const ringIdx = Math.floor(time / period);
-  const cx = cols * (0.28 + 0.44 * hash1(seedNum + ringIdx * 3.7));
-  const cy = rows * (0.28 + 0.44 * hash1(seedNum * 1.9 + ringIdx * 6.1));
+  const cx = sw * (0.28 + 0.44 * hash1(seedNum + ringIdx * 3.7));
+  const cy = sh * (0.28 + 0.44 * hash1(seedNum * 1.9 + ringIdx * 6.1));
   sim.add(cx, cy, 1);
   sim.rings[2] = phase;
-  sim.render(out);
-  for (let i = 0; i < out.length; i++) {
-    const v = out[i];
+  sim.render(simOut);
+  for (let i = 0; i < simOut.length; i++) {
+    const v = simOut[i];
     const base = Math.max(0, v - 0.011);
     const wind = Math.min(0.48, base * 12.5);
     const active = Math.max(0, v - 0.052) / 0.948;
-    out[i] = Math.min(1, wind + active * 0.72);
+    simOut[i] = Math.min(1, wind + active * 0.72);
   }
-  applyToneCurve(out, contrast, brightness, gamma);
-  return out;
+  const result = upsampleBilinear(simOut, sw, sh, cols, rows);
+  applyToneCurve(result, contrast, brightness, gamma);
+  return result;
 }
 
 const C45 = Math.SQRT1_2;
@@ -473,12 +522,17 @@ function shadeFinishRgba(
   time: number,
   seedNum: number,
   glyphMask: Uint8Array | null = null,
+  customBgRgb: readonly [number, number, number] | null = null,
 ): Uint8Array {
   const out = new Uint8Array(w * h * 4);
   const rgbTmp: [number, number, number] = [0, 0, 0];
   const inkTmp: [number, number, number] = [0, 0, 0];
   const grainFrame = Math.floor(time * 24) + Math.round(seedNum * 13);
-  const groundRgb = stopsRgb[0] ?? [11, 11, 10];
+  const effectiveStops: readonly [number, number, number][] = customBgRgb
+    ? [[customBgRgb[0], customBgRgb[1], customBgRgb[2]], ...stopsRgb.slice(1)]
+    : stopsRgb;
+  const groundRgb = customBgRgb ?? stopsRgb[0] ?? [11, 11, 10];
+  const foilPaper = customBgRgb ?? FOIL_PAPER;
   const halftonePitch = Math.max(4, Math.min(6, Math.round(Math.min(w, h) * 0.14) || 6));
 
   for (let y = 0; y < h; y++) {
@@ -490,7 +544,7 @@ function shadeFinishRgba(
 
       if (finish === 'grain') {
         const g = (hash3(x, y, grainFrame) - 0.5) * 0.14;
-        sampleStops(stopsRgb, tone, rgbTmp);
+        sampleStops(effectiveStops, tone, rgbTmp);
         out[o] = Math.max(0, Math.min(255, Math.round(rgbTmp[0] + g * 255)));
         out[o + 1] = Math.max(0, Math.min(255, Math.round(rgbTmp[1] + g * 255)));
         out[o + 2] = Math.max(0, Math.min(255, Math.round(rgbTmp[2] + g * 255)));
@@ -500,7 +554,7 @@ function shadeFinishRgba(
 
       if (finish === 'bayer') {
         const th = bayer(x, y, 8) * 0.38;
-        sampleStops(stopsRgb, tone + th, rgbTmp);
+        sampleStops(effectiveStops, tone + th, rgbTmp);
       } else if (finish === 'halftone') {
         // 45-degree rotated lithographic halftone dot screen matching field-surface-shaders.ts
         const rx = x * C45 - y * C45;
@@ -510,7 +564,7 @@ function shadeFinishRgba(
         const r = Math.hypot(fx, fy);
         const rad = Math.sqrt(Math.min(0.96, tone)) * 0.50;
         const dotMask = (1 - smoothstep(rad - 0.06, rad + 0.06, r)) * smoothstep(0.03, 0.12, tone);
-        sampleStops(stopsRgb, Math.min(1, Math.max(0.18, tone * 0.92 + 0.16)), inkTmp);
+        sampleStops(effectiveStops, Math.min(1, Math.max(0.18, tone * 0.92 + 0.16)), inkTmp);
         mixRgb(groundRgb, inkTmp, dotMask, rgbTmp);
       } else if (finish === 'mercury' || finish === 'prism' || finish === 'foil' || finish === 'silk') {
         const dx = x + 1 < w ? tones[k + 1] - tone : tone - (x > 0 ? tones[k - 1] : tone);
@@ -519,7 +573,7 @@ function shadeFinishRgba(
         const shaped = tone ** 0.85;
         if (finish === 'mercury') {
           const spec = Math.max(0, Math.min(1, (-dx * 0.7 - dy * 0.7) * 6 + slope * 3.5));
-          sampleStops(stopsRgb, shaped, rgbTmp);
+          sampleStops(effectiveStops, shaped, rgbTmp);
           const sheen = spec * spec * 170;
           rgbTmp[0] = Math.min(255, rgbTmp[0] * 0.78 + sheen + 28);
           rgbTmp[1] = Math.min(255, rgbTmp[1] * 0.80 + sheen + 30);
@@ -541,9 +595,9 @@ function shadeFinishRgba(
           const cR: [number, number, number] = [0, 0, 0];
           const cG: [number, number, number] = [0, 0, 0];
           const cB: [number, number, number] = [0, 0, 0];
-          sampleStops(stopsRgb, tR, cR);
-          sampleStops(stopsRgb, shaped, cG);
-          sampleStops(stopsRgb, tB, cB);
+          sampleStops(effectiveStops, tR, cR);
+          sampleStops(effectiveStops, shaped, cG);
+          sampleStops(effectiveStops, tB, cB);
           rgbTmp[0] = cR[0];
           rgbTmp[1] = cG[1];
           rgbTmp[2] = cB[2];
@@ -557,9 +611,9 @@ function shadeFinishRgba(
           // 24K warm gold metallic ramp over blind-embossed obsidian cotton paper (matches field-surface-shaders.ts uSurface==9)
           const paperGrain = (hash3(x, y, 17) - 0.5) * 6;
           const paperLight = 0.78 + 0.42 * clamp01((-dx * 1.6 - dy * 1.6) * 0.5 + 0.5);
-          const pR = FOIL_PAPER[0] * paperLight + paperGrain;
-          const pG = FOIL_PAPER[1] * paperLight + paperGrain;
-          const pB = FOIL_PAPER[2] * paperLight + paperGrain;
+          const pR = foilPaper[0] * paperLight + paperGrain;
+          const pG = foilPaper[1] * paperLight + paperGrain;
+          const pB = foilPaper[2] * paperLight + paperGrain;
           const brush = (hash3(Math.floor(x * 0.16), Math.floor(y * 0.8), 31) - 0.5) * 0.22;
           const ndl = clamp01(0.5 + (-dx * 3.5 - dy * 3.5 + brush) * 0.7);
           const spec = clamp01((-dx * 0.65 - dy * 0.75 + slope * 0.8 + brush * 0.5) * 2.2) ** 2;
@@ -582,7 +636,7 @@ function shadeFinishRgba(
           // silk: contour-flowing woven satin threads + engraved micro-typography
           const weave = 0.06 * Math.sin((x + y) * 1.4 - time * 1.2) + 0.05 * Math.cos((x - y) * 0.7);
           const sheen = Math.max(0, (-dx * 0.6 - dy * 0.8) * 3.5);
-          sampleStops(stopsRgb, clamp01(shaped + weave + sheen * 0.25), rgbTmp);
+          sampleStops(effectiveStops, clamp01(shaped + weave + sheen * 0.25), rgbTmp);
           if (gMask > 0) {
             const gMix = gMask * smoothstep(0.02, 0.16, shaped + slope * 2.0);
             const gR = Math.min(255, rgbTmp[0] * 1.25 + 48 + sheen * 60);
@@ -595,7 +649,7 @@ function shadeFinishRgba(
         }
       } else {
         // gradient, plain, ascii, hybrid
-        sampleStops(stopsRgb, tone, rgbTmp);
+        sampleStops(effectiveStops, tone, rgbTmp);
       }
 
       out[o] = Math.max(0, Math.min(255, Math.round(rgbTmp[0])));
@@ -616,10 +670,10 @@ function maybeApplyDither(
   time: number,
 ): boolean {
   const hasAlgo = !!options.ditherAlgorithm && options.ditherAlgorithm !== 'none';
-  const hasFlag = options.dither === true || (typeof options.dither === 'number' && options.dither > 0);
+  const hasFlag = options.dither === true || (typeof options.dither === 'number' && Number.isFinite(options.dither) && options.dither > 0);
   if (!hasAlgo && !hasFlag) return false;
   const algorithm: DitherAlgorithm = options.ditherAlgorithm ?? 'bayer8';
-  const amount = typeof options.dither === 'number' ? Math.max(0, Math.min(1, options.dither)) : 1;
+  const amount = typeof options.dither === 'number' && Number.isFinite(options.dither) ? Math.max(0, Math.min(1, options.dither)) : 1;
   const clamped = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength);
   ditherPixels(
     clamped,
@@ -800,6 +854,65 @@ function extractMaskChannel(rgba: Uint8Array): Uint8Array {
   return mask;
 }
 
+function buildSubcellMarkGrid(
+  subTones: Float32Array,
+  columns: number,
+  rows: number,
+  cellRgba: Uint8Array,
+  mark: 'braille' | 'octant',
+  cellAspect: number,
+  background: 'dark' | 'light',
+): AsciiGrid {
+  const sw = columns * 2;
+  const table = mark === 'octant' ? OCTANT_MAP : BRAILLE_2X4;
+  const lines = new Array<string>(rows);
+  const colors = new Uint8Array(columns * rows * 3);
+  for (let r = 0; r < rows; r++) {
+    let rowStr = '';
+    const syBase = r * 4;
+    for (let c = 0; c < columns; c++) {
+      let bits = 0;
+      const sxBase = c * 2;
+      for (let sy = 0; sy < 4; sy++) {
+        const sRow = (syBase + sy) * sw + sxBase;
+        for (let sx = 0; sx < 2; sx++) {
+          const v = clamp01(subTones[sRow + sx]);
+          if (v <= 0.01) continue;
+          const th = bayer(sxBase + sx, syBase + sy, 8) + 0.5;
+          if (v > th) bits |= 1 << (sy * 2 + sx);
+        }
+      }
+      rowStr += table[bits];
+      const k = r * columns + c;
+      const o = k * 4;
+      const ci = k * 3;
+      colors[ci] = cellRgba[o];
+      colors[ci + 1] = cellRgba[o + 1];
+      colors[ci + 2] = cellRgba[o + 2];
+    }
+    lines[r] = rowStr;
+  }
+  return { columns, rows, lines, colors, background, cellAspect };
+}
+
+function meanSubcell2x4(subTones: Float32Array, columns: number, rows: number): Float32Array {
+  const sw = columns * 2;
+  const out = new Float32Array(columns * rows);
+  for (let r = 0; r < rows; r++) {
+    const syBase = r * 4;
+    for (let c = 0; c < columns; c++) {
+      const sxBase = c * 2;
+      let sum = 0;
+      for (let sy = 0; sy < 4; sy++) {
+        const sRow = (syBase + sy) * sw + sxBase;
+        sum += subTones[sRow] + subTones[sRow + 1];
+      }
+      out[r * columns + c] = sum * 0.125;
+    }
+  }
+  return out;
+}
+
 /**
  * Deterministically renders a single frame of any of the 25 curated Asciify backgrounds
  * in pure Node.js (zero DOM, zero WebGL).
@@ -826,13 +939,24 @@ export function renderBackgroundFrame(
 ): AsciiGrid | Uint8Array | string {
   const spec = resolvePreset(presetId);
   const format: BackgroundFrameFormat = options.format ?? 'grid';
-  const finish: BackgroundFrameFinish = options.finish ?? spec.finish;
+  // Auto-upgrade pixel shader finishes (`grain`/`gradient`/`halftone`) -> `'hybrid'` when explicit charset or 2×4 mark is passed (matches shaders.ts:24-29).
+  let finish: BackgroundFrameFinish = options.finish ?? spec.finish;
+  if (!options.finish && spec.isShader) {
+    if (options.mark === 'dot') finish = 'halftone';
+    else if (
+      (options.charset || options.mark === 'braille' || options.mark === 'octant') &&
+      (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')
+    ) {
+      finish = 'hybrid';
+    }
+  }
   const isLuxury = finish === 'mercury' || finish === 'prism' || finish === 'foil' || finish === 'silk';
   const shaderChars = finish === 'ascii' || finish === 'hybrid' || isLuxury;
 
   // Match browser markOf() + mountField(): shader-char finishes switch dot presets to glyphs unless mark is explicit.
-  const effectiveMark: 'glyph' | 'dot' =
+  const effectiveMark: 'glyph' | 'dot' | 'braille' | 'octant' =
     options.mark ?? (options.charset ? 'glyph' : shaderChars && spec.mark === 'dot' ? 'glyph' : spec.mark ?? 'glyph');
+  const isSubcellMark = effectiveMark === 'braille' || effectiveMark === 'octant';
 
   // Match browser SCATTER_LOOK & wordField glyphOrder / charset defaults.
   const effectiveGlyphOrder: 'tone' | 'text' | 'scatter' =
@@ -841,7 +965,7 @@ export function renderBackgroundFrame(
       ? options.texture === 'ramp'
         ? 'tone'
         : 'scatter'
-      : options.texture === 'letters' && effectiveMark !== 'dot'
+      : options.texture === 'letters' && effectiveMark === 'glyph'
         ? 'scatter'
         : 'tone');
 
@@ -867,11 +991,13 @@ export function renderBackgroundFrame(
   const cellAspect =
     typeof options.cellAspect === 'number' && Number.isFinite(options.cellAspect) && options.cellAspect > 0
       ? options.cellAspect
-      : isWideCharset(charsetStr) || effectiveMark === 'dot'
-        ? 1
-        : 2;
+      : isSubcellMark
+        ? 2
+        : isWideCharset(charsetStr) || effectiveMark === 'dot'
+          ? 1
+          : 2;
 
-  const fps = typeof options.fps === 'number' && options.fps > 0 ? options.fps : 30;
+  const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : 30;
   const rawTime =
     typeof options.time === 'number' && Number.isFinite(options.time)
       ? options.time
@@ -880,17 +1006,17 @@ export function renderBackgroundFrame(
   const time = rawTime * speed;
   const seedNum = hashSeed(options.seed);
 
-  // Palette parity: non-shader presets use neutral monochrome (`obsidian` / `paper`) in plain finish,
-  // and upgrade to `'thermal-violet'` when rendered in a full-color shader finish without an explicit palette.
+  // Palette parity: `plain` finish without explicit palette always uses neutral monochrome graphite (`obsidian` / `paper`)
+  // even on `shader*` presets (matching shaders.ts:34-43); non-shader presets upgrade to `'thermal-violet'` in shader finishes.
   const customBgRgb = options.background ? parseHexRgb(options.background) : null;
   const customBgLight = customBgRgb
     ? 0.299 * customBgRgb[0] + 0.587 * customBgRgb[1] + 0.114 * customBgRgb[2] > 140
     : false;
   const defaultPaletteName =
-    spec.isShader
-      ? spec.palette
-      : finish === 'plain'
-        ? (customBgLight ? 'paper' : spec.palette)
+    finish === 'plain'
+      ? (customBgLight ? 'paper' : 'obsidian')
+      : spec.isShader
+        ? spec.palette
         : 'thermal-violet';
   const paletteHex = resolvePaletteStops(options.palette, defaultPaletteName);
   const stopsRgb = paletteHex.map(parseHexRgb);
@@ -919,76 +1045,114 @@ export function renderBackgroundFrame(
     defaultContrast = Math.max(1.08, defaultContrast);
     defaultBrightness = Math.max(0.02, defaultBrightness);
   }
-  const contrast = typeof options.contrast === 'number' && Number.isFinite(options.contrast) ? options.contrast : defaultContrast;
-  const brightness = typeof options.brightness === 'number' && Number.isFinite(options.brightness) ? options.brightness : defaultBrightness;
-  const gamma = typeof options.gamma === 'number' && Number.isFinite(options.gamma) ? options.gamma : defaultGamma;
+  const contrast = typeof options.contrast === 'number' && Number.isFinite(options.contrast) ? Math.max(0, Math.min(4, options.contrast)) : defaultContrast;
+  const brightness = typeof options.brightness === 'number' && Number.isFinite(options.brightness) ? Math.max(-1, Math.min(1, options.brightness)) : defaultBrightness;
+  const gamma = typeof options.gamma === 'number' && Number.isFinite(options.gamma) ? Math.max(0.1, Math.min(5, options.gamma)) : defaultGamma;
 
   const isPixelFormat = format === 'rgba' || format === 'png';
+  const cellPx = typeof options.cellSize === 'number' && Number.isFinite(options.cellSize) && options.cellSize > 0
+    ? Math.max(2, Math.min(256, options.cellSize))
+    : 8;
+  const optCols = typeof options.cols === 'number' && Number.isFinite(options.cols) && options.cols > 0 ? options.cols : undefined;
+  const optRows = typeof options.rows === 'number' && Number.isFinite(options.rows) && options.rows > 0 ? options.rows : undefined;
+  const optWidth = typeof options.width === 'number' && Number.isFinite(options.width) && options.width > 0 ? options.width : undefined;
+  const optHeight = typeof options.height === 'number' && Number.isFinite(options.height) && options.height > 0 ? options.height : undefined;
+
   const cols = Math.max(
     2,
     Math.round(
-      options.cols ??
-        (options.width ? Math.max(4, options.width / 8) : isPixelFormat ? 40 : 80),
+      optCols ??
+        (optWidth ? Math.max(4, optWidth / cellPx) : isPixelFormat ? 40 : 80),
     ),
   );
   const rows = Math.max(
     2,
     Math.round(
-      options.rows ??
-        (options.height ? Math.max(4, options.height / (8 * cellAspect)) : isPixelFormat ? 22 : 40),
+      optRows ??
+        (optHeight ? Math.max(4, optHeight / (cellPx * cellAspect)) : isPixelFormat ? 22 : 40),
     ),
   );
-  const pixelW = Math.max(2, Math.round(options.width ?? cols * 8));
-  const pixelH = Math.max(2, Math.round(options.height ?? Math.round(rows * 8 * cellAspect)));
+  const pixelW = Math.max(2, Math.round(optWidth ?? cols * cellPx));
+  const pixelH = Math.max(2, Math.round(optHeight ?? Math.round(rows * cellPx * cellAspect)));
+
+  const buildCellGrid = (gridFinish: BackgroundFrameFinish, liftHybridInk = false): AsciiGrid => {
+    let grid: AsciiGrid;
+    let effectiveTones: Float32Array;
+    if (isSubcellMark) {
+      const subTones = evaluateTones(spec, cols * 2, rows * 4, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
+      effectiveTones = meanSubcell2x4(subTones, cols, rows);
+      const cellRgba = shadeFinishRgba(effectiveTones, cols, rows, stopsRgb, gridFinish, time, seedNum, null, customBgRgb);
+      maybeApplyDither(cellRgba, cols, rows, paletteHex, options, time);
+      grid = buildSubcellMarkGrid(subTones, cols, rows, cellRgba, effectiveMark, cellAspect, groundTone);
+    } else {
+      const gridTones = evaluateTones(spec, cols, rows, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
+      const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, gridFinish, time, seedNum, null, customBgRgb);
+      const didDither = maybeApplyDither(gridRgba, cols, rows, paletteHex, options, time);
+      effectiveTones = didDither ? tonesFromDitheredRgba(gridRgba, stopsRgb) : gridTones;
+      grid = buildGridFromTones(effectiveTones, cols, rows, gridRgba, charsetStr, cellAspect, groundTone, effectiveGlyphOrder);
+    }
+    if (liftHybridInk && grid.colors) {
+      // Lift etched glyph ink above the underlying gradient (matches field-surface-shaders.ts uSurface==2).
+      const liftTmp: [number, number, number] = [0, 0, 0];
+      const colors = grid.colors;
+      for (let k = 0; k < effectiveTones.length; k++) {
+        const tCol = clamp01(effectiveTones[k]);
+        sampleStops(stopsRgb, Math.min(1, Math.max(0.25, tCol + 0.22)), liftTmp);
+        const hiMix = smoothstep(0.42, 0.92, tCol) * 0.62;
+        const c = k * 3;
+        colors[c] = Math.round(liftTmp[0] * (1 - hiMix) + inkRgb[0] * hiMix);
+        colors[c + 1] = Math.round(liftTmp[1] * (1 - hiMix) + inkRgb[1] * hiMix);
+        colors[c + 2] = Math.round(liftTmp[2] * (1 - hiMix) + inkRgb[2] * hiMix);
+      }
+    }
+    return grid;
+  };
 
   // Pixel formats (`rgba` / `png`)
   if (isPixelFormat) {
     let rgba: Uint8Array;
     if (finish === 'plain' && effectiveMark === 'dot') {
       const gridTones = evaluateTones(spec, cols, rows, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-      const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, 'plain', time, seedNum);
+      const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, 'plain', time, seedNum, null, customBgRgb);
       const didDither = maybeApplyDither(gridRgba, cols, rows, paletteHex, options, time);
       const effectiveTones = didDither ? tonesFromDitheredRgba(gridRgba, stopsRgb) : gridTones;
       rgba = rasterizeDotGrid(effectiveTones, gridRgba, cols, rows, pixelW, pixelH, groundRgb);
     } else if (finish === 'plain' || finish === 'ascii' || finish === 'hybrid') {
-      const gridTones = evaluateTones(spec, cols, rows, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-      const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, finish === 'plain' ? 'plain' : 'gradient', time, seedNum);
-      const didDither = maybeApplyDither(gridRgba, cols, rows, paletteHex, options, time);
-      const effectiveTones = didDither ? tonesFromDitheredRgba(gridRgba, stopsRgb) : gridTones;
-      const grid = buildGridFromTones(effectiveTones, cols, rows, gridRgba, charsetStr, cellAspect, groundTone, effectiveGlyphOrder);
+      const grid = buildCellGrid(finish === 'plain' ? 'plain' : 'gradient', finish === 'hybrid');
       const cellH = Math.max(8, Math.round(pixelH / Math.max(1, rows)));
-      const raster = rasterizeGrid(grid, {
-        size: cellH,
-        ink: inkRgb,
-        background: groundRgb,
-        color: true,
-      });
-      const glyphLayer = resampleNearestRgba(raster.data, raster.width, raster.height, pixelW, pixelH);
       if (finish === 'hybrid') {
+        // Rasterize lifted etched glyphs onto transparent alpha so hybrid compositing stays crisp over any background.
+        const raster = rasterizeGrid(grid, {
+          size: cellH,
+          ink: inkRgb,
+          background: null,
+          color: true,
+        });
+        const glyphLayer = resampleNearestRgba(raster.data, raster.width, raster.height, pixelW, pixelH);
         const bgTones = evaluateTones(spec, pixelW, pixelH, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-        const bgLayer = shadeFinishRgba(bgTones, pixelW, pixelH, stopsRgb, 'gradient', time, seedNum);
-        const [gr, gg, gb] = groundRgb;
+        const bgLayer = shadeFinishRgba(bgTones, pixelW, pixelH, stopsRgb, 'gradient', time, seedNum, null, customBgRgb);
+        maybeApplyDither(bgLayer, pixelW, pixelH, paletteHex, options, time);
         rgba = new Uint8Array(pixelW * pixelH * 4);
         for (let i = 0; i < rgba.length; i += 4) {
-          const dr = Math.abs(glyphLayer[i] - gr);
-          const dg = Math.abs(glyphLayer[i + 1] - gg);
-          const db = Math.abs(glyphLayer[i + 2] - gb);
-          const inkMix = Math.min(1, (dr + dg + db) / 140);
-          rgba[i] = Math.round(bgLayer[i] * (1 - inkMix * 0.72) + glyphLayer[i] * (inkMix * 0.72));
-          rgba[i + 1] = Math.round(bgLayer[i + 1] * (1 - inkMix * 0.72) + glyphLayer[i + 1] * (inkMix * 0.72));
-          rgba[i + 2] = Math.round(bgLayer[i + 2] * (1 - inkMix * 0.72) + glyphLayer[i + 2] * (inkMix * 0.72));
+          const inkMix = (glyphLayer[i + 3] / 255) * 0.85;
+          rgba[i] = Math.round(bgLayer[i] * (1 - inkMix) + glyphLayer[i] * inkMix);
+          rgba[i + 1] = Math.round(bgLayer[i + 1] * (1 - inkMix) + glyphLayer[i + 1] * inkMix);
+          rgba[i + 2] = Math.round(bgLayer[i + 2] * (1 - inkMix) + glyphLayer[i + 2] * inkMix);
           rgba[i + 3] = 255;
         }
       } else {
-        rgba = glyphLayer;
+        const raster = rasterizeGrid(grid, {
+          size: cellH,
+          ink: inkRgb,
+          background: groundRgb,
+          color: true,
+        });
+        rgba = resampleNearestRgba(raster.data, raster.width, raster.height, pixelW, pixelH);
       }
     } else if (isLuxury) {
       // Luxury finishes (`mercury`, `prism`, `foil`, `silk`): render rasterized glyphs into the optical surface.
-      const gridTones = evaluateTones(spec, cols, rows, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-      const gridRgba = shadeFinishRgba(gridTones, cols, rows, stopsRgb, 'gradient', time, seedNum);
-      const didDither = maybeApplyDither(gridRgba, cols, rows, paletteHex, options, time);
-      const effectiveTones = didDither ? tonesFromDitheredRgba(gridRgba, stopsRgb) : gridTones;
-      const grid = buildGridFromTones(effectiveTones, cols, rows, gridRgba, charsetStr, cellAspect, groundTone, effectiveGlyphOrder);
+      // Never re-quantize the finished optical surface (especially 24K gold foil) back into `paletteHex`.
+      const grid = buildCellGrid('gradient');
       const cellH = Math.max(8, Math.round(pixelH / Math.max(1, rows)));
       const maskRaster = rasterizeGrid(grid, {
         size: cellH,
@@ -999,21 +1163,18 @@ export function renderBackgroundFrame(
       const resampledMask = resampleNearestRgba(maskRaster.data, maskRaster.width, maskRaster.height, pixelW, pixelH);
       const glyphMask = extractMaskChannel(resampledMask);
       const pixTones = evaluateTones(spec, pixelW, pixelH, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-      rgba = shadeFinishRgba(pixTones, pixelW, pixelH, stopsRgb, finish, time, seedNum, glyphMask);
+      rgba = shadeFinishRgba(pixTones, pixelW, pixelH, stopsRgb, finish, time, seedNum, glyphMask, customBgRgb);
     } else {
+      // Pure pixel finishes (`grain`, `gradient`, `bayer`, `halftone`): apply dither once directly to shaded RGBA.
       const pixTones = evaluateTones(spec, pixelW, pixelH, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-      rgba = shadeFinishRgba(pixTones, pixelW, pixelH, stopsRgb, finish, time, seedNum);
+      rgba = shadeFinishRgba(pixTones, pixelW, pixelH, stopsRgb, finish, time, seedNum, null, customBgRgb);
+      maybeApplyDither(rgba, pixelW, pixelH, paletteHex, options, time);
     }
-    maybeApplyDither(rgba, pixelW, pixelH, paletteHex, options, time);
     return format === 'png' ? encodePng([{ data: rgba, width: pixelW, height: pixelH }], [0], false) : rgba;
   }
 
   // Grid & markup formats (`grid`, `text`, `ansi`, `svg`)
-  const tones = evaluateTones(spec, cols, rows, pixelW, pixelH, time, seedNum, finish, contrast, brightness, gamma);
-  const cellRgba = shadeFinishRgba(tones, cols, rows, stopsRgb, finish, time, seedNum);
-  const didDither = maybeApplyDither(cellRgba, cols, rows, paletteHex, options, time);
-  const effectiveTones = didDither ? tonesFromDitheredRgba(cellRgba, stopsRgb) : tones;
-  const grid = buildGridFromTones(effectiveTones, cols, rows, cellRgba, charsetStr, cellAspect, groundTone, effectiveGlyphOrder);
+  const grid = buildCellGrid(finish);
 
   if (format === 'text') return gridToText(grid);
   if (format === 'ansi') return gridToAnsi(grid, { color: 'truecolor' });

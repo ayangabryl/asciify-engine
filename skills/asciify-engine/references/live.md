@@ -4,7 +4,7 @@ Use `asciify-engine/live` whenever you want to **invent per-cell generative art,
 
 - **Choose `asciify-engine/live`** when your logic directly computes each character cell `(x, y) → char` (or `{ char, color, background }`), runs on pure Canvas2D with zero WebGL contexts, or needs deterministic headless evaluation in Node / Workers / terminals.
 - **Choose `defineBackground({ paint })` or `defineBackground({ shader })`** ([make-your-own.md](make-your-own.md)) when you want your custom 2D drawing or GLSL shader rendered through Asciify's **11 GPU finishes** (`hybrid`, `mercury`, `grain`, `bayer`, `silk`, …) and **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`).
-- **Choose `asciify-engine/canvas`** (`createAsciiCanvas`) when you need a multi-layer drawing editor with auto-joining box lines, flood fill, undo/redo, and onion-skin frame timelines.
+- **Choose `asciify-engine/canvas`** ([canvas.md](canvas.md), `createAsciiCanvas`) when you need a multi-layer drawing editor with auto-joining box lines, flood fill, undo/redo, and onion-skin frame timelines.
 
 ## Quick start (`mountCellProgram`)
 
@@ -177,7 +177,8 @@ const plainText = liveFrameToText(frame);
 const ansi24Bit = liveFrameToAnsi(frame);
 const asciiGrid = liveFrameToAsciiGrid(frame, '#e8e6df', '#0c0d10');
 const svg = gridToSvg(asciiGrid, { background: '#0c0d10' });
-const png = encodePng(rasterizeGrid(asciiGrid, { background: '#0c0d10' }));
+const raster = rasterizeGrid(asciiGrid, { size: 14, ink: [232, 230, 224], background: [12, 13, 16], color: true });
+const png = encodePng([raster], [0], false);
 ```
 
 In a browser canvas driven by a video timeline (Remotion, Puppeteer, Playwright), mount with `respectReducedMotion: false`, call `handle.pause()`, and step exact frames with `handle.step(1 / fps)`.

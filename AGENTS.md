@@ -1,6 +1,6 @@
-# Asciify Engine — Agent Quick Guide (`asciify-engine` v5.4.0)
+# Asciify Engine — Agent Quick Guide (`asciify-engine` v5.4.1)
 
-This repo is the published npm package `asciify-engine` (zero runtime dependencies, **19** tree-shaken entry points, **28** skill reference guides, plus Pure-Python `engine/python/` synced to **v5.4.0**). Full skill router and references live in [`skills/asciify-engine/SKILL.md`](skills/asciify-engine/SKILL.md).
+This repo is the published npm package `asciify-engine` (zero runtime dependencies, **19** tree-shaken entry points, **29** skill reference guides, plus Pure-Python `engine/python/` synced to **v5.4.1**). Full skill router and references live in [`skills/asciify-engine/SKILL.md`](skills/asciify-engine/SKILL.md).
 
 ## Anti-Hand-Rolling Creative Rule
 
@@ -17,7 +17,7 @@ This repo is the published npm package `asciify-engine` (zero runtime dependenci
 | --- | --- |
 | `asciify-engine/react` | Drop-in `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `preloadBackground` |
 | `asciify-engine/backgrounds` | All 25 curated WebGL2 backgrounds (`background()`, `mountBackground()`, `<asciify-background>`), 11 finishes, 23 GPU marks, 12 hovers, 8 clicks, custom `defineBackground` (5 modes: `paint`, `shader`, `simulation`, `source`, `scene`), `defineHover`, `defineClick` |
-| `asciify-engine/components` | All 24 flagship UI, AI, reveal, shader & dither components (`silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `globe`, `voiceOrb`, `streamText`, `thinking`, etc.) |
+| `asciify-engine/components` | All 25 catalog UI, AI, reveal, shader & dither components (24 kit components + `<AsciiHero>`: `silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `globe`, `voiceOrb`, `streamText`, `thinking`, etc.) |
 | `asciify-engine/live` | Per-cell live-coding (`mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, `liveFrameToText`/`Ansi`/`AsciiGrid`) for cellular automata, audio visualizers, clocks, and interactive ASCII games |
 | `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `renderVideoFrameSequence`, `createDeterministicClock`) |
 | `asciify-engine/headless` | Pure-Node / Edge zero-DOM pipeline (`toAsciiGrid`, `toBlockGrid` incl. Unicode 16.0 `'octant'`, `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner`, `gridToSvg`) |
@@ -29,7 +29,7 @@ Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-l
 
 - **Hosted Streamable HTTP MCP (zero install)**: `https://asciify.org/mcp` (**13 tools**, **18 recipes**, **7 prompts**: catalog, creative & production recipes, background/component codegen, validator, recommender, SVG dither tiles, CJK/emoji diagram repair & builders, docs)
 - **Local stdio MCP**: `npx -y asciify-engine mcp` (**16 tools** total — adds `asciify_image`, `asciify_text`, and `asciify_background_frame`)
-- **shadcn Registry (**10** items)**: `npx shadcn@latest add https://asciify.org/r/<name>.json` (`ascii-hero`, `asciify-background`, `asciify-globe`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `silk-veil`, `wave-transition`, `wrapped-field`)
+- **shadcn Registry (**18** items)**: `npx shadcn@latest add https://asciify.org/r/<name>.json` (`ascii-hero`, `dither-gradient`, `dither-image`, `dither-pattern`, `dither-studio`, `asciify-background`, `wave-transition`, `wrapped-field`, `asciify-globe`, `silk-veil`, `voice-orb`, `text-decode`, `ascii-wordmark`, `ascii-compare`, `spatial-relight`, `luxury-field`, `glyph-odometer`, `stream-text`)
 
 ## Deterministic Video Rules (Remotion / Hyperframes / Lambda)
 
@@ -38,7 +38,7 @@ Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-l
 3. For dynamic string presets (`preset="shaderArcs"`), pair `preloadBackground(name)` with Remotion's `delayRender()` / `continueRender()` to eliminate Frame-0 blank flashes (or import the preset object directly).
 4. For zero-browser / serverless renders, call `renderBackgroundFrame()` + `ditherPixels()` + `encodePng()` from `asciify-engine/headless`, or run `npx asciify-engine bg <preset> --fps 30 --frames 150 --width 1920 --height 1080 -o out.mp4`.
 
-## Canonical v5.4.0 Counts (Source of Truth)
+## Canonical v5.4.1 Counts (Source of Truth)
 
 | Capability | Count | Canonical Symbol / Location |
 | --- | --- | --- |
@@ -49,15 +49,15 @@ Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-l
 | Unified field clicks | **8** | `FIELD_TAPS` excl. `none` (plus `defineClick` 9 declarative modes + GLSL) |
 | GPU field marks | **23** | `FIELD_MARKS` (incl. true 2×4 Retina GPU `'braille'` & `'octant'`) |
 | Character sets | **31** | `CHARACTER_SETS` / `CHARSETS` (case/kebab-insensitive via `resolveCharset()`) |
-| Studio render styles | **51** | `STUDIO_STYLES` (24 core + 27 extra in `STUDIO_EXTRA_STYLES`) |
+| Studio styles / Kit global styles | **51** / **56** | `STUDIO_STYLES` (24 core + 27 extra) / `KIT_STYLES` (all 51 Studio styles + 5 native GPU marks) |
 | Curated Studio looks | **88** | `skills/asciify-engine/references/looks.md` (12 built-in `STUDIO_LOOKS`) |
-| Flagship components / shadcn items | **24** / **10** | `skills/asciify-engine/references/components.md` / `https://asciify.org/r/registry.json` (incl. `ascii-hero`) |
+| Catalog components / shadcn items | **25** / **18** | `skills/asciify-engine/references/components.md` (24 kit + `ascii-hero`) / `https://asciify.org/r/registry.json` |
 | OKLab dither engines (GPU fast-path) | **19** (**11** GPU) | `DITHER_ALGORITHMS` (excl. `none`) + **128×128** toroidal Void-and-Cluster blue noise |
 | Bundled FIGlet fonts | **31** | `BANNER_FONTS` / `STUDIO_TEXT_FONTS` (`resolveFigletFont()`) |
-| Unified palettes / Shader palettes | **21** / **20** (**4** AAA) | `PALETTES` (`src/taxonomy.ts`, single source of truth; legacy Studio variants: `asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`) & `SHADER_PALETTES` |
+| Unified / Shader / Studio palettes | **21** / **21** (**4** AAA) / **29** | `PALETTES` (`src/taxonomy.ts`), `SHADER_PALETTES` (incl. `sky-cobalt` + 4 WCAG AAA), `STUDIO_PALETTES` (incl. `asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`) |
 | MCP recipes / prompts / tools | **18** / **7** / **13** (**16** stdio) | `src/mcp.ts`, `src/cli/mcp.ts` |
-| Pure-Python port | **5.4.0** | `engine/python/` (31 charsets, Unicode 16.0 octants, 19 OKLab dithers, `AsciiCanvas`) |
-| Agent skill reference guides | **28** | `skills/asciify-engine/references/*.md` (incl. `live.md`) |
+| Pure-Python port | **5.4.1** | `engine/python/` (31 charsets, Unicode 16.0 octants, 19 OKLab dithers, `AsciiCanvas`) |
+| Agent skill reference guides | **29** | `skills/asciify-engine/references/*.md` (incl. `live.md` & `canvas.md`; + `SKILL.md` = 30 MCP topics) |
 
 ## Agent Guardrails
 

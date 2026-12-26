@@ -74,7 +74,7 @@ const SECTIONS: Section[] = [
       ['--still', 'The first frame only, or one view of a model.'],
       ['--frame <n>', 'One frame, from 0.'],
       ['--time <sec>', 'Explicit deterministic timestamp in seconds (for `bg` frames).'],
-      ['--seed <n>', 'Deterministic PRNG seed (for `bg` simulations and video pipelines).'],
+      ['--seed <n|str>', 'Deterministic PRNG seed (for `bg` simulations and video pipelines).'],
       ['--speed <n>', 'Animation speed multiplier, 0 to 5 (for `bg` presets).'],
       ['--start <time>', 'Where a video starts: seconds, mm:ss or hh:mm:ss.'],
     ],

@@ -1,4 +1,5 @@
 import type { FieldClearZone, FieldEffect, FieldHover as AllFieldHover, FieldScene, GlyphField, GlyphFieldOptions } from '../../field';
+import { DEFAULT_FIELD_POST, DEFAULT_FIELD_SETTINGS } from '../../field/field-model';
 import { isShaderHover, isShaderTap } from '../../field/pointer-looks';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
 import { resolveColor } from '../core';
@@ -24,11 +25,70 @@ export function deterministicOptions(s: BackgroundSettings): Record<string, unkn
 /** The pointer response for a GPU preset: off, the preset's own, or the one you name. */
 export const hoverOf = (s: BackgroundSettings, own: FieldHover): FieldHover => (s.cursor === false ? 'none' : typeof s.cursor === 'string' ? s.cursor as FieldHover : own);
 
+/** Injects an explicit `accent` color into the resolved shader ramp without mutating the input array. */
+export function applyAccentToRamp(ramp: readonly string[] | undefined, accentHex: string | undefined): string[] | undefined {
+  if (!ramp) return undefined;
+  const out = [...ramp];
+  if (accentHex && out.length > 0) {
+    if (out.length >= 4) out[3] = accentHex;
+    else out[out.length - 1] = accentHex;
+  }
+  return out;
+}
+
+const RESETTABLE_FIELD_DEFAULTS: Record<string, unknown> = {
+  highlight: 'auto',
+  post: DEFAULT_FIELD_POST,
+  invert: false,
+  depth: false,
+  scope: 'all',
+  sample: 'area',
+  glyphOrder: 'tone',
+  saturation: DEFAULT_FIELD_SETTINGS.saturation,
+  vignette: 0,
+  brightness: 0,
+  contrast: 1,
+  gamma: 1,
+  tap: DEFAULT_FIELD_SETTINGS.tap,
+  hoverOptions: undefined,
+  clickOptions: undefined,
+  onClick: undefined,
+  onHover: undefined,
+  effects: [],
+};
+
+/**
+ * Tracks optional overrides applied to a `GlyphField` so explicitly clearing them back to `undefined`
+ * in `update()` resets `GlyphField` to clean defaults instead of leaving stale values stuck.
+ */
+export function createOverrideCleaner() {
+  const active = new Set<string>();
+  return (input: GlyphFieldOptions): GlyphFieldOptions => {
+    const out = input.post ? { ...input, post: { ...DEFAULT_FIELD_POST, ...input.post } } : input;
+    let resets: Record<string, unknown> | null = null;
+    for (const key of active) {
+      if (!(key in out) || (out as Record<string, unknown>)[key] === undefined) {
+        if (!resets) resets = {};
+        resets[key] = RESETTABLE_FIELD_DEFAULTS[key];
+      }
+    }
+    for (const key of Object.keys(RESETTABLE_FIELD_DEFAULTS)) {
+      if (key in out && (out as Record<string, unknown>)[key] !== undefined) {
+        active.add(key);
+      } else if (resets && key in resets) {
+        active.delete(key);
+      }
+    }
+    return resets ? ({ ...resets, ...out } as GlyphFieldOptions) : out;
+  };
+}
+
 /**
  * Runs a GPU field preset under the host's content; `look` is the site's look for the ground, and `graphite` its default ink.
  * `glyphs` lets a halftone preset take the global look: the cells it draws characters in once a look asks for them.
  */
 export function mountField(context: BackgroundContext, look: (s: BackgroundSettings, dark: boolean) => GlyphFieldOptions, graphite: { light: string; dark: string }, glyphs?: (s: BackgroundSettings) => GlyphFieldOptions, letters: string | null = LETTERS, own: BackgroundSettings['cursor'] = true): BackgroundRun | null {
+  const cleanOverrides = createOverrideCleaner();
   // `texture: 'letters'` on a preset that draws a ramp: the same picture in scattered letters, in the firmer ink they need.
   const asLetters = (s: BackgroundSettings, mine: GlyphFieldOptions) => s.texture === 'letters' && mine.mark !== 'dot' && mine.glyphOrder !== 'scatter';
   const shaderRampOf = (s: BackgroundSettings, dark: boolean, surface: WrappedFinish): string[] | undefined => {
@@ -47,12 +107,13 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
     if (!s.finish && s.dither > 0.05 && !s.mark && !s.charset && surface !== 'plain') {
       surface = 'bayer';
     }
-    const ramp = s.ramp ?? (mine.ramp && mine.ramp.length ? mine.ramp : shaderRampOf(s, dark, surface));
+    const accentHex = s.accent ? (resolveColor(s.accent, context.host) ?? s.accent) : undefined;
+    const baseRamp = s.ramp ?? (mine.ramp && mine.ramp.length ? mine.ramp : shaderRampOf(s, dark, surface));
+    const ramp = applyAccentToRamp(baseRamp, accentHex);
     const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
     // Opaque shader finishes need full [0..1] tonal headroom even on subtle plain-mode presets like Swell (contrast 0.62 / brightness -0.19).
     const shaderTone = surface !== 'plain' ? { contrast: Math.max(1.08, mine.contrast ?? 1), brightness: Math.max(0.02, mine.brightness ?? 0) } : {};
     const ditherMark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' && mine.mark !== 'dot' ? 'bayer' as const : undefined;
-    const accentHex = s.accent ? (resolveColor(s.accent, context.host) ?? s.accent) : undefined;
     const unified: GlyphFieldOptions = {
       ...(s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? { mark: s.mark } : ditherMark ? { mark: ditherMark } : {}),
       ...(s.dither > 0 ? { blend: 'on' as const } : {}),
@@ -74,7 +135,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       ...(s.onHover ? { onHover: s.onHover } : {}),
       ...(deterministicOptions(s) as GlyphFieldOptions),
     };
-    return {
+    return cleanOverrides({
       ...mine,
       ...shaderTone,
       ...(shaderChars && mine.mark === 'dot' ? { mark: 'glyph' as const, charset: s.charset ?? RAMP, ...glyphCells(s) } : {}),
@@ -84,7 +145,7 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
       ...unified,
       ...pointerLook(s, own, [...(mine.effects ?? []), ...(s.effects ?? [])]),
       ...s.look,
-    };
+    });
   };
   const inkFor = (dark: boolean) => { const s = context.settings(), g = asLetters(s, look(s, dark)) ? SIM_GRAPHITE : graphite; return dark ? g.dark : g.light; };
   // No hardware graphics: the same scene on a 2D canvas, so the background still moves.

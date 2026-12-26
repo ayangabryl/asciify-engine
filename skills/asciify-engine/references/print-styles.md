@@ -75,7 +75,7 @@ The regression suite checks geometry, normalization, scaling, deterministic text
 - **Screen (8):** `keycap` (each cell a key, its legend a character), `isometric` (columns as tall as the tone), `comic`,
   `posterize`, `mezzotint`, `pixelsort`, `anaglyph` (red and cyan by depth), `glitch`.
 
-The colour and glyph styles use the Studio's `charset` (any of the **31 canonical `CHARACTER_SETS`** or a custom string) and optional `font`/`fontWeight`. They are the Studio's own: `KIT_STYLES` (the live `setGlobalLook` glyph-field subset) keeps the 24 core styles the GPU field draws.
+The colour and glyph styles use the Studio's `charset` (any of the **31 canonical `CHARACTER_SETS`** or a custom string) and optional `font`/`fontWeight`. In `asciify-engine/kit`, `KIT_STYLES` (`setGlobalLook`) now exposes **56 styles** covering all **51 `STUDIO_STYLES`** plus 5 native GPU marks (`octant`, `inlay`, `tick`, `bayer`, `blue-noise`).
 
 They read the ground from `ink`: a dark ink (a light page) darkens marks with tone where a light ink brightens them, so the
 same settings work in both themes with only `ink` and `backdrop.color` swapped.

@@ -37,6 +37,8 @@ export interface CanvasCell {
   ch: string;
   fg: RgbColor | null;
   bg: RgbColor | null;
+  /** Optional per-cell coverage alpha (`0..1`), present when `< 1`. */
+  alpha?: number;
 }
 
 export interface CanvasRect {
@@ -156,7 +158,7 @@ export interface SerializedCanvasLayer {
   blendMode: CanvasBlendMode;
   offsetX: number;
   offsetY: number;
-  cells: { i: number; ch: string; fg?: [number, number, number]; bg?: [number, number, number]; a?: number }[];
+  cells: { i: number; ch: string; fg?: [number, number, number]; bg?: [number, number, number]; a?: number; p?: 1 }[];
 }
 
 export interface SerializedAsciiCanvas {
@@ -252,12 +254,76 @@ interface InternalLayer {
   offsetX: number;
   offsetY: number;
   chars: string[];
-  /** Bit 0 = has fg, Bit 1 = has bg, Bit 2 = wide-char continuation cell, Bit 3 = explicit cell alpha (< 255) */
+  /** Bit 0 = has fg, Bit 1 = has bg, Bit 2 = wide-char continuation cell, Bit 3 = explicit cell alpha (< 255), Bit 4 = packed 1-col wide glyph */
   flags: Uint8Array;
   fg: Uint8Array;
   bg: Uint8Array;
   /** Per-cell coverage alpha (0..255, default 255). Preserved from `blit(grid)` when `grid.alpha` is set. */
   alpha: Uint8Array;
+}
+
+const regionFlags = new WeakMap<CanvasRegion, Uint8Array>();
+const internalSetCell = new WeakMap<AsciiCanvas, (x: number, y: number, ch: string, style: CanvasCellStyle | undefined, layerId: string | undefined, packed: boolean) => void>();
+
+function sanitizeLayerWideFlags(l: InternalLayer, cols: number, rows: number, mode: 'cut' | 'rotate'): void {
+  if (mode === 'rotate') {
+    for (let i = 0; i < cols * rows; i++) {
+      if (l.flags[i] & 4) {
+        l.chars[i] = '';
+        l.flags[i] = 0;
+        l.alpha[i] = 255;
+      }
+    }
+    for (let y = 0; y < rows; y++) {
+      const row = y * cols;
+      for (let x = 0; x < cols; x++) {
+        const i = row + x;
+        const ch = l.chars[i];
+        if (!ch || (l.flags[i] & 16) || graphemeWidth(ch) !== 2) continue;
+        if (x + 1 < cols && l.chars[i + 1] === '' && (l.flags[i + 1] & 7) === 0) {
+          const ni = i + 1;
+          l.chars[ni] = '';
+          l.flags[ni] = 4 | (l.flags[i] & 11);
+          l.alpha[ni] = l.alpha[i];
+          l.fg[ni * 3] = l.fg[i * 3]; l.fg[ni * 3 + 1] = l.fg[i * 3 + 1]; l.fg[ni * 3 + 2] = l.fg[i * 3 + 2];
+          l.bg[ni * 3] = l.bg[i * 3]; l.bg[ni * 3 + 1] = l.bg[i * 3 + 1]; l.bg[ni * 3 + 2] = l.bg[i * 3 + 2];
+          x++;
+        } else {
+          l.flags[i] |= 16;
+        }
+      }
+    }
+    return;
+  }
+
+  for (let y = 0; y < rows; y++) {
+    const row = y * cols;
+    for (let x = 0; x < cols; x++) {
+      const i = row + x;
+      const fl = l.flags[i];
+      if (fl & 4) {
+        const hasLeader = x > 0 && l.chars[i] === '' && l.chars[i - 1] !== '' && !(l.flags[i - 1] & 16) && graphemeWidth(l.chars[i - 1]) === 2;
+        if (!hasLeader) {
+          l.chars[i] = '';
+          l.flags[i] = 0;
+          l.alpha[i] = 255;
+        }
+        continue;
+      }
+      const ch = l.chars[i];
+      if (ch && !(fl & 16) && graphemeWidth(ch) === 2) {
+        const hasCont = x + 1 < cols && l.chars[i + 1] === '' && (l.flags[i + 1] & 4) !== 0;
+        if (hasCont) {
+          x++;
+        } else {
+          // Leading wide char whose continuation cell was cut off by a boundary crop/resize/shift.
+          l.chars[i] = '';
+          l.flags[i] = 0;
+          l.alpha[i] = 255;
+        }
+      }
+    }
+  }
 }
 
 function makeLayer(id: string, name: string, size: number, opts: CanvasLayerOptions = {}): InternalLayer {
@@ -427,6 +493,24 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     layers = snap.layers.map(cloneLayer);
   };
 
+  const clearCellRaw = (l: InternalLayer, x: number, y: number) => {
+    if (x < 0 || x >= cols || y < 0 || y >= rws) return;
+    const i = y * cols + x;
+    if ((l.flags[i] & 4) && x > 0) {
+      l.chars[i - 1] = '';
+      l.flags[i - 1] = 0;
+      l.alpha[i - 1] = 255;
+    }
+    if (l.chars[i] && !(l.flags[i] & 16) && graphemeWidth(l.chars[i]) === 2 && x + 1 < cols && (l.flags[i + 1] & 4)) {
+      l.chars[i + 1] = '';
+      l.flags[i + 1] = 0;
+      l.alpha[i + 1] = 255;
+    }
+    l.chars[i] = '';
+    l.flags[i] = 0;
+    l.alpha[i] = 255;
+  };
+
   const writeCellRaw = (
     l: InternalLayer,
     x: number,
@@ -435,21 +519,23 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     fg: RgbColor | null | undefined,
     bg: RgbColor | null | undefined,
     cellAlpha = 255,
+    packed = false,
   ) => {
     if (x < 0 || x >= cols || y < 0 || y >= rws) return;
     const i = y * cols + x;
     // If overwriting the continuation half of a wide glyph, clear its leading cell to avoid a torn glyph.
     if ((l.flags[i] & 4) && x > 0) {
       l.chars[i - 1] = '';
-      l.flags[i - 1] &= ~4;
+      l.flags[i - 1] = 0;
+      l.alpha[i - 1] = 255;
     }
     // If overwriting the leading cell of a previous wide glyph, release its continuation cell.
-    if (l.chars[i] && graphemeWidth(l.chars[i]) === 2 && x + 1 < cols && (l.flags[i + 1] & 4)) {
+    if (l.chars[i] && !(l.flags[i] & 16) && graphemeWidth(l.chars[i]) === 2 && x + 1 < cols && (l.flags[i + 1] & 4)) {
       l.chars[i + 1] = '';
       l.flags[i + 1] = 0;
       l.alpha[i + 1] = 255;
     }
-    l.flags[i] &= ~4;
+    l.flags[i] &= ~(4 | 16);
     l.chars[i] = ch;
     const a8 = Math.max(0, Math.min(255, Math.round(cellAlpha)));
     l.alpha[i] = a8;
@@ -463,20 +549,24 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       if (bg === null) l.flags[i] &= ~2;
       else { l.flags[i] |= 2; l.bg[c3] = bg[0]; l.bg[c3 + 1] = bg[1]; l.bg[c3 + 2] = bg[2]; }
     }
-    // Wide grapheme (CJK / emoji, 2 terminal columns): mark trailing column as a continuation cell.
-    if (ch && graphemeWidth(ch) === 2 && x + 1 < cols) {
-      const ni = i + 1;
-      // If the trailing column itself started another wide glyph, release its continuation too.
-      if (l.chars[ni] && graphemeWidth(l.chars[ni]) === 2 && x + 2 < cols && (l.flags[ni + 1] & 4)) {
-        l.chars[ni + 1] = '';
-        l.flags[ni + 1] = 0;
-        l.alpha[ni + 1] = 255;
+    // Wide grapheme (CJK / emoji, 2 terminal columns): either packed 1-col (Kanji grid) or 2-col with continuation cell.
+    if (ch && graphemeWidth(ch) === 2) {
+      if (packed) {
+        l.flags[i] |= 16;
+      } else if (x + 1 < cols) {
+        const ni = i + 1;
+        // If the trailing column itself started another wide glyph, release its continuation too.
+        if (l.chars[ni] && !(l.flags[ni] & 16) && graphemeWidth(l.chars[ni]) === 2 && x + 2 < cols && (l.flags[ni + 1] & 4)) {
+          l.chars[ni + 1] = '';
+          l.flags[ni + 1] = 0;
+          l.alpha[ni + 1] = 255;
+        }
+        l.chars[ni] = '';
+        l.flags[ni] = 4 | (a8 < 255 ? 8 : 0);
+        l.alpha[ni] = a8;
+        if (fg !== undefined && fg !== null) { l.flags[ni] |= 1; l.fg[ni * 3] = fg[0]; l.fg[ni * 3 + 1] = fg[1]; l.fg[ni * 3 + 2] = fg[2]; }
+        if (bg !== undefined && bg !== null) { l.flags[ni] |= 2; l.bg[ni * 3] = bg[0]; l.bg[ni * 3 + 1] = bg[1]; l.bg[ni * 3 + 2] = bg[2]; }
       }
-      l.chars[ni] = '';
-      l.flags[ni] = 4 | (a8 < 255 ? 8 : 0);
-      l.alpha[ni] = a8;
-      if (fg !== undefined && fg !== null) { l.flags[ni] |= 1; l.fg[ni * 3] = fg[0]; l.fg[ni * 3 + 1] = fg[1]; l.fg[ni * 3 + 2] = fg[2]; }
-      if (bg !== undefined && bg !== null) { l.flags[ni] |= 2; l.bg[ni * 3] = bg[0]; l.bg[ni * 3 + 1] = bg[1]; l.bg[ni * 3 + 2] = bg[2]; }
     }
   };
 
@@ -485,11 +575,13 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     const i = y * cols + x;
     const fl = l.flags[i];
     const c3 = i * 3;
-    return {
+    const cell: CanvasCell = {
       ch: l.chars[i],
       fg: fl & 1 ? [l.fg[c3], l.fg[c3 + 1], l.fg[c3 + 2]] : null,
       bg: fl & 2 ? [l.bg[c3], l.bg[c3 + 1], l.bg[c3 + 2]] : null,
     };
+    if ((fl & 8) && l.alpha[i] < 255) cell.alpha = l.alpha[i] / 255;
+    return cell;
   };
 
   const compositeGrid = (): {
@@ -500,12 +592,14 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     hasFg: Uint8Array;
     hasBg: Uint8Array;
     wideCont: Uint8Array;
+    widePacked: Uint8Array;
   } => {
     const n = cols * rws;
     const chars = new Array<string>(n).fill(emptyChar);
     const hasFg = new Uint8Array(n);
     const hasBg = new Uint8Array(n);
     const wideCont = new Uint8Array(n);
+    const widePacked = new Uint8Array(n);
     const compAlpha = new Float32Array(n);
     const fg = new Uint8Array(n * 3);
     const bg = new Uint8Array(n * 3);
@@ -544,15 +638,32 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             compAlpha[di] = cellAlpha + compAlpha[di] * (1 - cellAlpha);
           }
           if (fl & 4) {
+            // Only honor continuation cell when its leading wide char was composited at dx - 1.
+            const validLeader = sx > 0 && dx > 0 && l.chars[si - 1] !== '' && !(l.flags[si - 1] & 16) && graphemeWidth(l.chars[si - 1]) === 2;
+            if (!validLeader) continue;
+            if (dx + 1 < cols && wideCont[di + 1]) { wideCont[di + 1] = 0; chars[di + 1] = emptyChar; }
             wideCont[di] = 1;
+            widePacked[di] = 0;
             chars[di] = '';
           } else if (ch !== '' || mode === 'replace') {
             if (wideCont[di] && dx > 0) chars[di - 1] = emptyChar;
+            if (dx + 1 < cols && wideCont[di + 1]) { wideCont[di + 1] = 0; chars[di + 1] = emptyChar; }
             wideCont[di] = 0;
-            chars[di] = ch || emptyChar;
-            if (ch && graphemeWidth(ch) === 2 && dx + 1 < cols) {
-              wideCont[di + 1] = 1;
-              chars[di + 1] = '';
+            const isPacked = (fl & 16) !== 0;
+            const isTwoCol = !isPacked && ch !== '' && graphemeWidth(ch) === 2 && sx + 1 < cols && (l.flags[si + 1] & 4) !== 0;
+            if (isTwoCol && dx + 1 >= cols) {
+              // Offset clipped the trailing half of a 2-column wide char off the right edge.
+              widePacked[di] = 0;
+              chars[di] = emptyChar;
+            } else {
+              widePacked[di] = isPacked ? 1 : 0;
+              chars[di] = ch || emptyChar;
+              if (isTwoCol && dx + 1 < cols) {
+                if (dx + 2 < cols && wideCont[di + 2]) { wideCont[di + 2] = 0; chars[di + 2] = emptyChar; }
+                wideCont[di + 1] = 1;
+                widePacked[di + 1] = 0;
+                chars[di + 1] = '';
+              }
             }
           }
           if (fl & 1) {
@@ -606,7 +717,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       }
       if (anySubOpaque) outAlpha = aArr;
     }
-    return { chars, fg: anyFg ? fg : null, bg: anyBg ? bg : null, alpha: outAlpha, hasFg, hasBg, wideCont };
+    return { chars, fg: anyFg ? fg : null, bg: anyBg ? bg : null, alpha: outAlpha, hasFg, hasBg, wideCont, widePacked };
   };
 
   const api: AsciiCanvas = {
@@ -688,7 +799,17 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             const si = sy * cols + sx, di = dy * cols + dx;
             const ch = top.chars[si], fl = top.flags[si];
             if (ch === '' && fl === 0 && top.blendMode !== 'replace') continue;
-            if (ch !== '' || top.blendMode === 'replace') bot.chars[di] = ch;
+            if (fl & 4) {
+              bot.chars[di] = '';
+              bot.flags[di] = (bot.flags[di] & ~16) | 4;
+            } else if (ch !== '' || top.blendMode === 'replace') {
+              if ((bot.flags[di] & 4) && dx > 0) { bot.chars[di - 1] = ''; bot.flags[di - 1] = 0; bot.alpha[di - 1] = 255; }
+              if (bot.chars[di] && !(bot.flags[di] & 16) && graphemeWidth(bot.chars[di]) === 2 && dx + 1 < cols && (bot.flags[di + 1] & 4)) {
+                bot.chars[di + 1] = ''; bot.flags[di + 1] = 0; bot.alpha[di + 1] = 255;
+              }
+              bot.chars[di] = ch;
+              bot.flags[di] = (bot.flags[di] & ~(4 | 16)) | (fl & 16);
+            }
             const s3 = si * 3, d3 = di * 3;
             if (fl & 1) {
               if (bot.flags[di] & 1) {
@@ -718,6 +839,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             }
           }
         }
+        sanitizeLayerWideFlags(bot, cols, rws, 'cut');
       }
       layers.splice(idx, 1);
       activeId = bot.id;
@@ -727,7 +849,13 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       const comp = compositeGrid();
       const flat = makeLayer(nextId(), 'Flattened', cols * rws);
       for (let i = 0; i < cols * rws; i++) {
-        flat.chars[i] = comp.chars[i] === emptyChar && !comp.hasFg[i] && !comp.hasBg[i] ? '' : comp.chars[i];
+        if (comp.wideCont[i]) {
+          flat.chars[i] = '';
+          flat.flags[i] |= 4;
+        } else {
+          flat.chars[i] = comp.chars[i] === emptyChar && !comp.hasFg[i] && !comp.hasBg[i] ? '' : comp.chars[i];
+          if (comp.widePacked[i]) flat.flags[i] |= 16;
+        }
         const c3 = i * 3;
         if (comp.fg && comp.hasFg[i]) { flat.flags[i] |= 1; flat.fg[c3] = comp.fg[c3]; flat.fg[c3 + 1] = comp.fg[c3 + 1]; flat.fg[c3 + 2] = comp.fg[c3 + 2]; }
         if (comp.bg && comp.hasBg[i]) { flat.flags[i] |= 2; flat.bg[c3] = comp.bg[c3]; flat.bg[c3 + 1] = comp.bg[c3 + 1]; flat.bg[c3 + 2] = comp.bg[c3 + 2]; }
@@ -747,11 +875,13 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       if (ix < 0 || ix >= cols || iy < 0 || iy >= rws) return { ch: emptyChar, fg: null, bg: null };
       const comp = compositeGrid();
       const i = iy * cols + ix, c3 = i * 3;
-      return {
+      const cell: CanvasCell = {
         ch: comp.chars[i],
         fg: comp.fg && comp.hasFg[i] ? [comp.fg[c3], comp.fg[c3 + 1], comp.fg[c3 + 2]] : null,
         bg: comp.bg && comp.hasBg[i] ? [comp.bg[c3], comp.bg[c3 + 1], comp.bg[c3 + 2]] : null,
       };
+      if (comp.alpha && comp.alpha[i] < 255) cell.alpha = comp.alpha[i] / 255;
+      return cell;
     },
     setCell(x, y, ch, style, layerId) {
       const l = writableLayer(layerId);
@@ -767,12 +897,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     eraseCell(x, y, layerId) {
       const l = writableLayer(layerId);
       if (!l) return api;
-      const ix = Math.round(x), iy = Math.round(y);
-      if (ix < 0 || ix >= cols || iy < 0 || iy >= rws) return api;
-      const i = iy * cols + ix;
-      l.chars[i] = '';
-      l.flags[i] = 0;
-      l.alpha[i] = 255;
+      clearCellRaw(l, Math.round(x), Math.round(y));
       return api;
     },
     clear(rect, layerId) {
@@ -787,8 +912,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       const x0 = Math.max(0, Math.round(rect.x)), y0 = Math.max(0, Math.round(rect.y));
       const x1 = Math.min(cols, Math.round(rect.x + rect.width)), y1 = Math.min(rws, Math.round(rect.y + rect.height));
       for (let y = y0; y < y1; y++) {
-        const row = y * cols;
-        for (let x = x0; x < x1; x++) { l.chars[row + x] = ''; l.flags[row + x] = 0; l.alpha[row + x] = 255; }
+        for (let x = x0; x < x1; x++) clearCellRaw(l, x, y);
       }
       return api;
     },
@@ -1033,10 +1157,13 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       for (let r = 0; r < grid.rows; r++) {
         const glyphs = graphemes(grid.lines[r] ?? '');
         const wideStep = glyphs.length < grid.columns;
+        const packedRow = !wideStep && glyphs.length >= grid.columns;
         let col = 0;
         for (let c = 0; c < glyphs.length && col < grid.columns; c++) {
           const ch = glyphs[c];
-          const step = wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
+          const gw = Math.max(1, graphemeWidth(ch));
+          const step = wideStep ? gw : 1;
+          const packed = packedRow && gw === 2;
           const cellIdx = r * grid.columns + col;
           const cellAlpha = srcAlpha ? srcAlpha[cellIdx] : 255;
           if (cellAlpha === 0 && bgOverride === undefined) {
@@ -1045,6 +1172,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             if (tx >= 0 && tx < cols && ty >= 0 && ty < rws) {
               const di = ty * cols + tx;
               if (!skipSpaces || (l.chars[di] === '' && (l.flags[di] & 7) === 0)) {
+                clearCellRaw(l, tx, ty);
                 l.chars[di] = '';
                 l.flags[di] = 8;
                 l.alpha[di] = 0;
@@ -1054,13 +1182,17 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             const idx3 = cellIdx * 3;
             const fg: RgbColor | null | undefined = fgOverride !== undefined
               ? fgOverride
-              : grid.colors ? [grid.colors[idx3], grid.colors[idx3 + 1], grid.colors[idx3 + 2]] : undefined;
+              : grid.colors
+                ? [grid.colors[idx3], grid.colors[idx3 + 1], grid.colors[idx3 + 2]]
+                : (!skipSpaces ? null : undefined);
             const bg: RgbColor | null | undefined = bgOverride !== undefined
               ? bgOverride
               : grid.backgrounds && cellAlpha === 255
                 ? [grid.backgrounds[idx3], grid.backgrounds[idx3 + 1], grid.backgrounds[idx3 + 2]]
-                : undefined;
-            writeCellRaw(l, ix + col, iy + r, ch, fg, bg, cellAlpha);
+                : (!skipSpaces && (cellAlpha < 255 || !!grid.backgrounds))
+                  ? null
+                  : undefined;
+            writeCellRaw(l, ix + col, iy + r, ch, fg, bg, cellAlpha, packed);
           }
           col += step;
         }
@@ -1071,27 +1203,40 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     copyRegion(x, y, width, height, composite = false) {
       const ix = Math.round(x), iy = Math.round(y), w = Math.max(0, Math.round(width)), h = Math.max(0, Math.round(height));
       const cells: CanvasCell[] = new Array(w * h);
+      const flags = new Uint8Array(w * h);
       const l = composite ? null : findLayer();
       const comp = composite ? compositeGrid() : null;
       for (let r = 0; r < h; r++) {
         for (let c = 0; c < w; c++) {
-          const px = ix + c, py = iy + r;
+          const px = ix + c, py = iy + r, dst = r * w + c;
           if (composite && comp) {
-            if (px < 0 || px >= cols || py < 0 || py >= rws) cells[r * w + c] = { ch: '', fg: null, bg: null };
-            else {
+            if (px < 0 || px >= cols || py < 0 || py >= rws) {
+              cells[dst] = { ch: '', fg: null, bg: null };
+            } else {
               const i = py * cols + px, c3 = i * 3;
-              cells[r * w + c] = {
+              const cell: CanvasCell = {
                 ch: comp.chars[i],
                 fg: comp.fg && comp.hasFg[i] ? [comp.fg[c3], comp.fg[c3 + 1], comp.fg[c3 + 2]] : null,
                 bg: comp.bg && comp.hasBg[i] ? [comp.bg[c3], comp.bg[c3 + 1], comp.bg[c3 + 2]] : null,
               };
+              let fl = 0;
+              if (comp.wideCont[i]) fl |= 4;
+              if (comp.widePacked[i]) fl |= 16;
+              if (comp.alpha && comp.alpha[i] < 255) { cell.alpha = comp.alpha[i] / 255; fl |= 8; }
+              cells[dst] = cell;
+              flags[dst] = fl;
             }
+          } else if (l && px >= 0 && px < cols && py >= 0 && py < rws) {
+            cells[dst] = readCellRaw(l, px, py);
+            flags[dst] = l.flags[py * cols + px];
           } else {
-            cells[r * w + c] = l ? readCellRaw(l, px, py) : { ch: '', fg: null, bg: null };
+            cells[dst] = { ch: '', fg: null, bg: null };
           }
         }
       }
-      return { width: w, height: h, cells };
+      const region: CanvasRegion = { width: w, height: h, cells };
+      regionFlags.set(region, flags);
+      return region;
     },
 
     pasteRegion(region, dx, dy, opts = {}) {
@@ -1101,11 +1246,45 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       const skipSpaces = opts.transparentSpaces ?? true;
       const fgO = 'fg' in opts ? parseColor(opts.fg) : undefined;
       const bgO = 'bg' in opts ? parseColor(opts.bg) : undefined;
+      const rFlags = regionFlags.get(region);
       for (let r = 0; r < region.height; r++) {
         for (let c = 0; c < region.width; c++) {
-          const cell = region.cells[r * region.width + c];
-          if (!cell || (skipSpaces && (cell.ch === '' || cell.ch === ' '))) continue;
-          writeCellRaw(l, ix + c, iy + r, cell.ch, fgO !== undefined ? fgO : cell.fg, bgO !== undefined ? bgO : cell.bg);
+          const ri = r * region.width + c;
+          const cell = region.cells[ri];
+          if (!cell) continue;
+          const rfl = rFlags ? rFlags[ri] : 0;
+          // Continuation cell was already written by its leading wide char at c - 1 (or orphaned at left edge).
+          if (rfl & 4) continue;
+          const cellAlpha = cell.alpha !== undefined && Number.isFinite(cell.alpha)
+            ? Math.round(Math.max(0, Math.min(1, cell.alpha)) * 255)
+            : 255;
+          const packed = (rfl & 16) !== 0;
+          if (cell.ch === '' && cellAlpha === 0 && (rfl & 8)) {
+            if (!skipSpaces) {
+              const tx = ix + c, ty = iy + r;
+              if (tx >= 0 && tx < cols && ty >= 0 && ty < rws) {
+                clearCellRaw(l, tx, ty);
+                l.chars[ty * cols + tx] = '';
+                l.flags[ty * cols + tx] = 8;
+                l.alpha[ty * cols + tx] = 0;
+              }
+            }
+            continue;
+          }
+          if (skipSpaces && (cell.ch === '' || (cell.ch === ' ' && cellAlpha === 255))) continue;
+          if (!packed && cell.ch && graphemeWidth(cell.ch) === 2 && c + 1 < region.width && region.cells[ri + 1]?.ch === '' && !(rFlags && (rFlags[ri + 1] & 4))) {
+            // Skip trailing empty cell of a manually constructed wide region
+          }
+          writeCellRaw(
+            l,
+            ix + c,
+            iy + r,
+            cell.ch,
+            fgO !== undefined ? fgO : cell.fg,
+            bgO !== undefined ? bgO : cell.bg,
+            cellAlpha,
+            packed,
+          );
         }
       }
       return api;
@@ -1118,11 +1297,79 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       const y0 = rect ? Math.max(0, Math.round(rect.y)) : 0;
       const x1 = rect ? Math.min(cols, Math.round(rect.x + rect.width)) : cols;
       const y1 = rect ? Math.min(rws, Math.round(rect.y + rect.height)) : rws;
+      const w = x1 - x0;
+      if (w <= 1 || y1 <= y0) return api;
       for (let y = y0; y < y1; y++) {
-        for (let x = 0; x < ((x1 - x0) >> 1); x++) {
-          const a = readCellRaw(l, x0 + x, y), b = readCellRaw(l, x1 - 1 - x, y);
-          writeCellRaw(l, x0 + x, y, b.ch, b.fg, b.bg);
-          writeCellRaw(l, x1 - 1 - x, y, a.ch, a.fg, a.bg);
+        const row = y * cols;
+        // Release any wide glyphs straddling the left or right boundary of a sub-rect flip.
+        if (x0 > 0 && (l.flags[row + x0] & 4)) clearCellRaw(l, x0, y);
+        if (x1 < cols && (l.flags[row + x1] & 4)) clearCellRaw(l, x1 - 1, y);
+        // Snapshot the slice and group 2-column wide pairs as atomic visual units before reversing.
+        const units: {
+          width: 1 | 2;
+          ch: string;
+          flags: number;
+          fg: [number, number, number];
+          bg: [number, number, number];
+          alpha: number;
+          contFlags: number;
+          contFg: [number, number, number];
+          contBg: [number, number, number];
+          contAlpha: number;
+        }[] = [];
+        let x = x0;
+        while (x < x1) {
+          const i = row + x, c3 = i * 3;
+          const isPair = x + 1 < x1 && l.chars[i] !== '' && !(l.flags[i] & 16) && graphemeWidth(l.chars[i]) === 2 && (l.flags[i + 1] & 4) !== 0;
+          if (isPair) {
+            const ni = i + 1, n3 = ni * 3;
+            units.push({
+              width: 2,
+              ch: l.chars[i],
+              flags: l.flags[i],
+              fg: [l.fg[c3], l.fg[c3 + 1], l.fg[c3 + 2]],
+              bg: [l.bg[c3], l.bg[c3 + 1], l.bg[c3 + 2]],
+              alpha: l.alpha[i],
+              contFlags: l.flags[ni],
+              contFg: [l.fg[n3], l.fg[n3 + 1], l.fg[n3 + 2]],
+              contBg: [l.bg[n3], l.bg[n3 + 1], l.bg[n3 + 2]],
+              contAlpha: l.alpha[ni],
+            });
+            x += 2;
+          } else {
+            units.push({
+              width: 1,
+              ch: l.chars[i],
+              flags: l.flags[i] & ~4,
+              fg: [l.fg[c3], l.fg[c3 + 1], l.fg[c3 + 2]],
+              bg: [l.bg[c3], l.bg[c3 + 1], l.bg[c3 + 2]],
+              alpha: l.alpha[i],
+              contFlags: 0,
+              contFg: [0, 0, 0],
+              contBg: [0, 0, 0],
+              contAlpha: 255,
+            });
+            x += 1;
+          }
+        }
+        units.reverse();
+        let dx = x0;
+        for (const u of units) {
+          const i = row + dx, c3 = i * 3;
+          l.chars[i] = u.ch;
+          l.flags[i] = u.flags;
+          l.alpha[i] = u.alpha;
+          l.fg[c3] = u.fg[0]; l.fg[c3 + 1] = u.fg[1]; l.fg[c3 + 2] = u.fg[2];
+          l.bg[c3] = u.bg[0]; l.bg[c3 + 1] = u.bg[1]; l.bg[c3 + 2] = u.bg[2];
+          if (u.width === 2) {
+            const ni = i + 1, n3 = ni * 3;
+            l.chars[ni] = '';
+            l.flags[ni] = u.contFlags;
+            l.alpha[ni] = u.contAlpha;
+            l.fg[n3] = u.contFg[0]; l.fg[n3 + 1] = u.contFg[1]; l.fg[n3 + 2] = u.contFg[2];
+            l.bg[n3] = u.contBg[0]; l.bg[n3 + 1] = u.contBg[1]; l.bg[n3 + 2] = u.contBg[2];
+          }
+          dx += u.width;
         }
       }
       return api;
@@ -1135,11 +1382,23 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       const y0 = rect ? Math.max(0, Math.round(rect.y)) : 0;
       const x1 = rect ? Math.min(cols, Math.round(rect.x + rect.width)) : cols;
       const y1 = rect ? Math.min(rws, Math.round(rect.y + rect.height)) : rws;
+      if (x1 <= x0 || y1 - y0 <= 1) return api;
+      for (let y = y0; y < y1; y++) {
+        const row = y * cols;
+        if (x0 > 0 && (l.flags[row + x0] & 4)) clearCellRaw(l, x0, y);
+        if (x1 < cols && (l.flags[row + x1] & 4)) clearCellRaw(l, x1 - 1, y);
+      }
       for (let y = 0; y < ((y1 - y0) >> 1); y++) {
+        const rowA = (y0 + y) * cols, rowB = (y1 - 1 - y) * cols;
         for (let x = x0; x < x1; x++) {
-          const a = readCellRaw(l, x, y0 + y), b = readCellRaw(l, x, y1 - 1 - y);
-          writeCellRaw(l, x, y0 + y, b.ch, b.fg, b.bg);
-          writeCellRaw(l, x, y1 - 1 - y, a.ch, a.fg, a.bg);
+          const ia = rowA + x, ib = rowB + x, a3 = ia * 3, b3 = ib * 3;
+          const ch = l.chars[ia]; l.chars[ia] = l.chars[ib]; l.chars[ib] = ch;
+          const fl = l.flags[ia]; l.flags[ia] = l.flags[ib]; l.flags[ib] = fl;
+          const al = l.alpha[ia]; l.alpha[ia] = l.alpha[ib]; l.alpha[ib] = al;
+          for (let k = 0; k < 3; k++) {
+            const f = l.fg[a3 + k]; l.fg[a3 + k] = l.fg[b3 + k]; l.fg[b3 + k] = f;
+            const b = l.bg[a3 + k]; l.bg[a3 + k] = l.bg[b3 + k]; l.bg[b3 + k] = b;
+          }
         }
       }
       return api;
@@ -1161,6 +1420,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             next.bg[di * 3] = old.bg[si * 3]; next.bg[di * 3 + 1] = old.bg[si * 3 + 1]; next.bg[di * 3 + 2] = old.bg[si * 3 + 2];
           }
         }
+        sanitizeLayerWideFlags(next, newCols, newRows, 'rotate');
         return next;
       });
       cols = newCols;
@@ -1190,6 +1450,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
           l.bg[di * 3] = copy.bg[si * 3]; l.bg[di * 3 + 1] = copy.bg[si * 3 + 1]; l.bg[di * 3 + 2] = copy.bg[si * 3 + 2];
         }
       }
+      sanitizeLayerWideFlags(l, cols, rws, 'cut');
       return api;
     },
 
@@ -1209,6 +1470,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             next.bg[di * 3] = old.bg[si * 3]; next.bg[di * 3 + 1] = old.bg[si * 3 + 1]; next.bg[di * 3 + 2] = old.bg[si * 3 + 2];
           }
         }
+        sanitizeLayerWideFlags(next, nc, nr, 'cut');
         return next;
       });
       cols = nc;
@@ -1232,6 +1494,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             next.bg[di * 3] = old.bg[si * 3]; next.bg[di * 3 + 1] = old.bg[si * 3 + 1]; next.bg[di * 3 + 2] = old.bg[si * 3 + 2];
           }
         }
+        sanitizeLayerWideFlags(next, nc, nr, 'cut');
         return next;
       });
       cols = nc;
@@ -1308,10 +1571,13 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
           for (let i = 0; i < cols * rws; i++) {
             const ch = l.chars[i], fl = l.flags[i];
             if (ch === '' && fl === 0) continue;
+            // Skip wide-char trailing continuation cells so deserialize / clone never overwrites the preceding wide glyph.
+            if (ch === '' && (fl & 4) !== 0) continue;
             const entry: SerializedCanvasLayer['cells'][number] = { i, ch };
             if (fl & 1) entry.fg = [l.fg[i * 3], l.fg[i * 3 + 1], l.fg[i * 3 + 2]];
             if (fl & 2) entry.bg = [l.bg[i * 3], l.bg[i * 3 + 1], l.bg[i * 3 + 2]];
             if ((fl & 8) && l.alpha[i] < 255) entry.a = l.alpha[i];
+            if (fl & 16) entry.p = 1;
             cells.push(entry);
           }
           return { ...toInfo(l), cells };
@@ -1319,6 +1585,17 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       };
     },
   };
+
+  internalSetCell.set(api, (x, y, ch, style, layerId, packed) => {
+    const l = writableLayer(layerId);
+    if (!l) return;
+    const fg = style && 'fg' in style ? parseColor(style.fg) : undefined;
+    const bg = style && 'bg' in style ? parseColor(style.bg) : undefined;
+    const cellAlpha = style && typeof style.alpha === 'number' && Number.isFinite(style.alpha)
+      ? Math.round(Math.max(0, Math.min(1, style.alpha)) * 255)
+      : 255;
+    writeCellRaw(l, Math.round(x), Math.round(y), ch, fg, bg, cellAlpha, packed);
+  });
 
   return api;
 }
@@ -1365,14 +1642,17 @@ export function deserializeAsciiCanvas(input: SerializedAsciiCanvas | string): A
       offsetX: spec.offsetX,
       offsetY: spec.offsetY,
     });
+    const writeCell = internalSetCell.get(canvas);
     for (const cell of spec.cells ?? []) {
       const x = cell.i % data.columns;
       const y = (cell.i / data.columns) | 0;
-      canvas.setCell(x, y, cell.ch, {
+      const style: CanvasCellStyle = {
         fg: cell.fg ?? null,
         bg: cell.bg ?? null,
         ...(cell.a !== undefined ? { alpha: cell.a / 255 } : {}),
-      }, info.id);
+      };
+      if (writeCell && cell.p === 1) writeCell(x, y, cell.ch, style, info.id, true);
+      else canvas.setCell(x, y, cell.ch, style, info.id);
     }
     if (spec.locked) canvas.updateLayer(info.id, { locked: true });
     added++;
@@ -1430,10 +1710,12 @@ export function diffAsciiGrids(prev: AsciiGrid | null, next: AsciiGrid): AsciiGr
       const idx3 = cellIdx * 3;
       const pa = pAlpha ? pAlpha[cellIdx] : 255;
       const na = nAlpha ? nAlpha[cellIdx] : 255;
+      const pHasFg = !!pCols && pa > 0;
+      const nHasFg = !!nCols && na > 0;
       const pHasBg = !!pBg && pa === 255;
       const nHasBg = !!nBg && na === 255;
       const chChanged = !pCells || pCells[x] !== ch;
-      const fgChanged = (!!pCols !== !!nCols) || (!!nCols && !!pCols && (pCols[idx3] !== nCols[idx3] || pCols[idx3 + 1] !== nCols[idx3 + 1] || pCols[idx3 + 2] !== nCols[idx3 + 2]));
+      const fgChanged = (pHasFg !== nHasFg) || (pHasFg && nHasFg && (pCols![idx3] !== nCols![idx3] || pCols![idx3 + 1] !== nCols![idx3 + 1] || pCols![idx3 + 2] !== nCols![idx3 + 2]));
       const bgChanged = (pHasBg !== nHasBg) || (pHasBg && nHasBg && (pBg![idx3] !== nBg![idx3] || pBg![idx3 + 1] !== nBg![idx3 + 1] || pBg![idx3 + 2] !== nBg![idx3 + 2]));
       const alphaChanged = sameSize && pa !== na;
       if (chChanged || fgChanged || bgChanged || alphaChanged) {

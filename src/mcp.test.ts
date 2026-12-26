@@ -14,6 +14,7 @@ import {
   MCP_CURSORS,
   MCP_DITHER_ENGINES,
   MCP_FINISHES,
+  MCP_KIT_STYLES,
   MCP_MARKS,
   MCP_PROMPTS,
   MCP_RECIPES,
@@ -24,6 +25,7 @@ import {
   type McpDocsProvider,
 } from './mcp';
 import { FIELD_MARKS } from './field/field-model';
+import { KIT_STYLES } from './kit/core-live';
 import { SHADER_PALETTES } from './kit/shader-palettes';
 import { CHARACTER_SETS } from './studio/characters';
 import { DITHER_ALGORITHMS, STUDIO_PALETTES } from './studio/model';
@@ -40,8 +42,8 @@ const memoryDocs: McpDocsProvider = {
   },
 };
 
-describe('asciify-engine/mcp pure v5.4.0 core', () => {
-  const handler = createMcpHandler({ version: '5.4.0', mode: 'http', docs: memoryDocs });
+describe('asciify-engine/mcp pure v5.4.1 core', () => {
+  const handler = createMcpHandler({ version: '5.4.1', mode: 'http', docs: memoryDocs });
 
   it('stays 100% pure & edge-safe (zero node: imports and zero bare external import literals)', () => {
     const src = readFileSync(resolve(__dirname, 'mcp.ts'), 'utf8');
@@ -66,13 +68,39 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
     expect([...MCP_MARKS]).toEqual([...FIELD_MARKS]);
     expect(MCP_MARKS).toContain('braille');
     expect(MCP_MARKS).toContain('octant');
-    expect(MCP_COMPONENTS).toHaveLength(24);
-    expect(MCP_SHADCN_ITEMS).toHaveLength(10);
+    expect(MCP_KIT_STYLES).toHaveLength(56);
+    expect([...MCP_KIT_STYLES]).toEqual(Object.keys(KIT_STYLES));
+    expect(MCP_COMPONENTS).toHaveLength(25);
+    expect(MCP_COMPONENTS.find(c => c.id === 'ascii-hero')).toMatchObject({ exportName: 'AsciiHero', entry: 'asciify-engine/react', category: 'Shaders' });
+    expect(MCP_SHADCN_ITEMS).toHaveLength(18);
     expect(MCP_SHADCN_ITEMS).toContain('ascii-hero');
+    expect(MCP_SHADCN_ITEMS).toContain('asciify-background');
+    expect(MCP_SHADCN_ITEMS).toContain('spatial-relight');
+    expect(MCP_SHADCN_ITEMS).toContain('luxury-field');
+    expect(MCP_SHADCN_REGISTRY['hero-background']).toBe('asciify-background');
+    expect(MCP_SHADCN_REGISTRY['dither-glow']).toBe('dither-gradient');
+    expect(MCP_SHADCN_REGISTRY['ascii-globe']).toBe('asciify-globe');
+    expect(MCP_SHADCN_REGISTRY.wordmark).toBe('ascii-wordmark');
+    expect(MCP_SHADCN_REGISTRY['voice-field']).toBe('voice-orb');
+    expect(MCP_SHADCN_REGISTRY['image-compare']).toBe('ascii-compare');
+    expect(MCP_SHADCN_REGISTRY['spatial-relight']).toBe('spatial-relight');
+    expect(MCP_SHADCN_REGISTRY['luxury-field']).toBe('luxury-field');
+    expect(MCP_SHADCN_REGISTRY.thinking).toBeUndefined();
+    for (const slug of Object.values(MCP_SHADCN_REGISTRY)) {
+      expect((MCP_SHADCN_ITEMS as readonly string[])).toContain(slug);
+    }
     expect(MCP_RECIPES).toHaveLength(18);
     expect(MCP_PROMPTS).toHaveLength(7);
     expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
     expect(Object.keys(SHADER_PALETTES)).toHaveLength(21);
+    expect(Object.keys(STUDIO_PALETTES)).toHaveLength(29);
+
+    // Accurate shader preset default palettes & finishes
+    expect(MCP_BACKGROUNDS.find(b => b.id === 'shaderThermal')).toMatchObject({ defaultFinish: 'grain', defaultPalette: 'thermal-lime' });
+    expect(MCP_BACKGROUNDS.find(b => b.id === 'shaderRibbon')).toMatchObject({ defaultFinish: 'hybrid', defaultPalette: 'wrapped-acid' });
+    expect(MCP_BACKGROUNDS.find(b => b.id === 'shaderGrain')).toMatchObject({ defaultFinish: 'grain', defaultPalette: 'riso-vermilion' });
+    expect(MCP_BACKGROUNDS.find(b => b.id === 'shaderTopo')).toMatchObject({ defaultFinish: 'ascii', defaultPalette: 'wrapped-solar' });
+    expect(MCP_BACKGROUNDS.find(b => b.id === 'shaderZine')).toMatchObject({ defaultFinish: 'halftone', defaultPalette: 'aurora' });
 
     // No stale "7 finishes" or "7 Retina finishes" anywhere in background/component/tool/resource metadata
     const fluid = MCP_BACKGROUNDS.find(b => b.id === 'fluid');
@@ -98,7 +126,8 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
     expect(init.result.instructions).toContain('mountCellProgram');
     expect(init.result.instructions).toContain('createAsciiCanvas');
     expect(init.result.instructions).toContain('23 GPU marks');
-    expect(init.result.instructions).toContain('v5.4.0');
+    expect(init.result.instructions).toContain('56 kit styles');
+    expect(init.result.instructions).toContain('v5.4.1');
 
     // No invalid object ink syntax (`ink: { light: ..., dark: ... }`) anywhere in recipes, component codegen, or recommendations.
     const wmRecipe = MCP_RECIPES.find(r => r.id === 'footer-wordmark');
@@ -112,13 +141,13 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
     if (wmReact.ok) expect(wmReact.text).not.toMatch(/ink:\s*\{/);
     const wmRec = recommendAsciify({ goal: 'reactive footer wordmark logo' });
     expect(wmRec.recommendations[0].snippet).not.toMatch(/ink:\s*\{/);
-    expect(init.result.instructions).toContain('10 shadcn registry items');
-    expect(init.result.instructions).not.toMatch(/7 Retina|16 shader|23 character|20 flagship|12 recipes|21 marks|9 shadcn/);
+    expect(init.result.instructions).toContain('18 shadcn registry items');
+    expect(init.result.instructions).not.toMatch(/7 Retina|16 shader|23 character|20 flagship|12 recipes|21 marks|9 shadcn|10 shadcn/);
     expect(init.result.instructions).toContain('31 canonical character sets');
-    expect(init.result.instructions).toContain('24 flagship UI components');
+    expect(init.result.instructions).toContain('25 flagship UI components');
 
     for (const tool of CORE_MCP_TOOLS) {
-      expect(tool.description, tool.name).not.toMatch(/7 Retina|16 shader|23 character|20 components|20 flagship|12 recipes|21 marks|9 shadcn/);
+      expect(tool.description, tool.name).not.toMatch(/7 Retina|16 shader|23 character|20 components|20 flagship|12 recipes|21 marks|9 shadcn|10 shadcn/);
     }
 
     const optsRes = await handler.handleRequest({
@@ -131,8 +160,9 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
     expect(optsText).toContain('Backgrounds (25)');
     expect(optsText).toContain('Unified Finishes (11, all 25 backgrounds)');
     expect(optsText).toContain('Field Marks (23');
-    expect(optsText).toContain('Flagship UI Components (24)');
-    expect(optsText).toContain('shadcn Registry Items (10');
+    expect(optsText).toContain('Kit Styles (56');
+    expect(optsText).toContain('Flagship UI Components (25)');
+    expect(optsText).toContain('shadcn Registry Items (18');
     expect(optsText).toContain('Production & Creative Recipes (18');
     expect(optsText).toContain('Character sets (31)');
     expect(optsText).toContain('OKLab Dither Engines (19)');
@@ -155,16 +185,25 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
       hovers: 12,
       clicks: 8,
       marks: 23,
+      kitStyles: 56,
       shaderPalettes: Object.keys(SHADER_PALETTES).length,
       unifiedPalettes: Object.keys(PALETTES).length,
       studioPalettes: Object.keys(STUDIO_PALETTES).length,
       charsets: Object.keys(CHARACTER_SETS).length,
-      components: 24,
-      shadcnItems: 10,
+      components: 25,
+      shadcnItems: 18,
       ditherEngines: 19,
       recipes: 18,
       prompts: 7,
     });
+    expect(parsedCat.kitStyles).toHaveLength(56);
+    const stylesRes = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 109,
+      method: 'tools/call',
+      params: { name: 'asciify_catalog', arguments: { section: 'styles' } },
+    }) as { result: { structuredContent?: { kitStyles: string[] } } };
+    expect(stylesRes.result.structuredContent?.kitStyles).toHaveLength(56);
     expect(parsedCat.creativeAuthoring).toMatchObject({
       rule: expect.stringContaining('Never hand-code a raw <canvas>'),
       hatches: expect.objectContaining({
@@ -292,7 +331,9 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
     const shadcnOut = generateBackgroundCode({ preset: 'halo', finish: 'foil', framework: 'shadcn' });
     expect(shadcnOut.ok).toBe(true);
     if (shadcnOut.ok) {
-      expect(shadcnOut.text).toContain('npx shadcn@latest add https://asciify.org/r/hero-background.json');
+      expect(shadcnOut.text).toContain('npx shadcn@latest add https://asciify.org/r/asciify-background.json');
+      expect(shadcnOut.text).toContain('npx shadcn@latest add https://asciify.org/r/ascii-hero.json');
+      expect(shadcnOut.text).not.toContain('hero-background.json');
       expect(shadcnOut.text).toContain('<AsciiHero');
     }
 
@@ -387,9 +428,71 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
     expect(goodRemotion.valid).toBe(true);
     expect(goodRemotion.errors).toEqual([]);
     expect(goodRemotion.warnings).toEqual([]);
+
+    // Static checks catch common API signature mistakes
+    const badTint = validateAsciify({
+      code: `const h = defineHover({ name: 'v', mode: 'vortex', tint: '#38bdf8' });`,
+    });
+    expect(badTint.valid).toBe(false);
+    expect(badTint.errors.some(e => e.includes('defineHover'))).toBe(true);
+
+    const badClickTint = validateAsciify({
+      code: `const c = defineClick({ name: 'p', mode: 'prism', tint: '#f472b6' });`,
+    });
+    expect(badClickTint.valid).toBe(false);
+    expect(badClickTint.errors.some(e => e.includes('defineClick'))).toBe(true);
+
+    const goodTint = validateAsciify({
+      code: `const h = defineHover({ name: 'v', mode: 'vortex', color: '#38bdf8', tint: 0.55 });`,
+    });
+    expect(goodTint.valid).toBe(true);
+
+    const badDrawRect = validateAsciify({
+      code: `canvas.drawRect(2, 1, 24, 7, { style: 'rounded', fg: '#38bdf8' });`,
+    });
+    expect(badDrawRect.valid).toBe(false);
+    expect(badDrawRect.errors.some(e => e.includes('drawRect'))).toBe(true);
+
+    const goodDrawRect = validateAsciify({
+      code: `canvas.drawRect(2, 1, 24, 7, { border: 'rounded', fg: '#38bdf8' });`,
+    });
+    expect(goodDrawRect.valid).toBe(true);
+
+    const badAddLayer = validateAsciify({
+      code: `canvas.addLayer('highlights', { opacity: 0.9 });`,
+    });
+    expect(badAddLayer.valid).toBe(false);
+    expect(badAddLayer.errors.some(e => e.includes('addLayer'))).toBe(true);
+
+    const goodAddLayer = validateAsciify({
+      code: `canvas.addLayer({ name: 'highlights', opacity: 0.9 });`,
+    });
+    expect(goodAddLayer.valid).toBe(true);
+
+    const badEncodePng = validateAsciify({
+      code: `const bytes = encodePng(rasterizeGrid(grid, { scale: 2 }));`,
+    });
+    expect(badEncodePng.valid).toBe(false);
+    expect(badEncodePng.errors.some(e => e.includes('encodePng'))).toBe(true);
+
+    const goodEncodePng = validateAsciify({
+      code: `const bytes = encodePng([rasterizeGrid(grid, { scale: 2 })], [0], false);`,
+    });
+    expect(goodEncodePng.valid).toBe(true);
   });
 
-  it('generates verified code for all 24 components plus ascii-hero and emits exact shadcn commands', () => {
+  it('rejects null and non-object JSON-RPC payloads with -32600 Invalid Request instead of crashing', async () => {
+    for (const invalid of [null, undefined, 42, 'hello', true, []]) {
+      const res = await handler.handleRequest(invalid) as { jsonrpc: string; id: null; error: { code: number; message: string } };
+      expect(res).toEqual({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: 'Invalid Request' },
+      });
+    }
+  });
+
+  it('generates verified code for all 25 components and emits exact non-404 shadcn commands', () => {
     for (const comp of MCP_COMPONENTS) {
       for (const fw of ['react', 'nextjs', 'vanilla', 'shadcn'] as const) {
         const res = generateComponentCode({ component: comp.id, framework: fw });
@@ -467,6 +570,8 @@ describe('asciify-engine/mcp pure v5.4.0 core', () => {
     expect(presetSpec.id).toBe('shaderArcs');
     expect(presetSpec.supportedFinishes).toHaveLength(11);
     expect(presetSpec.starterConfig.hover).toBe('ripple');
+    expect(presetSpec.shadcn).toBe('npx shadcn@latest add https://asciify.org/r/asciify-background.json');
+    expect(presetSpec.shadcnHero).toBe('npx shadcn@latest add https://asciify.org/r/ascii-hero.json');
 
     // Unknown recipe/preset returns JSON-RPC error -32002
     const missing = await handler.handleRequest({

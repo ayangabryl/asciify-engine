@@ -23,6 +23,15 @@ export const MCP_MARKS = [
   'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'inlay', 'tick', 'bayer', 'blue-noise',
   'braille', 'octant',
 ] as const;
+/** Exact 56 Studio & GPU kit render styles supported by `setGlobalLook({ style })` (`KIT_STYLES`). */
+export const MCP_KIT_STYLES = [
+  'ascii', 'blocks', 'braille', 'octant', 'dots', 'lines', 'cross', 'diagonal', 'diamond', 'inlay', 'tick', 'mixed',
+  'pixel', 'mosaic', 'lego', 'voxel', 'disco', 'dither', 'bayer', 'blue-noise', 'hex', 'led', 'cmyk',
+  'stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism',
+  'mercury', 'prism', 'foil', 'silk', 'foveated', 'intaglio', 'keycap', 'topography', 'flow', 'truchet',
+  'schematic', 'sketch', 'neon', 'neongrid', 'lattice', 'isometric', 'thermal', 'cyanotype', 'duotone',
+  'warhol', 'lofi', 'comic', 'posterize', 'mezzotint', 'pixelsort', 'anaglyph', 'glitch',
+] as const;
 export const MCP_DITHER_PATTERNS: readonly DitherPatternKind[] = ['bayer4', 'bayer8', 'blue-noise', 'halftone', 'lines', 'dots'] as const;
 /** Exact 19 Studio/OKLab dither engines (matches `DITHER_ALGORITHMS` excluding `'none'`). */
 export const MCP_DITHER_ENGINES = [
@@ -42,7 +51,7 @@ export const MCP_BACKGROUND_FRAMEWORKS = [
 ] as const;
 export type McpBackgroundFramework = (typeof MCP_BACKGROUND_FRAMEWORKS)[number];
 
-/** Exact 10 shadcn registry items published in `https://asciify.org/r/registry.json`. */
+/** Exact 18 shadcn registry items published in `https://asciify.org/r/registry.json`. */
 export const MCP_SHADCN_ITEMS = [
   'ascii-hero',
   'asciify-background',
@@ -51,28 +60,45 @@ export const MCP_SHADCN_ITEMS = [
   'dither-image',
   'dither-pattern',
   'dither-studio',
-  'silk-veil',
   'wave-transition',
   'wrapped-field',
+  'silk-veil',
+  'voice-orb',
+  'text-decode',
+  'ascii-wordmark',
+  'ascii-compare',
+  'spatial-relight',
+  'luxury-field',
+  'glyph-odometer',
+  'stream-text',
 ] as const;
 
 /** Verified shadcn registry lookup slugs for component codegen (`https://asciify.org/r/<slug>.json`). */
 export const MCP_SHADCN_REGISTRY: Readonly<Record<string, string>> = {
+  'ascii-hero': 'ascii-hero',
+  'hero-background': 'asciify-background',
+  'asciify-background': 'asciify-background',
   'silk-veil': 'silk-veil',
   'wave-transition': 'wave-transition',
   'wrapped-field': 'wrapped-field',
-  'hero-background': 'hero-background',
-  'ascii-hero': 'ascii-hero',
   'dither-image': 'dither-image',
-  'dither-glow': 'dither-glow',
-  'ascii-globe': 'ascii-globe',
+  'dither-glow': 'dither-gradient',
+  'dither-gradient': 'dither-gradient',
+  'dither-pattern': 'dither-pattern',
+  'dither-studio': 'dither-studio',
+  'ascii-globe': 'asciify-globe',
+  'asciify-globe': 'asciify-globe',
   'ascii-compare': 'ascii-compare',
+  'image-compare': 'ascii-compare',
   'text-decode': 'text-decode',
   'glyph-odometer': 'glyph-odometer',
-  wordmark: 'wordmark',
-  'voice-field': 'voice-field',
+  wordmark: 'ascii-wordmark',
+  'ascii-wordmark': 'ascii-wordmark',
+  'voice-field': 'voice-orb',
+  'voice-orb': 'voice-orb',
   'stream-text': 'stream-text',
-  thinking: 'thinking',
+  'spatial-relight': 'spatial-relight',
+  'luxury-field': 'luxury-field',
 };
 
 export interface McpBackgroundEntry {
@@ -88,12 +114,12 @@ export interface McpBackgroundEntry {
 
 export const MCP_BACKGROUNDS: readonly McpBackgroundEntry[] = [
   { id: 'shaderArcs', exportName: 'shaderArcs', name: 'Thermal Arcs', group: 'shaders', defaultFinish: 'grain', defaultPalette: 'thermal-violet', defaultCursor: 'ripple', summary: 'Mirrored false-color thermal ripples over moving 35mm film grain.' },
-  { id: 'shaderThermal', exportName: 'shaderThermal', name: 'Thermal Ribbons', group: 'shaders', defaultFinish: 'grain', defaultPalette: 'thermal-violet', defaultCursor: 'ripple', summary: 'Diagonal false-color thermal ribbons across calm matte grain.' },
+  { id: 'shaderThermal', exportName: 'shaderThermal', name: 'Thermal Ribbons', group: 'shaders', defaultFinish: 'grain', defaultPalette: 'thermal-lime', defaultCursor: 'ripple', summary: 'Diagonal false-color thermal ribbons across calm matte grain.' },
   { id: 'shaderPrism', exportName: 'shaderPrism', name: 'Thermal Prism', group: 'shaders', defaultFinish: 'grain', defaultPalette: 'thermal-prism', defaultCursor: 'ripple', summary: 'Curved full-spectrum thermal crescents in analog film grain.' },
-  { id: 'shaderRibbon', exportName: 'shaderRibbon', name: 'Shader Ribbon', group: 'shaders', defaultFinish: 'grain', defaultPalette: 'thermal-violet', defaultCursor: 'fluid', summary: 'Liquid multi-stop ribbons etched in ASCII, Kanji, Braille, or grain.' },
-  { id: 'shaderGrain', exportName: 'shaderGrain', name: 'Film Grain', group: 'shaders', defaultFinish: 'grain', defaultPalette: 'thermal-violet', defaultCursor: 'fluid', summary: 'Tactile 35mm analog film grain over sweeping shader folds.' },
-  { id: 'shaderTopo', exportName: 'shaderTopo', name: 'Shader Topo', group: 'shaders', defaultFinish: 'hybrid', defaultPalette: 'thermal-violet', defaultCursor: 'fluid', summary: 'Full-color seismic contours rendered in any Asciify character set.' },
-  { id: 'shaderZine', exportName: 'shaderZine', name: 'Shader Zine', group: 'shaders', defaultFinish: 'halftone', defaultPalette: 'thermal-violet', defaultCursor: 'ripple', summary: 'Kinetic orbital shader plates in halftone, Bayer dither, or glyphs.' },
+  { id: 'shaderRibbon', exportName: 'shaderRibbon', name: 'Shader Ribbon', group: 'shaders', defaultFinish: 'hybrid', defaultPalette: 'wrapped-acid', defaultCursor: 'fluid', summary: 'Liquid multi-stop ribbons etched in ASCII, Kanji, Braille, or grain.' },
+  { id: 'shaderGrain', exportName: 'shaderGrain', name: 'Film Grain', group: 'shaders', defaultFinish: 'grain', defaultPalette: 'riso-vermilion', defaultCursor: 'fluid', summary: 'Tactile 35mm analog film grain over sweeping shader folds.' },
+  { id: 'shaderTopo', exportName: 'shaderTopo', name: 'Shader Topo', group: 'shaders', defaultFinish: 'ascii', defaultPalette: 'wrapped-solar', defaultCursor: 'fluid', summary: 'Full-color seismic contours rendered in any Asciify character set.' },
+  { id: 'shaderZine', exportName: 'shaderZine', name: 'Shader Zine', group: 'shaders', defaultFinish: 'halftone', defaultPalette: 'aurora', defaultCursor: 'ripple', summary: 'Kinetic orbital shader plates in halftone, Bayer dither, or glyphs.' },
   { id: 'topographic', exportName: 'topographic', name: 'Topographic', group: 'editorial', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Domain-warped elevation contours that bend with your cursor.' },
   { id: 'ribbon', exportName: 'ribbon', name: 'Ribbon', group: 'editorial', defaultFinish: 'plain', defaultCursor: 'fluid', summary: 'Sweeping liquid folds rendered in any character set or unified finish.' },
   { id: 'zine', exportName: 'zine', name: 'Zine', group: 'editorial', defaultFinish: 'plain', defaultCursor: 'ripple', summary: '45° halftone moire orbitals in dots, Bayer, grain, or glyphs.' },
@@ -149,6 +175,7 @@ export const MCP_COMPONENTS: readonly McpComponentEntry[] = [
   { id: 'luxury-field', exportName: 'luxuryField', entry: 'asciify-engine/components', title: 'Luxury Optical Material Field', category: 'Shaders', summary: 'Physically-based 3D beveled optical material typography (Liquid Mercury chrome, Prismatic Glass, 24K Gold Foil deboss, Kinetic Silk) at 120fps on WebGL2.', keyOptions: ['source', 'material', 'cellSize', 'theme', 'tint', 'intensity', 'interactive'] },
   { id: 'dual-reality', exportName: 'dualRealityField', entry: 'asciify-engine/components', title: 'Dual-Reality Optical Illusion', category: 'Reveals', summary: 'Single transparent dual-polarity artwork that reveals Image A on a Light backdrop and Image B on a Dark backdrop, with interactive split curtain and standalone SVG/PNG export.', keyOptions: ['lightSource', 'darkSource', 'style', 'backdropMode', 'labels', 'lightLabel', 'darkLabel', 'polarity', 'splitView', 'interactive'] },
   { id: 'variable-copy', exportName: 'variableCopyField', entry: 'asciify-engine/components', title: 'Variable-Font Readable Manifesto', category: 'Typography', summary: 'Real selectable prose whose per-letter continuous variable-font weight (wght 120–900) and calibrated opacity sculpts any photograph at 120fps, with HTML & PNG export.', keyOptions: ['source', 'text', 'cols', 'theme', 'color', 'fontFamily', 'interactive'] },
+  { id: 'ascii-hero', exportName: 'AsciiHero', entry: 'asciify-engine/react', title: 'ASCII & Shader Hero', category: 'Shaders', summary: 'Turnkey React / Next.js hero section powered by <AsciiHero>: all 25 GPU backgrounds, 11 unified finishes, 12 hovers, 8 clicks, automatic headline clear-zone protection, and deterministic Remotion frame/fps support.', keyOptions: ['preset', 'finish', 'palette', 'charset', 'hover', 'click', 'autoClear', 'mark', 'post', 'depth', 'frame', 'fps', 'seed'] },
 ] as const;
 
 export interface McpRecipe {
@@ -341,11 +368,11 @@ export function HybridHero() {
     code: `${imp('{ silkVeil }', 'asciify-engine/components')}
 
 const veil = silkVeil(imageContainerEl, {
-  mode: 'dots',         // 'dots' | 'braille' | 'ascii'
+  mode: 'dots',         // 'dots' | 'ascii' | 'braille' | 'blocks' | 'dither'
   contentAware: true,
   tint: 'auto',
-  hover: 'wake',        // 'wake' | 'repel' | 'lantern' | false
-  click: 'ripple',      // 'ripple' | 'burst' | false
+  hover: 'wake',        // 'wake' | 'ripple' | 'none'
+  click: 'ripple',      // 'ripple' | 'crystallize' | 'none'
   state: 'generating',  // 'idle' | 'generating' | 'refining' | 'done'
 });
 
@@ -417,7 +444,7 @@ const orb = voiceOrb(stageEl, {
 
 // Drive states: 'idle' | 'listening' | 'thinking' | 'speaking' | 'done' | 'error'
 await orb.mic();        // starts microphone reactivity
-// orb.think(); orb.speak(level); orb.done(); orb.error(); orb.destroy();`,
+// orb.think(); orb.speak(); orb.level(0.6); orb.done(); orb.error(); orb.destroy();`,
   },
   {
     id: 'optical-wave-transition',
@@ -461,7 +488,8 @@ const brandVortex = defineHover({
   mode: 'vortex',     // glow | lens | magnet | repel | vortex | ripple | scramble | chromatic | relight | burnish | ink
   radius: 0.28,
   strength: 0.9,
-  tint: '#38bdf8',
+  color: '#38bdf8',
+  tint: 0.55,
 });
 
 // 2. Custom click wave (declarative mode — or pass \`onClick\` / \`onDisplace\` GLSL)
@@ -470,7 +498,8 @@ const brandPrism = defineClick({
   mode: 'prism',      // ring | shockwave | bloom | ink | decode | ripple | flash | vortex | prism
   speed: 1.15,
   strength: 1.1,
-  tint: '#f472b6',
+  color: '#f472b6',
+  tint: 0.6,
 });
 
 // 3. Custom background (supports \`paint\` 2D canvas, \`shader\` GLSL, \`simulation\`, \`scene\`, or \`source\`)
@@ -512,13 +541,13 @@ const bg = background(heroEl, orbitalRings, {
     code: `${imp('{ createAsciiCanvas, createAsciiTimeline, diffAsciiGrids }', 'asciify-engine/canvas')}
 
 const canvas = createAsciiCanvas(60, 20);
-canvas.drawRect(2, 1, 24, 7, { style: 'rounded', fg: '#38bdf8' });
+canvas.drawRect(2, 1, 24, 7, { border: 'rounded', fg: '#38bdf8' });
 canvas.drawLine(26, 4, 42, 4, { boxStyle: 'single', fg: '#94a3b8' });
 canvas.drawText(5, 4, 'asciify-engine', { fg: '#f8fafc' });
 canvas.checkpoint(); // enables canvas.undo() / canvas.redo()
 
 // Multi-layer compositing & export:
-const overlay = canvas.addLayer('highlights', { opacity: 0.9 });
+const overlay = canvas.addLayer({ name: 'highlights', opacity: 0.9 });
 canvas.setActiveLayer(overlay.id);
 canvas.drawEllipse(46, 4, 8, 3, { char: '·', fg: '#f472b6' });
 
@@ -625,7 +654,7 @@ const dz = dropzone(zoneEl, {
     notes: [
       'CLI (`npx asciify-engine`): exports plain text, ANSI, static/animated SVG (plays on GitHub READMEs!), HTML, JSON, PNG, GIF, MP4, WebM, and zero-dep CLI splash modules (`-o splash.mjs`).',
       'Supports Unicode 16.0 2×4 solid Block Octants (`mode: "octant"`) in `toBlockGrid()` and CLI `--mode octant` for ultra-crisp 8-subpixel terminal rendering.',
-      'Python: `pip install asciify-engine` provides identical shape-matching ASCII, Braille, block, dither, and banner rendering for Python agents & terminals.',
+      'Python (5.4.1): `pip install asciify-engine` provides pure-Python shape-matching ASCII (`to_ascii_grid`), sub-cell Braille/block/Unicode 16.0 octants (`to_block_grid(mode="octant")`), 19-engine OKLab dithering (`dither_pixels`), 3×5 Unicode Kanji/Katakana shape matching (`to_unicode_shape_grid`), multi-layer `create_ascii_canvas`, and box/table/tree diagrams (`fix_diagram`). For FIGlet text banners use the Node/CLI `--text` tool.',
       `Edge/Node: \`${imp('{ toAsciiGrid, toBlockGrid }', 'asciify-engine/headless')}\` runs with zero DOM dependencies.`,
     ],
     code: `# 1. Animated SVG for GitHub READMEs or zero-dep CLI splash screen:
@@ -633,8 +662,13 @@ npx asciify-engine logo.png --relief --tone -c standard --ink '#1d4d2b,#3ccf7e,#
 npx asciify-engine loop.gif --color -o demo.svg
 npx asciify-engine photo.png --mode octant --color
 
-# 2. Python package:
-pip install asciify-engine
+# 2. Python package (5.4.1 — pip install asciify-engine):
+# from asciify_engine import to_ascii_grid, to_block_grid, dither_pixels, to_unicode_shape_grid, create_ascii_canvas
+# ascii_grid = to_ascii_grid(pixels, columns=80, mode="shape")
+# octant_grid = to_block_grid(pixels, columns=80, mode="octant", color=True)
+# dithered = dither_pixels(pixels, algorithm="atkinson", palette="nord", color_space="oklab")
+# kanji_grid = to_unicode_shape_grid(pixels, columns=56, preset="kanji")
+# canvas = create_ascii_canvas(60, 20)
 
 # 3. Node / Cloudflare Worker / Edge headless API:
 ${imp('{ toAsciiGrid, toBlockGrid }', 'asciify-engine/headless')}
@@ -1081,15 +1115,15 @@ const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, destructiveHint: fal
 export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_catalog',
-    title: 'Asciify complete v5.4.0 catalog',
-    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
+    title: 'Asciify complete v5.4.1 catalog',
+    description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
       properties: {
         section: {
           type: 'string',
-          enum: ['all', 'backgrounds', 'components', 'palettes', 'charsets', 'finishes', 'dither', 'recipes'],
+          enum: ['all', 'backgrounds', 'components', 'palettes', 'charsets', 'finishes', 'styles', 'dither', 'recipes'],
           description: 'Catalog slice to return. Default "all" (summary) or name a specific section for full details.',
         },
         query: { type: 'string', description: 'Optional keyword filter (e.g. "footer", "shader", "hybrid", "remotion", "ai", "braille").' },
@@ -1152,7 +1186,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_component_code',
     title: 'Generate copy-paste code for any Asciify component',
-    description: `Generates verified, copy-paste code for all ${MCP_COMPONENTS.length} flagship Asciify UI components (plus \`ascii-hero\` alias) in React, Next.js, Vanilla TS, or shadcn, and emits the exact \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` command wherever a shadcn registry item exists.`,
+    description: `Generates verified, copy-paste code for all ${MCP_COMPONENTS.length} flagship Asciify UI components in React, Next.js, Vanilla TS, or shadcn, and emits the exact \`npx shadcn@latest add https://asciify.org/r/<slug>.json\` command wherever a shadcn registry item exists.`,
     annotations: READ_ONLY,
     inputSchema: {
       type: 'object',
@@ -1160,7 +1194,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
       properties: {
         component: {
           type: 'string',
-          description: `Component id or export name (${MCP_COMPONENTS.map(c => c.id).join(', ')}, plus 'ascii-hero').`,
+          description: `Component id or export name (${MCP_COMPONENTS.map(c => c.id).join(', ')}).`,
         },
         framework: {
           type: 'string',
@@ -1282,7 +1316,7 @@ export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_options',
     title: 'What asciify-engine can do',
-    description: `Lists every valid option across asciify-engine: all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. true 2×4 braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, live cell programming (asciify-engine/live), built-in 3D shapes, and documentation topics.`,
+    description: `Lists every valid option across asciify-engine: all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. true 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_BANNER_FONTS.length} banner fonts, live cell programming (asciify-engine/live), built-in 3D shapes, and documentation topics.`,
     annotations: READ_ONLY,
     inputSchema: { type: 'object', properties: {} },
   },
@@ -1703,8 +1737,9 @@ const pngBytes = renderBackgroundFrame(${JSON.stringify(bg.id)}, {
       ...(clear ? ['autoClear'] : []),
       "style={{ minHeight: '80vh', display: 'grid', placeItems: 'center' }}",
     ]);
-    snippet = `// 1. Install the shadcn registry component:
-// npx shadcn@latest add https://asciify.org/r/hero-background.json
+    snippet = `// 1. Install the shadcn registry component (use ascii-hero.json for hero sections, or asciify-background.json for arbitrary containers):
+// npx shadcn@latest add https://asciify.org/r/asciify-background.json
+// npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 
 'use client';
 ${imp('{ AsciiHero }', 'asciify-engine/react')}
@@ -2432,7 +2467,7 @@ const orb = voiceOrb(stageEl, {
   mode: 'dots',
   palette: 'thermal-violet',
 });
-// await orb.mic(); // or orb.think(); orb.speak(0.6);
+// await orb.mic(); // or orb.think(); orb.speak(); orb.level(0.6);
 // Cleanup: orb.destroy();`,
         react: wrapUseAsciify(
           imp('{ voiceOrb }', 'asciify-engine/components'),
@@ -2677,7 +2712,7 @@ export function generateComponentCode(input: Json): { ok: true; text: string } |
   if (!spec) {
     return {
       ok: false,
-      error: `Unknown component "${raw}". Valid components (${MCP_COMPONENTS.length}): ${MCP_COMPONENTS.map(c => c.id).join(', ')} (plus 'ascii-hero' alias).`,
+      error: `Unknown component "${raw}". Valid components (${MCP_COMPONENTS.length}): ${MCP_COMPONENTS.map(c => c.id).join(', ')}.`,
     };
   }
   const framework = typeof input.framework === 'string' && ['react', 'nextjs', 'vanilla', 'shadcn'].includes(input.framework)
@@ -2980,6 +3015,86 @@ export function validateAsciify(input: Json): AsciifyValidationResult {
     if (/\b(?:cursor|tap)\s*(?:=|:)/.test(code) && /asciify-engine/.test(code) && !/\bhover\s*(?:=|:)/.test(code)) {
       suggestions.push('Prefer canonical `hover` and `click` props over legacy `cursor` / `tap` aliases.');
     }
+
+    // 6. Common API signature mistakes in custom interactions, canvas, and headless PNG encoding
+    const extractCallArgLists = (source: string, fnRegex: RegExp): string[][] => {
+      const results: string[][] = [];
+      let m: RegExpExecArray | null;
+      while ((m = fnRegex.exec(source)) !== null) {
+        let i = m.index + m[0].length;
+        let depthParen = 1;
+        let depthBrace = 0;
+        let depthBracket = 0;
+        let quote: string | null = null;
+        let escaped = false;
+        let argStart = i;
+        const args: string[] = [];
+        for (; i < source.length && depthParen > 0; i++) {
+          const ch = source[i];
+          if (quote) {
+            if (escaped) { escaped = false; continue; }
+            if (ch === '\\') { escaped = true; continue; }
+            if (ch === quote) quote = null;
+            continue;
+          }
+          if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
+          if (ch === '(') depthParen++;
+          else if (ch === ')') {
+            depthParen--;
+            if (depthParen === 0) {
+              const tail = source.slice(argStart, i).trim();
+              if (tail || args.length > 0) args.push(tail);
+              break;
+            }
+          } else if (ch === '{') depthBrace++;
+          else if (ch === '}') depthBrace = Math.max(0, depthBrace - 1);
+          else if (ch === '[') depthBracket++;
+          else if (ch === ']') depthBracket = Math.max(0, depthBracket - 1);
+          else if (ch === ',' && depthParen === 1 && depthBrace === 0 && depthBracket === 0) {
+            args.push(source.slice(argStart, i).trim());
+            argStart = i + 1;
+          }
+        }
+        if (depthParen === 0) results.push(args);
+      }
+      return results;
+    };
+
+    for (const args of extractCallArgLists(code, /\bdefine(?:Hover|Click)\s*\(/g)) {
+      const specArg = args[0] ?? '';
+      if (/\btint\s*:\s*['"]#/.test(specArg)) {
+        errors.push('`defineHover()` / `defineClick()` expects `color` (CSS hex string) and numeric `tint` (0..1) — do not pass a `#hex` string to `tint`.');
+        suggestions.push("Pass `color: '#38bdf8', tint: 0.55` (numeric mix strength) inside `defineHover()` / `defineClick()`.");
+        break;
+      }
+    }
+
+    for (const args of extractCallArgLists(code, /\bdrawRect\s*\(/g)) {
+      const optsArg = args[4] ?? args[args.length - 1] ?? '';
+      if (/\bstyle\s*:/.test(optsArg)) {
+        errors.push("`drawRect()` expects the `border` option ('single' | 'rounded' | 'double' | 'heavy' | 'ascii' | 'none'), not `style`.");
+        suggestions.push("Use `{ border: 'rounded' }` in `drawRect()` instead of `style`.");
+        break;
+      }
+    }
+
+    for (const args of extractCallArgLists(code, /\baddLayer\s*\(/g)) {
+      const firstArg = args[0] ?? '';
+      if (/^['"`]/.test(firstArg) || args.length >= 2) {
+        errors.push('`addLayer()` takes a single options object `{ name, opacity, ... }`, not positional `(name, options)` arguments.');
+        suggestions.push("Call `addLayer({ name: 'highlights', opacity: 0.9 })` with one options object.");
+        break;
+      }
+    }
+
+    for (const args of extractCallArgLists(code, /\bencodePng\s*\(/g)) {
+      const firstArg = args[0] ?? '';
+      if (args.length === 1 || (args.length >= 1 && /^(?:rasterizeGrid|rasterize)\s*\(/.test(firstArg))) {
+        errors.push('`encodePng(frames, delays, loop)` requires an array of `Raster` frames, per-frame delays, and a loop boolean — not a single `Raster` argument.');
+        suggestions.push('Call `encodePng([raster], [0], false)` instead of passing a single `Raster`.');
+        break;
+      }
+    }
   }
 
   return {
@@ -3191,7 +3306,7 @@ const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
     keywords: ['canvas', 'editor', 'draw', 'drawing', 'paint', 'layers', 'undo', 'redo', 'box', 'diagram', 'tui', 'roguelike', 'map', 'timeline', 'animation', 'diff', 'grid'],
     why: 'Headless multi-layer ASCII canvas with auto-joining box-drawing lines, flood fill, undo/redo checkpoints, minimal cell diffs, and animated SVG/ANSI export.',
     nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'ascii-canvas-editor' } }),
-    snippet: () => `const c = createAsciiCanvas(60, 20); c.drawRect(2, 1, 24, 7, { style: 'rounded' }); const svg = c.toSvg();`,
+    snippet: () => `const c = createAsciiCanvas(60, 20); c.drawRect(2, 1, 24, 7, { border: 'rounded' }); const svg = c.toSvg();`,
   },
   {
     id: 'threejs-live-field',
@@ -3323,7 +3438,7 @@ const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
     ],
     why: 'Author custom pointer hovers, click waves, and bespoke WebGL2 shaders declaratively (zero GLSL) or with raw GLSL + on-device 3D `depth`/`normal`/`subject`, across all 25 backgrounds, 11 GPU finishes, and 23 marks (incl. true 2×4 GPU `braille` & `octant`).',
     nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'custom-hover-effect' } }),
-    snippet: () => `const hx = defineHover({ name: 'vortex', mode: 'vortex', radius: 0.28, tint: '#38bdf8' });\nconst cx = defineClick({ name: 'prism', mode: 'prism', speed: 1.2 });\nbackground(el, shaderArcs, { hover: hx, click: cx, mark: 'braille' });`,
+    snippet: () => `const hx = defineHover({ name: 'vortex', mode: 'vortex', radius: 0.28, color: '#38bdf8', tint: 0.55 });\nconst cx = defineClick({ name: 'prism', mode: 'prism', speed: 1.2, color: '#f472b6', tint: 0.6 });\nbackground(el, shaderArcs, { hover: hx, click: cx, mark: 'braille' });`,
   },
   {
     id: 'live-cell-program',
@@ -3521,6 +3636,11 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         supportedAcross: `All ${MCP_BACKGROUNDS.length} backgrounds equally (7 shaders, 3 editorial, 4 organic sims, 4 ambient, 4 geometric, 3 tech).`,
       };
     }
+    if (section === 'styles') {
+      return {
+        kitStyles: MCP_KIT_STYLES.filter(match),
+      };
+    }
     if (section === 'dither') {
       return { svgPatterns: MCP_DITHER_PATTERNS, imageEngines: MCP_DITHER_ENGINES };
     }
@@ -3549,6 +3669,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
         hovers: MCP_CURSORS.length,
         clicks: MCP_CLICKS.length,
         marks: MCP_MARKS.length,
+        kitStyles: MCP_KIT_STYLES.length,
         shaderPalettes: SHADER_PALETTE_COUNT,
         unifiedPalettes: UNIFIED_PALETTE_COUNT,
         studioPalettes: STUDIO_PALETTE_COUNT,
@@ -3564,6 +3685,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
       cursors: MCP_CURSORS,
       clicks: MCP_CLICKS,
       marks: MCP_MARKS,
+      kitStyles: MCP_KIT_STYLES,
       shadcnItems: MCP_SHADCN_ITEMS,
       shaderPalettes: Object.keys(SHADER_PALETTES),
       unifiedPalettes: Object.keys(PALETTES),
@@ -3693,6 +3815,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           `Unified Hovers (${MCP_CURSORS.length}): ${MCP_CURSORS.join(', ')}.`,
           `Unified Clicks (${MCP_CLICKS.length}): ${MCP_CLICKS.join(', ')}.`,
           `Field Marks (${MCP_MARKS.length}, incl. true 2×4 GPU braille & octant): ${MCP_MARKS.join(', ')}.`,
+          `Kit Styles (${MCP_KIT_STYLES.length}, setGlobalLook): ${MCP_KIT_STYLES.join(', ')}.`,
           `Custom Creative Authoring (never hand-roll <canvas> loops): defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), defineEffect(), mountCellProgram() & evaluateCellFrame() in asciify-engine/live, createAsciiCanvas() in asciify-engine/canvas, and deterministic video helpers in asciify-engine/video.`,
           `Flagship UI Components (${MCP_COMPONENTS.length}): ${MCP_COMPONENTS.map(c => `${c.id} (${c.exportName})`).join(', ')}.`,
           `shadcn Registry Items (${MCP_SHADCN_ITEMS.length}, https://asciify.org/r/<name>.json): ${MCP_SHADCN_ITEMS.join(', ')}.`,
@@ -3749,7 +3872,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
     const docTopics = await options.docs.listTopics();
     return [
       { uri: 'asciify://skill', name: 'SKILL.md', title: 'Asciify Engine Agent Skill', description: 'Complete map of asciify-engine entries, design rules, backgrounds, components, video pipelines, and workflows.', mimeType: 'text/markdown' },
-      { uri: 'asciify://catalog', name: 'catalog.json', title: `Asciify v${options.version} Structured Catalog`, description: `JSON catalog of all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
+      { uri: 'asciify://catalog', name: 'catalog.json', title: `Asciify v${options.version} Structured Catalog`, description: `JSON catalog of all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${MCP_KIT_STYLES.length} kit styles, ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
       ...docTopics.filter(t => t !== 'skill').map(t => ({
         uri: `asciify://docs/${t}`,
         name: `${t}.md`,
@@ -3799,7 +3922,8 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
           click: 'ring',
           clear: 'h1, .hero-copy',
         },
-        shadcn: 'npx shadcn@latest add https://asciify.org/r/hero-background.json',
+        shadcn: 'npx shadcn@latest add https://asciify.org/r/asciify-background.json',
+        shadcnHero: 'npx shadcn@latest add https://asciify.org/r/ascii-hero.json',
       };
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(spec, null, 2) }] };
     }
@@ -3913,9 +4037,13 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
   }
 
   /** Handles a single JSON-RPC 2.0 request object; returns null for notifications (no id). */
-  async function handleRequest(message: Json): Promise<Json | null> {
-    const { id, method } = message as { id?: string | number | null; method?: string };
-    const params = (message.params && typeof message.params === 'object' ? message.params : {}) as Json;
+  async function handleRequest(message: unknown): Promise<Json | null> {
+    if (!message || typeof message !== 'object' || Array.isArray(message)) {
+      return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+    }
+    const msg = message as Json;
+    const { id, method } = msg as { id?: string | number | null; method?: string };
+    const params = (msg.params && typeof msg.params === 'object' ? msg.params : {}) as Json;
     const isNotification = id === undefined;
     const ok = (result: unknown): Json | null => (isNotification ? null : { jsonrpc: '2.0', id, result });
     const err = (code: number, msg: string): Json | null => (isNotification ? null : { jsonrpc: '2.0', id, error: { code, message: msg } });
@@ -3938,7 +4066,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
               version: options.version,
             },
             instructions:
-              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v${options.version} programmable creative server: ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
+              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v${options.version} programmable creative server: ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_KIT_STYLES.length} kit styles (KIT_STYLES), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
           });
         }
         case 'ping':

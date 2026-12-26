@@ -83,7 +83,8 @@ process.stdout.write(gridToAnsi(toBlockGrid(frame, { columns: process.stdout.col
 | `mode` | `'shape'` | `'shape'` matches each cell's strokes against every printable ASCII glyph: edges become `/ \ \| _ ( )`. `'tone'` picks by brightness along `charset`, the classic ramp. |
 | `charset` | printable ASCII | Any of the **31 canonical `CHARACTER_SETS`** by name (`resolveCharset`: e.g. `'standard'`, `'kanji'`, `'katakana'`, `'braille'`, `'blocks'`, `'dots'`, `'box'`), or a custom literal string. Non-ASCII / Unicode / Kanji ramps work identically across `toAsciiGrid` and GPU fields (use `toUnicodeShapeGrid({ preset: 'kanji' \| 'katakana' })` for 3×5 directional stroke-matched Kanji/Katakana). |
 | `background` | `'dark'` | `'light'` for dark characters on a light page. |
-| `dither` | `'diffuse'` | `'diffuse'` is the most faithful for stills; `'ordered'` is calm frame to frame, for video and animation; `false` for none. |
+| `dither` | `'diffuse'` | `'diffuse'` is the most faithful for stills; `'ordered'` is calm frame to frame, for video and animation; any of the **19 OKLab `DITHER_ALGORITHMS`** (`'atkinson'`, `'floyd-steinberg'`, `'riemersma'`, `'blue-noise'`, `'bayer8'`, …) pre-dithers pixels in perceptual OKLab; `false` or `'none'` for none. |
+| `palette` | `'original'` | Optional palette when using an OKLab `dither` algorithm: any of **21** unified `PALETTES`, **29** `STUDIO_PALETTES`, **21** `SHADER_PALETTES`, `'original'`, or a custom `#hex[]` colour array (e.g. `toAsciiGrid(pixels, { cols: 80, dither: 'atkinson', palette: 'dracula', color: true })`). |
 | `previous` | none | The last frame's grid: cells keep their character while it is nearly as good, so still parts stay still. |
 | `levels`, `contrast`, `brightness`, `gamma` | `'auto'`, 1, 0, 1 | Tone shaping before matching. |
 | `sharpness` | 1.6 | How boldly edges are read in shape mode. |
@@ -182,19 +183,27 @@ video.requestVideoFrameCallback(function frame() {
 
 On screen, rather than as text, a glyph field (`/field`) draws the characters on the GPU too and is the faster choice.
 
-## Pure-Node backgrounds, OKLab dithering, PNG/GIF & banners (5.3)
+## Pure-Node backgrounds, OKLab dithering, PNG/GIF & banners (5.3–5.4.1)
 
-`asciify-engine/headless` also exports a complete pure-Node / Edge rendering toolkit (zero DOM, zero WebGL, zero native addons):
+`asciify-engine/headless` also exports a complete pure-Node / Edge rendering toolkit (zero DOM, zero WebGL, zero native addons; for multi-layer editable ASCII canvases and timelines, see [canvas.md](canvas.md)):
 
 - **`renderBackgroundFrame(presetId, options)`**: Deterministically renders any of the **25 curated backgrounds** (`BACKGROUND_FRAME_PRESETS`) at exact `time` or `frame` / `fps` + `seed`, across all **11 finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), all 31 `CHARACTER_SETS`, optional `ditherAlgorithm` (all 19 OKLab dither engines), and 6 output formats (`'grid' | 'rgba' | 'png' | 'svg' | 'text' | 'ansi'`). See [video-frameworks.md](video-frameworks.md).
-- **`ditherPixels(rgba, width, height, options, time)`**: In-place perceptual OKLab / linear-light γ 2.2 / serpentine dithering across all **19 `DITHER_ALGORITHMS`** (including 128×128 blue noise and Hilbert-curve `riemersma`) and unified **`PALETTES`** / **`STUDIO_PALETTES`**. See [dither.md](dither.md).
+- **`ditherPixels(rgba, width, height, options?, time?)`**: In-place perceptual OKLab / linear-light γ 2.2 / serpentine dithering across all **19 `DITHER_ALGORITHMS`** (including 128×128 blue noise and Hilbert-curve `riemersma`). Accepts `Partial<StudioSettings['dither']>` with sensible defaults (`algorithm: 'atkinson'`, `palette: 'original'`, `colorSpace: 'oklab'`, `linear: true`, `serpentine: true`, `amount: 1`, `threshold: 0.5`, `motion: 'none'`, `speed: 1`, `direction: 45`), resolving named palettes across all **21 `PALETTES`**, **21 `SHADER_PALETTES`**, and **29 `STUDIO_PALETTES`**, plus `'original'` or `'custom'` with `colors`. See [dither.md](dither.md).
 - **`rasterizeGrid(grid, settings)`**, **`encodePng(frames, delays, loop)`**, **`encodeGif(frames, delays, loop)`**: Rasterizes any `AsciiGrid` (ASCII, symbols, katakana, wide Kanji, blocks, sextants, Unicode 16.0 octants, Braille, and Box Drawing) to RGBA and encodes static PNG, animated APNG (pure `Uint8Array`, runs in Node, Deno, Bun, Workers, and browsers), or animated GIF.
 - **`textBanner(text, { font })`**: Renders FIGlet banners from all **31 bundled fonts** (`BANNER_FONTS` / `STUDIO_TEXT_FONTS`) with case-insensitive & alias resolution via `resolveFigletFont()` (e.g. `'3-d'` or `'ThreeD'`, `'ansi shadow'` or `'AnsiShadow'`).
 
 ```ts
 import {
-  renderBackgroundFrame, rasterizeGrid, encodePng, encodeGif, textBanner,
+  toAsciiGrid, renderBackgroundFrame, ditherPixels, rasterizeGrid, encodePng, encodeGif, textBanner,
 } from 'asciify-engine/headless';
+
+// Minimal ditherPixels() call with optional defaults & unified PALETTES support:
+ditherPixels(rgba, width, height, { algorithm: 'atkinson', palette: 'dracula' });
+
+// Palette-quantized OKLab dithering directly inside toAsciiGrid():
+const ditherGrid = toAsciiGrid({ data: rgba, width, height }, {
+  cols: 80, dither: 'blue-noise', palette: 'risograph', color: true,
+});
 
 const png = renderBackgroundFrame('shaderArcs', {
   width: 1280, height: 720, frame: 30, fps: 30, seed: 42,

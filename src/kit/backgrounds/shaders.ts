@@ -25,7 +25,7 @@ function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
   let finish: WrappedFinish = s.finish ?? spec.finish;
   if (!s.finish) {
     if (s.mark === 'dot') finish = 'halftone';
-    else if (s.dither > 0.05) finish = 'bayer';
+    else if (s.dither > 0.05 && !s.charset) finish = 'bayer';
     else if (s.charset && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
       finish = 'hybrid';
     }
@@ -136,7 +136,10 @@ function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): Backg
     let finish = s.finish ?? spec.finish;
     if (!s.finish) {
       if (s.mark === 'dot') finish = 'halftone';
-      else if (s.dither > 0.05) finish = 'bayer';
+      else if (s.dither > 0.05 && !s.charset) finish = 'bayer';
+      else if (s.charset && (spec.finish === 'grain' || spec.finish === 'gradient' || spec.finish === 'halftone')) {
+        finish = 'hybrid';
+      }
     }
     const defaultRamp = resolveShaderPalette(spec.palette) ?? [...SHADER_PALETTES['thermal-violet']];
     let ramp: string[];
@@ -151,8 +154,10 @@ function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): Backg
         : null;
       ramp = [...(synth ?? defaultRamp)];
     }
-    if (s.accent && ramp.length >= 4) {
-      ramp[3] = resolveColor(s.accent, context.host) ?? s.accent;
+    if (s.accent && ramp.length > 0) {
+      const accentHex = resolveColor(s.accent, context.host) ?? s.accent;
+      if (ramp.length >= 4) ramp[3] = accentHex;
+      else ramp[ramp.length - 1] = accentHex;
     }
     const mark = s.mark ?? (finish === 'halftone' ? 'dot' : 'glyph');
     return {

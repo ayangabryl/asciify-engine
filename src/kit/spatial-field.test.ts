@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { spatialRelight } from './spatial-field';
+import { contourField } from './contour-typography';
 import { FakeElement, FakeImage, useFakeDom } from './fake-dom-2a';
 
 const { element, as } = useFakeDom(vi.fn(), { on: false });
@@ -74,5 +75,90 @@ describe('spatialRelight', () => {
     handle.update({ depthMap: null, reducedMotion: true });
     handle.destroy();
     expect(host.style.getPropertyValue('position')).toBe('');
+  });
+
+  it('attaches onload listener when update({ image }) receives an unloaded image and avoids running inference twice on async depthMap URL', () => {
+    const host = element('DIV');
+    const initialImg = new FakeImage();
+    initialImg.naturalWidth = 32;
+    initialImg.naturalHeight = 32;
+    initialImg.complete = true;
+
+    let readCount = 0;
+    const origCreate = document.createElement;
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const node = origCreate.call(document, tag);
+      if (tag.toLowerCase() === 'canvas') {
+        const origGetCtx = (node as unknown as FakeElement).getContext.bind(node);
+        (node as unknown as FakeElement).getContext = (kind: string) => {
+          const ctx = origGetCtx(kind);
+          if (kind === '2d' && ctx) {
+            ctx.getImageData = (_x: number, _y: number, w = 32, h = 32) => {
+              readCount++;
+              return { data: new Uint8ClampedArray(w * h * 4).fill(128), width: w, height: h };
+            };
+          }
+          return ctx;
+        };
+      }
+      return node;
+    }) as typeof document.createElement);
+
+    const createdDepthImgs: Array<{ onload: (() => void) | null; src: string; complete: boolean; naturalWidth: number; naturalHeight: number }> = [];
+    class AsyncDepthImage {
+      crossOrigin = '';
+      decoding = '';
+      complete = false;
+      naturalWidth = 0;
+      naturalHeight = 0;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      private _src = '';
+      set src(v: string) { this._src = v; }
+      get src() { return this._src; }
+      constructor() { createdDepthImgs.push(this); }
+    }
+    vi.stubGlobal('Image', AsyncDepthImage);
+
+    const handle = spatialRelight(as(host), { image: initialImg as unknown as HTMLImageElement, resolution: 32 });
+    const countAfterMount = readCount;
+    expect(countAfterMount).toBe(1);
+
+    // Updating depthMap to an async URL must NOT run SpatialMicroNet synchronously before onload fires
+    handle.update({ depthMap: '/depth.png' });
+    expect(readCount).toBe(countAfterMount);
+    expect(createdDepthImgs).toHaveLength(1);
+    createdDepthImgs[0].complete = true;
+    createdDepthImgs[0].naturalWidth = 32;
+    createdDepthImgs[0].naturalHeight = 32;
+    createdDepthImgs[0].onload?.();
+    // Photo read + depth map read = +2 reads total (only 1 SpatialMicroNet run!)
+    expect(readCount).toBe(countAfterMount + 2);
+
+    // Updating to an unloaded HTMLImageElement attaches a load listener and runs inference once load fires
+    const unloaded = new FakeImage();
+    unloaded.complete = false;
+    unloaded.naturalWidth = 0;
+    const beforeSwap = readCount;
+    handle.update({ depthMap: null, image: unloaded as unknown as HTMLImageElement });
+    expect(readCount).toBe(beforeSwap);
+    unloaded.complete = true;
+    unloaded.naturalWidth = 32;
+    unloaded.naturalHeight = 32;
+    unloaded.dispatch('load', {});
+    expect(readCount).toBe(beforeSwap + 1);
+
+    handle.destroy();
+
+    // contourField also binds onload when update({ source }) receives an unloaded HTMLImageElement
+    const cHost = element('DIV');
+    const cField = contourField(as(cHost), { image: initialImg as unknown as HTMLImageElement, reducedMotion: true });
+    const unloadedContour = new FakeImage();
+    unloadedContour.complete = false;
+    unloadedContour.naturalWidth = 0;
+    const addSpy = vi.spyOn(unloadedContour, 'addEventListener');
+    cField.update({ source: unloadedContour as unknown as HTMLImageElement });
+    expect(addSpy).toHaveBeenCalledWith('load', expect.any(Function), { once: true });
+    cField.destroy();
   });
 });

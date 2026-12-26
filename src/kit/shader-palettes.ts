@@ -151,26 +151,49 @@ export function attachMediaAnalyser(
   const g = typeof window !== 'undefined' ? window : globalThis;
   const cached = MEDIA_ANALYSERS?.get(src);
   if (cached) {
-    if (cached.ctx.state === 'suspended') {
-      void cached.ctx.resume().catch(() => {});
+    if (cached.ctx.state !== 'closed') {
+      if (cached.ctx.state === 'suspended' && typeof cached.ctx.resume === 'function') {
+        void cached.ctx.resume().catch(() => {});
+      }
+      return cached;
     }
-    return cached;
+    MEDIA_ANALYSERS?.delete(src);
   }
   const AC = (g as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
     ?? (g as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
+  let ctx: AudioContext | null = null;
   try {
-    const ctx = new AC();
+    ctx = new AC();
     const analyser = ctx.createAnalyser();
     analyser.fftSize = fftSize;
     analyser.smoothingTimeConstant = 0.78;
     const node = ctx.createMediaElementSource(src);
     node.connect(analyser);
     analyser.connect(ctx.destination);
-    const entry = { ctx, analyser };
+    const activeCtx = ctx;
+    if (typeof src.addEventListener === 'function') {
+      const onPlay = () => {
+        if (activeCtx.state === 'closed') {
+          src.removeEventListener?.('play', onPlay);
+          return;
+        }
+        if (activeCtx.state === 'suspended' && typeof activeCtx.resume === 'function') {
+          void activeCtx.resume().catch(() => {});
+        }
+      };
+      src.addEventListener('play', onPlay);
+    }
+    if (!src.paused && typeof activeCtx.resume === 'function') {
+      void activeCtx.resume().catch(() => {});
+    }
+    const entry = { ctx: activeCtx, analyser };
     MEDIA_ANALYSERS?.set(src, entry);
     return entry;
   } catch {
+    if (ctx && typeof ctx.close === 'function') {
+      void ctx.close().catch(() => {});
+    }
     return null;
   }
 }

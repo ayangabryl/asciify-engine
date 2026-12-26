@@ -1346,16 +1346,24 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       }
       return;
     }
-    if (typeof AudioContext === 'undefined') return;
+    const g = typeof window !== 'undefined' ? window : globalThis;
+    const AC = (g as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+      ?? (g as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
     if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
+      let ctx: AudioContext | null = null;
       try {
-        audioCtx = new AudioContext();
-        analyser = audioCtx.createAnalyser();
+        ctx = new AC();
+        analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
-        const node = audioCtx.createMediaStreamSource(src);
+        const node = ctx.createMediaStreamSource(src);
         node.connect(analyser);
+        if (typeof ctx.resume === 'function') void ctx.resume().catch(() => {});
+        audioCtx = ctx;
         audioBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       } catch {
+        if (ctx && typeof ctx.close === 'function') void ctx.close().catch(() => {});
+        audioCtx = null;
         analyser = null;
       }
     }
@@ -1515,17 +1523,25 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
   };
   syncDepthSource();
 
-  const img0 = getImg();
+  let boundImg: HTMLImageElement | null = null;
   const onImgLoad = () => {
     if (!destroyed) {
       refreshContent();
       draw(time);
     }
   };
-  if (img0) {
-    if (img0.complete && img0.naturalWidth > 0) refreshContent();
-    else img0.addEventListener('load', onImgLoad, { once: true });
-  }
+  const bindImg = () => {
+    const next = getImg();
+    if (boundImg && boundImg !== next) {
+      boundImg.removeEventListener('load', onImgLoad);
+      boundImg = null;
+    }
+    if (!next) return;
+    boundImg = next;
+    if (next.complete && next.naturalWidth > 0) refreshContent();
+    else next.addEventListener('load', onImgLoad, { once: true });
+  };
+  bindImg();
 
   let width = 0, height = 0;
   const resize = () => {
@@ -2026,15 +2042,16 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       const stateChanged = patch.state !== undefined && patch.state !== cfg.state;
       const variantChanged = patch.variant !== undefined && patch.variant !== cfg.variant;
       const depthChanged = patch.depthMap !== undefined && patch.depthMap !== cfg.depthMap;
-      const imageChanged = patch.image !== undefined || patch.source !== undefined;
+      const imageChanged = 'image' in patch || 'source' in patch;
       Object.assign(cfg, patch);
-      if (patch.source !== undefined && patch.image === undefined) cfg.image = patch.source;
+      if ('source' in patch && !('image' in patch)) cfg.image = patch.source;
       if (variantChanged) syncLumenLayer();
       if (audioChanged) setupAudio();
       if (depthChanged) syncDepthSource();
       if (stateChanged) setState(cfg.state);
       else applyPhotoPresentation();
-      if (imageChanged || patch.contentAware !== undefined || depthChanged) refreshContent();
+      if (imageChanged) bindImg();
+      else if (patch.contentAware !== undefined || depthChanged) refreshContent();
       draw(time);
     },
     play() { paused = false; },
@@ -2048,7 +2065,8 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       element.removeEventListener('pointermove', onPointerMove);
       element.removeEventListener('pointerleave', onPointerLeave);
       element.removeEventListener('click', onClick);
-      img0?.removeEventListener('load', onImgLoad);
+      boundImg?.removeEventListener('load', onImgLoad);
+      boundImg = null;
       lumenGl?.destroy();
       lumenGl = null;
       ambientCanvas.remove();

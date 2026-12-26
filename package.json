@@ -1,6 +1,6 @@
 {
   "name": "asciify-engine",
-  "version": "5.4.0",
+  "version": "5.4.1",
   "mcpName": "io.github.ayangabryl/asciify-engine",
   "description": "Programmable zero-dependency creative engine: build anything you imagine in ASCII, 19-engine OKLab dithering, WebGL2 shaders (25 presets, 11 finishes, 23 GPU marks incl. 2×4 braille & octant), custom hovers/clicks, live-coded cell programs, ASCII canvas editors & deterministic Remotion/Hyperframes video for web, Node, Edge, CLI, and MCP.",
   "type": "module",

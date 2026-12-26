@@ -26,9 +26,30 @@ export function encodeVideo(frames: Raster[], fps: number, file: string, format:
       for (let i = 3; i < d.length; i += 4) if (d[i] < 255) { const a = d[i] / 255; d[i - 3] *= a; d[i - 2] *= a; d[i - 1] *= a; d[i] = 255; }
       return d;
     };
+    let stdinClosed = false;
+    child.stdin.on('error', (err: NodeJS.ErrnoException) => {
+      stdinClosed = true;
+      if (err?.code !== 'EPIPE' && err?.code !== 'ERR_STREAM_DESTROYED') fail(err);
+    });
+    child.stdin.on('close', () => { stdinClosed = true; });
     (async () => {
-      for (const frame of frames) if (!child.stdin.write(flat(frame))) await new Promise(r => child.stdin.once('drain', r));
-      child.stdin.end();
+      for (const frame of frames) {
+        if (stdinClosed || child.stdin.destroyed) break;
+        if (!child.stdin.write(flat(frame))) {
+          await new Promise<void>(resolve => {
+            const finish = () => {
+              child.stdin.off('drain', finish);
+              child.stdin.off('close', finish);
+              child.stdin.off('error', finish);
+              resolve();
+            };
+            child.stdin.once('drain', finish);
+            child.stdin.once('close', finish);
+            child.stdin.once('error', finish);
+          });
+        }
+      }
+      if (!stdinClosed && !child.stdin.destroyed) child.stdin.end();
     })().catch(fail);
   });
 }

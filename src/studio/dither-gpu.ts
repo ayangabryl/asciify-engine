@@ -1,6 +1,6 @@
 import { BLUE_NOISE_SIZE, blueNoiseRgbAt } from './blue-noise';
-import { STUDIO_PALETTES, type StudioSettings } from './model';
-import { rgb } from './dither';
+import { type StudioSettings } from './model';
+import { resolveDitherPaletteColors, rgb } from './dither';
 
 const GPU_ALGO_IDS: Record<string, number> = {
   bayer2: 1,
@@ -34,6 +34,7 @@ void main() {
 /** @internal Fragment shader source kept bit-aligned with CPU `ditherPixels()` in `studio/dither.ts`. */
 export const STUDIO_DITHER_GPU_FRAG = `#version 300 es
 precision highp float;
+precision highp int;
 in vec2 vUv;
 out vec4 outColor;
 
@@ -341,10 +342,7 @@ export function buildStudioGpuDitherUniforms(
   spaceBuf = new Float32Array(32 * 3),
 ): StudioGpuDitherUniforms {
   const algoId = GPU_ALGO_IDS[settings.algorithm] ?? 0;
-  const rawPalette =
-    settings.palette === 'custom'
-      ? settings.colors
-      : STUDIO_PALETTES[settings.palette] ?? STUDIO_PALETTES.mono;
+  const rawPalette = resolveDitherPaletteColors(settings.palette, settings.colors);
   const count = Math.min(32, rawPalette.length);
   const cs = settings.colorSpace === 'oklab' ? 2 : settings.colorSpace === 'luminance' ? 1 : 0;
   const linear = settings.linear ? 1 : 0;

@@ -15,6 +15,7 @@ from .headless import (
     PALETTE_GROUPS,
     PALETTES,
     SEXTANT,
+    SHADER_PALETTES,
     STUDIO_DITHER_SET,
     STUDIO_PALETTES,
     UNICODE_SHAPE_PRESETS,
@@ -57,12 +58,14 @@ from .headless import (
     resolve_charset,
     resolve_dither_algorithm,
     resolve_palette,
+    resolve_shader_palette,
+    single_color_to_five_stops,
     to_ascii_grid,
     to_block_grid,
     to_unicode_shape_grid,
 )
 
-__version__ = '5.4.0'
+__version__ = '5.4.1'
 
 __all__ = [
     'ASCII_SYMBOLS',
@@ -87,6 +90,7 @@ __all__ = [
     'PALETTES',
     'PALETTE_GROUPS',
     'SEXTANT',
+    'SHADER_PALETTES',
     'STUDIO_DITHER_SET',
     'STUDIO_PALETTES',
     'UNICODE_SHAPE_PRESETS',
@@ -125,6 +129,8 @@ __all__ = [
     'resolve_charset',
     'resolve_dither_algorithm',
     'resolve_palette',
+    'resolve_shader_palette',
+    'single_color_to_five_stops',
     'table',
     'text_width',
     'to_ascii_grid',

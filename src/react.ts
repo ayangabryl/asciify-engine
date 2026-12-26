@@ -33,8 +33,10 @@ import {
   type BackgroundPreset,
 } from './backgrounds';
 import { mountGlyphField, type GlyphField, type GlyphFieldOptions } from './field';
+import { watchTheme } from './field/field-gl';
 import { resolveDeterministicTime } from './field/field-model';
 import { LETTERS } from './kit/backgrounds/gpu';
+import { resolveColor } from './kit/core';
 import { KIT_STYLES, subscribeGlobalLook, type GlobalLook } from './kit/core-live';
 import { attachMediaAnalyser } from './kit/shader-palettes';
 import { getCachedBackground, preloadBackground, type BackgroundPresetName } from './video';
@@ -62,6 +64,7 @@ function syncSeekable(handle: unknown, seconds: number): boolean {
   if (!handle || typeof handle !== 'object') return false;
   const h = handle as SeekableHandle;
   if (h.seekable === false) return false;
+  if ('seekPhase' in h) return false;
   if (typeof h.seek === 'function') {
     h.seek(seconds);
     return true;
@@ -398,6 +401,22 @@ export const FIELD_OPTION_KEYS = new Set([
   'calibrateCharset',
 ]);
 
+function resolveFieldCssColor(value: string | undefined, host: Element | null, passthrough?: string): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (passthrough && trimmed === passthrough) return trimmed;
+  if (/^#([\da-f]{3}|[\da-f]{6})$/i.test(trimmed)) return trimmed;
+  const target = host ?? (typeof document !== 'undefined' ? document.documentElement : null);
+  if (!target) return trimmed;
+  return resolveColor(trimmed, target) ?? trimmed;
+}
+
+function resolveFieldCssRamp(ramp: readonly string[] | undefined, host: Element | null): string[] | undefined {
+  if (!Array.isArray(ramp)) return undefined;
+  return ramp.map(stop => resolveFieldCssColor(stop, host) ?? stop);
+}
+
 /**
  * Drop-in React GPU GlyphField canvas:
  * ```tsx
@@ -406,17 +425,37 @@ export const FIELD_OPTION_KEYS = new Set([
  */
 export const AsciiField = forwardRef<HTMLCanvasElement, AsciiFieldProps>(function AsciiField(props, forwarded) {
   const { onHandle, onElementClick, ...all } = props;
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
+  const [, setThemeTick] = useState(0);
   const fieldOpts: Record<string, unknown> = {};
   const canvasProps: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(all)) {
     if (FIELD_OPTION_KEYS.has(k)) fieldOpts[k] = v;
     else canvasProps[k] = v;
   }
+  const hasCssColor = (val: unknown, passthrough?: string) =>
+    typeof val === 'string' && val.trim().length > 0 && val.trim() !== passthrough && !/^#([\da-f]{3}|[\da-f]{6})$/i.test(val.trim());
+  const needsTheme =
+    hasCssColor(fieldOpts.ink) ||
+    hasCssColor(fieldOpts.highlight, 'auto') ||
+    hasCssColor(fieldOpts.background, 'transparent') ||
+    (Array.isArray(fieldOpts.ramp) && fieldOpts.ramp.some(s => hasCssColor(s)));
+  useEffect(() => {
+    if (!needsTheme) return;
+    return watchTheme(() => setThemeTick(t => t + 1));
+  }, [needsTheme]);
+
+  if (typeof fieldOpts.ink === 'string') fieldOpts.ink = resolveFieldCssColor(fieldOpts.ink, canvasEl);
+  if (typeof fieldOpts.highlight === 'string') fieldOpts.highlight = resolveFieldCssColor(fieldOpts.highlight, canvasEl, 'auto');
+  if (typeof fieldOpts.background === 'string') fieldOpts.background = resolveFieldCssColor(fieldOpts.background, canvasEl, 'transparent');
+  if (Array.isArray(fieldOpts.ramp)) fieldOpts.ramp = resolveFieldCssRamp(fieldOpts.ramp as readonly string[], canvasEl);
+
   const [ref, handle] = useAsciiField(fieldOpts as GlyphFieldOptions);
   const told = useRef(onHandle);
   told.current = onHandle;
   useEffect(() => { told.current?.(handle); }, [handle]);
   const both = useCallback((node: HTMLCanvasElement | null) => {
+    setCanvasEl(prev => (prev === node ? prev : node));
     ref(node);
     assign<HTMLCanvasElement | null>(forwarded as Ref<HTMLCanvasElement | null>, node);
   }, [ref, forwarded]);
@@ -488,6 +527,8 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
 ) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const hostElRef = useRef<HTMLElement | null>(null);
+  const [hostEl, setHostEl] = useState<HTMLElement | null>(null);
+  const [, setThemeTick] = useState(0);
   const sourceFieldRef = useRef<GlyphField | null>(null);
   const [clearEl, setClearEl] = useState<HTMLElement | null>(null);
   const [sourceField, setSourceField] = useState<GlyphField | null>(null);
@@ -499,8 +540,15 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
   }, [autoClear]);
   const setHeroNode = useCallback((node: HTMLElement | null) => {
     hostElRef.current = node;
+    setHostEl(prev => (prev === node ? prev : node));
     assign<HTMLElement | null>(forwarded as Ref<HTMLElement | null>, node);
   }, [forwarded]);
+
+  const watchHeroTheme = !!source;
+  useEffect(() => {
+    if (!watchHeroTheme) return;
+    return watchTheme(() => setThemeTick(t => t + 1));
+  }, [watchHeroTheme]);
 
   const onHandleRef = useRef(onHandle);
   onHandleRef.current = onHandle;
@@ -578,6 +626,7 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
             analyser = ownedCtx.createAnalyser();
             analyser.fftSize = 256;
             ownedCtx.createMediaStreamSource(heroAudio).connect(analyser);
+            if (typeof ownedCtx.resume === 'function') void ownedCtx.resume().catch(() => {});
           } catch {
             if (ownedCtx) { void ownedCtx.close().catch(() => {}); ownedCtx = null; }
             analyser = null;
@@ -665,7 +714,13 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
     }
     const { ramp: paletteRamp, ink: paletteInk } = resolveHeroPalette(rest.palette);
     const isFieldColorMode = rest.color === 'ink' || rest.color === 'source';
-    const resolvedInk = rest.ink ?? (!isFieldColorMode && typeof rest.color === 'string' ? rest.color : undefined) ?? paletteInk;
+    const rawInk = rest.ink ?? (!isFieldColorMode && typeof rest.color === 'string' ? rest.color : undefined) ?? paletteInk ?? rest.look?.ink;
+    const resolvedInk = resolveFieldCssColor(rawInk, hostEl);
+    const rawHighlight = rest.look?.highlight !== undefined ? rest.look.highlight : rest.accent;
+    const resolvedHighlight = resolveFieldCssColor(rawHighlight, hostEl, 'auto');
+    const rawRamp = rest.look?.ramp ?? paletteRamp;
+    const resolvedRamp = resolveFieldCssRamp(rawRamp, hostEl);
+    const resolvedBackground = resolveFieldCssColor(rest.look?.background, hostEl, 'transparent');
     const resolvedHover = rest.hover !== undefined
       ? rest.hover
       : rest.cursor === false
@@ -731,11 +786,13 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
 
     const fieldProps: AsciiFieldProps = {
       ...(rest.look ?? {}),
+      ...globalPatch,
       source,
       ...(hasHeroDraw ? { live: true } : {}),
-      ...(paletteRamp && !rest.look?.ramp ? { ramp: paletteRamp } : {}),
+      ...(resolvedRamp ? { ramp: resolvedRamp } : {}),
       ...(resolvedInk !== undefined ? { ink: resolvedInk } : {}),
-      ...(rest.accent !== undefined && rest.look?.highlight === undefined ? { highlight: rest.accent } : {}),
+      ...(resolvedHighlight !== undefined ? { highlight: resolvedHighlight } : {}),
+      ...(resolvedBackground !== undefined ? { background: resolvedBackground } : {}),
       ...(isFieldColorMode ? { color: rest.color as GlyphFieldOptions['color'] } : {}),
       ...(resolvedSpeed !== undefined ? { speed: resolvedSpeed } : {}),
       ...(rest.surface !== undefined ? { surface: rest.surface } : {}),
@@ -745,7 +802,7 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       ...(rest.tap !== undefined ? { tap: rest.tap as GlyphFieldOptions['tap'] } : {}),
       ...(rest.hoverOptions !== undefined ? { hoverOptions: rest.hoverOptions } : {}),
       ...(rest.clickOptions !== undefined ? { clickOptions: rest.clickOptions } : {}),
-      ...(rest.mark !== undefined ? { mark: rest.mark } : ditherMark ? { mark: ditherMark } : {}),
+      ...(rest.mark !== undefined ? { mark: rest.mark } : ditherMark && !globalPatch.mark ? { mark: ditherMark } : {}),
       ...(ditherVal > 0 ? { blend: 'on' as const } : {}),
       ...(derivedCharset !== undefined ? { charset: derivedCharset } : {}),
       ...(rest.cellSize !== undefined ? { cellSize: rest.cellSize } : {}),
@@ -769,7 +826,6 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       ...(rest.seed !== undefined ? { seed: rest.seed } : {}),
       ...(rest.allowSoftware !== undefined ? { allowSoftware: rest.allowSoftware } : {}),
       ...(rest.preserveDrawingBuffer !== undefined ? { preserveDrawingBuffer: rest.preserveDrawingBuffer } : {}),
-      ...globalPatch,
       ...reducedProps,
       onError: handleSourceError,
       onHandle: handleSourceField,

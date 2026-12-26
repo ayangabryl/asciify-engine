@@ -170,7 +170,7 @@ describe('asciify-engine/react exports', () => {
     expect(html2).toContain('<div');
   });
 
-  it('createAsciifyBinding falls through to update() when a 2D mountCanvas handle reports seekable: false', () => {
+  it('createAsciifyBinding falls through to update() when a 2D mountCanvas handle reports seekable: false or a ProceduralHeroHandle exposes seekPhase', () => {
     const updates: Record<string, unknown>[] = [];
     const seeks: number[] = [];
     const binding = createAsciifyBinding<
@@ -188,6 +188,58 @@ describe('asciify-engine/react exports', () => {
     expect(seeks).toHaveLength(0);
     expect(updates).toEqual([{ frame: 10 }]);
     binding.detach();
+
+    // ProceduralHeroHandle.seek takes phase [0..1), NOT seconds, and exposes seekPhase
+    const phaseUpdates: Record<string, unknown>[] = [];
+    const phaseSeeks: number[] = [];
+    const phaseBinding = createAsciifyBinding<
+      { time?: number },
+      { destroy(): void; update(o: Record<string, unknown>): void; seek(p: number): void; seekPhase(p: number): void }
+    >(() => ({
+      update(next) { phaseUpdates.push(next); },
+      seek(p) { phaseSeeks.push(p); },
+      seekPhase(p) { phaseSeeks.push(p); },
+      destroy() {},
+    }));
+    phaseBinding.set({ time: 0 });
+    phaseBinding.attach({} as HTMLElement);
+    phaseBinding.set({ time: 2.5 });
+    expect(phaseSeeks).toHaveLength(0);
+    expect(phaseUpdates).toEqual([{ time: 2.5 }]);
+    phaseBinding.detach();
+  });
+
+  it('AsciiHero source mode resolves CSS custom properties before forwarding into AsciiField and lets explicit mark/finish/surface win over globalLook', () => {
+    const prevDoc = (globalThis as Record<string, unknown>).document;
+    const prevGcs = (globalThis as Record<string, unknown>).getComputedStyle;
+    try {
+      const rootEl = {
+        getAttribute: () => null,
+        classList: { contains: () => false },
+        className: '',
+      };
+      (globalThis as Record<string, unknown>).document = { documentElement: rootEl };
+      (globalThis as Record<string, unknown>).getComputedStyle = () => ({
+        getPropertyValue: (name: string) => (name === '--brand-ink' ? '#3366ff' : name === '--brand-accent' ? '#ff9900' : ''),
+      });
+
+      const html = renderToStaticMarkup(
+        createElement(AsciiHero, {
+          source: '/photo.jpg',
+          ink: 'var(--brand-ink)',
+          accent: '--brand-accent',
+          mark: 'stipple',
+          finish: 'mercury',
+          surface: 'mercury',
+        } as Record<string, unknown>, createElement('h1', null, 'Resolved')),
+      );
+      expect(html).toContain('<h1>Resolved</h1>');
+      expect(html).not.toContain('--brand-ink');
+      expect(html).not.toContain('--brand-accent');
+    } finally {
+      (globalThis as Record<string, unknown>).document = prevDoc;
+      (globalThis as Record<string, unknown>).getComputedStyle = prevGcs;
+    }
   });
 
   it('AsciiHero source mode forwards accent, dither, texture, poster, text, timing, clearPadding/Softness/Strength, lazy, globalLook, audio, draw, cpuFallback without leaking DOM attributes and checks documentElement theme before matchMedia', () => {

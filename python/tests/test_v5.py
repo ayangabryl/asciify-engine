@@ -14,8 +14,10 @@ from asciify_engine import (
     DITHER_ALGORITHMS,
     OCTANT_MAP,
     PALETTES,
+    SHADER_PALETTES,
     STUDIO_PALETTES,
     UNICODE_SHAPE_PRESETS,
+    AsciiGrid,
     __version__,
     canvas_from_grid,
     canvas_from_text,
@@ -30,6 +32,9 @@ from asciify_engine import (
     grid_to_text,
     nearest_ansi256,
     resolve_charset,
+    resolve_palette,
+    resolve_shader_palette,
+    single_color_to_five_stops,
     to_ascii_grid,
     to_block_grid,
     to_unicode_shape_grid,
@@ -65,7 +70,7 @@ def _make_gradient(w=64, h=32):
 
 
 def test_version():
-    assert __version__ == '5.4.0'
+    assert __version__ == '5.4.1'
 
 
 # ── 1. Character sets (31 canonical sets + resolve_charset) ──
@@ -366,7 +371,7 @@ def test_cli_v5_flags(tmp_path):
 
     # --version
     ver = subprocess.run([sys.executable, '-m', 'asciify_engine', '--version'], capture_output=True, text=True, check=True)
-    assert '5.4.0' in ver.stdout
+    assert '5.4.1' in ver.stdout
 
     # --mode octant --cols 12 --color --format svg
     oct_res = subprocess.run(
@@ -394,3 +399,323 @@ def test_cli_v5_flags(tmp_path):
         capture_output=True, text=True, encoding='utf-8', check=True,
     )
     assert any('\u4e00' <= ch <= '\u9fff' for ch in kanji_cli.stdout)
+
+
+# ── 7. v5.4.1 hardening regressions (wide-char, alpha, SHADER_PALETTES, upscaling, CLI errors) ──
+
+def test_canvas_clone_and_deserialize_preserve_wide_cjk_and_emoji():
+    c = create_ascii_canvas(8, 2)
+    c.draw_text(0, 0, '世界AB', fg='#80e0ff')
+    c.draw_text(0, 1, '👩‍💻OK', fg='#ff6a3d')
+
+    # Serialized cells must skip wide-char trailing continuation cells.
+    ser = c.serialize()
+    cell_indices = [cell['i'] for cell in ser['layers'][0]['cells']]
+    assert 1 not in cell_indices and 3 not in cell_indices and 9 not in cell_indices
+
+    cloned = c.clone()
+    assert cloned.to_text() == c.to_text()
+    assert cloned.to_text().split('\n')[0].startswith('世界AB')
+    assert cloned.to_text().split('\n')[1].startswith('👩‍💻OK')
+
+    restored = deserialize_ascii_canvas(json.dumps(ser))
+    assert restored.to_text() == c.to_text()
+
+    # Legacy v5.4.0 JSON containing continuation cells should also deserialize safely without erasing wide glyphs.
+    legacy = {
+        'version': 1,
+        'columns': 8,
+        'rows': 1,
+        'background': 'dark',
+        'cellAspect': 2.0,
+        'emptyChar': ' ',
+        'activeLayerId': 'layer-1',
+        'layers': [{
+            'id': 'layer-1',
+            'name': 'Layer 1',
+            'visible': True,
+            'locked': False,
+            'opacity': 1.0,
+            'blendMode': 'normal',
+            'offsetX': 0,
+            'offsetY': 0,
+            'cells': [
+                {'i': 0, 'ch': '世'},
+                {'i': 1, 'ch': ''},
+                {'i': 2, 'ch': '界'},
+                {'i': 3, 'ch': ''},
+                {'i': 4, 'ch': 'A'},
+                {'i': 5, 'ch': 'B'},
+            ],
+        }],
+    }
+    assert deserialize_ascii_canvas(legacy).to_text().startswith('世界AB')
+
+
+def test_canvas_from_grid_wide_packed_kanji_never_erases():
+    # Direct 4-col wide-packed Kanji AsciiGrid ('三三三三' must stay '三三三三', not '   三').
+    colors = bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0])
+    kanji_grid = AsciiGrid(4, 1, ['三三三三'], colors, 'dark', 1.05)
+    c = canvas_from_grid(kanji_grid)
+    assert c.to_text() == '三三三三'
+    assert c.to_grid().colors == colors
+    assert c.clone().to_text() == '三三三三'
+    assert c.clone().to_grid().colors == colors
+
+    # Also verify round-trip from to_unicode_shape_grid(preset='kanji').
+    bright = {'data': bytes([200, 180, 160, 255] * 64), 'width': 8, 'height': 8, 'channels': 4}
+    ugrid = to_unicode_shape_grid(bright, columns=4, rows=2, preset='kanji', color=True)
+    uc = canvas_from_grid(ugrid)
+    assert uc.to_grid().lines == ugrid.lines
+    assert uc.clone().to_grid().lines == ugrid.lines
+
+
+def test_canvas_alpha_preservation_transforms_and_wide_cleanup():
+    # Transparent RGBA -> to_block_grid(color=True) -> canvas_from_grid() preserves alpha & does not backfill default_ground.
+    w, h = 4, 4
+    rgba = bytearray(w * h * 4)
+    for y in range(h):
+        for x in range(w):
+            i = (y * w + x) * 4
+            if x < 2:
+                rgba[i:i + 4] = bytes((255, 80, 40, 255))
+            else:
+                rgba[i:i + 4] = bytes((0, 0, 0, 0))
+    bgrid = to_block_grid({'data': bytes(rgba), 'width': w, 'height': h, 'channels': 4}, cols=4, rows=2, mode='half', color=True)
+    assert bgrid.alpha is not None
+    c = canvas_from_grid(bgrid)
+    out = c.to_grid()
+    assert out.alpha is not None
+    assert list(out.alpha) == list(bgrid.alpha)
+    assert out.alpha[0] == 255 and out.alpha[2] == 0
+    assert c.clone().to_grid().alpha == out.alpha
+
+    # Partial bg on a canvas must not backfill transparent cells with opaque default_ground.
+    bgc = create_ascii_canvas(4, 1)
+    bgc.set_cell(0, 0, 'X', fg='#ffffff', bg='#ff0000')
+    bg_grid = bgc.to_grid()
+    assert bg_grid.backgrounds is not None
+    assert bg_grid.alpha is not None
+    assert bg_grid.alpha[0] == 255
+    assert bg_grid.alpha[1] == 0
+    assert tuple(bg_grid.backgrounds[3:6]) == (0, 0, 0)  # never backfilled to (12, 12, 12)
+
+    # Preserve per-cell alpha across copy/paste, flip_horizontal, flip_vertical, shift, crop, rotate90, resize.
+    ac = create_ascii_canvas(4, 2)
+    ac.set_cell(0, 0, 'A', fg='#ff0000', alpha=0.5)
+    ac.set_cell(3, 1, 'B', fg='#00ff00', alpha=0.25)
+    assert ac.to_grid().alpha is not None
+    assert ac.to_grid().alpha[0] == 128
+    assert ac.to_grid().alpha[7] == 64
+
+    reg = ac.copy_region(0, 0, 2, 1)
+    assert reg.cells[0].alpha == 128
+    ac2 = create_ascii_canvas(4, 2)
+    ac2.paste_region(reg, 1, 0)
+    assert ac2.get_cell(1, 0).alpha == 128
+
+    fh = ac.clone().flip_horizontal()
+    assert fh.get_cell(3, 0).ch == 'A' and fh.get_cell(3, 0).alpha == 128
+    assert fh.get_cell(0, 1).ch == 'B' and fh.get_cell(0, 1).alpha == 64
+
+    fv = ac.clone().flip_vertical()
+    assert fv.get_cell(0, 1).ch == 'A' and fv.get_cell(0, 1).alpha == 128
+    assert fv.get_cell(3, 0).ch == 'B' and fv.get_cell(3, 0).alpha == 64
+
+    # Wide-char partner cleanup in erase_cell & clear(rect), plus wideCont sanitization in rotate90/shift/resize/crop.
+    wc = create_ascii_canvas(6, 2)
+    wc.draw_text(0, 0, '世界AB')
+    wc.erase_cell(1, 0)  # erase continuation cell of '世' -> must also clear '世' at (0, 0)
+    assert wc.get_cell(0, 0).ch == ''
+    assert wc.to_text().split('\n')[0] == '  界AB'
+
+    wc2 = create_ascii_canvas(6, 1)
+    wc2.draw_text(0, 0, '世界AB')
+    wc2.erase_cell(0, 0)  # erase leading cell of '世' -> must also clear continuation at (1, 0)
+    assert wc2.to_text() == '  界AB'
+
+    wc3 = create_ascii_canvas(6, 1)
+    wc3.draw_text(0, 0, '世界AB')
+    wc3.clear({'x': 1, 'y': 0, 'width': 2, 'height': 1})  # cuts across '世' cont and '界' lead
+    assert wc3.to_text() == '    AB'
+
+    for transform in (
+        lambda x: x.rotate90(),
+        lambda x: x.shift(-1, 0),
+        lambda x: x.shift(1, 0, wrap=True),
+        lambda x: x.crop(1, 0, 4, 1),
+        lambda x: x.resize(3, 1),
+    ):
+        t = create_ascii_canvas(6, 2)
+        t.draw_text(0, 0, '世界AB')
+        transform(t)
+        layer = t._layers[0]
+        for y in range(t.rows):
+            for x in range(t.columns):
+                idx = y * t.columns + x
+                if layer.flags[idx] & 4:
+                    assert x > 0 and layer.chars[idx - 1] != ''
+
+
+def test_diff_ascii_grids_wide_alignment_and_alpha():
+    a = create_ascii_canvas(8, 1).draw_text(0, 0, '世界AB').to_grid()
+    b = create_ascii_canvas(8, 1).draw_text(0, 0, '世界AX').to_grid()
+    diff = diff_ascii_grids(a, b)
+    assert diff.count == 1
+    assert (diff.patches[0].x, diff.patches[0].y, diff.patches[0].ch) == (5, 0, 'X')
+
+    # Wide-packed Kanji grids align 1-to-1 per column.
+    ka = AsciiGrid(4, 1, ['三三三三'], None, 'dark', 1.05)
+    kb = AsciiGrid(4, 1, ['三二三三'], None, 'dark', 1.05)
+    kdiff = diff_ascii_grids(ka, kb)
+    assert kdiff.count == 1
+    assert (kdiff.patches[0].x, kdiff.patches[0].y, kdiff.patches[0].ch) == (1, 0, '二')
+
+    # Alpha change detection & skipping bogus fg diffs when both cells have alpha == 0.
+    g1 = AsciiGrid(2, 1, [' A'], bytes([10, 20, 30, 255, 255, 255]), 'dark', 2.0, None, bytes([0, 255]))
+    g2 = AsciiGrid(2, 1, [' A'], bytes([99, 88, 77, 255, 255, 255]), 'dark', 2.0, None, bytes([0, 255]))
+    assert diff_ascii_grids(g1, g2).count == 0
+
+    g3 = AsciiGrid(2, 1, [' A'], bytes([10, 20, 30, 255, 255, 255]), 'dark', 2.0, None, bytes([0, 128]))
+    adiff = diff_ascii_grids(g1, g3)
+    assert adiff.count == 1
+    assert adiff.patches[0].x == 1 and adiff.patches[0].alpha == 128
+
+
+def test_shader_palettes_precedence_and_single_hex_expansion():
+    expected_shader_keys = {
+        'thermal-violet', 'thermal-lime', 'thermal-prism',
+        'wrapped-hyper', 'wrapped-sunset', 'wrapped-cyan', 'wrapped-aura', 'wrapped-acid', 'wrapped-solar',
+        'aurora', 'ember', 'cobalt', 'sky-cobalt', 'cyanotype', 'riso-vermilion', 'phosphor', 'editorial-ink',
+        'wcag-cobalt', 'wcag-amber', 'wcag-teal', 'wcag-paper',
+    }
+    assert set(SHADER_PALETTES.keys()) == expected_shader_keys
+    assert len(SHADER_PALETTES) == 21
+    for name in ('sky-cobalt', 'thermal-violet', 'wcag-cobalt'):
+        assert resolve_palette(name) == SHADER_PALETTES[name]
+        assert resolve_shader_palette(name) == SHADER_PALETTES[name]
+
+    # Precedence: PALETTES -> SHADER_PALETTES -> STUDIO_PALETTES
+    assert resolve_palette('dracula') == PALETTES['dracula']
+    assert resolve_palette('sky-cobalt') == SHADER_PALETTES['sky-cobalt']
+    assert resolve_palette('pico8') == STUDIO_PALETTES['pico8']
+    assert resolve_shader_palette('pico8') is not None and len(resolve_shader_palette('pico8')) == 5
+    assert resolve_shader_palette('#ff6a3d') is None
+
+    # Single #hex string expands into a 5-stop darkroom ramp instead of a 1-color flood.
+    stops = single_color_to_five_stops('#ff6a3d')
+    assert stops is not None and len(stops) == 5
+    assert stops[3] == '#ff6a3d'
+    assert len(set(stops)) == 5
+    assert resolve_palette('#ff6a3d') == stops
+    assert resolve_palette('#f63') == single_color_to_five_stops('#f63')
+    assert resolve_palette(['#ff6a3d']) == stops
+
+    grad = _make_gradient(24, 12)
+    out = dither_pixels(grad, algorithm='atkinson', palette='#ff6a3d', color_space='oklab')
+    unique_rgb = {(out['data'][i], out['data'][i + 1], out['data'][i + 2]) for i in range(0, len(out['data']), 4)}
+    assert len(unique_rgb) >= 3  # never floods solid with 1 color
+
+    out_shader = dither_pixels(grad, algorithm='bayer8', palette='sky-cobalt', color_space='oklab')
+    assert len(out_shader['data']) == 24 * 12 * 4
+
+
+def test_unicode_shapes_upscaling_no_black_cells_and_alpha():
+    # 2x2 bright image upscaled to 8x4 must have 0 pure-black cells.
+    bright_2x2 = {'data': bytes([255, 200, 100, 255] * 4), 'width': 2, 'height': 2, 'channels': 4}
+    grid = to_unicode_shape_grid(bright_2x2, columns=8, rows=4, preset='kanji', color=True)
+    assert grid.colors is not None
+    black_cells = sum(
+        1 for i in range(0, len(grid.colors), 3)
+        if (grid.colors[i], grid.colors[i + 1], grid.colors[i + 2]) == (0, 0, 0)
+    )
+    assert black_cells == 0
+
+    # 2x2 fully transparent white pixels on dark background should blend to dark ground (all spaces), not solid ink.
+    clear_2x2 = {'data': bytes([255, 255, 255, 0] * 4), 'width': 2, 'height': 2, 'channels': 4}
+    clear_grid = to_unicode_shape_grid(clear_2x2, columns=8, rows=4, preset='kanji', background='dark', color=True)
+    assert ''.join(clear_grid.lines).strip() == ''
+    assert clear_grid.colors == bytes([0] * (8 * 4 * 3))
+
+    # brightness, gamma, dither='ordered', previous, and palette quantization on to_ascii_grid(charset='kanji') & to_block_grid.
+    grad = _make_gradient(32, 16)
+    k_base = to_ascii_grid(grad, cols=10, rows=5, mode='shape', charset='kanji', levels='none')
+    k_bright = to_ascii_grid(grad, cols=10, rows=5, mode='shape', charset='kanji', levels='none', brightness=0.45)
+    k_gamma = to_ascii_grid(grad, cols=10, rows=5, mode='shape', charset='kanji', levels='none', gamma=2.5)
+    assert k_bright.lines != k_base.lines
+    assert k_gamma.lines != k_base.lines
+
+    k_ord = to_ascii_grid(grad, cols=10, rows=5, mode='shape', charset='kanji', dither='ordered')
+    k_prev = to_ascii_grid(grad, cols=10, rows=5, mode='shape', charset='kanji', dither='ordered', previous=k_ord)
+    assert k_prev.lines == k_ord.lines
+
+    # Palette strict OKLab quantization on to_ascii_grid, kanji shape delegation, and to_block_grid.
+    pal = ['#102030', '#f0e0d0']
+    allowed = {(0x10, 0x20, 0x30), (0xF0, 0xE0, 0xD0)}
+    for g in (
+        to_ascii_grid(grad, cols=12, rows=6, color=True, dither='atkinson', palette=pal),
+        to_ascii_grid(grad, cols=10, rows=5, mode='shape', charset='kanji', color=True, dither='atkinson', palette=pal),
+        to_block_grid(grad, cols=12, rows=6, mode='half', color=True, dither='atkinson', palette=pal),
+    ):
+        assert g.colors is not None
+        for i in range(0, len(g.colors), 3):
+            assert (g.colors[i], g.colors[i + 1], g.colors[i + 2]) in allowed
+
+    # Transparent half-block grid with OKLab dither preserves alpha = 0 without error bleed.
+    half_clear = bytearray(20 * 10 * 4)
+    for y in range(10):
+        for x in range(10):
+            half_clear[(y * 20 + x) * 4:(y * 20 + x) * 4 + 4] = bytes((200, 120, 40, 255))
+    b_trans = to_block_grid({'data': bytes(half_clear), 'width': 20, 'height': 10, 'channels': 4},
+                            cols=4, rows=2, mode='half', color=True, dither='floyd-steinberg')
+    assert list(b_trans.alpha) == [255, 255, 0, 0, 255, 255, 0, 0]
+
+
+def test_cli_error_handling_and_palette_without_dither(tmp_path):
+    Image = pytest.importorskip('PIL.Image')
+
+    # Missing image file -> clean stderr + exit code 1 (no traceback).
+    missing = subprocess.run(
+        [sys.executable, '-m', 'asciify_engine', str(tmp_path / 'does_not_exist.png')],
+        capture_output=True, text=True, encoding='utf-8',
+    )
+    assert missing.returncode == 1
+    assert 'Traceback' not in missing.stderr
+    assert missing.stderr.strip() != ''
+
+    # Corrupt / non-image file -> clean stderr + exit code 1 (no traceback).
+    bad_file = tmp_path / 'not_an_image.png'
+    bad_file.write_text('not a valid image payload', encoding='utf-8')
+    corrupt = subprocess.run(
+        [sys.executable, '-m', 'asciify_engine', str(bad_file)],
+        capture_output=True, text=True, encoding='utf-8',
+    )
+    assert corrupt.returncode == 1
+    assert 'Traceback' not in corrupt.stderr
+    assert corrupt.stderr.strip() != ''
+
+    # Missing --fix file -> clean stderr + exit code 1.
+    bad_fix = subprocess.run(
+        [sys.executable, '-m', 'asciify_engine', '--fix', str(tmp_path / 'missing.txt')],
+        capture_output=True, text=True, encoding='utf-8',
+    )
+    assert bad_fix.returncode == 1
+    assert 'Traceback' not in bad_fix.stderr
+
+    # Valid image with --palette sky-cobalt --color and NO --dither flag works cleanly.
+    grad = _make_gradient(24, 24)
+    img_path = tmp_path / 'grad.png'
+    Image.frombytes('RGBA', (grad['width'], grad['height']), grad['data']).save(img_path)
+    pal_only = subprocess.run(
+        [sys.executable, '-m', 'asciify_engine', str(img_path), '--cols', '12', '--palette', 'sky-cobalt', '--color'],
+        capture_output=True, text=True, encoding='utf-8', check=True,
+    )
+    assert '\x1b[38;2;' in pal_only.stdout
+
+    # Invalid hex palette -> clean stderr + exit code 1 (no traceback).
+    bad_pal = subprocess.run(
+        [sys.executable, '-m', 'asciify_engine', str(img_path), '--cols', '8', '--palette', '#zzzzzz', '--color'],
+        capture_output=True, text=True, encoding='utf-8',
+    )
+    assert bad_pal.returncode == 1
+    assert 'Traceback' not in bad_pal.stderr

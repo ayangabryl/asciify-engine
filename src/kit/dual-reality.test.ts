@@ -61,4 +61,65 @@ describe('dualRealityField & variableCopyField', () => {
     expect(handle.supported).toBe(false);
     expect(host.style.getPropertyValue('position')).toBe('');
   });
+
+  it('resets backdropMode out of split on update({ splitView: false }), wires polarity in paint(), guards async races, and respects explicit cols in variableCopyField', async () => {
+    const fills: string[] = [];
+    const origCreate = document.createElement;
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const node = origCreate.call(document, tag);
+      if (tag.toLowerCase() === 'canvas') {
+        const origGetCtx = (node as unknown as FakeElement).getContext.bind(node);
+        (node as unknown as FakeElement).getContext = (kind: string) => {
+          const ctx = origGetCtx(kind);
+          if (kind === '2d' && ctx) {
+            return new Proxy(ctx as Record<string | symbol, unknown>, {
+              set(target, prop, val) {
+                if (prop === 'fillStyle' && typeof val === 'string') fills.push(val);
+                target[prop] = val;
+                return true;
+              },
+            });
+          }
+          return ctx;
+        };
+      }
+      return node;
+    }) as typeof document.createElement);
+
+    const canvasA = new FakeElement('CANVAS');
+    canvasA.width = 32; canvasA.height = 24;
+    const canvasB = new FakeElement('CANVAS');
+    canvasB.width = 32; canvasB.height = 24;
+    const host = element('DIV');
+    host.rect = { left: 0, top: 0, width: 640, height: 420 };
+
+    const field = dualRealityField(as(host), {
+      lightSource: canvasA as unknown as HTMLCanvasElement,
+      darkSource: canvasB as unknown as HTMLCanvasElement,
+      splitView: true,
+      reducedMotion: true,
+    });
+    await Promise.resolve();
+    fills.length = 0;
+    // update({ splitView: false, polarity: 0.4 }) must leave 'split' mode and paint rgb(102,102,102)
+    field.update({ splitView: false, polarity: 0.4 });
+    expect(fills).toContain('rgb(102,102,102)');
+    field.destroy();
+
+    // variableCopyField with explicit cols: 40 on a 640px host must NOT clamp cols up to 104
+    const host2 = element('DIV');
+    host2.rect = { left: 0, top: 0, width: 640, height: 420 };
+    const vc = variableCopyField(as(host2), {
+      source: canvasA as unknown as HTMLCanvasElement,
+      cols: 40,
+      text: 'ABCDEFGHIJ',
+      reducedMotion: true,
+    });
+    await Promise.resolve();
+    const html = vc.exportHtml();
+    const firstLine = html.replace(/^<pre[^>]*>/, '').split('\n')[0]!;
+    const spanCount = (firstLine.match(/<span /g) ?? []).length;
+    expect(spanCount).toBeLessThanOrEqual(40);
+    vc.destroy();
+  });
 });

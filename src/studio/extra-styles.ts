@@ -11,6 +11,11 @@ import { FOVEATED_CALIBRATION } from '../kit/foveated-weights';
 import { PALETTES as CANONICAL_PALETTES } from '../taxonomy';
 import { isWideGlyph, WIDE_FONT } from './characters';
 
+export const PICO8_PALETTE = [
+  '#000000', '#1d2b53', '#7e2553', '#008751', '#ab5236', '#5f574f', '#c2c3c7', '#fff1e8',
+  '#ff004d', '#ffa300', '#ffec27', '#00e436', '#29adff', '#83769c', '#ff77a8', '#ffccaa',
+] as const;
+
 export const STUDIO_EXTRA_STYLE_IDS = [
   'mercury', 'prism', 'foil', 'silk', 'foveated', 'intaglio',
   'keycap', 'topography', 'flow', 'truchet', 'schematic', 'sketch', 'neon', 'neongrid', 'lattice', 'isometric',
@@ -100,8 +105,9 @@ const WARHOL: readonly (readonly string[])[] = [
   ['#1b0e3d', '#ff2f8e', '#ffe14d'], ['#0d2a3a', '#19c6d1', '#ff8a3d'], ['#2a0f3b', '#8df24a', '#f7f0ff'], ['#3a0d10', '#ff4a3d', '#5dd2ff'],
 ];
 const WARHOL_LUT = WARHOL.map(stops => lut(stops));
-// PICO-8's sixteen colours, for Lo-fi.
-const PICO = ['#000000', '#1d2b53', '#7e2553', '#008751', '#ab5236', '#5f574f', '#c2c3c7', '#fff1e8', '#ff004d', '#ffa300', '#ffec27', '#00e436', '#29adff', '#83769c', '#ff77a8', '#ffccaa'].map(parseHex);
+// PICO-8's sixteen colours, for Lo-fi (shared with STUDIO_PALETTES.pico8 in model.ts without circular imports).
+const PICO = PICO8_PALETTE.map(parseHex);
+const getPico = () => PICO;
 
 /** Moves, lines and arcs kept as numbers and replayed on any 2D context (Path2D is missing in some workers and tests). */
 class Strokes {
@@ -596,10 +602,11 @@ export function createExtraPainter() {
           if (g === ' ') break;
           let [r, gg, b] = f.colorMode === 'accent' ? parseHex(f.ink.startsWith('#') ? f.ink : '#ffffff').map(v => v * (0.4 + 0.6 * t)) as [number, number, number] : rgbAt(f, x, y);
           if (f.light && f.colorMode !== 'accent') { const k = Math.min(1, level(t, 70, 150) / Math.max(1, r, gg, b)); r *= k; gg *= k; b *= k; }
+          const pico = getPico();
           let best = 0, distance = Infinity;
-          PICO.forEach(([pr, pg, pb], k) => { const d = (pr - r) ** 2 + (pg - gg) ** 2 + (pb - b) ** 2; if (d < distance) { distance = d; best = k; } });
+          pico.forEach(([pr, pg, pb], k) => { const d = (pr - r) ** 2 + (pg - gg) ** 2 + (pb - b) ** 2; if (d < distance) { distance = d; best = k; } });
           const jitter = hash(y, Math.floor(f.time * 8), 9) > 0.9 ? (hash(y, Math.floor(f.time * 8), 2) - 0.5) * cell * 1.5 : 0;
-          const color = `rgb(${PICO[best][0]},${PICO[best][1]},${PICO[best][2]})`;
+          const color = `rgb(${pico[best][0]},${pico[best][1]},${pico[best][2]})`;
           ctx.globalAlpha = base * (y % 2 ? 0.22 : 0.3);
           ctx.fillStyle = color;
           fillCell(ctx, px + jitter, py);

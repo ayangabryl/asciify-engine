@@ -1,5 +1,5 @@
 // @ts-ignore The engine has no Node types; Vitest runs this in Node.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FIELD_COMPOSITE, fieldCellShader, fieldCompositeShader, fieldFluidShader, registerSurfaceShaders, sceneId } from './field-shaders';
 import { FIELD_SURFACE_BODY, FIELD_SURFACE_DECLS } from './field-surface-shaders';
@@ -135,5 +135,46 @@ describe('glyph field programs', () => {
     expect(surfaceShader).toContain('vec4 r=evalSurface(clamp(frag+o,vec2(0.),uResolution-1.)),b=evalSurface(clamp(frag-o,vec2(0.),uResolution-1.));');
     expect(surfaceShader).toContain('vec4 r=evalSurface(clamp(frag+d,vec2(0.),uResolution-1.)),b=evalSurface(clamp(frag-d,vec2(0.),uResolution-1.));');
     expect(fieldCompositeShader(0, true, 0)).toContain('vec4 evalSurface(vec2 f){return drawAt(f);}');
+  });
+
+  it('declares precision highp int in every #version 300 es fragment shader that uses uint bitwise shifts', () => {
+    const srcRoot = new URL('..', import.meta.url);
+    const walkTs = (dir: URL): URL[] => {
+      const files: URL[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          files.push(...walkTs(new URL(`${entry.name}/`, dir)));
+        } else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) {
+          files.push(new URL(entry.name, dir));
+        }
+      }
+      return files;
+    };
+
+    const offending: string[] = [];
+    let checkedUintShiftShaders = 0;
+    for (const fileUrl of walkTs(srcRoot)) {
+      const source = readFileSync(fileUrl, 'utf8');
+      if (!source.includes('#version 300 es')) continue;
+      for (const match of source.matchAll(/`(#version 300 es[\s\S]*?)`/g)) {
+        const shader = match[1];
+        const isVertexOnly = /\bgl_Position\b/.test(shader) && !/\bout\s+vec4\b|\blayout\s*\(\s*location/.test(shader);
+        if (isVertexOnly) continue;
+        if (/\buint\b/.test(shader) && /(?:>>|<<)/.test(shader)) {
+          checkedUintShiftShaders++;
+          if (!/precision\s+highp\s+int\s*;/.test(shader)) {
+            offending.push(fileUrl.pathname);
+          }
+        }
+      }
+    }
+    expect(checkedUintShiftShaders).toBeGreaterThanOrEqual(5);
+    expect(offending).toEqual([]);
+
+    // Also confirm all 4 mobile GPU hardened shaders explicitly declare precision highp int;
+    for (const rel of ['../studio/dither-gpu.ts', '../kit/nca-field.ts', '../kit/procedural-hero.ts', '../kit/wave-transition.ts']) {
+      const text = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      expect(text, rel).toContain('precision highp int;');
+    }
   });
 });

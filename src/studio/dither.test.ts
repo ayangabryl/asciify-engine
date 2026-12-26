@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { ditherPixels, rgb } from './dither';
-import { normalizeStudioSettings } from './model';
+import { normalizeStudioSettings, STUDIO_PALETTES } from './model';
+import { PALETTES } from '../taxonomy';
+import { SHADER_PALETTES } from '../kit/shader-palettes';
+import { createExtraPainter } from './extra-styles';
 import reference from './fixtures/dither-4.3.json';
 
 // v5.4.0 replaced float32 Math.sin() in `noise` dithering with deterministic integer PCG32
@@ -34,4 +37,75 @@ it('expands 3-char #rgb hex colors accurately in rgb() and custom dither palette
   };
   ditherPixels(pixels, 2, 1, cfg);
   expect(Array.from(pixels)).toEqual([255, 0, 170, 255, 0, 136, 255, 255]);
+});
+
+it('resolves palettes across PALETTES -> SHADER_PALETTES -> STUDIO_PALETTES without silent mono fallback and accepts Partial options', () => {
+  const cases: [string, readonly string[]][] = [
+    ['dracula', PALETTES.dracula],
+    ['cobalt', PALETTES.cobalt],
+    ['phosphor', PALETTES.phosphor],
+    ['thermal-violet', SHADER_PALETTES['thermal-violet']],
+    ['sky-cobalt', SHADER_PALETTES['sky-cobalt']],
+    ['pico8', STUDIO_PALETTES.pico8],
+  ];
+  for (const [name, expectedHex] of cases) {
+    const buf = new Uint8ClampedArray(12 * 8 * 4);
+    for (let i = 0; i < buf.length; i += 4) {
+      buf[i] = (i * 13) % 256;
+      buf[i + 1] = (i * 29 + 50) % 256;
+      buf[i + 2] = (i * 47 + 120) % 256;
+      buf[i + 3] = 255;
+    }
+    ditherPixels(buf, 12, 8, { algorithm: 'floyd-steinberg', palette: name });
+    const allowed = new Set(expectedHex.map(c => rgb(c).join(',')));
+    const monoOnly = new Set(STUDIO_PALETTES.mono.map(c => rgb(c).join(',')));
+    let nonMonoCount = 0;
+    for (let i = 0; i < buf.length; i += 4) {
+      const key = `${buf[i]},${buf[i + 1]},${buf[i + 2]}`;
+      expect(allowed.has(key), `${name} produced unexpected pixel ${key}`).toBe(true);
+      if (!monoOnly.has(key)) nonMonoCount++;
+    }
+    expect(nonMonoCount, `${name} silently fell back to mono`).toBeGreaterThan(0);
+  }
+
+  // Default Partial options use atkinson + original + oklab + linear + serpentine without throwing
+  const partialBuf = new Uint8ClampedArray([120, 180, 220, 255, 40, 90, 200, 255]);
+  const fullDefaultBuf = partialBuf.slice();
+  ditherPixels(partialBuf, 2, 1, {});
+  ditherPixels(fullDefaultBuf, 2, 1, {
+    algorithm: 'atkinson',
+    palette: 'original',
+    colors: [],
+    colorSpace: 'oklab',
+    linear: true,
+    serpentine: true,
+    amount: 1,
+    scale: 1,
+    threshold: 0.5,
+    motion: 'none',
+    speed: 1,
+  });
+  expect(partialBuf).toEqual(fullDefaultBuf);
+
+  // extra-styles lofi uses STUDIO_PALETTES.pico8 lazily with no circular TDZ
+  const fills: string[] = [];
+  const fakeCtx = {
+    font: '',
+    textAlign: 'center',
+    textBaseline: 'middle',
+    lineCap: 'round',
+    lineJoin: 'round',
+    globalAlpha: 1,
+    set fillStyle(v: string) { fills.push(v); },
+    fillRect() {},
+    fillText() {},
+  } as unknown as CanvasRenderingContext2D;
+  const painter = createExtraPainter();
+  const pixels = new Uint8ClampedArray([255, 0, 77, 255]);
+  painter.begin(fakeCtx, {
+    pixels, cols: 1, rows: 1, cell: 8, ch: 12, levelLow: 0, levelSpan: 1,
+    time: 0, colorMode: 'source', ink: '#ffffff', chars: [' ', '#'],
+  }, 'lofi');
+  painter.paint(fakeCtx, 'lofi', 0, 0, 0, 0, 0.9, '#ffffff');
+  expect(fills).toContain('rgb(255,0,77)');
 });

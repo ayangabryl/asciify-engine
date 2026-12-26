@@ -214,9 +214,17 @@ export function createStudioGpuLuxury(): StudioGpuLuxury | null {
   };
   const vs = compile(gl.VERTEX_SHADER, VERT);
   const fs = compile(gl.FRAGMENT_SHADER, FRAG);
-  if (!vs || !fs) return null;
+  if (!vs || !fs) {
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    return null;
+  }
   const prog = gl.createProgram();
-  if (!prog) return null;
+  if (!prog) {
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    return null;
+  }
   gl.attachShader(prog, vs);
   gl.attachShader(prog, fs);
   gl.linkProgram(prog);
@@ -252,7 +260,7 @@ export function createStudioGpuLuxury(): StudioGpuLuxury | null {
 
   return {
     render(p) {
-      if (p.width < 1 || p.height < 1) return null;
+      if (p.width < 1 || p.height < 1 || gl.isContextLost?.()) return null;
       if (canvas.width !== p.width || canvas.height !== p.height) {
         canvas.width = p.width;
         canvas.height = p.height;

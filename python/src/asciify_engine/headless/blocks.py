@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 from .._js import js_cbrt, js_pow, js_round, to_uint8
 from .dither import DITHER_ALIASES, STUDIO_DITHER_SET, dither_pixels
-from .grid import AsciiGrid, _f32, _read_pixels, levels_of
+from .grid import AsciiGrid, _f32, _finite, _read_pixels, levels_of, resolve_headless_dither_palette
 
 LAYOUT = {'braille': (2, 4), 'half': (1, 2), 'quad': (2, 2), 'sextant': (2, 3), 'octant': (2, 4)}
 
@@ -135,6 +135,31 @@ def _is_studio_dither(dither) -> bool:
     return low in STUDIO_DITHER_SET or low in DITHER_ALIASES
 
 
+def _quantize_rgb_buffer_oklab(rgb: bytearray, columns: int, rows: int, pal: tuple) -> None:
+    n = columns * rows
+    rgba = bytearray(n * 4)
+    for i in range(n):
+        rgba[i * 4] = rgb[i * 3]
+        rgba[i * 4 + 1] = rgb[i * 3 + 1]
+        rgba[i * 4 + 2] = rgb[i * 3 + 2]
+        rgba[i * 4 + 3] = 255
+    dither_pixels(
+        rgba, columns, rows,
+        algorithm='bayer8',
+        palette=pal[0],
+        colors=pal[1],
+        color_space='oklab',
+        linear=True,
+        serpentine=True,
+        amount=0.0,
+        threshold=0.5,
+    )
+    for i in range(n):
+        rgb[i * 3] = rgba[i * 4]
+        rgb[i * 3 + 1] = rgba[i * 4 + 1]
+        rgb[i * 3 + 2] = rgba[i * 4 + 2]
+
+
 def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[float] = None, cell_aspect: Optional[float] = 2,
                   mode: str = 'braille', color: bool = False, background: str = 'dark', dither: Any = None, levels: str = 'auto',
                   threshold: Optional[float] = 0.5, cols: Optional[float] = None, palette: Any = None) -> AsciiGrid:
@@ -149,10 +174,11 @@ def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
         raise ValueError(f'unknown block mode {mode!r}')
     sx, sy = LAYOUT[mode]
     raw_cols = columns if columns is not None else cols
-    columns = max(1, js_round(80 if raw_cols is None else raw_cols))
-    cell_aspect = cell_aspect if cell_aspect and cell_aspect > 0 else 2
-    rows = max(1, js_round(rows if rows is not None else (columns * (height / width)) / cell_aspect))
+    columns = js_round(_finite(raw_cols, 80, 1, 2000))
+    cell_aspect = _finite(cell_aspect, 2, 0.25, 8)
+    rows = js_round(_finite(rows, max(1, js_round((columns * (height / width)) / cell_aspect)), 1, 2000))
     light, color = background == 'light', bool(color)
+    explicit_pal = resolve_headless_dither_palette(palette)
     pw, ph = columns * sx, rows * sy
     n = pw * ph
     glyph_map = HALF_MAP if mode == 'half' else QUAD if mode == 'quad' else SEXTANT if mode == 'sextant' else OCTANT_MAP if mode == 'octant' else BRAILLE_MAP
@@ -244,36 +270,54 @@ def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
             red[p] /= k
             green[p] /= k
             blue[p] /= k
-        # Honor explicit `dither` even when `color=True` by pre-dithering sub-pixels in OKLab before 2-color partitioning.
+        # Honor explicit `dither` and/or `palette` when `color=True` by pre-dithering/quantizing sub-pixels in OKLab,
+        # preserving transparent pixel alpha (0) so transparent regions never bleed error into opaque edges.
         explicit_color_dither = (
             'floyd-steinberg' if (dither is True or dither == 'diffuse')
             else 'bayer8' if dither == 'ordered'
             else dither.strip().lower() if _is_studio_dither(dither)
             else None
         )
-        if explicit_color_dither is not None:
+        if explicit_color_dither is not None or explicit_pal is not None:
             rgba = bytearray(n * 4)
             for p in range(n):
-                rgba[p * 4] = to_srgb(red[p])
-                rgba[p * 4 + 1] = to_srgb(green[p])
-                rgba[p * 4 + 2] = to_srgb(blue[p])
-                rgba[p * 4 + 3] = 255
+                cov_a = (cover[p] / count[p]) if (cover is not None and count[p] > 0) else 1.0
+                if cov_a < 0.5:
+                    rgba[p * 4] = rgba[p * 4 + 1] = rgba[p * 4 + 2] = rgba[p * 4 + 3] = 0
+                else:
+                    sr = max(0.0, min(1.0, (red[p] - ground * (1.0 - cov_a)) / cov_a)) if cov_a < 1.0 else red[p]
+                    sg = max(0.0, min(1.0, (green[p] - ground * (1.0 - cov_a)) / cov_a)) if cov_a < 1.0 else green[p]
+                    sb = max(0.0, min(1.0, (blue[p] - ground * (1.0 - cov_a)) / cov_a)) if cov_a < 1.0 else blue[p]
+                    rgba[p * 4] = to_srgb(sr)
+                    rgba[p * 4 + 1] = to_srgb(sg)
+                    rgba[p * 4 + 2] = to_srgb(sb)
+                    rgba[p * 4 + 3] = max(1, js_round(cov_a * 255))
             dither_pixels(
                 rgba, pw, ph,
-                algorithm=explicit_color_dither,
-                palette='original' if palette is None else palette,
+                algorithm=explicit_color_dither if explicit_color_dither is not None else 'bayer8',
+                palette=explicit_pal[0] if explicit_pal is not None else 'original',
+                colors=explicit_pal[1] if explicit_pal is not None else (),
                 color_space='oklab',
                 linear=True,
                 serpentine=True,
-                amount=1.0,
+                amount=1.0 if explicit_color_dither is not None else 0.0,
                 threshold=0.5 if threshold is None else threshold,
             )
             for p in range(n):
-                if cover is not None and count[p] > 0 and cover[p] / count[p] < 0.5:
+                cov_a = (cover[p] / count[p]) if (cover is not None and count[p] > 0) else 1.0
+                if cov_a < 0.5:
                     continue
-                red[p] = lin[rgba[p * 4]]
-                green[p] = lin[rgba[p * 4 + 1]]
-                blue[p] = lin[rgba[p * 4 + 2]]
+                dr = lin[rgba[p * 4]]
+                dg = lin[rgba[p * 4 + 1]]
+                db = lin[rgba[p * 4 + 2]]
+                if cov_a < 1.0:
+                    red[p] = dr * cov_a + ground * (1.0 - cov_a)
+                    green[p] = dg * cov_a + ground * (1.0 - cov_a)
+                    blue[p] = db * cov_a + ground * (1.0 - cov_a)
+                else:
+                    red[p] = dr
+                    green[p] = dg
+                    blue[p] = db
         m_sub = sx * sy
         inv_m = 1 / m_sub
         full_bits = (1 << m_sub) - 1
@@ -421,6 +465,11 @@ def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
                 bg[at + 2] = to_srgb(bg_b)
                 line_chars.append(glyph_map[bits])
             lines.append(''.join(line_chars))
+        if explicit_pal is not None:
+            if fg is not None:
+                _quantize_rgb_buffer_oklab(fg, columns, rows, explicit_pal)
+            if bg is not None:
+                _quantize_rgb_buffer_oklab(bg, columns, rows, explicit_pal)
         return AsciiGrid(columns, rows, lines, bytes(fg), 'light' if light else 'dark', cell_aspect, bytes(bg),
                          bytes(alpha) if alpha is not None else None)
 
@@ -442,11 +491,15 @@ def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
     if oklab_algo is not None:
         rgba = bytearray(n * 4)
         for p in range(n):
-            v = max(0, min(255, js_round(want[p] * 255)))
-            rgba[p * 4] = v
-            rgba[p * 4 + 1] = v
-            rgba[p * 4 + 2] = v
-            rgba[p * 4 + 3] = 255
+            cov_a = (cover[p] / count[p]) if (cover is not None and count[p] > 0) else 1.0
+            if cov_a < 0.5:
+                rgba[p * 4] = rgba[p * 4 + 1] = rgba[p * 4 + 2] = rgba[p * 4 + 3] = 0
+            else:
+                v = max(0, min(255, js_round(want[p] * 255)))
+                rgba[p * 4] = v
+                rgba[p * 4 + 1] = v
+                rgba[p * 4 + 2] = v
+                rgba[p * 4 + 3] = max(1, js_round(cov_a * 255))
         dither_pixels(
             rgba, pw, ph,
             algorithm=oklab_algo,
@@ -458,18 +511,23 @@ def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
             threshold=threshold,
         )
         for p in range(n):
-            lit[p] = 1 if rgba[p * 4] >= 128 else 0
+            lit[p] = 1 if (rgba[p * 4 + 3] > 0 and rgba[p * 4] >= 128) else 0
         if color:
             c_rgba = bytearray(n * 4)
             for p in range(n):
-                c_rgba[p * 4] = to_srgb(red[p])
-                c_rgba[p * 4 + 1] = to_srgb(green[p])
-                c_rgba[p * 4 + 2] = to_srgb(blue[p])
-                c_rgba[p * 4 + 3] = 255
+                cov_a = (cover[p] / count[p]) if (cover is not None and count[p] > 0) else 1.0
+                if cov_a < 0.5:
+                    c_rgba[p * 4] = c_rgba[p * 4 + 1] = c_rgba[p * 4 + 2] = c_rgba[p * 4 + 3] = 0
+                else:
+                    c_rgba[p * 4] = to_srgb(red[p])
+                    c_rgba[p * 4 + 1] = to_srgb(green[p])
+                    c_rgba[p * 4 + 2] = to_srgb(blue[p])
+                    c_rgba[p * 4 + 3] = max(1, js_round(cov_a * 255))
             dither_pixels(
                 c_rgba, pw, ph,
                 algorithm=oklab_algo,
-                palette='original' if palette is None else palette,
+                palette=explicit_pal[0] if explicit_pal is not None else 'original',
+                colors=explicit_pal[1] if explicit_pal is not None else (),
                 color_space='oklab',
                 linear=True,
                 serpentine=True,
@@ -477,6 +535,8 @@ def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
                 threshold=threshold,
             )
             for p in range(n):
+                if c_rgba[p * 4 + 3] == 0:
+                    continue
                 red[p] = lin[c_rgba[p * 4]]
                 green[p] = lin[c_rgba[p * 4 + 1]]
                 blue[p] = lin[c_rgba[p * 4 + 2]]
@@ -545,6 +605,8 @@ def to_block_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[f
                     fg[at] = fg[at + 1] = fg[at + 2] = 0
             line_chars.append(glyph_map[bits])
         lines.append(''.join(line_chars))
+    if fg is not None and explicit_pal is not None:
+        _quantize_rgb_buffer_oklab(fg, columns, rows, explicit_pal)
     return AsciiGrid(columns, rows, lines, bytes(fg) if fg is not None else None, 'light' if light else 'dark', cell_aspect)
 
 

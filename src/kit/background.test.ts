@@ -6,7 +6,7 @@ vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyph
 import { background, backgroundCharset, type BackgroundPreset } from './background';
 import { mountBackground, parseBackgroundConfig } from './background-config';
 import { backgroundConfigFromAttributes } from './background-element';
-import { isShaderPaletteName, resolveShaderPalette, SHADER_PALETTES } from './shader-palettes';
+import { attachMediaAnalyser, isShaderPaletteName, resolveShaderPalette, SHADER_PALETTES } from './shader-palettes';
 import { PALETTES, STYLE_GROUPS, STYLES } from '../taxonomy';
 import { KIT_STYLES } from './core-live';
 import { mountPageField } from './page-field';
@@ -917,14 +917,168 @@ describe('unified backgrounds, palettes, finishes & deterministic controls', () 
     mount.mockClear();
     const dHost = host();
     const fakeImg = { complete: true, naturalWidth: 16, naturalHeight: 16, width: 16, height: 16, alt: '', addEventListener() {}, removeEventListener() {} } as unknown as HTMLImageElement;
-    const d2 = ditherImage(as(dHost), { source: fakeImg, reveal: 'none', lazy: false });
+    const d2 = ditherImage(as(dHost), { source: fakeImg, reveal: 'none', lazy: false, palette: 'dracula' });
     await flush();
     expect(d2.field).not.toBeNull();
+    expect(mount.mock.calls[0][1].ramp).toEqual([...PALETTES.dracula]);
+    // Clearing palette to undefined or 'original' clears ramp cleanly in WebGL2 mode
+    d2.update({ palette: undefined });
+    expect(field.update).toHaveBeenLastCalledWith(expect.objectContaining({ ramp: [] }));
+    d2.update({ palette: 'dracula' });
+    d2.update({ palette: 'original' });
+    expect(field.update).toHaveBeenLastCalledWith(expect.objectContaining({ ramp: [] }));
+    // Switching WebGL2 -> Canvas2D -> WebGL2 preserves reveal state and algorithm: 'none' routes back to WebGL2
     d2.update({ algorithm: 'bayer4', palette: 'asciify', scale: 2, colorSpace: 'oklab', linear: true, serpentine: true, amount: 1, threshold: 0.5 });
     expect(d2.field).toBeNull();
     expect(d2.supported).toBe(true);
+    d2.update({ algorithm: 'none' });
+    await flush();
+    expect(d2.field).not.toBeNull();
     d2.pause();
     d2.destroy();
     expect(d2.supported).toBe(false);
+  });
+
+  it('applies accent to resolved ramp even when palette is set, guards dither against clobbering charset, and resets cleared overrides cleanly', async () => {
+    // 1. Accent applied to explicit palette ramp on gpu.ts (halo) & shaders.ts (shaderTopo)
+    mount.mockClear();
+    const bg1 = background(as(host()), { preset: halo, lazy: false, finish: 'hybrid', palette: 'wrapped-acid', accent: '#ff1122' });
+    await flush();
+    expect(mount.mock.calls[0][1].ramp[3]).toBe('#ff1122');
+    bg1.destroy();
+
+    mount.mockClear();
+    const bg2 = background(as(host()), { preset: shaderTopo, lazy: false, hover: 'liquid-glass', palette: ['#101010', '#eeeeee'], accent: '#ff3344', dither: 0.6, charset: 'blocks' });
+    await flush();
+    expect(mount.mock.calls[0][1].ramp).toEqual(['#101010', '#ff3344']);
+    // dither > 0.05 must NOT clobber explicit charset into bayer finish
+    expect(mount.mock.calls[0][1].surface).toBe('ascii');
+    bg2.destroy();
+
+    // 2. Clearing optional overrides to undefined resets them cleanly instead of leaving stale values stuck
+    mount.mockClear();
+    const bg3 = background(as(host()), {
+      preset: halo,
+      lazy: false,
+      accent: '#ff8800',
+      post: { bloom: 0.8 },
+      invert: true,
+      depth: true,
+      scope: 'subject',
+      sample: 'shape',
+      glyphOrder: 'scatter',
+      saturation: 2.2,
+      vignette: 0.5,
+      brightness: 0.25,
+      contrast: 1.8,
+      gamma: 1.5,
+    });
+    await flush();
+    bg3.update({
+      accent: undefined,
+      post: undefined,
+      invert: undefined,
+      depth: undefined,
+      scope: undefined,
+      sample: undefined,
+      glyphOrder: undefined,
+      saturation: undefined,
+      vignette: undefined,
+      brightness: undefined,
+      contrast: undefined,
+      gamma: undefined,
+    });
+    expect(field.update).toHaveBeenLastCalledWith(expect.objectContaining({
+      highlight: 'auto',
+      post: expect.objectContaining({ bloom: 0, grain: 0, scanlines: 0 }),
+      invert: false,
+      depth: false,
+      scope: 'all',
+      sample: 'area',
+      glyphOrder: 'tone',
+      saturation: 1.1,
+      vignette: 0,
+      brightness: 0,
+      contrast: 1,
+      gamma: 1,
+    }));
+    bg3.destroy();
+  });
+
+  it('re-syncs audio driver when run.field changes during update() and handles closed/suspended contexts in attachMediaAnalyser', () => {
+    // 1. Hot-swapping run.field from null -> GlyphField during update() starts BPM audio driver
+    let activeField: unknown = null;
+    const pulse = vi.fn();
+    const intervals: (() => void)[] = [];
+    vi.stubGlobal('setInterval', (fn: () => void) => { intervals.push(fn); return intervals.length; });
+    vi.stubGlobal('clearInterval', () => {});
+    const swapPreset: BackgroundPreset = {
+      id: 'swap-audio-probe',
+      name: 'Swap',
+      description: '',
+      cellSize: 10,
+      speed: 1,
+      cursor: false,
+      mount(ctx) {
+        const c = as(new FakeElement('CANVAS')) as unknown as HTMLCanvasElement;
+        return {
+          get field() { return activeField as never; },
+          canvas: c,
+          refresh() {
+            if (ctx.settings().hover === 'liquid-glass') activeField = { pulse };
+          },
+          play() {},
+          pause() {},
+          destroy() {},
+        };
+      },
+    };
+    const bg = background(as(host()), { preset: swapPreset, audio: { bpm: 120 }, reducedMotion: false });
+    expect(intervals).toHaveLength(0);
+    bg.update({ hover: 'liquid-glass' });
+    expect(intervals).toHaveLength(1);
+    intervals[0]();
+    expect(pulse).toHaveBeenCalledTimes(1);
+    bg.destroy();
+
+    // 2. attachMediaAnalyser recreates closed AudioContext, attaches one play listener, and resumes when !src.paused
+    const playListeners: (() => void)[] = [];
+    const media = {
+      paused: false,
+      addEventListener(ev: string, fn: () => void) { if (ev === 'play') playListeners.push(fn); },
+      removeEventListener() {},
+    } as unknown as HTMLMediaElement;
+    const instances: { state: string; resume: ReturnType<typeof vi.fn> }[] = [];
+    class MockAudioCtx {
+      state = 'suspended';
+      destination = {};
+      resume = vi.fn(async () => { this.state = 'running'; });
+      close = vi.fn(async () => { this.state = 'closed'; });
+      createAnalyser() { return { fftSize: 256, smoothingTimeConstant: 0.78, frequencyBinCount: 128, connect() {} }; }
+      createMediaElementSource() { return { connect() {} }; }
+      constructor() { instances.push(this); }
+    }
+    vi.stubGlobal('AudioContext', MockAudioCtx);
+    const first = attachMediaAnalyser(media, 256);
+    expect(first).not.toBeNull();
+    expect(instances).toHaveLength(1);
+    expect(instances[0].resume).toHaveBeenCalledTimes(1); // !media.paused -> resume attempted
+    expect(playListeners).toHaveLength(1);
+
+    // Cache hit does not duplicate play listener
+    const second = attachMediaAnalyser(media, 256);
+    expect(second).toBe(first);
+    expect(playListeners).toHaveLength(1);
+
+    // Firing play resumes suspended context
+    instances[0].state = 'suspended';
+    playListeners[0]();
+    expect(instances[0].resume).toHaveBeenCalledTimes(2);
+
+    // Closed cached context is recreated
+    instances[0].state = 'closed';
+    const third = attachMediaAnalyser(media, 256);
+    expect(third).not.toBe(first);
+    expect(instances).toHaveLength(2);
   });
 });

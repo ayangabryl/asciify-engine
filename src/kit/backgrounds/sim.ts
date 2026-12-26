@@ -4,7 +4,7 @@ import { clearOf, type BackgroundContext, type BackgroundPreset, type Background
 import { isDark, mountSurface, resolveColor, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
-import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, deterministicOptions, ownsTap, pointerLook, glyphCells, dotCells, lettersLook, markOf } from './gpu';
+import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, applyAccentToRamp, createOverrideCleaner, deterministicOptions, ownsTap, pointerLook, glyphCells, dotCells, lettersLook, markOf } from './gpu';
 import { soften, type TapStyle } from '../../surface/surface-tap';
 
 /**
@@ -102,6 +102,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   let lockedTime: number | undefined = fixedTime();
   let seekApplied = -1;
   let mountedDark: (() => boolean) | null = null;
+  const cleanOverrides = createOverrideCleaner();
 
   const advanceTo = (target: number) => {
     sim = spec.create(activeSeed);
@@ -143,7 +144,8 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
       const surface = s.finish ?? 'plain';
       const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
       const mark = shaderChars ? 'glyph' : markOf(s, spec.mark ?? 'glyph');
-      let ramp = s.ramp;
+      const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
+      let ramp: string[] | undefined = s.ramp;
       if (!ramp && surface !== 'plain') {
         const customInk = context.ink(dark);
         if (customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891') {
@@ -152,9 +154,9 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
           ramp = [...SHADER_PALETTES['thermal-violet']];
         }
       }
+      ramp = applyAccentToRamp(ramp, accentHex);
       const ditherMark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' as const : undefined;
-      const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
-      return {
+      return cleanOverrides({
         color: 'ink', shade: 0, background: 'transparent', levels: 'none', blend: 'on', maxPixelRatio: 2, hover: 'none',
         ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? spec.charset, ...glyphCells(s) }),
         clear: clearOf(s, { padding: 0, feather: spec.feather ?? 0.3, shape: 'ellipse' }),
@@ -182,7 +184,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ...(deterministicOptions(s) as GlyphFieldOptions),
         // A shader hover or tap, or an effect of the page's own, draws over the simulation, beside its own answer to the pointer.
         ...pointerLook(s, false, s.effects ?? []), ...s.look,
-      } satisfies GlyphFieldOptions;
+      });
     };
   // A ramp draws every character at full ink, so it takes the quieter graphite the scenes use.
   const own = spec.graphite ?? FIELD_GRAPHITE;

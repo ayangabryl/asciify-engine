@@ -9,6 +9,7 @@ import {
 } from './canvas';
 import { toAsciiGrid } from './grid';
 import { toBlockGrid } from './blocks';
+import { toUnicodeShapeGrid } from './unicode-shapes';
 
 describe('AsciiCanvas (ASCII editor & layer compositor)', () => {
   it('draws boxes, smart auto-joining lines, ellipses, text, and exports to Text/ANSI/SVG/HTML', () => {
@@ -171,5 +172,128 @@ describe('AsciiCanvas (ASCII editor & layer compositor)', () => {
     a2.setCell(0, 0, 'A', { fg: '#ffffff', alpha: 0.5 });
     const alphaDiff = diffAsciiGrids(a1.toGrid(), a2.toGrid());
     expect(alphaDiff.patches.some(p => p.x === 0 && p.y === 0 && p.alpha === 128)).toBe(true);
+  });
+
+  it('preserves wide chars across serialize/clone, packed Kanji grids, erase/clear, flips, copy/paste, transforms, blit bg clear, and transparent diff', () => {
+    // 1. serialize() / clone() must never erase wide chars via continuation cells.
+    const wide = createAsciiCanvas(6, 1);
+    wide.drawText(0, 0, '世界AB', { fg: '#ff8800' });
+    expect(wide.toText()).toBe('世界AB');
+    const cloned = wide.clone();
+    expect(cloned.toText()).toBe('世界AB');
+    expect(cloned.getCell(0, 0).ch).toBe('世');
+    expect(cloned.getCell(2, 0).ch).toBe('界');
+    expect(cloned.getCell(4, 0).ch).toBe('A');
+    expect(cloned.getCell(5, 0).ch).toBe('B');
+
+    // 2. canvasFromGrid() / blit() on wide-packed Kanji grids preserves EVERY Kanji column.
+    const px = new Uint8Array(32 * 16 * 4);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) {
+      const v = Math.round(((x + y) / 48) * 220 + 35), i = (y * 32 + x) * 4;
+      px[i] = v; px[i + 1] = v; px[i + 2] = v; px[i + 3] = 255;
+    }
+    const kanjiShape = toUnicodeShapeGrid({ data: px, width: 32, height: 16, channels: 4 }, { cols: 4, rows: 2, preset: 'kanji', color: true });
+    const kanjiCanvas = canvasFromGrid(kanjiShape);
+    expect(kanjiCanvas.toText()).toBe(kanjiShape.lines.join('\n'));
+    expect(kanjiCanvas.clone().toText()).toBe(kanjiShape.lines.join('\n'));
+
+    const kanjiAscii = toAsciiGrid({ data: px, width: 32, height: 16, channels: 4 }, { columns: 4, rows: 2, charset: 'kanji', color: true });
+    const kanjiAsciiCanvas = canvasFromGrid(kanjiAscii);
+    expect(kanjiAsciiCanvas.toText()).toBe(kanjiAscii.lines.join('\n'));
+
+    // 3. eraseCell() & clear(rect) clean up wide-char partners (both leader and continuation) so row width never shrinks.
+    const e1 = createAsciiCanvas(6, 1);
+    e1.drawText(0, 0, '世界AB');
+    e1.eraseCell(0, 0); // erase leading cell of '世'
+    expect(e1.toText()).toBe('  界AB');
+    e1.eraseCell(3, 0); // erase continuation cell of '界'
+    expect(e1.toText()).toBe('    AB');
+
+    const e2 = createAsciiCanvas(6, 1);
+    e2.drawText(0, 0, '世界AB');
+    e2.clear({ x: 1, y: 0, width: 2, height: 1 }); // slices continuation of '世' and leader of '界'
+    expect(e2.toText()).toBe('    AB');
+
+    // 4. flipHorizontal() preserves wide-char pairs intact AND preserves per-cell alpha.
+    const fh = createAsciiCanvas(6, 1);
+    fh.drawText(0, 0, '世界AB', { fg: '#ffffff' });
+    fh.setCell(4, 0, 'A', { fg: '#ff0000', alpha: 0.5 });
+    fh.flipHorizontal();
+    expect(fh.toText()).toBe('BA界世');
+    expect(fh.getCell(1, 0).ch).toBe('A');
+    expect(fh.getCell(1, 0).alpha).toBeCloseTo(128 / 255, 2);
+
+    // 5. flipVertical(), copyRegion(), pasteRegion() preserve per-cell alpha.
+    const fv = createAsciiCanvas(4, 2);
+    fv.setCell(0, 0, 'X', { fg: '#00ff00', alpha: 0.5 });
+    fv.setCell(0, 1, 'Y', { fg: '#0000ff', alpha: 1 });
+    fv.flipVertical();
+    expect(fv.getCell(0, 1).ch).toBe('X');
+    expect(fv.getCell(0, 1).alpha).toBeCloseTo(128 / 255, 2);
+
+    const reg = fv.copyRegion(0, 0, 2, 2);
+    const dst = createAsciiCanvas(4, 2);
+    dst.pasteRegion(reg, 1, 0);
+    expect(dst.getCell(1, 1).ch).toBe('X');
+    expect(dst.getCell(1, 1).alpha).toBeCloseTo(128 / 255, 2);
+
+    // 6. rotate90(), shift(), resize(), crop() sanitize wideCont flags without orphaned continuation cells.
+    const rot = createAsciiCanvas(4, 2);
+    rot.drawText(0, 0, '日本');
+    rot.rotate90();
+    expect(rot.columns).toBe(2);
+    expect(rot.rows).toBe(4);
+    expect(rot.toGrid().lines).toHaveLength(4);
+
+    const sh = createAsciiCanvas(4, 1);
+    sh.drawText(0, 0, '日本');
+    sh.shift(1, 0, false); // '本' pushed half off right edge -> sanitized cleanly
+    expect(sh.toText()).toBe(' 日 ');
+
+    const rs = createAsciiCanvas(4, 1);
+    rs.drawText(0, 0, '日本');
+    rs.resize(3, 1); // cuts '本' continuation off -> sanitized cleanly
+    expect(rs.toText()).toBe('日 ');
+
+    const cr = createAsciiCanvas(4, 1);
+    cr.drawText(0, 0, '日本');
+    cr.crop(1, 0, 3, 1); // cuts '日' leader off -> orphaned continuation cleared
+    expect(cr.toText()).toBe(' 本');
+
+    // 7. blit() with transparentSpaces: false clears pre-existing destination bg when cellAlpha < 255.
+    const destBg = createAsciiCanvas(2, 1);
+    destBg.setCell(0, 0, 'A', { fg: '#ffffff', bg: '#ff0000' });
+    destBg.setCell(1, 0, 'B', { fg: '#ffffff', bg: '#ff0000' });
+    destBg.blit({
+      columns: 2,
+      rows: 1,
+      lines: ['X '],
+      colors: new Uint8Array([0, 255, 0, 0, 0, 0]),
+      backgrounds: new Uint8Array([0, 0, 255, 0, 0, 0]),
+      alpha: new Uint8Array([128, 0]),
+      background: 'dark',
+    }, 0, 0, { transparentSpaces: false });
+    expect(destBg.getCell(0, 0).bg).toBeNull();
+    expect(destBg.getCell(1, 0).bg).toBeNull();
+
+    // 8. diffAsciiGrids() does not emit bogus fg diffs when both prev and next have alpha === 0.
+    const gPrev = {
+      columns: 2,
+      rows: 1,
+      lines: ['A '],
+      colors: new Uint8Array([255, 0, 0, 10, 20, 30]),
+      alpha: new Uint8Array([255, 0]),
+      background: 'dark' as const,
+    };
+    const gNext = {
+      columns: 2,
+      rows: 1,
+      lines: ['A '],
+      colors: new Uint8Array([255, 0, 0, 99, 88, 77]),
+      alpha: new Uint8Array([255, 0]),
+      background: 'dark' as const,
+    };
+    const diffZeroAlpha = diffAsciiGrids(gPrev, gNext);
+    expect(diffZeroAlpha.count).toBe(0);
   });
 });

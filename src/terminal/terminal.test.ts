@@ -190,4 +190,41 @@ describe('asciify-engine/terminal asciicast & SVG', () => {
     // 2 CJK chars = 4 display columns * 6.02px = 24.08px (NOT 2 * 6.02 = 12.04px!)
     expect(svg).toContain('width="24.08"');
   });
+
+  it('preserves cellAspect, monochrome colors:null, and alpha; advances wide chars by graphemeWidth; measures textWidth; emits reduced-motion & strips < from CSS', () => {
+    // 1. Monochrome + custom cellAspect + alpha preserved across asciiGridToTerminalFrame -> terminalFrameToAsciiGrid.
+    const monoGrid = {
+      columns: 3,
+      rows: 1,
+      lines: ['AB '],
+      colors: null,
+      backgrounds: null,
+      alpha: new Uint8Array([255, 128, 0]),
+      background: 'dark' as const,
+      cellAspect: 1.05,
+    };
+    const tf = asciiGridToTerminalFrame(monoGrid);
+    const rt = terminalFrameToAsciiGrid(tf, 'dark');
+    expect(rt.colors).toBeNull();
+    expect(rt.cellAspect).toBe(1.05);
+    expect(Array.from(rt.alpha!)).toEqual([255, 128, 0]);
+
+    // 2. VirtualTerminal advances cx by graphemeWidth and textFramesToTerminalFrames measures cols with textWidth().
+    const wideFrames = textFramesToTerminalFrames(['日本AB']);
+    expect(wideFrames[0].cols).toBe(6);
+    expect(wideFrames[0].cells[0][0].char).toBe('日');
+    expect(wideFrames[0].cells[0][1].char).toBe('');
+    expect(wideFrames[0].cells[0][2].char).toBe('本');
+    expect(wideFrames[0].cells[0][3].char).toBe('');
+    expect(wideFrames[0].cells[0][4].char).toBe('A');
+    expect(wideFrames[0].cells[0][5].char).toBe('B');
+
+    // 3. Animated terminal SVG includes @media (prefers-reduced-motion: reduce) and strips `<` from interpolated CSS.
+    const animSvg = framesToAnimatedSvg(textFramesToTerminalFrames(['step 1', 'step 2']), {
+      fontFamily: 'monospace</style><script>alert(1)</script>',
+      theme: { ...TERMINAL_THEMES.dark, foreground: '#eee</style><script>' },
+    });
+    expect(animSvg).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(animSvg).not.toContain('<script');
+  });
 });
