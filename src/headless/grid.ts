@@ -1,6 +1,10 @@
 import { GLYPH_CELL_ASPECT, GLYPH_CHARS, GLYPH_COLS, GLYPH_COVERAGE, GLYPH_INK, GLYPH_ROWS } from './glyph-table';
 import type { AsciiMatcher } from './glyph-net';
-import { isWideCharset, resolveCharset } from '../studio/characters';
+import { CHARACTER_SETS, isWideCharset, resolveCharset } from '../studio/characters';
+import { ditherPixels } from '../studio/dither';
+import { DITHER_ALGORITHMS, type DitherAlgorithm } from '../studio/model';
+import { graphemes } from '../diagram/width';
+import { toUnicodeShapeGrid } from './unicode-shapes';
 export type { AsciiMatcher, AsciiMatcherInput } from './glyph-net';
 
 /* Pixels in, characters out, with no DOM: runs in Node, Deno, Bun, workers and edge runtimes as well as the browser. */
@@ -44,11 +48,13 @@ export interface AsciiGridOptions {
   /** Tone curve; above 1 opens the shadows. Default 1. */
   gamma?: number;
   /**
-   * Smoother gradients than the characters alone can give. 'diffuse' (default, or `true`) spreads each cell's leftover tone
-   * to its neighbours (Floyd–Steinberg): the most faithful for stills. 'ordered' nudges tone by a fixed 4×4 pattern: a little
-   * less faithful, but it does not churn from frame to frame, so use it for video and animation. `false` for none.
+   * Smoother gradients than the characters alone can give. `'diffuse'` (default, or `true`) spreads each cell's leftover tone
+   * to its neighbours (Floyd–Steinberg): the most faithful for stills. `'ordered'` nudges tone by a fixed 8×8 Bayer pattern:
+   * it does not churn from frame to frame, so use it for video and animation. Any of the 19 OKLab `DITHER_ALGORITHMS`
+   * (`'atkinson'`, `'floyd-steinberg'`, `'bayer8'`, `'blue-noise'`, `'riemersma'`, …) pre-dithers pixels in perceptual OKLab
+   * before glyph and colour mapping. `false` or `'none'` for none.
    */
-  dither?: boolean | 'diffuse' | 'ordered';
+  dither?: boolean | 'diffuse' | 'ordered' | DitherAlgorithm;
   /**
    * The grid this one follows, such as the last frame of a video: a cell keeps its character while that is still nearly as
    * good a match, so still parts of the picture stay still. Ignored if its size differs.
@@ -143,6 +149,19 @@ const TONE_CONTRAST = 1.15, TONE_EDGE = 0.75;
 // The sharper edges change more cells between frames, so with `previous` a tone cell keeps its character over a wider margin.
 const TONE_KEEP = 1.5;
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+// 8×8 Bayer ordered matrix (64 levels, matching `toBlockGrid`) for smooth, flicker-free ordered dithering.
+const BAYER8 = new Float32Array(64);
+for (let y = 0; y < 8; y++) {
+  for (let x = 0; x < 8; x++) {
+    const q = BAYER[(y >> 1) * 4 + (x >> 1)];
+    const sub = ((y & 1) << 1) | (x & 1);
+    const subRank = sub === 0 ? 0 : sub === 3 ? 1 : sub === 2 ? 2 : 3;
+    BAYER8[y * 8 + x] = (q * 4 + subRank + 0.5) / 64;
+  }
+}
+const OKLAB_DITHER_SET = new Set<string>(DITHER_ALGORITHMS.filter(a => a !== 'none'));
+const PLAIN_ASCII = /^[\x20-\x7e]*$/;
+const splitCells = (s: string) => (PLAIN_ASCII.test(s) ? s.split('') : graphemes(s));
 /**
  * Spreads each sub-cell a little into its neighbours across and down (weight `amount` shared between the two), so a stroke a
  * third of a cell off centre still matches the glyph with that stroke centred. Applied alike to glyphs and to the picture.
@@ -525,7 +544,7 @@ function getPreparedMatchCache(t: GlyphTable, charset: string | undefined, mode:
   if (hit) return hit;
 
   const { mean } = t;
-  const pool = Array.from(resolved || GLYPH_CHARS);
+  const pool = splitCells(resolved || GLYPH_CHARS);
   const known = pool.filter(char => GLYPH_CHARS.includes(char));
   const hasNonAscii = known.length < pool.length;
   const glyphs = [...new Set(hasNonAscii ? pool : (mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool))];
@@ -583,7 +602,7 @@ function matchCells(m: MatchInput & { cache: PreparedMatchCache }): { out: strin
   const firstAtLeast = (want: number) => { let a = 0, b = sortedLen; while (a < b) { const mid = (a + b) >> 1; if (sortedTone[mid] < want) a = mid + 1; else b = mid; } return a; };
   const runStart = (i: number) => { while (i > 0 && sortedTone[i - 1] === sortedTone[i]) i--; return i; };
   for (let r = 0; r < rows; r++) {
-    const prevLine = previous ? Array.from(previous[r]) : null;
+    const prevLine = previous ? splitCells(previous[r]) : null;
     const rowBase = r * columns;
     for (let c = 0; c < columns; c++) {
       const base = (rowBase + c) * stride;
@@ -646,7 +665,7 @@ function matchCells(m: MatchInput & { cache: PreparedMatchCache }): { out: strin
         if (down >= 0) down = runStart(down);
         const lo = down >= 0 ? sortedFill[down] : -1;
         if (lo < 0) best = hi; else if (hi < 0 || hi === lo) best = lo;
-        else best = (want - toneOf[lo]) / (toneOf[hi] - toneOf[lo]) > (BAYER[(r & 3) * 4 + (c & 3)] + 0.5) / 16 ? hi : lo;
+        else best = (want - toneOf[lo]) / (toneOf[hi] - toneOf[lo]) > BAYER8[(r & 7) * 8 + (c & 7)] ? hi : lo;
         if (keep !== undefined && keep !== best && want > 0 && inFill[keep] && Math.abs(toneOf[keep] - want) <= keepTone) best = keep;
       } else {
         const up = firstAtLeast(want), down = up - 1;
@@ -720,7 +739,7 @@ export function levelsOf(tones: Float32Array): [number, number] {
 export function prepareMatch(options: AsciiGridOptions, mode: 'shape' | 'tone') {
   const { mean } = glyphTable(options.glyphs);
   const resolved = resolveCharset(options.charset);
-  const pool = Array.from(resolved || GLYPH_CHARS);
+  const pool = splitCells(resolved || GLYPH_CHARS);
   const known = pool.filter(char => GLYPH_CHARS.includes(char));
   const hasNonAscii = known.length < pool.length;
   const glyphs = [...new Set(hasNonAscii ? pool : (mode === 'shape' ? (known.length >= 2 ? known : GLYPH_CHARS.split('')) : pool))];
@@ -760,8 +779,78 @@ export function gridParams(options: AsciiGridOptions, width: number, height: num
   const light = options.background === 'light';
   const mode: 'shape' | 'tone' = options.mode === 'tone' ? 'tone' : 'shape';
   const contrast = finite(options.contrast, 1, 0, 3), brightness = finite(options.brightness, 0, -1, 1), gamma = finite(options.gamma, 1, 0.1, 5);
-  const dither = options.dither ?? 'diffuse', diffuse = dither === true || dither === 'diffuse', ordered = dither === 'ordered';
-  return { columns, rows, cellAspect, light, mode, contrast, brightness, gamma, diffuse, ordered, wantColor: !!options.color };
+  const dither = options.dither ?? 'diffuse';
+  const oklabDither: DitherAlgorithm | null = typeof dither === 'string' && OKLAB_DITHER_SET.has(dither) ? dither as DitherAlgorithm : null;
+  const diffuse = !oklabDither && (dither === true || dither === 'diffuse');
+  const ordered = !oklabDither && dither === 'ordered';
+  return { columns, rows, cellAspect, light, mode, contrast, brightness, gamma, diffuse, ordered, oklabDither, wantColor: !!options.color };
+}
+
+/** Downsamples (or copies) `pixels` to `dw × dh` RGBA and runs perceptual OKLab `ditherPixels()` in-place. */
+function preDitherOklab(pixels: AsciiPixels, dw: number, dh: number, algorithm: DitherAlgorithm, light: boolean): AsciiPixels {
+  const { width, height, data } = pixels;
+  const channels = pixels.channels ?? 4;
+  const rgba = new Uint8ClampedArray(dw * dh * 4);
+  const ground = light ? 255 : 0;
+  if (dw === width && dh === height) {
+    for (let i = 0, n = width * height; i < n; i++) {
+      const si = i * channels, di = i * 4;
+      let r = data[si] & 255;
+      let g = channels >= 3 ? data[si + 1] & 255 : r;
+      let b = channels >= 3 ? data[si + 2] & 255 : r;
+      const a = channels === 4 ? data[si + 3] & 255 : 255;
+      if (a < 255) {
+        const k = a / 255, inv = 1 - k;
+        r = Math.round(r * k + ground * inv);
+        g = Math.round(g * k + ground * inv);
+        b = Math.round(b * k + ground * inv);
+      }
+      rgba[di] = r; rgba[di + 1] = g; rgba[di + 2] = b; rgba[di + 3] = 255;
+    }
+  } else {
+    for (let y = 0; y < dh; y++) {
+      const y0 = Math.floor((y * height) / dh), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * height) / dh));
+      for (let x = 0; x < dw; x++) {
+        const x0 = Math.floor((x * width) / dw), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * width) / dw));
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (let py = y0; py < y1; py++) {
+          for (let px = x0; px < x1; px++) {
+            const si = (py * width + px) * channels;
+            let r = data[si] & 255;
+            let g = channels >= 3 ? data[si + 1] & 255 : r;
+            let b = channels >= 3 ? data[si + 2] & 255 : r;
+            if (channels === 4) {
+              const a = data[si + 3] & 255;
+              if (a < 255) {
+                const k = a / 255, inv = 1 - k;
+                r = r * k + ground * inv; g = g * k + ground * inv; b = b * k + ground * inv;
+              }
+            }
+            sr += r; sg += g; sb += b; cnt++;
+          }
+        }
+        const di = (y * dw + x) * 4;
+        rgba[di] = Math.round(sr / cnt);
+        rgba[di + 1] = Math.round(sg / cnt);
+        rgba[di + 2] = Math.round(sb / cnt);
+        rgba[di + 3] = 255;
+      }
+    }
+  }
+  ditherPixels(rgba, dw, dh, {
+    algorithm,
+    palette: 'original',
+    colors: [],
+    colorSpace: 'oklab',
+    linear: true,
+    serpentine: true,
+    amount: 1,
+    threshold: 0.5,
+    scale: 1,
+    motion: 'none',
+    speed: 0,
+  });
+  return { data: rgba, width: dw, height: dh, channels: 4 };
 }
 
 /**
@@ -770,10 +859,47 @@ export function gridParams(options: AsciiGridOptions, width: number, height: num
  * @experimental The characters chosen for a given input may improve in a minor release; see STABILITY.md.
  */
 export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {}): AsciiGrid {
-  const { width, height, data } = pixels;
-  const channels = pixels.channels ?? 4;
-  if (!(width > 0 && height > 0) || data.length < width * height * channels) throw new Error('toAsciiGrid needs width × height × channels pixel values.');
-  const { columns, rows, cellAspect, light, mode, contrast, brightness, gamma, diffuse, ordered, wantColor } = gridParams(options, width, height);
+  const { width: origW, height: origH, data: origData } = pixels;
+  const origChannels = pixels.channels ?? 4;
+  if (!(origW > 0 && origH > 0) || origData.length < origW * origH * origChannels) throw new Error('toAsciiGrid needs width × height × channels pixel values.');
+  const { columns, rows, cellAspect, light, mode, contrast, brightness, gamma, diffuse, ordered, oklabDither, wantColor } = gridParams(options, origW, origH);
+
+  // When `mode === 'shape'` and `charset` resolves to `'kanji'` or `'katakana'`, delegate to measured 3×5 Unicode shape matching.
+  const rawCharsetKey = typeof options.charset === 'string' ? options.charset.trim().toLowerCase() : '';
+  const resolvedCharset = resolveCharset(options.charset);
+  const unicodePreset: 'kanji' | 'katakana' | null =
+    mode === 'shape' && !options.matcher
+      ? (rawCharsetKey === 'kanji' || resolvedCharset === CHARACTER_SETS.kanji.chars
+          ? 'kanji'
+          : rawCharsetKey === 'katakana' || resolvedCharset === CHARACTER_SETS.katakana.chars
+            ? 'katakana'
+            : null)
+      : null;
+
+  let src = pixels;
+  if (oklabDither) {
+    const dw = mode === 'tone' ? columns : Math.min(origW, columns * GLYPH_COLS);
+    const dh = mode === 'tone' ? rows : Math.min(origH, rows * GLYPH_ROWS);
+    src = preDitherOklab(pixels, dw, dh, oklabDither, light);
+  }
+
+  if (unicodePreset) {
+    return toUnicodeShapeGrid(src, {
+      preset: unicodePreset,
+      columns,
+      rows,
+      cellAspect,
+      background: light ? 'light' : 'dark',
+      levels: options.levels,
+      contrast,
+      sharpness: options.sharpness,
+      dither: oklabDither ? false : options.dither !== false && options.dither !== 'none',
+      color: wantColor,
+    });
+  }
+
+  const { width, height, data } = src;
+  const channels = src.channels ?? 4;
 
   // Each pixel as linear light, transparent pixels showing the ground the text sits on.
   const ground = light ? 1 : 0;
@@ -866,6 +992,35 @@ export function toAsciiGrid(pixels: AsciiPixels, options: AsciiGridOptions = {})
     previous: options.previous && options.previous.columns === columns && options.previous.rows === rows ? options.previous.lines : null,
     cellRgb: wantColor ? cellRgb : null, stride: toneCells ? 1 : stride, cache,
   });
+  // When an OKLab dither algorithm was requested in shape mode with `color: true`, quantize per-cell colors in OKLab
+  // so sub-cell averaging does not wash out the palette dither on `grid.colors`.
+  if (oklabDither && colors && mode === 'shape') {
+    const cellRgba = new Uint8ClampedArray(columns * rows * 4);
+    for (let i = 0, n = columns * rows; i < n; i++) {
+      cellRgba[i * 4] = colors[i * 3];
+      cellRgba[i * 4 + 1] = colors[i * 3 + 1];
+      cellRgba[i * 4 + 2] = colors[i * 3 + 2];
+      cellRgba[i * 4 + 3] = 255;
+    }
+    ditherPixels(cellRgba, columns, rows, {
+      algorithm: oklabDither,
+      palette: 'original',
+      colors: [],
+      colorSpace: 'oklab',
+      linear: true,
+      serpentine: true,
+      amount: 1,
+      threshold: 0.5,
+      scale: 1,
+      motion: 'none',
+      speed: 0,
+    });
+    for (let i = 0, n = columns * rows; i < n; i++) {
+      colors[i * 3] = cellRgba[i * 4];
+      colors[i * 3 + 1] = cellRgba[i * 4 + 1];
+      colors[i * 3 + 2] = cellRgba[i * 4 + 2];
+    }
+  }
   return { columns, rows, lines: out, colors, background: light ? 'light' : 'dark', cellAspect };
 }
 

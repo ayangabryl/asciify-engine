@@ -1,8 +1,8 @@
 # Effect recipes
 
-One worked `defineFieldEffect` per common ask, each checked to compile in WebGL2. Every one runs on a photo, a video or a generated background: pass it in `effects` on `mountGlyphField`, or as `cursor` (hovers) or `tap` (clicks) on `background()` (`defineHover` from `/kit` is the same function). Inputs and outputs: [glyph-field.md](glyph-field.md#custom-effects-433-experimental).
+One worked `defineFieldEffect` / `defineHover` / `defineClick` per common ask, each checked to compile in WebGL2. Every one runs on a photo, a video, or any of the 25 curated backgrounds: pass it in `effects` on `mountGlyphField()`, or as canonical `hover` (hovers) or `click` (clicks) on `background()` or `mountGlyphField()` (`cursor` and `tap` remain backward-compatible aliases; `defineHover` and `defineClick` from `asciify-engine/backgrounds` or `asciify-engine/field` also support 11 hover and 9 click zero-GLSL declarative modes plus ergonomic per-click `onClick` / `onDisplace`). Inputs and outputs: [glyph-field.md](glyph-field.md#custom-effects-433-experimental) and [make-your-own.md](make-your-own.md).
 
-To build a new one, start from the nearest recipe and change one thing at a time. Keep distances round with `(uv - p) * vec2(aspect, 1.)`, multiply pointer effects by `pointerOn`, and loop presses with `for (int i = 0; i < 4; i++)` over `tapAt(i)` (skip slots whose `w` is 0).
+To build a new one, start from the nearest recipe and change one thing at a time. Keep distances round with `(uv - p) * vec2(aspect, 1.)`, multiply pointer effects by `pointerOn`, and for custom click shaders either use `defineClick({ onClick, onDisplace })` (which provides `clickPos`, `clickAge`, `clickDist`, `clickDir`, `clickFade`, `clickDepth` automatically) or loop presses with `for (int i = 0; i < 4; i++)` over `tapAt(i)` (skip slots whose `w` is 0).
 
 ## Comet trail: a glowing tail streams behind the cursor, longer the faster it moves
 

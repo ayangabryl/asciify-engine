@@ -2,6 +2,30 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.4.0 (2026-12-26)
+
+### Fixed & Unified (Deep Consistency Release)
+
+- **Single-Source Canonical Palettes (`PALETTES`):**
+  - Reconciled all 18 colliding palette definitions across `PALETTES` (`taxonomy.ts`), `STUDIO_PALETTES`, `SHADER_PALETTES`, `WAVE_PALETTES`, `PALETTE_THEMES`, `studio/extra-styles.ts`, and `terminal/asciicast.ts`.
+  - Unified lookup precedence to `PALETTES → SHADER_PALETTES → STUDIO_PALETTES` across `resolveShaderPalette()`, `ditherImage()`, and CLI `--palette`, preserving legacy Studio variants under explicit non-colliding names (`asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`, `sky-cobalt`).
+- **Clocks, Audio, Lifecycles & Core Runtime Fixes:**
+  - Standardized default deterministic `fps` to `30` across `sim.ts`, `fluid.ts`, `cpu.ts`, `define.ts`, and `background.ts` so CPU simulation stepping and GPU shader uniforms never diverge on `{ frame }`.
+  - Routed `background()` and `silkVeil()` audio reactivity through WeakMap-cached `attachMediaAnalyser(src, 256)` so `pause()` → `play()` and `update({ audio })` never throw `InvalidStateError`.
+  - Fixed `page-field.ts` `refresh()` dropping `paced(..., timing.speed)`, `thinking.ts` null-safe charset guard, `field-model.ts` case/kebab-insensitive `resolveCharset()`, `shaders.ts` forwarding `seek()`/`renderFrame()` directly to `wrappedField`, `wrappedField` luxury light orbit (`uPointerOn`) & `allowSoftware`, `ditherImage` clock/cancel/live `update({ src, algorithm })`, `cpu.ts` honoring explicit `allowSoftware: false`, `ncaField` & `mountProceduralHero` restarting `rAF` on `play()` after `seek()`, and `studio/dither.ts` 3-char `#rgb` hex expansion + deterministic PCG32 `noise()` matching WebGL2 bit-for-bit.
+  - Added `.canvas`, `.renderFrameAt(seconds)`, and `.renderFrameIndex(frame, fps?)` across `BackgroundHandle`, `GlyphField`, and `Video*Handle`; added `.play()` on `mountStudio`/`mountStudioProject`; added `.update()` on `mountBackground`; added `seekPhase()` & `'gradient'` finish alias on `mountProceduralHero`; expanded `KIT_STYLES` to 56 (mapping `braille` → `{ mark: 'braille' }` and adding `octant`, `inlay`, `tick`, `bayer`, `blue-noise`, and extra Studio styles); exported `imageToAsciiText` alias; forwarded all 14 missing `<AsciiHero source>` props and `.dark`/`data-theme` detection in `asciify-engine/react`.
+- **Wave-2 & Wave-3 Standalone Kit Component Parity:**
+  - Wired `styleKeeper()` (zero inline `position` leaks), dynamic `get supported()`, `resolveCharset()`, `reducedMotion` on `update()`, `source`/`font`/`columns` aliases, `voiceOrb` `MediaStream` input & lazy `silkGl`, `spatialRelight.depthMap`, `semanticMorph.charset` + live `update()`, `dualRealityField` charset & `variableCopyField` `reducedMotion`, and 8×8 Bayer / PCG grain / `sqrt()` halftone GLSL in `ncaField` & `mountProceduralHero`.
+- **Headless, CLI, Terminal, Live & MCP Parity:**
+  - Aligned `renderBackgroundFrame()` across all 25 presets with browser `background()` (`plain` default for non-shader scenes, `dot` mark for `swell`/`zine`, browser palettes, 45° halftone, 24K gold foil, luxury glyphs in RGBA/PNG, pre-dither before glyph quantization, `wordField` text, deterministic `fluid` stepping).
+  - Fixed CLI `--palette` OKLab resolution across `PALETTES`/`SHADER_PALETTES`/`STUDIO_PALETTES`/hex lists, multi-frame `bg --format raw-rgba -o <file>`, raised `--width`/`--height` limit to `8192`, added `--speed`/`--cols`/`--rows`/kebab preset aliases/`--finish` validation, and hardened `compress` argument parsing.
+  - Enabled all 19 OKLab `DITHER_ALGORITHMS` directly in `toAsciiGrid`/`toBlockGrid` (with 8×8 Bayer and color dithering), delegated `toAsciiGrid({ mode: 'shape', charset: 'kanji' | 'katakana' })` to `toUnicodeShapeGrid()` (all 49 Kanji glyphs covered), preserved `alpha` in `AsciiCanvas.blit()`/`toGrid()`/`diffAsciiGrids()`, fixed `liveFrameToAsciiGrid()` actual `cellAspect` and `terminal/svg.ts` `textWidth()`, and exported `asciiGridToTerminalFrame()` & `asciiGridToLiveFrame()`.
+  - Fixed MCP `asciify_background_frame` stripping leading space from `charset`, exposed `palette` + 9 3D camera flags on `asciify_image` and extra flags on `asciify_text`, and fixed `wordmark` object `ink` snippet in `src/mcp.ts`.
+- **Pure-Python Port Upgraded (`engine/python/` `4.41.0` → `5.4.0`):**
+  - Synced `grid.py` (v5 weights, gradient scoring, 31 `CHARACTER_SETS`, `resolve_charset`, 8×8 Bayer), `blocks.py` (Unicode 16.0 `octant`, OKLab DP, serpentine FS), and `format.py` (OKLab xterm-256, vectorized `braille`/`octant`/box-drawing SVG), and ported `dither_pixels` (all 19 OKLab engines + 128×128 blue noise + `PALETTES`), `to_unicode_shape_grid`, and `AsciiCanvas` (`2,292` passing pytest tests).
+- **Docs, Skill References & Examples:**
+  - Removed retired `silk` preset recommendation in `design-matching.md`, refreshed all 26 skill reference files + `STABILITY.md` + `README.md` + `AGENTS.md` + `server.json` + `context7.json` to `v5.4.0`, and added 5 modern v5.4 TypeScript examples (`examples/`).
+
 ## 5.3.1 (2026-12-26)
 
 ### Added & Improved

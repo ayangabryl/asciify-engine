@@ -104,7 +104,7 @@ button), falling to a quiet tone at its outer edge, with a little light from the
 characters then follow that light, and an `--ink` ramp colours them by it. The art is found from transparency, or from
 the colour around the picture's border.
 
-## Generative backgrounds (`bg`) and procedural compression (`compress`) (5.3)
+## Generative backgrounds (`bg`) and procedural compression (`compress`) (5.3+)
 
 Render any of the **25 curated backgrounds** (`shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderTopo`, `shaderZine`, `shaderGrain`, `halo`, `swell`, `drift`, `caustics`, `contour`, `mesh`, `constellation`, `cascade`, `topographic`, `ribbon`, `zine`, `interference`, `wordField`, `fluid`, `ripple`, `estuary`, `capillary`, `shockwave`) deterministically in pure Node — zero browser or WebGL needed:
 
@@ -115,7 +115,8 @@ npx asciify-engine bg shaderTopo --time 2.5 --seed 12 --palette thermal-violet -
 npx asciify-engine bg shaderRibbon --fps 30 --frames 15 --width 320 --height 180 -f raw-rgba | ffmpeg -f rawvideo -pix_fmt rgba -s 320x180 -r 30 -i - -c:v libx264 -pix_fmt yuv420p out.mp4
 ```
 
-- Output formats for `bg`: `.mp4`, `.webm`, `.gif`, `.png` (still or APNG), numbered PNG sequences (`frames/frame-%04d.png`), `.svg` (still or animated), `.html`, `.txt`, `.ans`, `.json`, or `-f raw-rgba` streamed to stdout for FFmpeg pipes. See [video-frameworks.md](video-frameworks.md) for Remotion, Hyperframes, and 1080p workflows.
+- Output formats for `bg`: `.mp4`, `.webm`, `.gif`, `.png` (still or APNG), numbered PNG sequences (`frames/frame-%04d.png`), `.svg` (still or animated), `.html`, `.txt`, `.ans`, `.json`, or `-f raw-rgba` streamed to stdout for FFmpeg pipes.
+- `bg` dimensions & timing: pixel formats support up to **8192×8192** (`--width` / `--height`), text/grid formats accept `bg --cols <n>` and `--rows <n>`, and `bg --speed <n>` scales background animation speed (0–5). See [video-frameworks.md](video-frameworks.md) for Remotion, Hyperframes, and 1080p/4K/8K workflows.
 - `asciify-engine compress <video-or-gif>` compiles a short video or GIF into a compact zero-bandwidth APF1 procedural hero payload (`mountProceduralHero` from `asciify-engine/backgrounds`).
 
 ```bash
@@ -128,24 +129,24 @@ npx asciify-engine compress loop.gif -o hero.apf.json
 | --- | --- |
 | `-o, --output <file>` | Write to a file; `.txt`, `.ans`, `.svg`, `.html`, `.json`, `.png`, `.gif`, `.mp4`, `.webm` or a module (`.mjs`, `.js`, `.cjs`, `.ts`) pick the format. With several inputs, put `{name}` in it or name a folder; with `bg`, printf patterns such as `frames/frame-%04d.png` write numbered PNG sequences. |
 | `-f, --format <name>` | `text`, `ansi`, `svg`, `html`, `json`, `png`, `gif`, `mp4`, `webm`, `module`, or `raw-rgba` (packed RGBA frames to stdout for FFmpeg pipes). Default: ANSI in a terminal, plain text in a pipe. A named format prints once and exits. |
-| `-w, --width <n>`, `-H, --height <n>` | Characters across and down, 1 to 2000 (also `--columns`, `--rows`), or output pixel dimensions for `bg`. Default: fit the terminal; 80 columns in a pipe, 100 in SVG, HTML and JSON. Give one and the other follows the picture's shape. |
-| `--cell-aspect <n>` | Height over width of a character where the text is shown. Default 2, a terminal (1.93 for shape and tone in SVG, HTML and JSON, which are drawn at line-height 1). About 2.4 for a code block in a chat window or on a web page. |
-| `-m, --mode <mode>` | `shape` (default: characters that follow edges), `tone` (a brightness ramp), `braille`, `half`, `quad`, `sextant`, or `octant` (Unicode 16.0 2 × 4 solid blocks, several pixels a character). Shorthands: `--shape`, `--tone`, `--braille`, `--half`, `--quad`, `--sextant`, `--octant`. |
-| `-c, --charset <chars>` | The characters to use: in shape mode any subset of printable ASCII, in tone mode a ramp from empty to dense. Block modes draw their own. Any of the **31 canonical `CHARACTER_SETS`** by name (case-insensitive): `standard` (` .:-=+*#%@`), `detailed`, `letters`, `technical`, `minimal`, `asciify`, `blocks`, `braille`, `fish`, `kanji`, `bars`, `quadrants`, `katakana`, `matrix`, `dots`, `dotsSolid`, `geometric`, `math`, `stars`, `circuit`, `numbers`, `binary`, `bourke` (70 levels), `terminal`, `lines`, `cross`, `diagonal`, `diamond`, `mixed`, `box`, `photo`. |
+| `-w, --width <n>`, `-H, --height <n>` | Characters across and down, 1 to 2000 (also `--columns`, `--rows`), or output pixel dimensions for `bg` (up to **8192 px** per side; for `bg` text/grid outputs, also `bg --cols <n>` and `--rows <n>`). Default: fit the terminal; 80 columns in a pipe, 100 in SVG, HTML and JSON. Give one and the other follows the picture's shape. |
+| `--cell-aspect <n>` | Height over width of a character where the text is shown. Default 2, a terminal (1.93 for shape and tone in SVG, HTML and JSON, which are drawn at line-height 1). About 2.4 for a code block in a chat window or on a web page. *(Note: inverse of GPU `GlyphField` `cellAspect`, which is width over height.)* |
+| `-m, --mode <mode>` | `shape` (default: characters that follow edges), `tone` (a brightness ramp), `braille`, `half`, `quad`, `sextant`, or `octant` (Unicode 16.0 2 × 4 solid blocks, 8 pixels a character). Shorthands: `--shape`, `--tone`, `--braille`, `--half`, `--quad`, `--sextant`, `--octant`. |
+| `-c, --charset <chars>` | The characters to use: in shape mode any subset of printable ASCII, in tone mode a ramp from empty to dense. Block modes draw their own. Any of the **31 canonical `CHARACTER_SETS`** by name (case/kebab-insensitive): `standard` (` .:-=+*#%@`), `detailed`, `letters`, `technical`, `minimal`, `asciify`, `blocks`, `braille`, `fish`, `kanji`, `bars`, `quadrants`, `katakana`, `matrix`, `dots`, `dotsSolid`, `geometric`, `math`, `stars`, `circuit`, `numbers`, `binary`, `bourke` (70 levels), `terminal`, `lines`, `cross`, `diagonal`, `diamond`, `mixed`, `box`, `photo`. |
 | `--relief` | Lights flat art (a logo, an icon) from its own shape, so `--tone` and an `--ink` ramp have light to follow (4.36). See above. |
 | `--color`, `--no-color` | Colour from the picture (also `--colour`, `--no-colour`, `--mono`). Default: on in a colour terminal and in SVG, HTML, JSON and `.ans` files. Honours `NO_COLOR` and `FORCE_COLOR`. |
 | `--256`, `--truecolor` | 256-colour ANSI instead of 24-bit, or 24-bit whatever the terminal reports. |
 | `--light`, `--dark` | Dark characters on a light ground, or light on dark (the default; in a terminal, read from `COLORFGBG` where it is set). |
-| `--dither <kind>` | Character-grid dithering: `diffuse` (stills), `ordered` (animations: calm from frame to frame), or `none`. Also accepts all **19 Studio OKLab dither engines** (`floyd-steinberg`, `atkinson`, `riemersma`, `blue-noise`, `bayer2`, `bayer4`, `bayer8`, `bayer16`, `stucki`, `sierra`, `sierra-lite`, `burkes`, `jarvis`, `halftone`, `lines`, `vertical-lines`, `diagonal-lines`, `radial`, `noise`) for raster & `bg` outputs ([dither.md](dither.md)). |
-| `--palette <name\|#hex>` | Palette for `bg` and dither outputs: any of the 20 `SHADER_PALETTES`, 21 `PALETTES`, 24 `STUDIO_PALETTES`, a single `#hex`, or comma-separated hex stops. |
+| `--dither <kind>` | Character-grid dithering: `diffuse` (stills), `ordered` (animations: calm from frame to frame), or `none`. Also accepts all **19 Studio OKLab dither engines** (`floyd-steinberg`, `atkinson`, `riemersma`, `blue-noise` 128×128, `bayer2`, `bayer4`, `bayer8`, `bayer16`, `stucki`, `sierra`, `sierra-lite`, `burkes`, `jarvis`, `halftone`, `lines`, `vertical-lines`, `diagonal-lines`, `radial`, `noise`) for raster image & `bg` outputs ([dither.md](dither.md)). |
+| `--palette <name\|#hex>` | Unified OKLab palette for both image `--dither` and `bg` outputs: any of the canonical `PALETTES` (`paper`, `obsidian`, `gelatin`, `cyanotype`, `risograph`, `vermilion`, `amber`, `sepia`, `asciify`, `solar`, `acid`, `cobalt`, `phosphor`, `cyberpunk`, `pastel`, `nord`, `dracula`, `catppuccin`, `monokai`, `gruvbox`, `solarized`), all 20 `SHADER_PALETTES` (incl. 4 WCAG AAA), Studio palettes (incl. legacy variants `asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`), a single `#hex`, or comma-separated hex stops. |
 | `--finish <name>` | Surface finish for `bg`: `plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, or `silk` (11 finishes). |
 | `--seed <n>` | Deterministic integer seed for `bg` renders so identical inputs produce bit-identical frames across machines. |
-| `--time <sec>` | Explicit simulation timestamp in seconds for deterministic `bg` renders (overrides `--frame` / `--fps`). |
+| `--time <sec>` | Explicit simulation timestamp in seconds for deterministic `bg` renders (overrides `--frame` / `--fps`). Pair with `bg --speed <n>` (0–5) to scale background motion speed. |
 | `--contrast <n>`, `--brightness <n>`, `--gamma <n>` | Tone shaping, in every mode: contrast 0 to 3 (1), brightness -1 to 1 (0), gamma 0.1 to 5 (1, above opens the shadows). |
 | `--invert` | Inverts the picture before converting it. |
 | `--auto` | Contrast, gamma and brightness chosen for the picture by a small trained model (`autoTone`); flags given still win. Best for photos. |
 | `--net` | Shape mode with `glyphNet`, the learned character matcher: sharper line art and type, slower (stills only). |
-| `--threshold <0–1>` | Where a pixel lights in braille, half, quad and sextant without colour (0.5): lower lights more. |
+| `--threshold <0–1>` | Where a pixel lights in braille, half, quad, sextant, and octant without colour (0.5): lower lights more. |
 | `--flip <h\|v\|hv>` | Mirrors the picture or video left to right, upside down, or both. |
 | `--crop <x,y,w,h>` | Part of the picture or video: pixels, or fractions when all four are 1 or less (`0.25,0,0.5,1` is the middle half). |
 | `--fps <n>` | Frames a second for video, a model's turn and their animated SVG (a GIF keeps its own timing). Video defaults to its own rate, at most 12 in a file and 30 in a terminal. |
@@ -172,7 +173,7 @@ in Node, workers and edge runtimes: [headless.md](headless.md).
 
 ## As an MCP server (4.38)
 
-Connect with zero install over **remote Streamable HTTP** (`https://asciify.org/mcp`, 10 tools) or run locally over **stdio** via `asciify-engine mcp` (adds local `asciify_image` and `asciify_text` media conversion — 12 tools total):
+Connect with zero install over **remote Streamable HTTP** (`https://asciify.org/mcp` — **13 tools**, **18 recipes**, **7 prompts**) or run locally over **stdio** via `asciify-engine mcp` (adds local `asciify_image`, `asciify_text`, and `asciify_background_frame` — **16 tools** total):
 
 ```bash
 claude mcp add --transport http asciify https://asciify.org/mcp
@@ -185,16 +186,20 @@ claude mcp add asciify -- npx -y asciify-engine mcp
 
 | Tool | Transport | What it does |
 | --- | --- | --- |
-| `asciify_image` | stdio | Convert a local/URL image, GIF, video, 3D model, built-in shape, or base64 attachment to ASCII/Braille/Octant text, SVG, HTML, JSON, PNG, or splash module. |
-| `asciify_text` | stdio | Render a FIGlet banner in any of the 31 built-in fonts. |
-| `asciify_catalog` | HTTP & stdio | Browse all 25 backgrounds, 11 finishes, 12 hovers, 8 clicks, 24 components, 51 Studio styles, 19 dither engines, and 31 charsets. |
-| `asciify_recipe` | HTTP & stdio | Copy-ready React, Next.js, Remotion, custom hover/click, and ASCII canvas editor recipes. |
-| `asciify_background_code` | HTTP & stdio | Generate ready-to-paste code for any background preset, finish, palette, hover, and click. |
+| `asciify_image` | stdio | Convert a local/URL image, GIF, video, 3D model, built-in shape (`torus`, `knot`, `sphere`, `cube`, `icosahedron`), or base64 attachment to ASCII/Braille/Octant text, SVG, HTML, JSON, PNG, or splash module — including all 19 OKLab dither engines and 3D camera/shading options (`yaw`, `pitch`, `zoom`, `fov`, `up`, `shade`, `paint`, `outline`, `spin`). |
+| `asciify_text` | stdio | Render a FIGlet banner in any of the 31 built-in fonts (`Standard`, `Slant`, `ANSI Shadow`, …). |
+| `asciify_background_frame` | stdio | Deterministically render a single frame of any of the 25 curated backgrounds in pure Node (zero DOM/WebGL) to text, SVG, ANSI, JSON, or PNG across all 11 finishes and 19 OKLab dither engines. |
+| `asciify_catalog` | HTTP & stdio | Browse all 25 backgrounds, 11 finishes, 23 GPU marks (incl. 2×4 `braille`/`octant`), 12 hovers, 8 clicks, 24 flagship components, 10 shadcn items, 51 Studio styles, 19 dither engines, 31 charsets, unified palettes, and creative authoring hatches. |
+| `asciify_recipe` | HTTP & stdio | Copy-ready React, Next.js, Remotion, custom hover/click, stateful paint, live cell-program, and ASCII canvas editor recipes (18 total). |
+| `asciify_background_code` | HTTP & stdio | Generate and validate ready-to-paste code for any background preset, finish, palette, charset, hover, click, mark, post, depth, and deterministic video frame/fps across 11 frameworks. |
+| `asciify_component_code` | HTTP & stdio | Generate copy-paste React, Next.js, Vanilla TS, or shadcn code (with exact `npx shadcn@latest add` command) for all 24 flagship components plus `ascii-hero`. |
+| `asciify_validate` | HTTP & stdio | Validate Asciify configs and audit TS/TSX/JS snippets for removed/deprecated APIs, retired preset/hover IDs, or non-deterministic Remotion bugs. |
+| `asciify_recommend` | HTTP & stdio | Deterministic weighted recommender returning top-3 ranked entries, presets, components, or creative authoring hatches for any goal and constraints (`zeroWebgl`, `video`, `framework`, `lightMode`, `nodeOnly`). |
 | `asciify_dither_svg` | HTTP & stdio | Generate zero-WebGL tileable SVG/CSS dither patterns (`bayer4`, `bayer8`, `blue-noise`, `halftone`, `lines`, `dots`). |
 | `asciify_fix_diagram` | HTTP & stdio | Line up a box-drawing diagram whose edges wander ([diagram.md](diagram.md)). |
 | `asciify_table`, `asciify_box`, `asciify_tree` | HTTP & stdio | Build a table, box, or file tree aligned for CJK and emoji. |
 | `asciify_options` | HTTP & stdio | List modes, named character sets, fonts, formats, shapes, and docs topics. |
-| `asciify_docs` | HTTP & stdio | Return any reference page by topic (`skill`, `kit`, `components`, `video-frameworks`, `dither`, `headless`, `cli` …). |
+| `asciify_docs` | HTTP & stdio | Return any of the 28 skill reference pages (plus `skill`) by topic (`skill`, `kit`, `components`, `live`, `video-frameworks`, `dither`, `headless`, `cli` …). |
 
 Each local conversion tool runs the CLI engine directly, so it behaves identically to the flags above. Video requires `ffmpeg` on the machine.
 

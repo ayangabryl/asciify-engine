@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   TERMINAL_THEMES,
   asciicastToSvg,
+  asciiGridToTerminalFrame,
   createTerminalAnimation,
   diffTerminalFrames,
   framesToAnimatedSvg,
@@ -14,6 +15,7 @@ import {
   terminalFrameToText,
   textFramesToTerminalFrames,
 } from '../terminal';
+import { PALETTES } from '../taxonomy';
 
 const SAMPLE_CAST = [
   JSON.stringify({ version: 2, width: 40, height: 6, title: 'Demo session', idle_time_limit: 1.5 }),
@@ -154,5 +156,38 @@ describe('asciify-engine/terminal asciicast & SVG', () => {
     expect(svg2).toContain('frame A');
     expect(svg2).toContain('frame B');
     expect(svg2).not.toContain('#ff5f56');
+  });
+
+  it('aligns dracula/nord/amber themes with canonical PALETTES, measures wide bg runs via textWidth, and interops with AsciiGrid', () => {
+    expect(TERMINAL_THEMES.dracula.background).toBe(PALETTES.dracula[0]);
+    expect(TERMINAL_THEMES.dracula.foreground).toBe(PALETTES.dracula[4]);
+    expect(TERMINAL_THEMES.nord.background).toBe(PALETTES.nord[0]);
+    expect(TERMINAL_THEMES.nord.foreground).toBe(PALETTES.nord[4]);
+    expect(TERMINAL_THEMES.amber.background).toBe(PALETTES.amber[0]);
+    expect(TERMINAL_THEMES.amber.foreground).toBe(PALETTES.amber[3]);
+
+    // No opaque backgrounds allocated when terminal frame has no bg or inverse cells.
+    const plainFrame = textFramesToTerminalFrames(['\x1b[32mhello\x1b[0m'])[0];
+    const plainGrid = terminalFrameToAsciiGrid(plainFrame, 'dark');
+    expect(plainGrid.backgrounds).toBeNull();
+
+    // asciiGridToTerminalFrame round-trips cleanly and wide CJK background rect uses textWidth (4 cols, not 2 chars).
+    const grid = {
+      columns: 4,
+      rows: 1,
+      lines: ['日本'],
+      colors: new Uint8Array(4 * 3).fill(255),
+      backgrounds: new Uint8Array([10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30]),
+      background: 'dark' as const,
+      cellAspect: 2,
+    };
+    const termFrame = asciiGridToTerminalFrame(grid, { durationMs: 200 });
+    expect(termFrame.cols).toBe(4);
+    expect(termFrame.durationMs).toBe(200);
+    expect(termFrame.cells[0][0].char).toBe('日');
+    expect(termFrame.cells[0][0].bg).toBe('#0a141e');
+    const svg = framesToAnimatedSvg([termFrame], { fontSize: 10 });
+    // 2 CJK chars = 4 display columns * 6.02px = 24.08px (NOT 2 * 6.02 = 12.04px!)
+    expect(svg).toContain('width="24.08"');
   });
 });

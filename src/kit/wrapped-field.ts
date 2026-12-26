@@ -524,7 +524,8 @@ void main() {
     float domeZ = sqrt(max(0.08, 1.0 - dot(pCell * 0.72, pCell * 0.72)));
     vec3 Ndome = normalize(vec3(pCell.x * 0.85, pCell.y * 0.85, domeZ));
 
-    vec2 lightPos = uPointer.x >= 0.0 ? uPointer : vec2(0.5 + cos(uTime * 0.55) * 0.28, 0.36 + sin(uTime * 0.42) * 0.18);
+    vec2 orbitPos = vec2(0.5 + cos(uTime * 0.55) * 0.28, 0.36 + sin(uTime * 0.42) * 0.18);
+    vec2 lightPos = mix(orbitPos, uPointer, uPointerOn);
     vec3 V = normalize(vec3((0.5 - uv.x) * 0.35, (0.5 - uv.y) * 0.35, 1.0));
     vec3 L1 = normalize(vec3((lightPos.x - uv.x) * 2.2, (lightPos.y - uv.y) * 2.2, 0.68));
     vec3 L2 = normalize(vec3(-0.72, -0.48, 0.50));
@@ -774,6 +775,8 @@ const FINISH_ID: Record<WrappedFinish, number> = {
   foil: 9,
   silk: 10,
 };
+
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 function resolveFiveStops(palette: WrappedPalette, el: HTMLElement): [number, number, number][] {
   const raw = Array.isArray(palette) && palette.length >= 2
@@ -1102,6 +1105,20 @@ export function wrappedField(
       preserveDrawingBuffer: preserveBuffer,
     });
     if (!ctx) return false;
+
+    const allowSoftware = state.current.allowSoftware ?? (getRenderMode().allowSoftware || isDeterministic());
+    if (!allowSoftware) {
+      try {
+        const info = ctx.getExtension?.('WEBGL_debug_renderer_info');
+        const renderer = String(ctx.getParameter?.(info ? info.UNMASKED_RENDERER_WEBGL : ctx.RENDERER) ?? '');
+        if (SOFTWARE_RENDERER.test(renderer)) {
+          ctx.getExtension?.('WEBGL_lose_context')?.loseContext();
+          return false;
+        }
+      } catch {
+        // Ignore renderer query failures.
+      }
+    }
 
     const compile = (type: number, src: string) => {
       const sh = ctx.createShader(type);

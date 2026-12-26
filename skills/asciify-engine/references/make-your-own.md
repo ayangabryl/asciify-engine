@@ -1,6 +1,6 @@
 # Make your own: backgrounds, hovers, interactions and characters
 
-Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "persistent ink trails or particle bursts on click", "draw it in our own symbols", or "live-code Game of Life / an audio visualizer". Since **5.2.0** (unified across all 11 finishes, 23 GPU marks incl. true 2×4 GPU `braille` & `octant`, and deterministic video clocks in **5.3.0–5.3.1**), `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` work **both declaratively with zero GLSL** and with **full WebGL2 GLSL or 2D Canvas `paint()`** — across **all 25 built-in backgrounds**, **all 11 Retina & luxury optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **all 23 GPU marks**, **deterministic video rendering (`time`, `frame`, `fps`, `seed`)**, `mountGlyphField`, and React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`). For pure per-cell generative art, cellular automata, audio visualizers, or ASCII games, see [live.md](live.md).
+Read this when the request is for something the built-ins do not have: "a background like a black hole / rain on glass / our logo dissolving", "a hover that does X", "persistent ink trails or particle bursts on click", "draw it in our own symbols", or "live-code Game of Life / an audio visualizer". In **v5.4.0**, `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` work **both declaratively with zero GLSL** and with **full WebGL2 GLSL or 2D Canvas `paint()`** — across **all 25 built-in backgrounds**, **all 11 Retina & luxury optical finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), **all 23 GPU marks** (incl. true 2×4 Retina GPU `braille` & `octant`), unified `PALETTES`, **deterministic video rendering (`time`, `frame`, `fps`, `seed`, `seek()`, `renderFrameAt(sec)` / `renderFrameIndex(frame)`)**, `mountGlyphField`, and React (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`). For pure per-cell generative art, cellular automata, audio visualizers, or ASCII games, see [live.md](live.md).
 
 Before inventing, check the built-ins: **25 presets** (7 full-color shaders `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderGrain`, `shaderTopo`, `shaderZine` + `topographic`, `ribbon`, `zine`, `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`), **12 unified hovers** (`trail`, `fluid`, `lantern`, `loupe`, `reveal`, `gravity`, `ripple`, `scatter`, `liquid-glass`, `gold-burnish`, `studio-light`, `silk-fold`), **8 unified clicks** (`ring`, `surface`, `depth`, `liquid-glass`, `gold-bloom`, `ink-drop`, `silk-sweep`, `glyph-decode`), **11 finishes**, **23 GPU marks** (including true 2×4 Retina GPU `braille` & `octant`), **31 canonical `CHARACTER_SETS`**, and `hoverOptions`/`clickOptions` live tuning. A built-in with `hoverOptions` / `clickOptions` is often closer to the ask than new code.
 
@@ -11,7 +11,7 @@ Everything below is your code, run by the installed engine. Nothing has to be ad
 | Design | How | Runs without a GPU |
 | --- | --- | --- |
 | A background's motion | A GLSL scene (section 2) or a JavaScript simulation (section 3) | Simulation: yes. GLSL scene: no, give it a `poster` |
-| A hover on any background | `defineHover` (section 1), passed as `cursor` | Falls back to a soft light |
+| A hover on any background | `defineHover` (section 1), passed as `hover` (`cursor` alias) | Falls back to a soft light |
 | A hover on any kit component | The same effect in `look: { effects: [hover] }` | No |
 | A kit component's own animation | `timing` (speed, ease) and `draw` (section 4b) | Yes |
 | Click, press and your own events | A simulation's `press`, or an effect driven by its params (section 4) | Simulation: yes |
@@ -27,22 +27,22 @@ The last row is the general case: if you can draw it on a canvas, with 2D, WebGL
 | --- | --- | --- |
 | New motion that needs no memory (waves, rings, a shape that turns) | A scene in GLSL | `defineBackground({ scene: 'none', tune: () => ({ effects: [effect] }) })` |
 | Motion that remembers and reacts (trails, growth, fluid, things that spread) | A simulation in JavaScript | `defineBackground({ simulation })` |
-| A new pointer response on any background or component | A hover | `defineHover({ displace, shade })`, then `cursor: myHover` (or `look: { effects: [myHover] }` on a component) |
+| A new pointer response on any background or component | A hover | `defineHover({ mode \| displace \| shade })`, then `hover: myHover` (or `look: { effects: [myHover] }` on a component) |
 | Something that is not a background at all | A canvas you paint | `mountGlyphField(target, { source: canvas, live: true })`, section 6 |
 | Per-cell generative art, Game of Life, audio visualizer, or ASCII game | A live cell program | `mountCellProgram()` / `evaluateCellFrame()` in `asciify-engine/live` ([live.md](live.md)) |
 | Persistent hover ink trails, click particle bursts, boids, or falling sand | Stateful `paint()` + `onHover`/`onClick` | `defineBackground({ id, paint(ctx, frame) })`, section 2b |
-| A response to clicks or your own events | `press` in a simulation, or `tap`, or `handle.field?.pulse()` | see Interaction |
+| A response to clicks or your own events | `press` in a simulation, or `click` (`defineClick`), or `handle.field?.pulse()` | see Interaction |
 | Different letters, symbols or a brand typeface | A charset and font | `charset`, `font`, `texture` |
 
 ## 1. A hover or click of your own (`defineHover`, `defineClick`)
 
-Start declaratively with **zero GLSL** — pick one of 11 hover modes (`glow`, `lens`, `magnet`, `repel`, `vortex`, `ripple`, `scramble`, `chromatic`, `relight`, `burnish`, `ink`) or 9 click modes (`ring`, `shockwave`, `bloom`, `ink`, `decode`, `ripple`, `flash`, `vortex`, `prism`), tune `radius`, `strength`, `speed`, `tint`, and fork variants with `.with()`:
+Start declaratively with **zero GLSL** — pick one of 11 hover modes (`glow`, `lens`, `magnet`, `repel`, `vortex`, `ripple`, `scramble`, `chromatic`, `relight`, `burnish`, `ink`) or 9 click modes (`ring`, `shockwave`, `bloom`, `ink`, `decode`, `ripple`, `flash`, `vortex`, `prism`), tune `radius`, `strength`, `speed`, `color` / `tint`, and fork variants with `.with()`:
 
 ```ts
 import { background, defineHover, defineClick, halo } from 'asciify-engine/backgrounds';
 
-const vortex = defineHover({ name: 'brand-vortex', mode: 'vortex', radius: 0.28, strength: 0.9, tint: '#38bdf8' });
-const prism = defineClick({ name: 'brand-prism', mode: 'prism', speed: 1.2, strength: 1.1, tint: '#f472b6' });
+const vortex = defineHover({ name: 'brand-vortex', mode: 'vortex', radius: 0.28, strength: 0.9, color: '#38bdf8' });
+const prism = defineClick({ name: 'brand-prism', mode: 'prism', speed: 1.2, strength: 1.1, color: '#f472b6' });
 const bigVortex = vortex.with({ radius: 0.42, strength: 1.3 });
 
 background(hero, halo, { hover: bigVortex, click: prism }); // works on ALL 25 presets, mountGlyphField, & React
@@ -67,8 +67,9 @@ const spotlight = defineHover({
 const bloom = defineClick({
   name: 'brand-bloom',
   params: { speed: 0.6 },
-  onClick: `                                     // runs automatically for each of the 4 active click slots
-    float w = tapWave(i, uv, params.speed, 0.05);
+  onClick: `                                     // runs automatically for each active click (clickPos, clickAge, clickDist, clickDir, clickFade, clickDepth)
+    float x = (clickDist - clickAge * params.speed) / 0.05;
+    float w = exp(-x * x) * clickFade;
     tone = clamp(tone + w * 0.8, 0.0, 1.0);
     ink = vec3(1.0, 0.8, 0.4); inkAmount = max(inkAmount, w);
   `,
@@ -82,10 +83,10 @@ Inputs: `uv` (the cell, 0 to 1 from the top left), `cell` (column and row), `cel
 - **On-device 3D depth, normal & subject guidance (`depth: true`)**: pass `depth: true` on `defineHover`, `defineClick`, `defineBackground`, or `mountGlyphField` and your GLSL automatically receives `depth` (monocular 3D depth from `SpatialUNetV2`), `subject` (foreground mask), `normal` (3D surface normal `vec3`), and `depthAt(p)` — with zero external ML dependencies, on photos and live video alike.
 - **Zero-recompile live `.params` tweening (GSAP / Motion)**: mutating `myHover.params.radius = 0.34` or tweening `gsap.to(myHover.params, { strength: 1.4, duration: 0.5 })` updates GPU uniforms directly and triggers a redraw without recompiling GLSL.
 
-A click of your own on any background: pass the effect as `tap` and it replaces the preset's ring.
+A click of your own on any background: pass the effect as `click` (`tap` remains an alias) and it replaces the preset's ring.
 
 ```ts
-const bloom = defineHover({
+const bloom = defineClick({
   name: 'brand-bloom',
   params: { speed: .6 },
   shade: `
@@ -95,7 +96,7 @@ const bloom = defineHover({
     ink = vec3(1., .8, .4); inkAmount = min(1., k);
   `,
 });
-background(hero, { preset: drift, tap: bloom });           // or a ready one by name: tap: 'gold-bloom'
+background(hero, drift, { click: bloom });                 // or a ready one by name: click: 'gold-bloom'
 ```
 
 More worked examples, one per common ask: [effect-recipes.md](effect-recipes.md).
@@ -245,11 +246,11 @@ The contract: `resize(cols, rows)` rebuild your grids; `step(dt, speed)` advance
 ## 4. Interaction design
 
 - **Pointer**: a hover (section 1) or a simulation's `move`.
-- **Click**: every preset answers one. Scenes send a ring; simulations call `press`. `tap: false` turns it off.
-- **A click response of your own on a scene**: give an effect params for where and when, and set them from your listener. The field redraws whenever a param changes.
+- **Click**: every preset answers one. Scenes send a ring; simulations call `press`. `click: false` (`tap: false` alias) turns it off.
+- **A click response of your own on a scene**: prefer `defineClick()` (section 1), or give an effect params for where and when and set them from your listener. The field redraws whenever a param changes.
 
   ```ts
-  const burst = defineHover({
+  const burst = defineEffect({
     name: 'burst', animate: true, params: { x: 0.5, y: 0.5, age: 9 },
     shade: `
       float r = length((uv - vec2(params.x, params.y)) * vec2(aspect, 1.));
@@ -257,7 +258,7 @@ The contract: `resize(cols, rows)` rebuild your grids; `step(dt, speed)` advance
       tone = clamp(tone + ring, 0., 1.);
     `,
   });
-  const bg = background(hero, { preset: drift, tap: false, look: { effects: [burst] } });
+  const bg = background(hero, drift, { click: false, effects: [burst] });
   hero.addEventListener('pointerdown', event => {
     const box = hero.getBoundingClientRect(), start = performance.now();
     burst.params.x = (event.clientX - box.left) / box.width;
@@ -266,9 +267,9 @@ The contract: `resize(cols, rows)` rebuild your grids; `step(dt, speed)` advance
     tick();
   });
   ```
-- **Your own events**: `const bg = background(el, { preset })`, then `bg.field?.pulse({ element: saveButton })` on a save, a message, a route change. Guard with `?.`: `field` is null on the CPU fallback.
-- **Live tuning**: `bg.update({ speed, palette, cursor })`, or set an effect's `params` (tween them with GSAP or Motion).
-- **Scroll or state**: drive an effect param from your own listener; the field redraws when a param changes.
+- **Your own events**: `const bg = background(el, preset)`, then `bg.field?.pulse({ element: saveButton })` on a save, a message, a route change. Guard with `?.`: `field` is null on the CPU fallback.
+- **Live tuning**: `bg.update({ speed, palette, hover, click, hoverOptions, clickOptions })`, or set an effect's `params` (tween them with GSAP or Motion).
+- **Scroll, video frames, and conventions**: drive an effect param from your listener, or render exact timestamps with `bg.seek(seconds)` / `bg.renderFrameAt(seconds)` (seconds on `BackgroundHandle` / `GlyphField`) vs `videoBg.renderFrameIndex(frame)` / `videoBg.renderFrame(frame)` (0-based frame index on `asciify-engine/video` handles). Note also that GPU `GlyphField` uses `cellAspect = width / height` (default `1`, monospace `~0.6`), while `asciify-engine/headless`, `/canvas`, and CLI `--cell-aspect` use `height / width` (default `~1.93`–`2`).
 
 ## 4b. Kit components: their own animation, retimed and redrawn
 

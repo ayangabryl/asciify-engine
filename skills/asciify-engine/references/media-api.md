@@ -1,6 +1,6 @@
-# Media API notes — published 1.2.0
+# Media API notes
 
-Use installed package types as the authority for exact signatures. Import from `asciify-engine`.
+Use installed package types (`asciify-engine` v5.4.0) as the authority for exact signatures. Import from `asciify-engine` or `asciify-engine/core`.
 
 ## Crop and layout
 
@@ -97,11 +97,12 @@ For GSAP, pass your installed `gsap` and `ScrollTrigger` instances through `scro
 
 ## Procedural backgrounds
 
-```js
-import { background, halo } from 'asciify-engine/kit';
-const bg = background(host, { preset: halo, clear: headline, cursor: false });
+```ts
+import { background, halo } from 'asciify-engine/backgrounds';
+const bg = background(host, halo, { clear: headline, hover: false });
+// Or in React: <AsciiHero preset="halo" hover={false} autoClear><h1>…</h1></AsciiHero>
 // On unmount:
 bg.destroy();
 ```
 
-Procedural backgrounds ship in `asciify-engine/kit` as `background(host, { preset })`, Fluid included ([kit.md](kit.md#backgrounds), [applying-asciify.md](applying-asciify.md#9-backgrounds)). From 4.0 to 4.13 they were single-file templates downloaded from asciify.org/backgrounds (`asciiBackground` from `./wave.js`); copies already in an app keep working, but the site no longer offers them.
+All **25 curated procedural backgrounds** ship in `asciify-engine/backgrounds` (re-exported on `asciify-engine/kit`, plus `<AsciiBackground>` / `<AsciiHero>` on `asciify-engine/react`) with unified `hover`, `click`, **11** Retina & luxury finishes, **23** GPU marks, unified `PALETTES`, and deterministic `time`/`frame`/`fps`/`seed` ([kit.md](kit.md#backgrounds), [applying-asciify.md](applying-asciify.md#9-backgrounds)). Legacy single-file templates from 4.0–4.13 (`asciiBackground`) are retired.

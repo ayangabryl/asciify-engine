@@ -12,11 +12,12 @@
 | **Error diffusion** | `floyd-steinberg`, `atkinson`, `stucki`, `sierra`, `sierra-lite`, `burkes`, `jarvis` | Highest still-photo tonal fidelity (`atkinson` for crisp classic Mac high-contrast; `floyd-steinberg` / `jarvis` for smooth tonal gradients) | CPU (`3.6×` SIMD-friendly fast path) |
 | **Space-filling curve** | `riemersma` | Artifact-free organic diffusion along a Hilbert curve (16-entry exponential error history, zero directional worms) | CPU |
 
-### Colour-matching & light options
+### Colour-matching, light & unified palettes
 
 - `colorSpace`: `'oklab'` (perceptually uniform, best colour & skin-tone fidelity), `'rgb'` (classic Euclidean), or `'luminance'` (ramp-ordered tonal mapping).
 - `linear: true`: quantizes and diffuses in IEC 61966-2-1 linear light so 50% checkerboard midtones match true 50% perceived brightness instead of darkening.
 - `serpentine: true`: alternates left-to-right / right-to-left scanlines on error-diffusion kernels to eliminate diagonal directional artifacts.
+- **Unified `PALETTES` (v5.4.0)**: `PALETTES` in `taxonomy.ts` is the single canonical palette source across `background()`, `ditherImage()`, Studio, and CLI (eliminating colliding `asciify`, `paper`, `pastel`, and `cobalt` color stops across surfaces; legacy Studio variants remain explicitly accessible as `asciify-gold`, `riso-duo`, `paper-dark`, and `pastel-dark`).
 
 ## 1. Pure Node / Edge / Browser Pixel Buffers (`asciify-engine/headless`)
 

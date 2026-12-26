@@ -4,6 +4,7 @@
  */
 export {
   LIVE_PRESETS,
+  asciiGridToLiveFrame,
   evaluateCellFrame,
   liveFrameToAnsi,
   liveFrameToAsciiGrid,

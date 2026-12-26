@@ -1,7 +1,7 @@
 import type { FieldMark, GlyphField, GlyphFieldOptions } from '../../field';
-import type { FieldRect } from '../../field/field-model';
+import { resolveDeterministicTime, type FieldRect } from '../../field/field-model';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
-import { isDark, mountSurface, type PaintFrame } from '../core';
+import { isDark, mountSurface, resolveColor, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
 import { FIELD_GRAPHITE, LETTERS, RAMP, SIM_GRAPHITE, deterministicOptions, ownsTap, pointerLook, glyphCells, dotCells, lettersLook, markOf } from './gpu';
@@ -97,9 +97,7 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
   let mask = new Float32Array(0), surfaceFrame = 0;
   const fixedTime = () => {
     const s = context.settings();
-    if (s.time !== undefined) return s.time;
-    if (s.frame !== undefined) return s.frame / (s.fps ?? 60);
-    return undefined;
+    return resolveDeterministicTime({ time: s.time, frame: s.frame, fps: s.fps ?? 30 });
   };
   let lockedTime: number | undefined = fixedTime();
   let seekApplied = -1;
@@ -154,6 +152,8 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
           ramp = [...SHADER_PALETTES['thermal-violet']];
         }
       }
+      const ditherMark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' as const : undefined;
+      const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
       return {
         color: 'ink', shade: 0, background: 'transparent', levels: 'none', blend: 'on', maxPixelRatio: 2, hover: 'none',
         ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark: 'glyph', charset: s.charset ?? spec.charset, ...glyphCells(s) }),
@@ -161,7 +161,9 @@ function mountSim(context: BackgroundContext, spec: SimSpec): BackgroundRun | nu
         ...spec.tune?.(s),
         ramp: ramp ?? [],
         surface,
-        ...(s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? { mark: s.mark } : {}),
+        ...(s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? { mark: s.mark } : ditherMark ? { mark: ditherMark } : {}),
+        ...(s.dither > 0 ? { blend: 'on' as const } : {}),
+        ...(accentHex ? { highlight: accentHex } : {}),
         ...(s.hoverOptions ? { hoverOptions: s.hoverOptions } : {}),
         ...(s.clickOptions ? { clickOptions: s.clickOptions } : {}),
         ...(s.post ? { post: s.post } : {}),

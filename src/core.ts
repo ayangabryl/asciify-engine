@@ -46,7 +46,7 @@ export { asciify, asciifyGif, asciifyVideo, asciifyLiveVideo, createVideoScrollS
   from './core/simple-api';
 
 // ── asciiText / ANSI export ───────────────────────────────────────────────────
-export { asciiText, asciiTextAnsi } from './core/ascii-text';
+export { asciiText, imageToAsciiText, asciiTextAnsi } from './core/ascii-text';
 
 // ── Text frame / interactive text backgrounds ─────────────────────────────────
 export type { TextBackgroundOptions } from './core/text-frame';

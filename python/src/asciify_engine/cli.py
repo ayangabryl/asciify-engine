@@ -1,6 +1,6 @@
-"""asciify-py: an image to ASCII, braille or block text, or a box-drawing diagram lined up.
+"""asciify-py: an image to ASCII, braille, Unicode 16.0 octants or block text, or a box-drawing diagram lined up.
 
-    asciify-py photo.jpg -w 80 [--tone] [--braille|--half|--quad|--sextant] [--color] [--light] [-c CHARSET]
+    asciify-py photo.jpg -w 80 [--mode shape|tone|braille|half|quad|sextant|octant] [--dither ALG] [--palette PAL] [--color]
     asciify-py --fix diagram.txt        (or the diagram on standard input)
 """
 import argparse
@@ -8,23 +8,53 @@ import sys
 
 from . import __version__
 from .diagram import fix_diagram
-from .headless import grid_to_ansi, grid_to_html, grid_to_svg, grid_to_text, image_to_grid
+from .headless import (
+    DITHER_ALIASES,
+    STUDIO_DITHER_SET,
+    grid_to_ansi,
+    grid_to_html,
+    grid_to_svg,
+    grid_to_text,
+    image_to_grid,
+)
 
-BLOCK_MODES = ('braille', 'half', 'quad', 'sextant')
+BLOCK_MODES = ('braille', 'half', 'quad', 'sextant', 'octant')
+ALL_MODES = ('shape', 'tone', *BLOCK_MODES)
+VALID_DITHERS = frozenset({'diffuse', 'ordered', 'none', 'false', *STUDIO_DITHER_SET, *DITHER_ALIASES})
+
+
+def _parse_dither(raw):
+    if raw is None:
+        return None
+    low = raw.strip().lower()
+    if low not in VALID_DITHERS:
+        valid = ', '.join(sorted({'diffuse', 'ordered', 'none', *STUDIO_DITHER_SET}))
+        raise argparse.ArgumentTypeError(f'Unknown --dither {raw!r}; choose from: {valid}')
+    if low in ('none', 'false'):
+        return False
+    return low
 
 
 def _parser():
-    p = argparse.ArgumentParser(prog='asciify-py', description='An image to ASCII, braille or block text; or a box-drawing diagram lined up.')
+    p = argparse.ArgumentParser(
+        prog='asciify-py',
+        description='An image to ASCII, braille, Unicode 16.0 octants or block text; or a box-drawing diagram lined up.',
+    )
     p.add_argument('input', nargs='?', help="an image file (needs Pillow: pip install 'asciify-engine[image]'), or with --fix a diagram file; '-' or none reads stdin for --fix")
-    p.add_argument('-w', '--width', type=int, default=80, help='characters across (default 80)')
+    p.add_argument('-w', '--width', '--columns', '--cols', dest='width', type=int, default=80, help='characters across (default 80)')
     p.add_argument('-r', '--rows', type=int, help='rows (default from the picture and the cell aspect)')
-    p.add_argument('--tone', action='store_true', help='pick characters by brightness alone, the classic ramp')
+    p.add_argument('-m', '--mode', choices=ALL_MODES, default=None, help='rendering mode (shape, tone, braille, half, quad, sextant, octant)')
+    p.add_argument('--shape', dest='mode_flag', action='store_const', const='shape', help='stroke-matched ASCII characters (default)')
+    p.add_argument('--tone', dest='mode_flag', action='store_const', const='tone', help='pick characters by brightness alone, the classic ramp')
     blocks = p.add_mutually_exclusive_group()
     for mode in BLOCK_MODES:
         blocks.add_argument(f'--{mode}', dest='block', action='store_const', const=mode, help=f'{mode} characters')
-    p.add_argument('--color', action='store_true', help='keep the colours (ANSI by default)')
+    p.add_argument('--dither', type=_parse_dither, default=None, help='dither mode: diffuse, ordered, none, or any of the 19 OKLab dither engines (e.g. floyd-steinberg, atkinson, bayer8, blue-noise, riemersma)')
+    p.add_argument('--palette', help='palette name (e.g. dracula, pico8, nord, risograph) or comma-separated hex colors (#000,#fff) for OKLab dithering')
+    p.add_argument('--color', action='store_true', help='keep the colours (ANSI truecolor by default)')
+    p.add_argument('--256', dest='color_256', action='store_true', help='use OKLab-matched 256-colour ANSI output (implies --color)')
     p.add_argument('--light', action='store_true', help='for a light background: dark characters')
-    p.add_argument('-c', '--charset', help='the characters to use')
+    p.add_argument('-c', '--charset', help='character set name (31 built-ins like kanji, dots, blocks, photo) or custom ramp')
     p.add_argument('-f', '--format', choices=('text', 'ansi', 'svg', 'html'), help='what to print (default text, or ansi with --color)')
     p.add_argument('--fix', action='store_true', help='line up a box-drawing diagram instead')
     p.add_argument('--version', action='version', version=f'asciify-py {__version__}')
@@ -48,19 +78,32 @@ def main(argv=None):
     if not args.input:
         _parser().print_usage(sys.stderr)
         return 2
-    options = {'columns': args.width, 'rows': args.rows, 'color': args.color, 'background': 'light' if args.light else 'dark'}
-    if args.block:
-        options['mode'] = args.block
-    else:
-        options.update(mode='tone' if args.tone else 'shape', charset=args.charset)
+    use_color = bool(args.color or args.color_256)
+    mode = args.mode or args.block or args.mode_flag or 'shape'
+    options = {
+        'columns': args.width,
+        'rows': args.rows,
+        'color': use_color,
+        'background': 'light' if args.light else 'dark',
+        'mode': mode,
+    }
+    if args.dither is not None:
+        options['dither'] = args.dither
+    if args.palette is not None:
+        options['palette'] = args.palette
+    if mode not in BLOCK_MODES and args.charset is not None:
+        options['charset'] = args.charset
     try:
         grid = image_to_grid(args.input, **options)
     except ImportError as error:
         print(error, file=sys.stderr)
         return 1
-    fmt = args.format or ('ansi' if args.color else 'text')
-    write = {'text': grid_to_text, 'ansi': grid_to_ansi, 'svg': grid_to_svg, 'html': grid_to_html}[fmt]
-    print(write(grid))
+    fmt = args.format or ('ansi' if use_color else 'text')
+    if fmt == 'ansi':
+        print(grid_to_ansi(grid, color='256' if args.color_256 else None))
+    else:
+        write = {'text': grid_to_text, 'svg': grid_to_svg, 'html': grid_to_html}[fmt]
+        print(write(grid))
     return 0
 
 

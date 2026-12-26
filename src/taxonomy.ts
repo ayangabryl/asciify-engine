@@ -18,13 +18,13 @@ export type CharsetGroupName = keyof typeof CHARSET_GROUPS;
 export const CHARSETS: typeof CHARACTER_SETS = CHARACTER_SETS;
 
 export const STYLE_GROUPS = Object.freeze({
-  glyphs: Object.freeze(['ascii', 'blocks', 'braille', 'lines', 'cross', 'diagonal', 'diamond', 'inlay', 'mixed', 'dots'] as const),
+  glyphs: Object.freeze(['ascii', 'blocks', 'braille', 'octant', 'lines', 'cross', 'diagonal', 'diamond', 'inlay', 'tick', 'mixed', 'dots'] as const),
   dither: Object.freeze([
     'atkinson', 'floyd-steinberg', 'bayer2', 'bayer4', 'bayer8', 'bayer16',
     'blue-noise', 'riemersma', 'stucki', 'sierra', 'sierra-lite', 'burkes',
-    'jarvis', 'halftone', 'tick', 'noise', 'radial', 'vertical-lines', 'diagonal-lines',
+    'jarvis', 'halftone', 'lines', 'noise', 'radial', 'vertical-lines', 'diagonal-lines',
   ] as const),
-  print: Object.freeze(['stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'cmyk'] as const),
+  print: Object.freeze(['stipple', 'engraving', 'crosshatch', 'woodblock', 'risograph', 'pointillism', 'cmyk', 'dither', 'bayer'] as const),
   mosaic: Object.freeze(['pixel', 'mosaic', 'hex', 'led', 'voxel', 'lego', 'disco'] as const),
   optical: Object.freeze(['mercury', 'prism', 'foil', 'silk', 'foveated', 'intaglio'] as const),
   line: Object.freeze(['topography', 'flow', 'truchet', 'schematic', 'sketch', 'neon', 'neongrid', 'lattice'] as const),
@@ -34,7 +34,7 @@ export const STYLE_GROUPS = Object.freeze({
 export type StyleGroupName = keyof typeof STYLE_GROUPS;
 export type StyleId = (typeof STYLE_GROUPS)[StyleGroupName][number];
 
-export const STYLES: readonly StyleId[] = Object.freeze([
+export const STYLES: readonly StyleId[] = Object.freeze(Array.from(new Set<StyleId>([
   ...STYLE_GROUPS.glyphs,
   ...STYLE_GROUPS.dither,
   ...STYLE_GROUPS.print,
@@ -42,7 +42,7 @@ export const STYLES: readonly StyleId[] = Object.freeze([
   ...STYLE_GROUPS.optical,
   ...STYLE_GROUPS.line,
   ...STYLE_GROUPS.screen,
-]);
+])));
 
 export const HOVER_GROUPS = Object.freeze({
   ink: Object.freeze(['trail', 'lantern', 'dissolve', 'contour', 'etch', 'bleed'] as const),

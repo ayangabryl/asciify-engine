@@ -4,7 +4,9 @@ import { drawCover, imageFor, imageReady, injectStyle, type Picture } from './ca
 
 export interface CompareOptions extends KitOptions {
   /** The photo: a URL, or an `<img>` (one inside the element is used in place). */
-  image: string | HTMLImageElement;
+  image?: string | HTMLImageElement;
+  /** Alias for `image`. */
+  source?: string | HTMLImageElement;
   /** Share of the frame showing the photo, from the left, 0–100. Default 50. */
   position?: number;
   /** The handle's accessible name. Default `Photo and ASCII split`, or your own handle's `aria-label`. */
@@ -61,7 +63,12 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
     },
   });
 
-  const photo = typeof state.current.image === 'string' ? imageFor(state.current.image) : state.current.image;
+  const initialInput = state.current.image ?? state.current.source ?? element.querySelector<HTMLImageElement>('img');
+  if (!initialInput) {
+    throw new TypeError('compare() needs an `image` (or `source`) URL or HTMLImageElement.');
+  }
+  const photo = typeof initialInput === 'string' ? imageFor(initialInput) : initialInput;
+  let activeImageInput: string | HTMLImageElement = initialInput;
   // Your own handle (any `[role="slider"]`) and divider (`[data-compare-line]`) inside the frame are used in place.
   const ownHandle = element.querySelector<HTMLElement>('[role="slider"]'), ownLine = element.querySelector<HTMLElement>('[data-compare-line]');
   const handleEl = ownHandle ?? document.createElement('div');
@@ -83,8 +90,8 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
       return;
     }
     glide = { from: position, to: next, at: kitNow(state) };
-    const step = (now: number) => {
-      const t = clamp((now - glide.at) / GLIDE_MS);
+    const step = () => {
+      const t = clamp((kitNow(state) - glide.at) / GLIDE_MS);
       position = glide.from + (glide.to - glide.from) * house(t);
       apply();
       state.current.onChange?.(position);
@@ -160,6 +167,17 @@ export function compare(element: HTMLElement, options: CompareOptions): CompareH
 
   return handle(() => surface, state, next => {
     nameHandle(next.label);
+    const nextInput = next.image ?? next.source;
+    if (nextInput !== undefined && nextInput !== activeImageInput) {
+      activeImageInput = nextInput;
+      if (typeof nextInput === 'string') {
+        photo.src = nextInput;
+        imageReady(photo).then(p => { pic = p; surface?.kick(); }, () => {});
+      } else {
+        if (nextInput.src) photo.src = nextInput.src;
+        imageReady(nextInput).then(p => { pic = p; surface?.kick(); }, () => {});
+      }
+    }
     if (next.position !== optionPosition) { optionPosition = next.position; set(next.position, true); }
     surface?.refresh();
   }, {

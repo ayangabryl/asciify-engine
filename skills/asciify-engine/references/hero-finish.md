@@ -1,6 +1,6 @@
 # Text cutouts, peripheral texture, and physical Trail
 
-**Availability: asciify-engine 1.3.0+.** These additions ship in the optional `/hover` entry. Upgrade projects still using 1.2.0 before using these options. Existing media and hover APIs remain supported.
+These additions ship in the optional `asciify-engine/hover` entry (included in `asciify-engine` v5.4.0 alongside GPU field finishes in `asciify-engine/field` and `asciify-engine/backgrounds`). Existing media and hover APIs remain supported.
 
 ## Intended result
 
@@ -81,7 +81,7 @@ The text mask rebuilds on changes, not on every video frame. It uses a bounded c
 Reduced motion and paused state stop continuous interaction. The edge finish is stationary, with no random time-based flicker. Validate performance on the target device, viewport, source and maximum intended hover strength. A 30 fps video cannot contain 60 distinct source frames; independently updating hover is what keeps input responsive between decoded frames.
 
 
-### Fluid character Trail (1.3.0+)
+### Fluid character Trail
 
 Pointer speed controls the impulse width and force. Visible density follows the moving velocity field, with a small deposited-density contribution; it is not simply a painted path. Fast sweeps open a wider clearing that rolls and dissipates after release, while slow sweeps stay restrained. Damping uses elapsed time and the solver advances on every display frame (with bounded substeps for long gaps), including 120 Hz. Each animation frame consumes up to six timestamped pointer samples so fast direction changes retain their path. This does not guarantee a particular FPS on every device. Reversal redirects the flow while older momentum continues. A stationary pointer adds no new force. The grid stays aligned: source detail moves through the cells and their selected glyphs change with the flow. A continuous tonal fold opens dense regions and gives sparse regions more marks. A small, stable per-cell variation breaks the tail into individual marks without random flicker or fading the whole stroke. It does not fade all characters into a translucent brush or add white ink.
 
@@ -89,7 +89,7 @@ Use `effect: 'trail', strength: 0.55, radius: 0.45`. No new option is required. 
 
 The GPU and Canvas paths share source transport and density mapping. Bilinear interpolation happens in cached metadata before glyph selection, so there is one glyph per destination cell. Outer rows are pinned and the result returns exactly to the resting source after the field settles. Source media conversion and font-atlas generation remain outside pointer-only redraws.
 
-### Character finishes (1.3.0+)
+### Character finishes
 
 - **Signal:** displaced scanline fragments toward the perimeter; monochrome ink and a sharp center.
 - **Prism:** a soft red/cyan fringe around peripheral characters. The hero defaults to Prism at 95% with 35% edge softness. This deliberately introduces small color separations, even with gray base ink.
@@ -98,7 +98,7 @@ The GPU and Canvas paths share source transport and density mapping. Bilinear in
 
 Use `surface.update({ filter: 'prism', edgeEffect: 0.95, edgeSoftness: 0.35 })`. `edgeSoftness: 0` keeps the sharper fringe; increasing it blends a short blur and gentle fade into the outer characters. It reuses the five Prism samples, and all lookups stay within the glyph tile's three-pixel padding. Modes are stationary: they do not add random flashing or whole-canvas blur. Clean/Etch use one atlas lookup; Signal uses at most two; Prism uses at most five, in the existing draw pass. The center remains unchanged. Canvas fallback, dots, emoji, and non-glyph paths do not reproduce these optical finishes; use Clean there.
 
-The website exposes these in Hero → Customize → Finish and Playground → Effects → Character finish. Hero finish changes reuse converted media. Preview metadata is mapped to the surface API, not a new core conversion filter. PNG snapshots capture the visible finish; text/SVG exports remain character data and do not reproduce the GPU treatment. These features ship in npm 1.3.0.
+The website exposes these in Hero → Customize → Finish and Playground → Effects → Character finish. Hero finish changes reuse converted media. Preview metadata is mapped to the surface API, not a new core conversion filter. PNG snapshots capture the visible finish; text/SVG exports remain character data and do not reproduce the GPU treatment.
 
 ### Frame pacing and mobile
 
@@ -108,7 +108,7 @@ Do not promise a 120 FPS minimum on every mobile device or arbitrary character c
 
 ### Hero character catalog
 
-Hero → Customize → Characters uses the same 15 render-style tiles as the editor, with six primary styles and nine under More render styles. Custom letters are available under ASCII. Alternate styles use the published Studio renderer and share the hero's video; they are not aliases for old alphabets. Default ASCII retains its GPU hover and Prism finish. Selecting styles works while paused or with reduced motion.
+GPU fields and backgrounds support **23 GPU cell marks** (`FIELD_MARKS`, including true 2×4 Retina GPU `'braille'` and `'octant'`, `'glyph'`, `'dot'`, tiles, print marks, `'bayer'`, and `'blue-noise'`) across **11 Retina & luxury surface finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`) and **31 canonical `CHARACTER_SETS`**. For raster/editor styling, `asciify-engine/studio` exposes all **51 `STUDIO_STYLES`** (`24` core + `27` extra). Custom letters remain available under ASCII. Selecting styles works while paused or with reduced motion.
 
 The default Trail radius is now `0.45` in the hero, playground preset and optional engine mount. This widens the nominal fluid impulse by about 51% versus `0.2`, while preserving the same strength, bounded flow field. Pass `radius: 0.2` explicitly for the previous narrower reach. Other hover presets keep their existing sizes.
 
@@ -117,7 +117,7 @@ The default Trail radius is now `0.45` in the hero, playground preset and option
 Test slow sweeps, rapid reversal, stationary recovery and pointer exit. Confirm that destination cells remain aligned, source colors remain intact and the final image equals the resting frame. Profile with recording disabled: 60 FPS is a measured target, not a guarantee for every device or source size. Pause and reduced motion stop continuous interaction.
 
 
-### Hover reach and optional edge protection (1.3.0+)
+### Hover reach and optional edge protection
 
 `mountHover(host, canvas, { effect: 'trail', radius: 0.45, edgeSafe: false })` lets the interaction reach the borders. `edgeSafe` defaults to **false**. Set it to `true` to preserve Trail's outer glyph rows and attenuate Water, Silk and Vortex displacement near the boundary. Source coordinates remain clamped with either setting; this option does not control Prism edge softness or change the fixed Trail glyph grid. Contour and Dissolve already keep glyph positions fixed.
 

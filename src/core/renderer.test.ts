@@ -49,7 +49,7 @@ describe('renderTextFrameToCanvas', () => {
       colorMode: 'fullcolor',
     }, 120, 20);
 
-    expect(calls).toEqual([glyphs.join('')]);
+    expect(calls).toEqual(glyphs);
   });
 
   it('renders combined grapheme charsets without splitting code units', () => {
@@ -82,6 +82,6 @@ describe('renderTextFrameToCanvas', () => {
       colorMode: 'fullcolor',
     }, 120, 20);
 
-    expect(calls).toEqual([glyphs.join('')]);
+    expect(calls).toEqual(glyphs);
   });
 });

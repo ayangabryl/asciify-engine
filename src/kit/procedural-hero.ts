@@ -14,15 +14,16 @@ import {
   unpackProceduralField,
   type ProceduralFieldPayload,
 } from '../headless/procedural-codec';
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { fieldSupported, prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { createGlyphAtlasTexture, observeVisible, type GlyphAtlasResult } from './wave2-gl';
 
-export type ProceduralHeroFinish = 'grain' | 'smooth' | 'halftone' | 'ascii';
+export type ProceduralHeroFinish = 'grain' | 'gradient' | 'smooth' | 'halftone' | 'bayer' | 'ascii';
 
 export interface ProceduralHeroOptions extends KitOptions {
   /** Playback speed multiplier (`0` holds still). Default `1`. */
   speed?: number;
-  /** Composite Retina finish: `'grain' | 'smooth' | 'halftone' | 'ascii'`. Default `'grain'`. */
+  /** Composite Retina finish: `'grain' | 'gradient' | 'smooth' | 'halftone' | 'bayer' | 'ascii'`. Default `'grain'`. */
   finish?: ProceduralHeroFinish;
   /** Pointer fluid refraction strength (`0..1`). Default `0.45`. */
   pointerWarp?: number;
@@ -33,8 +34,10 @@ export interface ProceduralHeroHandle extends KitHandle<ProceduralHeroOptions> {
   readonly phase: number;
   /** Payload byte footprint (JSON length). */
   readonly payloadBytes: number;
-  /** Jumps directly to normalized loop phase `[0..1)`. */
+  /** Jumps directly to normalized loop phase `[0..1)`, pausing auto-advance until `play()`. */
   seek(phase: number): void;
+  /** Explicit alias for `seek(phase)` — jumps directly to normalized loop phase `[0..1)`. */
+  seekPhase(phase: number): void;
 }
 
 const VERT = `#version 300 es
@@ -64,13 +67,26 @@ uniform vec2 uRes;
 uniform vec2 uPointer;
 uniform float uPointerOn;
 uniform float uWarp;
-uniform int uFinish;          // 0=grain, 1=smooth, 2=halftone, 3=ascii
+uniform int uFinish;          // 0=grain, 1=smooth/gradient, 2=halftone, 3=ascii, 4=bayer
 uniform float uTime;
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+float bayer8(ivec2 p) {
+  int x = p.x & 7;
+  int y = p.y & 7;
+  int q0 = (((x & 1) ^ (y & 1)) << 1) | (y & 1);
+  int q1 = ((((x >> 1) & 1) ^ ((y >> 1) & 1)) << 1) | ((y >> 1) & 1);
+  int q2 = ((((x >> 2) & 1) ^ ((y >> 2) & 1)) << 1) | ((y >> 2) & 1);
+  return (float((q0 << 4) | (q1 << 2) | q2) + 0.5) / 64.0;
+}
+
+uint pcg(uint v) {
+  uint s = v * 747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+
+float randU(uvec2 p, uint seed) {
+  return float(pcg(p.x ^ pcg(p.y ^ pcg(seed)))) * (1.0 / 4294967295.0);
 }
 
 void main() {
@@ -94,15 +110,24 @@ void main() {
   col = clamp(col, 0.0, 1.0);
 
   if (uFinish == 0) {
-    float g = (hash21(gl_FragCoord.xy + floor(uTime * 24.0) * 19.7) - 0.5) * 0.048;
+    // 24fps monochrome silver-halide PCG film grain (parity with field-surface-shaders.ts)
+    uvec2 px = uvec2(gl_FragCoord.xy);
+    uint fr = uint(floor(uTime * 24.0)) + 29u;
+    float g = ((randU(px, fr) + randU(px, fr + 1013u)) - 1.0) * 0.048;
     col = clamp(col + vec3(g), 0.0, 1.0);
   } else if (uFinish == 2) {
+    // 45-deg halftone dot screen with area-accurate sqrt() radius
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float c45 = 0.70710678;
     vec2 r45 = mat2(c45, -c45, c45, c45) * gl_FragCoord.xy;
     float d = length(fract(r45 / 7.5) - 0.5);
-    float m = 1.0 - smoothstep(lum * 0.50 - 0.07, lum * 0.50 + 0.07, d);
+    float rad = sqrt(clamp(lum, 0.0, 0.96)) * 0.50;
+    float m = smoothstep(rad + 0.06, rad - 0.06, d) * smoothstep(0.03, 0.12, lum);
     col = mix(col * 0.14, col * 1.18, m);
+  } else if (uFinish == 4) {
+    // Crisp 64-level ordered Bayer 8x8 dither
+    float b = bayer8(ivec2(floor(gl_FragCoord.xy / 2.0)));
+    col = clamp(floor(col * 4.0 + (b - 0.5)) / 4.0, 0.0, 1.0);
   } else if (uFinish == 3) {
     // Real Asciify Optical bitmap glyph atlas per cell (crisp 120fps ASCII playback of compressed hero video!)
     vec2 cellPx = vec2(10.0, 16.0);
@@ -159,7 +184,17 @@ export function mountProceduralHero(
     speed: options.speed ?? 1,
     finish: options.finish ?? 'grain' as ProceduralHeroFinish,
     pointerWarp: options.pointerWarp ?? 0.45,
+    charset: options.charset,
+    seed: typeof options.seed === 'number' && Number.isFinite(options.seed) ? options.seed : 0,
+    allowSoftware: options.allowSoftware,
     reducedMotion: options.reducedMotion,
+  };
+
+  const DEFAULT_CHARSET = ' .:-=+*#%@';
+  const activeGlyphs = () => {
+    const resolved = resolveCharset(cfg.charset);
+    const chars = Array.from(resolved && resolved.length >= 2 ? resolved : DEFAULT_CHARSET);
+    return chars.length >= 2 ? chars : Array.from(DEFAULT_CHARSET);
   };
 
   const detTime = resolveDeterministicTime({ time: options.time, frame: options.frame, fps: options.fps ?? 30 });
@@ -168,16 +203,15 @@ export function mountProceduralHero(
   let paused = isDet;
   let visible = true;
   let raf = 0;
-  let time = detTime ?? 0;
-  let phase = detTime !== undefined ? (((detTime / activePayload.durationSec) % 1) + 1) % 1 : 0;
+  let time = (detTime ?? 0) + cfg.seed;
+  let phase = (((time / activePayload.durationSec) % 1) + 1) % 1;
   const ptr = { x: 0.5, y: 0.5, on: 0, active: false };
 
-  const savedPos = element.style.position;
-  const savedOverflow = element.style.overflow;
+  const styles = styleKeeper();
   if (typeof getComputedStyle === 'function' && getComputedStyle(element).position === 'static') {
-    element.style.position = 'relative';
+    styles.set(element, 'position', 'relative');
   }
-  element.style.overflow = 'hidden';
+  styles.set(element, 'overflow', 'hidden');
 
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
@@ -193,9 +227,18 @@ export function mountProceduralHero(
   let loc: Record<string, WebGLUniformLocation | null> = {};
 
   const preserveBuffer = options.preserveDrawingBuffer ?? (getRenderMode().preserveDrawingBuffer || isDet);
-  try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: preserveBuffer });
-  } catch { gl = null; }
+  if (fieldSupported({ allowSoftware: cfg.allowSoftware })) {
+    try {
+      const rawGl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: preserveBuffer });
+      gl = rawGl && typeof rawGl.createShader === 'function' ? rawGl : null;
+    } catch { gl = null; }
+  }
+
+  const rebuildAtlas = () => {
+    if (!gl) return;
+    if (atlas) gl.deleteTexture(atlas.texture);
+    atlas = createGlyphAtlasTexture(gl, activeGlyphs(), '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+  };
 
   if (gl) {
     const compile = (t: number, src: string) => {
@@ -235,12 +278,12 @@ export function mountProceduralHero(
       for (const n of ['uMean', 'uBases', 'uAtlas', 'uAtlasCount', 'uMeanRange', 'uBasisRange', 'uRank', 'uWeights', 'uRes', 'uPointer', 'uPointerOn', 'uWarp', 'uFinish', 'uTime']) {
         loc[n] = gl.getUniformLocation(prog, n);
       }
-      atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+      rebuildAtlas();
       if (typeof document !== 'undefined' && document.fonts?.ready) {
         void document.fonts.ready.then(() => {
           if (!destroyed && gl) {
-            if (atlas) gl.deleteTexture(atlas.texture);
-            atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+            rebuildAtlas();
+            draw();
           }
         });
       }
@@ -285,7 +328,7 @@ export function mountProceduralHero(
       gl.uniform2f(loc.uPointer, ptr.x, ptr.y);
       gl.uniform1f(loc.uPointerOn, ptr.on);
       gl.uniform1f(loc.uWarp, cfg.pointerWarp);
-      const fid = cfg.finish === 'grain' ? 0 : cfg.finish === 'smooth' ? 1 : cfg.finish === 'halftone' ? 2 : 3;
+      const fid = cfg.finish === 'grain' ? 0 : (cfg.finish === 'smooth' || cfg.finish === 'gradient') ? 1 : cfg.finish === 'halftone' ? 2 : cfg.finish === 'bayer' ? 4 : 3;
       gl.uniform1i(loc.uFinish, fid);
       gl.uniform1f(loc.uTime, time);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -309,49 +352,87 @@ export function mountProceduralHero(
   element.addEventListener('pointermove', onMove, { passive: true });
   element.addEventListener('pointerleave', onLeave, { passive: true });
 
-  const stopVisible = observeVisible(element, (v) => { visible = v; });
-
-  draw();
-
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
-    if (destroyed) return;
+    raf = 0;
+    if (destroyed || paused) return;
+    if (!visible) { last = now; return; }
     raf = requestAnimationFrame(loop);
-    if (paused || !visible) { last = now; return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     const still = !!(cfg.reducedMotion ?? prefersReduced());
     if (!still) {
       time += dt * cfg.speed;
-      phase = (phase + (dt * cfg.speed) / activePayload.durationSec) % 1;
+      phase = (((phase + (dt * cfg.speed) / activePayload.durationSec) % 1) + 1) % 1;
       ptr.on += ((ptr.active ? 1 : 0) - ptr.on) * Math.min(1, dt * 6);
     }
     draw();
   };
-  if (!isDet && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+  const startLoop = () => {
+    if (!destroyed && !paused && visible && !raf && typeof requestAnimationFrame === 'function') {
+      last = typeof performance !== 'undefined' ? performance.now() : 0;
+      raf = requestAnimationFrame(loop);
+    }
+  };
+  const stopVisible = observeVisible(element, (v) => {
+    visible = v;
+    if (v) startLoop();
+    else if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+  });
+
+  draw();
+  if (!isDet) startLoop();
+
+  const seekPhase = (p: number) => {
+    if (destroyed || typeof p !== 'number' || !Number.isFinite(p)) return;
+    paused = true;
+    if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+    phase = ((p % 1) + 1) % 1;
+    time = phase * activePayload.durationSec + cfg.seed;
+    draw();
+  };
 
   return {
-    get supported() { return !destroyed; },
+    get supported() { return Boolean(gl || ctx2d) && !destroyed; },
     get field() { return null; },
     get phase() { return phase; },
     get payloadBytes() { return payloadBytes; },
-    seek(p: number) {
-      phase = ((p % 1) + 1) % 1;
-      time = phase * activePayload.durationSec;
-      draw();
-    },
+    seek: seekPhase,
+    seekPhase,
     update(patch: Partial<ProceduralHeroOptions>) {
       if (destroyed) return;
+      const charsetChanged = patch.charset !== undefined && patch.charset !== cfg.charset;
+      const prevSeed = cfg.seed;
       Object.assign(cfg, patch);
+      if (patch.seed !== undefined && Number.isFinite(patch.seed)) {
+        cfg.seed = patch.seed;
+        time += cfg.seed - prevSeed;
+        phase = (((time / activePayload.durationSec) % 1) + 1) % 1;
+      }
+      if (charsetChanged) rebuildAtlas();
+      const det = resolveDeterministicTime({ time: patch.time, frame: patch.frame, fps: patch.fps ?? options.fps ?? 30 });
+      if (det !== undefined) {
+        paused = true;
+        if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+        time = det + cfg.seed;
+        phase = (((time / activePayload.durationSec) % 1) + 1) % 1;
+      }
       draw();
     },
-    play() { paused = false; },
-    pause() { paused = true; },
+    play() {
+      if (destroyed) return;
+      paused = false;
+      startLoop();
+    },
+    pause() {
+      paused = true;
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       stopVisible();
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);
       if (gl) {
@@ -362,8 +443,7 @@ export function mountProceduralHero(
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
-      element.style.position = savedPos;
-      element.style.overflow = savedOverflow;
+      styles.restore();
     },
   };
 }

@@ -11,7 +11,8 @@
  *      with zoom-adaptive LOD and 5 native GPU shader styles (`foveated`, `intaglio`, `ascii`,
  *      `sextant`, `living`).
  */
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { createBeveledGlyphAtlasTexture, observeVisible, type GlyphAtlasResult } from './wave2-gl';
 import { LUXURY_GLSL_CORE, LUXURY_GLYPH_RAMP } from './luxury-field';
 
@@ -78,6 +79,10 @@ export interface InfiniteCanvasOptions extends KitOptions {
   onSelect?: (board: InfiniteArtboard | null) => void;
   /** Live performance & VRAM budget telemetry callback (~4×/sec). */
   onStats?: (stats: InfiniteCanvasStats) => void;
+  /** Optional font family for the shared beveled glyph atlas (alias: `font`). */
+  fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
 }
 
 export interface InfiniteCanvasHandle extends KitHandle<InfiniteCanvasOptions> {
@@ -487,6 +492,8 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
     grid: options.grid ?? true,
     maxVramMb: Math.max(16, Math.min(512, options.maxVramMb ?? 64)),
     maxTextureDim: Math.max(256, Math.min(2048, options.maxTextureDim ?? 512)),
+    charset: options.charset,
+    fontFamily: options.font ?? options.fontFamily,
     onSelect: options.onSelect,
     onStats: options.onStats,
     reducedMotion: options.reducedMotion,
@@ -515,19 +522,21 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
     zoom,
   };
 
-  const prevPos = element.style.position;
-  if (!prevPos || prevPos === 'static') element.style.position = 'relative';
+  const styles = styleKeeper();
+  const prevPos = typeof getComputedStyle === 'function' ? getComputedStyle(element).position : element.style.position;
+  if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;';
   element.appendChild(canvas);
 
-  const gl = canvas.getContext('webgl2', {
+  const rawGl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
     preserveDrawingBuffer: true,
     powerPreference: 'high-performance',
   });
+  const gl = rawGl && typeof rawGl.createShader === 'function' ? rawGl : null;
 
   let bgProg: WebGLProgram | null = null;
   let boardProg: WebGLProgram | null = null;
@@ -635,10 +644,21 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
     return null;
   }
 
+  const rebuildAtlas = () => {
+    if (!gl) return;
+    const resolved = resolveCharset(cfg.charset);
+    const glyphs = resolved && Array.from(resolved).length >= 2 ? Array.from(resolved) : LUXURY_GLYPH_RAMP;
+    const next = createBeveledGlyphAtlasTexture(gl, glyphs, cfg.fontFamily);
+    if (next) {
+      if (atlas) gl.deleteTexture(atlas.texture);
+      atlas = next;
+    }
+  };
+
   if (gl) {
     bgProg = linkProgram(gl, BG_VERT, BG_FRAG);
     boardProg = linkProgram(gl, BOARD_VERT, BOARD_FRAG);
-    atlas = createBeveledGlyphAtlasTexture(gl, LUXURY_GLYPH_RAMP);
+    rebuildAtlas();
     if (bgProg) {
       bgURes = gl.getUniformLocation(bgProg, 'uRes');
       bgUCam = gl.getUniformLocation(bgProg, 'uCam');
@@ -1002,7 +1022,7 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
   kick();
 
   return {
-    supported: Boolean(gl),
+    get supported() { return Boolean(gl && bgProg && boardProg && atlas) && !destroyed; },
     field: null,
     get selectedId() { return selectedId; },
     get stats() { return stats; },
@@ -1054,8 +1074,15 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
       try { return canvas.toDataURL('image/png'); } catch { return ''; }
     },
     update(next) {
+      if (destroyed) return;
       if (next.background !== undefined) cfg.background = next.background;
       if (next.grid !== undefined) cfg.grid = next.grid;
+      if (next.reducedMotion !== undefined) cfg.reducedMotion = next.reducedMotion;
+      let atlasDirty = false;
+      if (next.charset !== undefined && next.charset !== cfg.charset) { cfg.charset = next.charset; atlasDirty = true; }
+      const nextFont = next.font ?? next.fontFamily;
+      if (nextFont !== undefined && nextFont !== cfg.fontFamily) { cfg.fontFamily = nextFont; atlasDirty = true; }
+      if (atlasDirty) rebuildAtlas();
       if (next.boards !== undefined) {
         boards = next.boards.map((b) => ({ ...b }));
       }
@@ -1064,6 +1091,7 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
     play() { paused = false; kick(); },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       stopVis();
@@ -1081,6 +1109,7 @@ export function infiniteAsciiCanvas(element: HTMLElement, options: InfiniteCanva
         if (boardProg) gl.deleteProgram(boardProg);
       }
       canvas.remove();
+      styles.restore();
     },
   };
 }

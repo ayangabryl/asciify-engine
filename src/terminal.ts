@@ -20,6 +20,7 @@ export {
 export {
   TERMINAL_THEMES,
   ansi256ToHex,
+  asciiGridToTerminalFrame,
   hexToRgbTuple,
   parseAsciicast,
   replayAsciicast,

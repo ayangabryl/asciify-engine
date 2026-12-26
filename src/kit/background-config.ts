@@ -74,12 +74,14 @@ export interface BackgroundConfig {
   time?: number;
   /** Deterministic frame index (paired with `fps`). */
   frame?: number;
-  /** Frame rate used with `frame` (default 60). */
+  /** Frame rate used with `frame` (default 30). */
   fps?: number;
   /** Deterministic PRNG seed. */
   seed?: number;
   /** Allow software WebGL2 renderers (e.g. SwiftShader). */
   allowSoftware?: boolean;
+  /** Preserve the WebGL2 drawing buffer for synchronous `toDataURL` / `drawImage` frame capture. */
+  preserveDrawingBuffer?: boolean;
   /** Canvas opacity, 0–1. */
   opacity?: number;
   /** Ordered dither, 0–1, for the presets that tone with density. */
@@ -149,6 +151,8 @@ export interface ConfiguredBackground {
    * a JSON string; resolves like `ready`. A config with no usable preset changes nothing: what was on screen stays.
    */
   set(config: unknown): Promise<boolean>;
+  /** Alias for `set()` matching `BackgroundHandle.update()`. */
+  update(config: unknown): Promise<boolean>;
   play(): void;
   pause(): void;
   /** Removes the background and restores the element. */
@@ -206,7 +210,6 @@ export function loadBackground(id: string): Promise<BackgroundPreset> {
 
 const CURSORS: string[] = ['trail', 'fluid', 'lantern', ...SHADER_HOVERS];
 const ALL_HOVERS: string[] = [...CURSORS, 'loupe', 'reveal', 'none'];
-const TAPS_MSG: readonly unknown[] = [false, 'ring', 'surface', ...SHADER_TAPS];
 const ALL_TAPS: readonly unknown[] = [false, 'ring', 'surface', 'depth', 'none', ...SHADER_TAPS];
 const MAX_TEXT = 400;
 const NUMBERS: Record<string, [number, number]> = {
@@ -215,7 +218,7 @@ const NUMBERS: Record<string, [number, number]> = {
   time: [0, 1e9], frame: [0, 1e9], fps: [1, 240], seed: [-1e9, 1e9],
 };
 const STRINGS = ['accent', 'charset', 'font', 'text', 'poster', 'color', 'ink'] as const;
-const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback', 'depth', 'invert', 'globalLook', 'allowSoftware'] as const;
+const BOOLEANS = ['lazy', 'reducedMotion', 'cpuFallback', 'depth', 'invert', 'globalLook', 'allowSoftware', 'preserveDrawingBuffer'] as const;
 const FINISH_CHOICES = ['plain', 'ascii', 'bayer', 'halftone', 'hybrid', 'gradient', 'grain', 'mercury', 'prism', 'foil', 'silk'] as const;
 const CHOICES: Record<string, readonly string[]> = {
   mark: FIELD_MARKS,
@@ -296,10 +299,10 @@ export function parseBackgroundConfig(input: unknown): ParsedBackgroundConfig {
       } else drop(key, 'must be a colour, a 2–6 colour ramp array, or { light, dark }');
     } else if (key === 'cursor' || key === 'hover') {
       if (typeof value === 'boolean' || (typeof value === 'string' && ALL_HOVERS.includes(value))) out[key] = value;
-      else drop(key, `must be true, false or one of ${CURSORS.join(', ')}`);
+      else drop(key, `must be true, false or one of ${ALL_HOVERS.join(', ')}`);
     } else if (key === 'tap' || key === 'click') {
       if (ALL_TAPS.includes(value)) out[key] = value;
-      else drop(key, `must be false or one of ${TAPS_MSG.filter(Boolean).join(', ')}`);
+      else drop(key, `must be false or one of ${ALL_TAPS.filter(Boolean).join(', ')}`);
     } else if (key === 'hoverOptions' || key === 'clickOptions') {
       if (!plain(value)) { drop(key, 'must be an object of numeric parameters'); continue; }
       const nums: Record<string, number> = {};
@@ -392,7 +395,7 @@ function findClear(host: HTMLElement, selector: string): HTMLElement | null {
 }
 
 // Every option a config can set, so a key left out of the next config is handed to `update()` as undefined and returns to its default.
-const OPTION_KEYS = ['palette', 'color', 'ink', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'mark', 'texture', 'finish', 'surface', 'post', 'depth', 'scope', 'sample', 'glyphOrder', 'brightness', 'contrast', 'gamma', 'invert', 'saturation', 'vignette', 'globalLook', 'audio', 'time', 'frame', 'fps', 'seed', 'allowSoftware', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
+const OPTION_KEYS = ['palette', 'color', 'ink', 'accent', 'speed', 'cellSize', 'charset', 'cursor', 'hover', 'hoverOptions', 'tap', 'click', 'clickOptions', 'mark', 'texture', 'finish', 'surface', 'post', 'depth', 'scope', 'sample', 'glyphOrder', 'brightness', 'contrast', 'gamma', 'invert', 'saturation', 'vignette', 'globalLook', 'audio', 'time', 'frame', 'fps', 'seed', 'allowSoftware', 'preserveDrawingBuffer', 'opacity', 'dither', 'text', 'clearPadding', 'clearSoftness', 'clearStrength', 'poster', 'lazy', 'reducedMotion', 'cpuFallback'] as const;
 
 /**
  * Mounts a background from a config (see `BackgroundConfig`): the data form of `background()`. The preset's code is fetched
@@ -469,6 +472,7 @@ export function mountBackground(element: HTMLElement, config: unknown, options: 
     get config() { return current ? JSON.parse(JSON.stringify(current)) as BackgroundConfig : null; },
     get issues() { return issues; },
     set: apply,
+    update: apply,
     play() { paused = false; handle?.play(); },
     pause() { paused = true; handle?.pause(); },
     destroy() {

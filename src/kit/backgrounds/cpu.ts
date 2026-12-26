@@ -1,4 +1,5 @@
 import type { FieldClearElement, FieldClearRects, FieldClearZone, FieldScene, GlyphFieldOptions } from '../../field';
+import { resolveDeterministicTime } from '../../field/field-model';
 import type { BackgroundContext, BackgroundRun } from '../background';
 import { boxIn, fieldSupported, isDark, prefersReduced, resolveColor, styleKeeper, type PaintFrame } from '../core';
 import { kitCharset, withCharset } from '../core-live';
@@ -39,8 +40,10 @@ export interface CpuField extends BackgroundRun {
 /** True when a background should draw on the CPU: no hardware WebGL2, a DOM, no poster standing in, and not turned off. */
 export function wantsCpuField(context: BackgroundContext): boolean {
   const s = context.settings();
-  const allowSoftware = !!(s.allowSoftware || s.time !== undefined || s.frame !== undefined);
-  if (typeof document === 'undefined' || fieldSupported(allowSoftware ? { allowSoftware: true } : undefined)) return false;
+  const allowSoftware = s.allowSoftware !== undefined
+    ? s.allowSoftware
+    : (s.time !== undefined || s.frame !== undefined ? true : undefined);
+  if (typeof document === 'undefined' || fieldSupported(allowSoftware !== undefined ? { allowSoftware } : undefined)) return false;
   return s.cpuFallback && !context.kit.current.poster;
 }
 
@@ -90,9 +93,7 @@ export function mountCpuField(config: CpuFieldConfig): CpuField | null {
   let timer: ReturnType<typeof setTimeout> | 0 = 0, raf = 0, visible = true, paused = false, destroyed = false;
   const settingsTime = () => {
     const s = context.settings();
-    if (s.time !== undefined) return s.time;
-    if (s.frame !== undefined) return s.frame / (s.fps ?? 60);
-    return undefined;
+    return resolveDeterministicTime({ time: s.time, frame: s.frame, fps: s.fps ?? 30 });
   };
   let lockedTime: number | undefined = settingsTime();
   let clock = lockedTime ?? 0, last = 0, cost = 0, moving = true;

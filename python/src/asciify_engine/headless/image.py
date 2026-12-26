@@ -1,7 +1,4 @@
-# Image files to grids through Pillow (`pip install asciify-engine[image]`). The JavaScript engine reads pixels through a
-# canvas (imageToAsciiGrid) or its own decoders (asciify-engine/decode); here Pillow decodes, so a JPEG's pixels can differ
-# by a level or so from the JavaScript decoder's (the engine's own test photo decodes byte for byte the same), and with them
-# a few characters. PNG and other lossless files read the same pixels.
+# Image files to grids through Pillow (`pip install asciify-engine[image]`).
 from .blocks import LAYOUT, to_block_grid
 from .grid import to_ascii_grid
 
@@ -22,7 +19,8 @@ def image_pixels(image):
 
 
 def image_to_grid(image, **options):
-    """`to_ascii_grid` for an image file or a PIL image; with `mode` 'braille', 'half', 'quad' or 'sextant', `to_block_grid`."""
+    """`to_ascii_grid` for an image file or a PIL image; with `mode` 'braille', 'half', 'quad', 'sextant' or 'octant',
+    routes to `to_block_grid`."""
     pixels = image_pixels(image)
     if options.get('mode') in LAYOUT:
         return to_block_grid(pixels, **options)

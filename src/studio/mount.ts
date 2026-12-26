@@ -292,6 +292,7 @@ export function mountStudioMedia(
     canvas,
     media,
     update(next: StudioInput) {
+      if (disposed) return;
       settings = updateStudioSettings(settings, next);
       renderer.configure(settings);
       dirty = true;
@@ -303,6 +304,10 @@ export function mountStudioMedia(
       height = Math.max(2, h);
       dirty = true;
       wake();
+    },
+    play() {
+      paused = false;
+      motion();
     },
     pause(value = true) {
       paused = value;

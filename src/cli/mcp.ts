@@ -82,6 +82,10 @@ const LOCAL_TOOLS: readonly McpToolDef[] = [
           enum: [...DITHER_MODES],
           description: `Dithering mode: none, diffuse, ordered, or any of the ${MCP_DITHER_ENGINES.length} OKLab dither engines (${MCP_DITHER_ENGINES.join(', ')}).`,
         },
+        palette: {
+          type: 'string',
+          description: 'Named palette (SHADER_PALETTES, PALETTES, STUDIO_PALETTES) or comma-separated #hex stops for OKLab dithering.',
+        },
         charset: { type: 'string', description: `Characters for shape and tone modes, or a named set (${Object.keys(CHARACTER_SETS).length}): ${Object.keys(CHARACTER_SETS).join(', ')}.` },
         format: { type: 'string', enum: [...TEXT_FORMATS, ...FILE_FORMATS], description: 'text (default), svg, html, json, ansi, module (a JS splash for a CLI), or png, gif, mp4, webm. png comes back as an image without `output`; gif, mp4 and webm need `output`.' },
         output: { type: 'string', description: 'Write to this file instead (its extension picks the format if `format` is not given).' },
@@ -95,6 +99,15 @@ const LOCAL_TOOLS: readonly McpToolDef[] = [
         frames: number('For an animation or video, how many frames to write (with a file format such as svg, gif or json).', 1, 2000),
         ink: { type: 'string', description: 'A colour for the characters, such as #e8e6e3, or several comma-separated for a gradient.' },
         background: { type: 'string', description: 'Background colour for svg, html, png, gif and video, or transparent.' },
+        yaw: number('3D camera horizontal rotation angle in degrees.'),
+        pitch: number('3D camera vertical tilt angle in degrees (-90 to 90).', -90, 90),
+        zoom: number('3D camera zoom factor (0.05 to 20). Default 1.', 0.05, 20),
+        fov: number('3D camera vertical field of view in degrees (0 to 150).', 0, 150),
+        up: { type: 'string', enum: ['y', 'z'], description: '3D model up axis: y or z.' },
+        shade: { type: 'string', enum: ['lit', 'toon', 'normals', 'depth'], description: '3D model shading mode: lit (default), toon, normals, or depth.' },
+        paint: { type: 'string', description: 'Solid #hex colour applied across the entire 3D model.' },
+        outline: number('3D silhouette and crease outline strength (0 to 1). Default 0.65.', 0, 1),
+        spin: number('3D rotation speed in degrees/sec for animated turns (-720 to 720).', -720, 720),
       },
     },
   },
@@ -113,6 +126,11 @@ const LOCAL_TOOLS: readonly McpToolDef[] = [
         format: { type: 'string', enum: ['text', 'svg', 'html', 'png', 'module'], description: 'Default text.' },
         output: { type: 'string', description: 'Write to this file instead.' },
         ink: { type: 'string', description: 'A colour, or several comma-separated for a gradient across the banner (svg, html, png).' },
+        darkInk: { type: 'string', description: 'Ink colour in dark mode (prefers-color-scheme: dark) for SVG and HTML.' },
+        background: { type: 'string', description: 'Background colour for svg, html, or png (hex such as #08090c, or transparent).' },
+        fontSize: number('Font size in px for SVG/HTML and cell height for PNG (1 to 400).', 1, 400),
+        light: { type: 'boolean', description: 'Dark characters on a light ground.' },
+        title: { type: 'string', description: 'Accessible title for SVG or HTML output.' },
       },
     },
   },
@@ -219,13 +237,28 @@ export function buildImageCliArgs(source: string, input: Json): string[] {
   const format = typeof input.format === 'string' ? input.format : null;
   const output = typeof input.output === 'string' && input.output ? input.output : null;
   const args = [source, ...flags(input, {
-    columns: '-w', rows: '-H', mode: '--mode', dither: '--dither', charset: '-c', color: '--color', light: '--light', invert: '--invert',
+    columns: '-w', rows: '-H', mode: '--mode', dither: '--dither', palette: '--palette', charset: '-c', color: '--color', light: '--light', invert: '--invert',
     contrast: '--contrast', brightness: '--brightness', gamma: '--gamma', frame: '--frame', frames: '--frames', ink: '--ink', background: '--background',
+    yaw: '--yaw', pitch: '--pitch', zoom: '--zoom', fov: '--fov', up: '--up', shade: '--shade', paint: '--paint', outline: '--outline', spin: '--spin',
   })];
   if (input.color === false) args.push('--no-color');
   if (format) args.push('--format', format);
   if (output) args.push('-o', output);
   else if (!format || format === 'text') args.push('--still');
+  return args;
+}
+
+/** Builds the CLI argument vector for `asciify_text` (exported for unit tests). */
+export function buildTextCliArgs(input: Json): string[] {
+  const format = typeof input.format === 'string' ? input.format : null;
+  const output = typeof input.output === 'string' && input.output ? input.output : null;
+  const args = ['--text', String(input.text ?? ''), ...flags(input, {
+    font: '--font', width: '-w', ink: '--ink', darkInk: '--dark-ink',
+    background: '--background', fontSize: '--font-size', light: '--light', title: '--title',
+  })];
+  if (input.light === false) args.push('--dark');
+  if (format) args.push('--format', format);
+  if (output) args.push('-o', output);
   return args;
 }
 
@@ -258,9 +291,7 @@ async function textTool(input: Json): Promise<McpToolResult> {
   if (typeof input.text !== 'string' || !input.text.trim()) return failure('Give `text`, the words to draw.');
   const format = typeof input.format === 'string' ? input.format : null;
   const output = typeof input.output === 'string' && input.output ? input.output : null;
-  const args = ['--text', input.text, ...flags(input, { font: '--font', width: '-w', ink: '--ink' })];
-  if (format) args.push('--format', format);
-  if (output) args.push('-o', output);
+  const args = buildTextCliArgs(input);
   const { stdout, stderr, code } = await run(args, 60_000);
   if (code) return failure(cleanError(stderr));
   if (output) return text(cleanError(stderr) || `Wrote ${output}.`);
@@ -297,7 +328,7 @@ async function backgroundFrameTool(input: Json): Promise<McpToolResult> {
   const opts: BackgroundFrameOptions = {
     ...(typeof input.finish === 'string' ? { finish: input.finish as BackgroundFrameFinish } : {}),
     ...(palette !== undefined ? { palette } : {}),
-    ...(typeof input.charset === 'string' && input.charset.trim() ? { charset: input.charset.trim() } : {}),
+    ...(typeof input.charset === 'string' && input.charset.length > 0 ? { charset: input.charset } : {}),
     ...(typeof input.frame === 'number' && Number.isFinite(input.frame) ? { frame: input.frame } : {}),
     ...(typeof input.fps === 'number' && Number.isFinite(input.fps) ? { fps: input.fps } : {}),
     ...(typeof input.time === 'number' && Number.isFinite(input.time) ? { time: input.time } : {}),

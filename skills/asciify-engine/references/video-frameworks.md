@@ -1,8 +1,12 @@
 # Programmatic Video & Motion Graphics (Remotion, Hyperframes, Motion Canvas, FFmpeg, Three.js)
 
-`asciify-engine` v5.3 makes every WebGL2 background, glyph field, React component, custom shader, and pure-Node renderer **100% frame-deterministic** with zero `requestAnimationFrame` drift, zero Frame-0 blank flashes, and native headless Chrome / SwiftShader / Remotion Lambda support.
+`asciify-engine` v5.4.0 makes every WebGL2 background, glyph field, React component, custom shader, and pure-Node renderer **100% frame-deterministic** with zero `requestAnimationFrame` drift, zero Frame-0 blank flashes, and native headless Chrome / SwiftShader / Remotion Lambda support.
 
 Use `asciify-engine/video` for browser/headless video drivers, `asciify-engine/react` for Remotion JSX, `asciify-engine/headless` for zero-browser Node/Edge rendering, and `asciify-engine bg` for direct CLI MP4/PNG/FFmpeg output.
+
+> **Method unit clarity (`renderFrameAt` vs `renderFrameIndex`)**:
+> - On `GlyphField` (`/field`) and `BackgroundHandle` (`/backgrounds`), `seek(seconds)` and `renderFrame(seconds?)` (alias `renderFrameAt(seconds)`) accept an explicit timestamp in **seconds**.
+> - On `VideoBackgroundHandle` and `VideoFieldHandle` (`createVideoBackground` / `createVideoField` from `asciify-engine/video`), `renderFrame(frameIndex)` (alias `renderFrameIndex(frameIndex)`) accepts a **0-based frame index** (converted via `frame / fps + offsetSeconds`), while `seek(seconds)` accepts **seconds**.
 
 ## 1. Remotion (3-Line Component)
 
@@ -232,4 +236,4 @@ npx asciify-engine bg shaderTopo --time 2.5 --seed 12 --width 1280 --height 720 
 npx asciify-engine bg shaderRibbon --fps 30 --frames 90 --width 1280 --height 720 -f raw-rgba | ffmpeg -f rawvideo -pix_fmt rgba -s 1280x720 -r 30 -i - -c:v libx264 -pix_fmt yuv420p out.mp4
 ```
 
-See [cli.md](cli.md) for all `bg` options (`--palette`, `--finish`, `--charset`, `--dither`, `--seed`, `--time`, `--fps`, `--frames`, `--width`, `--height`, `-f`, `-o`).
+See [cli.md](cli.md) for all `bg` options (`--palette`, `--finish`, `--charset`, `--dither`, `--seed`, `--time`, `--fps`, `--frames`, `--width`, `--height` up to `8192` px, `bg --cols` / `--rows`, `bg --speed`, `-f`, `-o`).

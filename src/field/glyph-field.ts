@@ -223,6 +223,10 @@ export interface GlyphField {
   seek(seconds: number): void;
   /** Synchronously paints the exact frame at `seconds` (or the current deterministic/simulation time if omitted). */
   renderFrame(seconds?: number): void;
+  /** Synchronously paints the exact frame at `seconds` (alias for `renderFrame(seconds)`). */
+  renderFrameAt?(seconds: number): void;
+  /** Synchronously paints deterministic frame index `frame` at `fps` (defaults to current `settings.fps` or `30`). */
+  renderFrameIndex?(frame: number, fps?: number): void;
   resize(): void;
   destroy(): void;
   readonly settings: GlyphFieldSettings;
@@ -515,7 +519,7 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
   let clearElement = splitClear(options).element;
   let clearRects: FieldClearRects | null = isRects(options.clear) ? options.clear : null;
   let settings = normalizeFieldSettings(splitClear(options).rest);
-  const onError = options.onError;
+  let onError = options.onError;
   // Through the page's shared context the frame is drawn there and a 2D blit shows it here; with a context of its own the
   // field draws straight to this canvas. A hero-sized field gets its own (see `context`), as does a canvas from another
   // document or one that already holds a WebGL context; if a context of its own cannot be had, the shared one draws.
@@ -1755,11 +1759,12 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
     if (fx.target) { fx.target = null; wake(); }
     if (lantern.target) { lantern.target = null; wake(); }
   };
-  const target: HTMLElement | Window = options.interactionTarget ?? window;
+  let target: HTMLElement | Window = options.interactionTarget ?? window;
   // The page's one pointer listener serves every field (an element in a shadow root or another document is listened to directly).
   // A field scrolled out of reach skips moves elsewhere on the page, once the pointer has left it.
-  const pointerClient: PointerClient = { target, move: onPointerMove, leave: onPointerLeave, near: () => visible };
-  const unwatch: (() => void)[] = [watchPointer(pointerClient)];
+  let pointerClient: PointerClient = { target, move: onPointerMove, leave: onPointerLeave, near: () => visible };
+  let unwatchPointer = watchPointer(pointerClient);
+  const unwatch: (() => void)[] = [() => unwatchPointer()];
   // A press on a photo or video sends a tap through it; presses arrive through the page's one pointer listener.
   function onPointerDown(press: PointerEvent) {
     if (press.button !== 0 || destroyed) return;
@@ -2006,7 +2011,17 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
       }
       settings = normalizeFieldSettings(element ? { ...rest, clear: settings.clear } : rest, settings);
       measureClear();
-      if (next.label) canvas.setAttribute('aria-label', next.label);
+      if (next.label !== undefined) canvas.setAttribute('aria-label', next.label);
+      if ('onError' in next) onError = next.onError;
+      if ('interactionTarget' in next) {
+        const nextTarget: HTMLElement | Window = next.interactionTarget ?? window;
+        if (nextTarget !== target) {
+          unwatchPointer();
+          target = nextTarget;
+          pointerClient = { target, move: onPointerMove, leave: onPointerLeave, near: () => visible };
+          unwatchPointer = watchPointer(pointerClient);
+        }
+      }
       if (settings.maxPixelRatio !== before.maxPixelRatio) measure();
       if (settings.charset !== before.charset || settings.cellSize !== before.cellSize || settings.cellAspect !== before.cellAspect
         || settings.font !== before.font || settings.fontWeight !== before.fontWeight || settings.glyphScale !== before.glyphScale
@@ -2128,6 +2143,19 @@ export function mountGlyphField(canvas: HTMLCanvasElement, options: GlyphFieldOp
         const det = resolveDeterministicTime(settings);
         if (det !== undefined) time = det + seedOffset(settings.seed);
       }
+      dirty = true;
+      renderSync();
+    },
+    renderFrameAt(seconds: number) {
+      if (destroyed || typeof seconds !== 'number' || !Number.isFinite(seconds)) return;
+      time = seconds + seedOffset(settings.seed);
+      dirty = true;
+      renderSync();
+    },
+    renderFrameIndex(frameIndex: number, fps?: number) {
+      if (destroyed || typeof frameIndex !== 'number' || !Number.isFinite(frameIndex)) return;
+      const rate = typeof fps === 'number' && Number.isFinite(fps) && fps > 0 ? fps : (settings.fps || 30);
+      time = frameIndex / rate + seedOffset(settings.seed);
       dirty = true;
       renderSync();
     },

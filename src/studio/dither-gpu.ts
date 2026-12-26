@@ -123,9 +123,15 @@ float bayerN(ivec2 p, int bits) {
   return (float(v) + 0.5) / float(n * n) - 0.5;
 }
 
-float hash21(vec2 p) {
-  float h = sin(dot(p, vec2(127.1, 311.7))) * 43758.5453;
-  return fract(h) - 0.5;
+uint pcg32(uint v) {
+  uint s = v * 747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+
+float hash21(ivec2 p) {
+  uint h = pcg32(uint(p.x) ^ pcg32(uint(p.y)));
+  return float(h >> 8u) * (1.0 / 16777216.0) - 0.5;
 }
 
 vec3 blueNoiseRgb(vec2 sp) {
@@ -154,7 +160,7 @@ float patternAt(vec2 px, vec2 sp) {
     float d = length(px - uSize * 0.5) - uShift;
     return mod(d, 6.0) / 6.0 - 0.5;
   }
-  if (uAlgo == 11) return hash21(floor(sp));
+  if (uAlgo == 11) return hash21(ip);
   return 0.0;
 }
 
@@ -394,10 +400,16 @@ export function buildStudioGpuDitherUniforms(
   };
 }
 
+export type StudioGpuDitherSource =
+  | HTMLCanvasElement
+  | OffscreenCanvas
+  | Uint8ClampedArray
+  | Uint8Array;
+
 export interface StudioGpuDither {
-  readonly canvas: HTMLCanvasElement;
+  readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   render(
-    sourceCanvas: HTMLCanvasElement,
+    source: StudioGpuDitherSource,
     cols: number,
     rows: number,
     settings: StudioSettings['dither'],
@@ -409,11 +421,16 @@ export interface StudioGpuDither {
 /**
  * WebGL2 60fps ordered/blue-noise/halftone dither accelerator for Studio live video & interactive scrubbing.
  * Matches CPU `ditherPixels()` across linear-light, sRGB, luminance, and perceptual OKLab modes directly in GLSL.
- * Returns `null` when WebGL2 is unavailable (e.g., headless Node or software environments).
+ * Supports both DOM canvases and Worker `OffscreenCanvas`. Returns `null` when WebGL2 is unavailable.
  */
 export function createStudioGpuDither(): StudioGpuDither | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
+  const canvas: HTMLCanvasElement | OffscreenCanvas | null =
+    typeof document !== 'undefined'
+      ? document.createElement('canvas')
+      : typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(1, 1)
+        : null;
+  if (!canvas) return null;
   const gl = canvas.getContext('webgl2', {
     alpha: true,
     antialias: false,
@@ -421,8 +438,8 @@ export function createStudioGpuDither(): StudioGpuDither | null {
     stencil: false,
     premultipliedAlpha: false,
     preserveDrawingBuffer: true,
-  });
-  if (!gl) return null;
+  }) as WebGL2RenderingContext | null;
+  if (!gl || typeof gl.createShader !== 'function') return null;
 
   const compile = (type: number, src: string) => {
     const sh = gl.createShader(type);
@@ -514,7 +531,7 @@ export function createStudioGpuDither(): StudioGpuDither | null {
 
   return {
     canvas,
-    render(sourceCanvas, cols, rows, settings, time) {
+    render(source, cols, rows, settings, time) {
       if (!isGpuDitherAlgorithm(settings.algorithm) || gl.isContextLost()) return false;
       if (canvas.width !== cols || canvas.height !== rows) {
         canvas.width = cols;
@@ -528,7 +545,15 @@ export function createStudioGpuDither(): StudioGpuDither | null {
       gl.bindVertexArray(vao);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, srcTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      if (source instanceof Uint8ClampedArray || source instanceof Uint8Array) {
+        const bytes = source instanceof Uint8ClampedArray
+          ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
+          : source;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      }
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, bnTex);
 

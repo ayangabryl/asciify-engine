@@ -3,7 +3,7 @@
   "name": "io.github.ayangabryl/asciify-engine",
   "title": "Asciify Engine",
   "description": "Programmable ASCII, OKLab dithering, custom shaders/hovers/clicks, live art, video & MCP tools.",
-  "version": "5.3.1",
+  "version": "5.4.0",
   "websiteUrl": "https://asciify.org",
   "repository": {
     "url": "https://github.com/ayangabryl/asciify-engine",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "asciify-engine",
-      "version": "5.3.1",
+      "version": "5.4.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

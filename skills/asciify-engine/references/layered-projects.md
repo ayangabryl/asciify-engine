@@ -44,7 +44,7 @@ Placement is center-based: `x/y` default `.5` (range −1…2), `width/height` d
 
 `pointerMode: 'top'` targets the frontmost interactive rectangle; `'all'` targets all rectangles beneath the pointer. Rotation/flips are inverted for input. Picking is rectangular, **not alpha/glyph hit testing**: transparent holes do not pass input through. Off/zero-strength layers are skipped.
 
-Every layer accepts the complete `StudioInput`: all 18 styles, dither, masks, curves, source warps, hover, ambient motion and finishing. Use the published catalogs; source warps, motion and hover are independent.
+Every layer accepts the complete `StudioInput`: all **51 `STUDIO_STYLES`** (24 core + 27 extra), 19 OKLab dither engines, 31 canonical `CHARACTER_SETS`, `font`/`fontWeight`, masks, curves, source warps, 19 hovers, 10 photo-aware ambient motions and finishing. Use the published catalogs; source warps, motion and hover are independent.
 
 ## Assets and lifecycle
 

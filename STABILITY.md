@@ -6,11 +6,11 @@ What asciify-engine promises a project that depends on it, and how releases keep
 
 Releases follow [semantic versioning](https://semver.org):
 
-- **Patch** (4.42.1): bug fixes and performance only. No new options, nothing removed, **and no change to how anything looks** (see below).
-- **Minor** (4.43.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
-- **Major** (5.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
+- **Patch** (5.4.1): bug fixes and performance only. No new options, nothing removed, **and no change to how anything looks** (see below).
+- **Minor** (5.4.0): new APIs and options, and deliberate visual changes, each listed in the changelog. Existing code keeps working.
+- **Major** (6.0.0): removals and breaking changes, each with a migration note in `CHANGELOG.md` and the agent skill's `references/upgrading.md`.
 
-The public API is everything exported from the package's 18 entry points (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/canvas`, `/field`, `/core`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/hover`, `/studio`, `/kit`, `/mcp`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
+The public API is everything exported from the package's **19** entry points (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/video`, `/canvas`, `/field`, `/core`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/hover`, `/studio`, `/kit`, `/mcp`) and documented in their type declarations. Exports marked `@internal` are not part of it and may change in any release.
 
 ### Experimental APIs
 
@@ -28,12 +28,14 @@ New APIs may ship marked **experimental** in their doc comment and in the change
 | `flood` on `/kit` | 4.35.0 | Its timings and the `prism` palette may be tuned; `swap` and its options keep their meaning. |
 | The command's modules (`-o splash.mjs`) and `--relief` | 4.36.0 | `reveal()`'s timing and the light `--relief` gives may be tuned; the module's exports (`art`, `colorsOf`, `splash`, `print`, `reveal`) keep their meaning. |
 | `measureGlyphs` and `glyphs` on `/headless` | 4.38.0 | How a font is measured may be refined; the table's shape (95 × 15 coverage, 95 inks) keeps its meaning. |
-| `asciify-engine mcp` | 4.38.0 | Tools may gain inputs; the four tool names and their existing inputs keep their meaning. |
-| The 4.40 Studio styles (`STUDIO_EXTRA_STYLES`) | 4.40.0 | How each draws may be tuned in minor releases; the style names keep their meaning. |
+| `asciify-engine mcp` | 4.38.0 | Tools may gain inputs; all 13 hosted HTTP and 16 local stdio tool names and their existing inputs keep their meaning. |
+| The Studio extra styles (`STUDIO_EXTRA_STYLES`, 27 styles; 51 total `STUDIO_STYLES`) | 4.40.0 | How each draws may be tuned in minor releases; the style names keep their meaning. |
 | `asciify-engine/diagram` | 4.39.0 | `fixDiagram` may line up more kinds of diagram; what it returns keeps its shape. Drawing options may gain values. |
-| `asciify-engine/react` | 4.38.0 | `useAsciify`, `<Asciify>`, `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `createAsciifyComponent`, and `createAsciifyBinding` keep their signatures; when options are sent may be refined. |
+| `asciify-engine/react` | 4.38.0 | `useAsciify`, `<Asciify>`, `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `useAsciiBackground`, `useAsciiField`, `createAsciifyComponent`, `createAsciifyBinding`, and `preloadBackground` keep their signatures; when options are sent may be refined. |
 | `asciify-engine/canvas` | 5.2.0 | `createAsciiCanvas`, `createAsciiTimeline`, and `diffAsciiGrids` keep their API and JSON serialization schema; additional drawing primitives and blend modes may be added. |
-| `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` | 5.2.0 | Declarative modes and GLSL hooks keep their names and params; new modes may be added in minor releases. |
+| `defineHover`, `defineClick`, `defineEffect`, and 5-mode `defineBackground` | 5.2.0 | Declarative modes (11 hover, 9 click), 5 background modes (`scene`, `simulation`, `shader`, `paint`, `source`), and GLSL hooks keep their names and params; new modes may be added in minor releases. |
+| `asciify-engine/video` | 5.3.0 | `enableVideoRenderMode`, `setRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `createDeterministicClock`, `frameToTime`, and `renderVideoFrameSequence` keep their signatures (`renderFrameIndex` takes a frame index; `GlyphField`/`BackgroundHandle` `renderFrameAt` takes seconds). |
+| `asciify-engine/live` | 5.3.1 | `mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, and `liveFrameToText`/`Ansi`/`AsciiGrid` keep their signatures and deterministic stepping contract. |
 
 ## How things look is part of the API
 
@@ -43,7 +45,13 @@ A design team approves a look. A routine `npm update` must not change it.
 - **Visual changes ship in minor releases**, under a "Looks changed" heading in the changelog that names each component or preset and what changed.
 - **The headless renderer is deterministic.** The same pixels and options give the same characters on every platform and runtime. Improvements to its character choice are visual changes and follow the rule above.
 
-To pin a look exactly, pin the version (`"asciify-engine": "4.42.0"`) rather than a range.
+To pin a look exactly, pin the version (`"asciify-engine": "5.4.0"`) rather than a range.
+
+### Unit & taxonomy guarantees (v5.4.0)
+
+- **Unified `PALETTES` (`src/taxonomy.ts`)**: `PALETTES` is the single canonical source of truth across `background()`, `ditherImage()`, Studio, and CLI (legacy Studio palette variants remain explicitly available as `asciify-gold`, `riso-duo`, `paper-dark`, and `pastel-dark`).
+- **`cellAspect` convention**: GPU `GlyphField` (`asciify-engine/field`) measures `cellAspect` as **`width / height`** (default `1`, monospace `~0.6`), while `asciify-engine/headless`, `asciify-engine/canvas`, and CLI `--cell-aspect` measure **`height / width`** (default `~1.93`–`2`, `1` for CJK).
+- **Frame-method units**: `GlyphField` and `BackgroundHandle` `seek(seconds)` / `renderFrameAt(seconds)` (`renderFrame(seconds?)`) accept **seconds**; `asciify-engine/video` `createVideoBackground` / `createVideoField` `renderFrameIndex(frame)` (`renderFrame(frame)`) accept a **0-based frame index**.
 
 ## Deprecation
 
@@ -65,7 +73,7 @@ These hold for every entry point and are checked in tests:
 - **No dependencies.** Installing the engine installs one package. The few libraries behind optional features are built into it, pinned per release and listed in `THIRD_PARTY.md`; the build fails if a published file imports a package by name.
 - **No requests of its own.** The engine fetches only the sources you pass it (an image or video URL). It loads no fonts, scripts or telemetry.
 - **CSP friendly.** No `eval` or `new Function`, no inline `<style>` and no `style` attributes: the kit and the field elements run under `script-src 'self'; style-src 'self'` (checked in a browser by `npm run test:background`). Workers (the Studio's render worker, `worker: true` fields, `createAsciiGpu`) start from a `blob:` URL; a Content Security Policy needs `worker-src blob:` for them.
-- **A background config is data.** The `BackgroundConfig` format is part of the API: a config stored today mounts the same way in every later 4.x release. Unknown keys are ignored rather than fatal, so a config written for a newer version still mounts on an older one.
+- **A background config is data.** The `BackgroundConfig` format is part of the API: a config stored today mounts the same way in every later 5.x release. Unknown keys are ignored rather than fatal, so a config written for a newer version still mounts on an older one.
 - **Accessible by default.** Fields and kit canvases are `aria-hidden` or labelled, honour `prefers-reduced-motion`, pause off screen, and leave the page's own HTML working when WebGL2 is unavailable. Kit backgrounds draw on a 2D canvas there instead (unless `cpuFallback: false` or a `poster` is given), so a visitor without hardware graphics still sees the background.
 - **One shared GPU context per page.** However many fields and kit components a page mounts, they share one WebGL2 context and one frame loop, except that by default (`context: 'auto'`) up to two large fields, of about 720p or more in device pixels, draw with contexts of their own, and a field drawn in a worker uses the worker's.
 

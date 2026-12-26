@@ -40,9 +40,9 @@ For an interface component or a background, use `asciify-engine/kit` and follow 
 | A photo, video or GIF converted on their page, with optional hover | `asciify`, `asciifyVideo`, `asciifyGif` (+ `mountHover` from `/hover`) | Lightest path. Disable core hover and motion when `/hover` owns them. |
 | A full-bleed hero or brand field that must feel smooth under the cursor, their name or word as the characters, an Unseen-style look | `mountGlyphField` from `/field` | WebGL2 on a GPU, 120 fps class. Glyph ramps only. Keep a poster and a fallback. See [glyph-field.md](glyph-field.md). |
 | A calm background for a product page, docs, pricing or SaaS hero, in light or dark | Kit `background(el, { preset: swell, clear })` or `fieldBackground(el, { preset: 'hero', clear })` | Graphite ink, clear zone plus veil. See [applying-asciify.md](applying-asciify.md#9-backgrounds). Raw `mountGlyphField` with `mark: 'dot'` only for a look the kit lacks ([glyph-field.md](glyph-field.md#halftone-for-interfaces-412)). |
-| Art styles (halftone, dither, braille, print, mosaic, LED…), saved looks, backdrops, masks, effects, PNG/MP4/GIF export | `mountStudio` from `/studio` | Studio owns motion, hover and finish. Start from `studioLook(id)` when one of the 12 looks matches the mood. |
+| Art styles (halftone, dither, braille, print, mosaic, LED, optical luxury…), saved looks, backdrops, masks, effects, PNG/MP4/GIF/SVG/text export | `mountStudio` from `/studio` | Studio owns motion, hover and finish. Start from `studioLook(id)` (12 built-in presets, plus 88 curated looks in [looks.md](looks.md)) across all 51 `STUDIO_STYLES`. |
 | Several media and text layers in one artwork | `mountStudioProject` from `/studio` | One loop and budget for up to eight layers. See [layered-projects.md](layered-projects.md). |
-| An ambient animated background with no media (rain, stars, waves, aurora…) | Kit `background(el, { preset })` with one of the 12 curated presets | Import presets by name from `asciify-engine/kit`. See [applying-asciify.md](applying-asciify.md#9-backgrounds) for which suits which surface. |
+| An ambient animated background with no media (shaders, contours, ripples, fluid…) | `background(el, preset, options)` or `<AsciiHero>`/`<AsciiBackground>` (`/backgrounds`, `/react`) with any of the 25 curated presets | Import presets by name from `asciify-engine/backgrounds` (or `asciify-engine/kit`). See [applying-asciify.md](applying-asciify.md#9-backgrounds) for which suits which surface. |
 | A text banner or lettering | `asciifyText` / `renderTextToCanvas` | Plain text output works anywhere; canvas for color. |
 | Headline text visible through the art | Layered HTML, see [layered-hero.md](layered-hero.md) | Real text stays in the DOM. |
 
@@ -137,11 +137,12 @@ const field = mountGlyphField(canvas, {
 
 For a quieter product page, add `hover: 'lantern'` (a soft light, no distortion) and keep `drift: 0` so the photo stays still until touched. Use `/studio` instead when they also want halftone, dither or an export button.
 
-**"A subtle animated background behind our pricing section."** Use a quiet kit preset with the page's muted ink, the cursor off and the copy kept clear:
+**"A subtle animated background behind our pricing section."** Use a quiet curated preset with the page's muted ink, hover off, and the copy kept clear:
 
 ```ts
-import { background, silk } from 'asciify-engine/kit';
-const bg = background(pricing, { preset: silk, ink: '--ascii-ink', opacity: 0.6, cursor: false, clear: pricingCopy });
+import { background, swell } from 'asciify-engine/backgrounds';
+const bg = background(pricing, swell, { ink: '--ascii-ink', opacity: 0.6, hover: false, clear: pricingCopy });
+// Or in React: <AsciiBackground preset="swell" ink="--ascii-ink" opacity={0.6} hover={false} clear={pricingCopy} />
 // On unmount: bg.destroy();
 ```
 

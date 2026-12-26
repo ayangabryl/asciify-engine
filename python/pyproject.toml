@@ -4,16 +4,16 @@ build-backend = "hatchling.build"
 
 [project]
 name = "asciify-engine"
-version = "4.41.0"
-description = "Pixels to ASCII, braille and block characters (text, ANSI, SVG, HTML), and text diagrams that line up: a pure-Python port of the asciify-engine npm package, character for character."
+version = "5.4.0"
+description = "Pixels to ASCII, braille, Unicode 16.0 octants and block characters, 19-engine OKLab dithering, multi-layer AsciiCanvas, text/ANSI/SVG/HTML writers, and text diagrams that line up: a pure-Python port of asciify-engine, character for character."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.9"
 authors = [{ name = "ayangabryl" }]
-keywords = ["ascii", "ascii-art", "braille", "ansi", "terminal", "image", "svg", "diagram", "box-drawing", "table"]
+keywords = ["ascii", "ascii-art", "braille", "octant", "unicode-16", "dither", "oklab", "canvas", "ansi", "terminal", "image", "svg", "diagram", "box-drawing", "table"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",

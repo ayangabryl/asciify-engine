@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { requestFieldFrame } from '../field/field-gl';
+import { cancelFieldFrame, requestFieldFrame } from '../field/field-gl';
 import { clamp, entryProgress, hash, house, kitNow, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { blank, mountPageField, pageHandle, type PageField } from './page-field';
 
@@ -125,10 +125,10 @@ export function wordmark(element: HTMLElement, options: WordmarkOptions = {}): W
     void page.field.setSource(scatterFrame(art, progress, scattered, gridOf(art)));
     page.field.redraw();
   };
-  const step = (now: number) => {
+  const step = () => {
     frame = false;
     if (!page || start < 0) return;
-    progress = clamp((now - start) / (state.current.duration ?? 1400));
+    progress = clamp((kitNow(state) - start) / (state.current.duration ?? 1400));
     show();
     if (progress < 1) { frame = true; requestFieldFrame(step); } else start = -1;
   };
@@ -168,6 +168,7 @@ export function wordmark(element: HTMLElement, options: WordmarkOptions = {}): W
     if (next.text !== undefined && next.text !== text) setText(next.text);
     else show();
   }, { setText, get text() { return text; } }, () => {
+    if (frame) { cancelFieldFrame(step); frame = false; }
     view?.disconnect();
     if (mode === 'scroll') window.removeEventListener('scroll', onScroll);
     styles.restore();

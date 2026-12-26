@@ -1,7 +1,8 @@
 import type { GlyphField, GlyphFieldOptions } from '../../field';
+import { resolveDeterministicTime } from '../../field/field-model';
 import { FluidField, paintLiquidSource } from '../../surface/fluid-field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun } from '../background';
-import { isDark, mountSurface, type PaintFrame } from '../core';
+import { isDark, mountSurface, resolveColor, type PaintFrame } from '../core';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
 import { deterministicOptions, dotCells, markOf, ownsTap, pointerLook } from './gpu';
@@ -20,9 +21,7 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
   const { host } = context;
   const fixedTime = () => {
     const s = context.settings();
-    if (s.time !== undefined) return s.time;
-    if (s.frame !== undefined) return s.frame / (s.fps ?? 60);
-    return undefined;
+    return resolveDeterministicTime({ time: s.time, frame: s.frame, fps: s.fps ?? 30 });
   };
   let flow = new FluidField(1), flowAspect = 1, lockedTime: number | undefined = fixedTime();
   let time = lockedTime ?? 12, last = 0, left = false;
@@ -35,7 +34,9 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
       const dark = mountedDark ? mountedDark() : isDark(host);
       const surface = s.finish ?? 'plain';
       const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
-      const mark = s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? s.mark : shaderChars ? 'glyph' : markOf(s, 'glyph');
+      const baseMark = s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? s.mark : shaderChars ? 'glyph' : markOf(s, 'glyph');
+      const mark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' ? 'bayer' : baseMark;
+      const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
       let ramp = s.ramp;
       if (!ramp && surface !== 'plain') {
         const customInk = context.ink(dark);
@@ -72,6 +73,8 @@ function mountFluid(context: BackgroundContext): BackgroundRun | null {
         ...(s.invert !== undefined ? { invert: s.invert } : {}),
         ...(s.saturation !== undefined ? { saturation: s.saturation } : {}),
         ...(s.vignette !== undefined ? { vignette: s.vignette } : {}),
+        ...(s.dither > 0 ? { blend: 'on' as const } : {}),
+        ...(accentHex ? { highlight: accentHex } : {}),
         ...(s.hoverOptions ? { hoverOptions: s.hoverOptions } : {}),
         ...(s.clickOptions ? { clickOptions: s.clickOptions } : {}),
         ...(s.post ? { post: s.post } : {}),

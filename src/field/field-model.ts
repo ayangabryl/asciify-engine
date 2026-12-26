@@ -482,11 +482,18 @@ export function resolveDeterministicTime(settings: Pick<GlyphFieldSettings, 'tim
   return undefined;
 }
 
+const NAMED_CHARSET_KEYS = new Set<string>(
+  Object.keys(CHARACTER_SETS).flatMap(key => [
+    key.toLowerCase(),
+    key.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase(),
+  ]),
+);
+
 /** Mount options may carry an element-based clear zone; normalizing ignores it, since only a mounted field can measure it. */
 type ClearElementLike = { element: unknown } | { nodeType: number } | { rects: unknown };
 export function normalizeFieldSettings(input: Omit<GlyphFieldInput, 'clear'> & { clear?: GlyphFieldInput['clear'] | ClearElementLike } = {}, base: GlyphFieldSettings = DEFAULT_FIELD_SETTINGS): GlyphFieldSettings {
   const rawCharset = typeof input.charset === 'string'
-    ? (Object.prototype.hasOwnProperty.call(CHARACTER_SETS, input.charset) ? resolveCharset(input.charset) : input.charset)
+    ? (NAMED_CHARSET_KEYS.has(input.charset.toLowerCase()) ? resolveCharset(input.charset) : input.charset)
     : undefined;
   const charset = typeof rawCharset === 'string' && fieldGlyphs(rawCharset).length >= 2 ? rawCharset : base.charset;
   const hOpts = input.hoverOptions;

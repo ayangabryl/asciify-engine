@@ -41,10 +41,15 @@ it('applies partial layer updates without losing motion or mutating saved projec
 it('stops motion while paused, reduced, hidden or outside the viewport; owns media only once',()=>{
   const a=asset(true),signal=new AbortController();const player=mountStudioProjectMedia(canvas(),{layers:[{id:'a',source:'s'}]},new Map([['s',a],['alias',a]]),{signal:signal.signal});
   advance();advance();const t=player.time;player.pause();advance();expect(queue.size).toBe(0);expect(player.time).toBe(t);
+  player.play();advance();expect(queue.size).toBe(1);
+  player.pause();advance();expect(queue.size).toBe(0);
   player.pause(false);advance();expect(queue.size).toBe(1);reduced.matches=true;reduced.addEventListener.mock.calls[0][1]();advance();expect(queue.size).toBe(0);expect(player.paused).toBe(true);
   reduced.matches=false;reduced.addEventListener.mock.calls[0][1]();advance();observe([{isIntersecting:false}]);advance();expect(queue.size).toBe(0);
   observe([{isIntersecting:true}]);advance();Reflect.set(document,'hidden',true);visibility();advance();expect(queue.size).toBe(0);
-  signal.abort();player.destroy();expect(a.destroy).toHaveBeenCalledOnce();expect(renderer.destroy).toHaveBeenCalledOnce();
+  signal.abort();player.destroy();
+  expect(()=>player.update({layers:[{id:'a',source:'s'}]})).not.toThrow();
+  expect(()=>player.updateLayer('a',{visible:false})).not.toThrow();
+  expect(a.destroy).toHaveBeenCalledOnce();expect(renderer.destroy).toHaveBeenCalledOnce();
 });
 it('plays only visible videos and pauses a pending play after the layer is hidden',async()=>{
   const video=new Video(),a=asset(true,video),b=asset(true,new Video());let resolve:()=>void=()=>{};

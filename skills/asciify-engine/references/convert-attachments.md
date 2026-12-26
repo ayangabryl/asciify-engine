@@ -123,7 +123,7 @@ npx -y asciify-engine@latest clip.mp4 -o clip.svg --no-color --frames 72 --fps 1
 ```
 
 **3D model** (glTF/GLB, OBJ with MTL, STL, PLY). A still view as text, a full turn as an animated SVG, and the live viewer
-for their terminal. Textured and coloured models keep their colours in files; grey ones are drawn without colour.
+for their terminal. Textured and coloured models keep their colours in files; grey ones are drawn without colour. Camera and shading flags (`--yaw`, `--pitch`, `--zoom`, `--fov`, `--up`, `--shade`, `--paint`, `--outline`, `--spin`) work identically on the CLI and as arguments on the local MCP tool `asciify_image`.
 
 ```sh
 npx -y asciify-engine@latest helmet.glb -f text --still -w 80 --cell-aspect 2.4
@@ -138,8 +138,8 @@ npx -y asciify-engine@latest --text "Ada" --font Slant -f text
 ```
 
 **Modes.** `shape` (default) for most pictures; `--tone` with a classic ramp for an old-school look; `--braille` for line art
-and fine detail in one colour; `--half`, `--quad` and `--sextant` with `--color` for photographic colour in a terminal (two
-colours a cell; sextant needs a recent terminal font). Braille and blocks rely on the reader's font: plain ASCII is the safe
+and fine detail in one colour; `--half`, `--quad`, `--sextant`, and `--octant` (Unicode 16.0 2×4 solid blocks, 8 pixels a cell) with `--color` for photographic colour in a terminal (two
+colours a cell; sextant and octant need a recent terminal font, and render everywhere as crisp vectors in `-o out.svg` or `-o out.png`). Braille and blocks rely on the reader's font: plain ASCII is the safe
 choice for a chat reply.
 
 ## 5. Their words
@@ -151,7 +151,7 @@ choice for a chat reply.
 | "in colour" | The SVG or HTML file (colour by default); `--color` in a terminal; `--half --color` for the most colour detail. |
 | "black and white" | `--no-color`. |
 | "dots", "braille" | `--braille`. |
-| "blocky", "pixel", "8-bit" | `--half --color`; `--quad` or `--sextant` for finer blocks. |
+| "blocky", "pixel", "8-bit" | `--half --color`; `--quad`, `--sextant`, or `--octant` (Unicode 16.0 2×4 solid blocks) for finer blocks. |
 | "classic", "old-school", "like jp2a" | `--tone -c ' .:-=+*#%@'`. |
 | "only symbols", "no letters" | `-c ' .,:;^-_~=+*<>!?/\()[]{}#%@&$'`. |
 | "in our letters", a brand word | `--tone -c ' .:-=+ACME#@'`: light marks first, the word, then the densest. |

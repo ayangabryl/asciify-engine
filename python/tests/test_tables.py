@@ -32,7 +32,7 @@ def test_powered():
 def test_pow():
     t = fixture('tables.json')
     inputs = f64(t['powInputs'])
-    assert [js_pow(x, 1 / 0.75) for x in inputs] == f64(t['powShape'])
+    assert [js_pow(x, 1 / 0.85) for x in inputs] == f64(t['powShape'])
     assert [js_pow(x, 1 / 2.4) for x in inputs] == f64(t['powSrgb'])
-    assert [js_pow(x, 1 / (1.4 * 0.75)) for x in inputs] == f64(t['powGamma'])
-    assert js_pow(1.45, 0.5) == t['inkLift']
+    assert [js_pow(x, 1 / (1.4 * 0.85)) for x in inputs] == f64(t['powGamma'])
+    assert js_pow(1.45, 0.45) == t['inkLift']

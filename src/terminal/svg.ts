@@ -2,6 +2,7 @@
  * Self-contained, zero-JavaScript CSS-animated SVG exporter for terminal frames
  * and asciinema v2 (.cast) recordings. Works in GitHub READMEs, docs and browsers.
  */
+import { textWidth } from '../diagram/width';
 import {
   TERMINAL_THEMES,
   replayAsciicast,
@@ -163,7 +164,7 @@ export function framesToAnimatedSvg(frames: readonly TerminalFrame[], options: A
         const bgColor = run.inverse ? (run.fg ?? theme.foreground) : run.bg;
         const fgColor = run.inverse ? (run.bg ?? theme.background) : run.fg;
         if (bgColor) {
-          const w = +(run.text.length * charWidth).toFixed(2);
+          const w = +(textWidth(run.text) * charWidth).toFixed(2);
           rects.push(`<rect x="${x}" y="${yTop}" width="${w}" height="${rowHeight}" fill="${escapeXml(bgColor)}"/>`);
         }
         if (run.text.trim().length > 0) {

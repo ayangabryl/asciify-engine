@@ -60,8 +60,8 @@ over the character ramp (`MODEL_GAMMA`). Both take:
 | `samples` | 1 | Supersampling each way: smoother edges, slower. |
 | `pointSize` | from the cloud's density | A point cloud's points, in pixels across. |
 
-`modelToGrid` also takes the grid's options: `columns`, `rows` (default a square view), `cellAspect` (default 2, a terminal),
-`mode` (`'shape'`, `'tone'`, `'braille'`, `'half'`, `'quad'`, `'sextant'`), `charset`, `color`, `background: 'light'`, `dither`,
+`modelToGrid` also takes the grid's options: `columns`, `rows` (default a square view), `cellAspect` (default 2, height over width for a terminal),
+`mode` (`'shape'`, `'tone'`, `'braille'`, `'half'`, `'quad'`, `'sextant'`, `'octant'` for Unicode 16.0 2×4 solid blocks), `charset`, `color`, `background: 'light'`, `dither`,
 `previous`. `modelToGrids(model, { frames, turn })` makes a turn, each frame steadied by the one before; `modelFrames` gives the
 same turn as RGBA pictures, for your own converter or encoder.
 
@@ -88,10 +88,11 @@ const field = mountGlyphField(heroCanvas, { source: model.canvas, live: true, sa
 - A still model needs no `live`: draw it once, mount the field with `live: false`, and call `field.setSource(model.canvas)`
   after `model.update(…)`.
 
-## In a terminal
+## In a terminal & via MCP
 
 `npx asciify-engine model.glb` opens a live view: drag with the mouse or use the arrow keys to turn it, `+`/`-` or the wheel
 to zoom, space to pause, `r` to reset, `q` to quit. `--spin -o turn.svg` writes one full turn as an animated SVG
-(`--frames`, default 36, at `--fps`, default 12), and `--still` prints one view, as it does in a pipe. Pass a model with
-separate files (`.gltf` with `.bin`, `.obj` with `.mtl`, textures) by its absolute path. See [cli.md](cli.md), and
-[convert-attachments.md](convert-attachments.md) for a model someone attached.
+(`--frames`, default 36, at `--fps`, default 12), `--octant --color` renders high-resolution Unicode 16.0 2×4 solid blocks, and `--still` prints one view, as it does in a pipe. Pass a model with
+separate files (`.gltf` with `.bin`, `.obj` with `.mtl`, textures) by its absolute path.
+
+Over local stdio MCP (`npx -y asciify-engine mcp`), `asciify_image` accepts local model files, URLs, or built-in shapes (`torus`, `knot`, `sphere`, `cube`, `icosahedron`) along with all 3D camera & shading arguments (`yaw`, `pitch`, `zoom`, `fov`, `up`, `shade`, `paint`, `outline`, `spin`) and `mode: 'octant'`. See [cli.md](cli.md), and [convert-attachments.md](convert-attachments.md) for a model someone attached.

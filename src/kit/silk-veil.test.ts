@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { analyzeContentPixels, mergeDepthMapPixels, silkVeil } from './silk-veil';
+import { FakeElement, FakeImage, useFakeDom } from './fake-dom-2a';
 
 describe('silkVeil content analysis', () => {
   it('detects luminance, Sobel edges, gradients, bilateral depth, subject mask, and ambient edge color accurately', () => {
@@ -128,5 +129,50 @@ describe('silkVeil content analysis', () => {
     expect(img.style.filter).toBe('');
     expect(img.style.transform).toBe('');
     host.remove();
+  });
+});
+
+describe('silkVeil audio reuse, source alias, and style restoration', () => {
+  const { element, as } = useFakeDom(vi.fn(), { on: false });
+
+  it('reuses HTMLMediaElement audio analyser via attachMediaAnalyser without throwing InvalidStateError', () => {
+    const createdNodes = new WeakSet<object>();
+    const createMediaElementSource = vi.fn((media: object) => {
+      if (createdNodes.has(media)) {
+        throw new DOMException('HTMLMediaElement already connected', 'InvalidStateError');
+      }
+      createdNodes.add(media);
+      return { connect() {} };
+    });
+    class FakeMediaElement extends FakeElement {}
+    class FakeAudioContext {
+      destination = {};
+      createAnalyser() {
+        return { fftSize: 256, smoothingTimeConstant: 0.78, frequencyBinCount: 128, connect() {}, getByteFrequencyData() {} };
+      }
+      createMediaElementSource = createMediaElementSource;
+      close = vi.fn(async () => {});
+    }
+    vi.stubGlobal('HTMLMediaElement', FakeMediaElement);
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    (window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
+
+    const media = new FakeMediaElement('AUDIO') as unknown as HTMLAudioElement;
+    const hostA = element('DIV');
+    const hostB = element('DIV');
+    const imgA = new FakeImage();
+    const imgB = new FakeImage();
+
+    const a = silkVeil(as(hostA), { source: imgA as unknown as HTMLImageElement, audio: media, reducedMotion: true });
+    expect(hostA.style.getPropertyValue('position')).toBe('relative');
+    expect(() => silkVeil(as(hostB), { source: imgB as unknown as HTMLImageElement, audio: media, reducedMotion: true })).not.toThrow();
+    expect(createMediaElementSource).toHaveBeenCalledTimes(1);
+
+    a.update({ audio: media, source: imgB as unknown as HTMLImageElement });
+    expect(createMediaElementSource).toHaveBeenCalledTimes(1);
+
+    a.destroy();
+    expect(hostA.style.getPropertyValue('position')).toBe('');
+    expect(hostA.style.getPropertyValue('overflow')).toBe('');
   });
 });

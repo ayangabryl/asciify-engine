@@ -40,8 +40,8 @@ const memoryDocs: McpDocsProvider = {
   },
 };
 
-describe('asciify-engine/mcp pure v5.3.1 core', () => {
-  const handler = createMcpHandler({ version: '5.3.1', mode: 'http', docs: memoryDocs });
+describe('asciify-engine/mcp pure v5.4.0 core', () => {
+  const handler = createMcpHandler({ version: '5.4.0', mode: 'http', docs: memoryDocs });
 
   it('stays 100% pure & edge-safe (zero node: imports and zero bare external import literals)', () => {
     const src = readFileSync(resolve(__dirname, 'mcp.ts'), 'utf8');
@@ -72,7 +72,7 @@ describe('asciify-engine/mcp pure v5.3.1 core', () => {
     expect(MCP_RECIPES).toHaveLength(18);
     expect(MCP_PROMPTS).toHaveLength(7);
     expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
-    expect(Object.keys(SHADER_PALETTES)).toHaveLength(20);
+    expect(Object.keys(SHADER_PALETTES)).toHaveLength(21);
 
     // No stale "7 finishes" or "7 Retina finishes" anywhere in background/component/tool/resource metadata
     const fluid = MCP_BACKGROUNDS.find(b => b.id === 'fluid');
@@ -98,6 +98,20 @@ describe('asciify-engine/mcp pure v5.3.1 core', () => {
     expect(init.result.instructions).toContain('mountCellProgram');
     expect(init.result.instructions).toContain('createAsciiCanvas');
     expect(init.result.instructions).toContain('23 GPU marks');
+    expect(init.result.instructions).toContain('v5.4.0');
+
+    // No invalid object ink syntax (`ink: { light: ..., dark: ... }`) anywhere in recipes, component codegen, or recommendations.
+    const wmRecipe = MCP_RECIPES.find(r => r.id === 'footer-wordmark');
+    expect(wmRecipe?.code).not.toMatch(/ink:\s*\{/);
+    expect(wmRecipe?.code).toContain("ink: '#141413'");
+    const wmVanilla = generateComponentCode({ component: 'wordmark', framework: 'vanilla' });
+    const wmReact = generateComponentCode({ component: 'wordmark', framework: 'react' });
+    expect(wmVanilla.ok && wmVanilla.text).toBeTruthy();
+    expect(wmReact.ok && wmReact.text).toBeTruthy();
+    if (wmVanilla.ok) expect(wmVanilla.text).not.toMatch(/ink:\s*\{/);
+    if (wmReact.ok) expect(wmReact.text).not.toMatch(/ink:\s*\{/);
+    const wmRec = recommendAsciify({ goal: 'reactive footer wordmark logo' });
+    expect(wmRec.recommendations[0].snippet).not.toMatch(/ink:\s*\{/);
     expect(init.result.instructions).toContain('10 shadcn registry items');
     expect(init.result.instructions).not.toMatch(/7 Retina|16 shader|23 character|20 flagship|12 recipes|21 marks|9 shadcn/);
     expect(init.result.instructions).toContain('31 canonical character sets');

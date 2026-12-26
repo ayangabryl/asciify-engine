@@ -1,4 +1,5 @@
 import { CHARACTER_SETS } from './studio/characters';
+import { PALETTES } from './taxonomy';
 // ─── Asciify Types ────────────────────────────────────────────────
 
 export type ColorMode = 'grayscale' | 'fullcolor' | 'matrix' | 'accent';
@@ -49,12 +50,12 @@ export interface SourceCrop {
 export type PaletteTheme = 'dracula' | 'monokai' | 'nord' | 'catppuccin' | 'solarized' | 'gruvbox';
 
 export const PALETTE_THEMES: Record<PaletteTheme, { name: string; accent: string; bg: string; fg: string }> = {
-  dracula:    { name: 'Dracula',    accent: '#bd93f9', bg: '#282a36', fg: '#f8f8f2' },
-  monokai:    { name: 'Monokai',   accent: '#a6e22e', bg: '#272822', fg: '#f8f8f2' },
-  nord:       { name: 'Nord',      accent: '#88c0d0', bg: '#2e3440', fg: '#eceff4' },
-  catppuccin: { name: 'Catppuccin',accent: '#cba6f7', bg: '#1e1e2e', fg: '#cdd6f4' },
-  solarized:  { name: 'Solarized', accent: '#268bd2', bg: '#002b36', fg: '#839496' },
-  gruvbox:    { name: 'Gruvbox',   accent: '#b8bb26', bg: '#282828', fg: '#ebdbb2' },
+  dracula:    { name: 'Dracula',    accent: PALETTES.dracula[3],    bg: PALETTES.dracula[0],    fg: PALETTES.dracula[4] },
+  monokai:    { name: 'Monokai',    accent: PALETTES.monokai[2],    bg: PALETTES.monokai[0],    fg: PALETTES.monokai[4] },
+  nord:       { name: 'Nord',       accent: PALETTES.nord[3],       bg: PALETTES.nord[0],       fg: PALETTES.nord[4] },
+  catppuccin: { name: 'Catppuccin', accent: PALETTES.catppuccin[3], bg: PALETTES.catppuccin[0], fg: PALETTES.catppuccin[4] },
+  solarized:  { name: 'Solarized',  accent: PALETTES.solarized[2],  bg: PALETTES.solarized[0],  fg: PALETTES.solarized[4] },
+  gruvbox:    { name: 'Gruvbox',    accent: PALETTES.gruvbox[3],    bg: PALETTES.gruvbox[0],    fg: PALETTES.gruvbox[4] },
 };
 export type SourceType = 'image' | 'video' | 'gif' | null;
 

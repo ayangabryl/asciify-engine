@@ -92,6 +92,17 @@ function glslBayerN(px: number, py: number, bits: number): number {
   return (v + 0.5) / (n * n) - 0.5;
 }
 
+function glslPcg32(v: number): number {
+  const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0;
+  const w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0;
+  return ((w >>> 22) ^ w) >>> 0;
+}
+
+function glslHash21(px: number, py: number): number {
+  const h = glslPcg32((px | 0) ^ glslPcg32(py | 0));
+  return (h >>> 8) * (1 / 16777216) - 0.5;
+}
+
 /** Exact line-by-line evaluator of `STUDIO_DITHER_GPU_FRAG` using `buildStudioGpuDitherUniforms()`. */
 function runGpuShaderMirror(
   src: Uint8ClampedArray,
@@ -132,8 +143,7 @@ function runGpuShaderMirror(
         const d = Math.hypot(x - width * 0.5, y - height * 0.5) - u.shift;
         pattern = glslMod(d, 6) / 6 - 0.5;
       } else if (u.algoId === 11) {
-        const h = Math.sin(spx * 127.1 + spy * 311.7) * 43758.5453;
-        pattern = h - Math.floor(h) - 0.5;
+        pattern = glslHash21(spx, spy);
       }
 
       const offset = isBlueNoise ? baseOffset : pattern * u.amount * SPREAD_SCALE + baseOffset;
@@ -334,6 +344,9 @@ describe('Studio CPU↔GPU dither parity', () => {
     expect(STUDIO_DITHER_GPU_FRAG).toContain('CUBE_LINEAR[6]');
     expect(STUDIO_DITHER_GPU_FRAG).toContain('nearestCubeLinear');
     expect(STUDIO_DITHER_GPU_FRAG).toContain('blueNoiseCubeLinear');
+    // 9. Deterministic integer PCG noise hash (no float32 sin() divergence)
+    expect(STUDIO_DITHER_GPU_FRAG).toContain('uint pcg32(uint v)');
+    expect(STUDIO_DITHER_GPU_FRAG).not.toContain('sin(dot(p');
   });
 
   it('matches CPU ditherPixels across all 11 GPU algorithms in RGB, OKLab, and Luminance spaces', () => {

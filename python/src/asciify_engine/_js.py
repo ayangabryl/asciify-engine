@@ -32,6 +32,16 @@ def js_pow(x, y):
     return math.pow(x, y)
 
 
+if hasattr(math, 'cbrt'):
+    js_cbrt = math.cbrt
+else:
+    def js_cbrt(x):
+        """Math.cbrt fallback for Python < 3.11."""
+        if x == 0:
+            return 0.0
+        return math.copysign(math.pow(abs(x), 1.0 / 3.0), x)
+
+
 def to_uint8(x):
     """A store into a Uint8Array: truncated toward zero, then modulo 256 (NaN and infinities are 0)."""
     if x != x or x in (math.inf, -math.inf):

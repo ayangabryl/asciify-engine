@@ -13,7 +13,8 @@
  * All 5 art-directed materials blend seamlessly in ONE 0.35 ms WebGL2 fragment shader at 120fps,
  * with an interactive pointer/touch X-Ray Lens that inspects the neural material map or original photo!
  */
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { runPyramidMicroNet } from './micro-net';
 import { coverUvTransform, createGlyphAtlasTexture, drawImageCover, observeVisible, type GlyphAtlasResult } from './wave2-gl';
 import { MATERIAL_NET_BUNDLE } from './wave3-weights';
@@ -44,8 +45,10 @@ export interface MaterialMap {
 }
 
 export interface MaterialArtDirectorOptions extends KitOptions {
-  /** Image URL, `HTMLImageElement`, or `HTMLCanvasElement` (default: first `<img>` inside `element`). */
+  /** Image URL, `HTMLImageElement`, or `HTMLCanvasElement` (default: first `<img>` inside `element`). Alias: `image`. */
   source?: string | HTMLImageElement | HTMLCanvasElement | null;
+  /** Alias for `source`. */
+  image?: string | HTMLImageElement | HTMLCanvasElement | null;
   /** Rendering mode: `'art'` (5-material automatic art direction), `'xray'` (semantic material map), or `'split'`. Default `'art'`. */
   mode?: 'art' | 'xray' | 'split';
   /** Interactive cursor/touch lens: `'xray'` (reveals neural material segmentation under cursor), `'photo'` (reveals original photo), or `'none'`. Default `'xray'`. */
@@ -54,6 +57,10 @@ export interface MaterialArtDirectorOptions extends KitOptions {
   color?: number;
   /** Analysis grid size (`32..64`). Default `48`. */
   resolution?: number;
+  /** Font family for the ASCII material glyph atlas (alias: `font`). */
+  fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
 }
 
 export interface MaterialArtDirectorHandle extends KitHandle<MaterialArtDirectorOptions> {
@@ -287,11 +294,13 @@ function loadSource(src: string | HTMLImageElement | HTMLCanvasElement): Promise
  */
 export function materialArtDirector(element: HTMLElement, options: MaterialArtDirectorOptions = {}): MaterialArtDirectorHandle {
   const cfg = {
-    source: options.source ?? null,
+    source: options.source ?? options.image ?? null,
     mode: options.mode ?? ('art' as 'art' | 'xray' | 'split'),
     lens: options.lens ?? ('xray' as 'xray' | 'photo' | 'none'),
     color: clamp01(options.color ?? 0.85),
     resolution: Math.max(32, Math.min(64, Math.round(options.resolution ?? 48))),
+    charset: options.charset,
+    fontFamily: options.font ?? options.fontFamily,
     reducedMotion: options.reducedMotion,
   };
 
@@ -304,18 +313,31 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
   let ptrX = 0.5, ptrY = 0.5, ptrOn = 0, targetPtrOn = 0;
   let srcW = 1, srcH = 1;
 
-  const prevPos = element.style.position;
-  if (!prevPos || prevPos === 'static') element.style.position = 'relative';
+  const styles = styleKeeper();
+  const prevPos = typeof getComputedStyle === 'function' ? getComputedStyle(element).position : element.style.position;
+  if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
   element.appendChild(canvas);
 
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const rawGl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const gl = rawGl && typeof rawGl.createShader === 'function' ? rawGl : null;
   let prog: WebGLProgram | null = null;
   let photoTex: WebGLTexture | null = null;
   let matTex: WebGLTexture | null = null;
   let atlas: GlyphAtlasResult | null = null;
+
+  const rebuildAtlas = () => {
+    if (!gl) return;
+    const resolved = resolveCharset(cfg.charset);
+    const chars = resolved && Array.from(resolved).length >= 2 ? Array.from(resolved) : ASCII_RAMP;
+    const next = createGlyphAtlasTexture(gl, chars, cfg.fontFamily);
+    if (next) {
+      if (atlas) gl.deleteTexture(atlas.texture);
+      atlas = next;
+    }
+  };
 
   if (gl) {
     const vs = compileShader(gl, gl.VERTEX_SHADER, MAT_VERT);
@@ -331,8 +353,9 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     }
-    atlas = createGlyphAtlasTexture(gl, ASCII_RAMP);
+    rebuildAtlas();
   }
+  const ctx2d = gl && prog ? null : canvas.getContext('2d');
 
   function resize(): void {
     const r = element.getBoundingClientRect();
@@ -412,9 +435,8 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
         gl.uniform1i(gl.getUniformLocation(prog, 'uAtlas'), 2);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-    } else {
-      const ctx = canvas.getContext('2d');
-      if (ctx) drawImageCover(ctx, imgEl, canvas.width, canvas.height);
+    } else if (ctx2d) {
+      drawImageCover(ctx2d, imgEl, canvas.width, canvas.height);
     }
   }
 
@@ -465,7 +487,7 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
   loadAndRun();
 
   return {
-    supported: true,
+    get supported() { return Boolean((gl && prog) || ctx2d) && !destroyed; },
     field: null,
     get materials() { return matMap; },
     exportPng() {
@@ -474,11 +496,19 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
     },
     refresh() { analyzeAndUpload(); render(performance.now()); },
     update(next) {
+      if (destroyed) return;
       if (next.mode !== undefined) cfg.mode = next.mode;
       if (next.lens !== undefined) cfg.lens = next.lens;
       if (next.color !== undefined) cfg.color = clamp01(next.color);
-      if (next.source !== undefined) {
-        cfg.source = next.source;
+      if (next.reducedMotion !== undefined) cfg.reducedMotion = next.reducedMotion;
+      let atlasDirty = false;
+      if (next.charset !== undefined && next.charset !== cfg.charset) { cfg.charset = next.charset; atlasDirty = true; }
+      const nextFont = next.font ?? next.fontFamily;
+      if (nextFont !== undefined && nextFont !== cfg.fontFamily) { cfg.fontFamily = nextFont; atlasDirty = true; }
+      if (atlasDirty) rebuildAtlas();
+      const nextSrc = next.source !== undefined ? next.source : next.image;
+      if (nextSrc !== undefined) {
+        cfg.source = nextSrc;
         loadAndRun();
         return;
       }
@@ -487,6 +517,7 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
     play() { paused = false; kick(); },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       stopVis();
@@ -502,6 +533,7 @@ export function materialArtDirector(element: HTMLElement, options: MaterialArtDi
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
+      styles.restore();
     },
   };
 }

@@ -186,9 +186,15 @@ export interface VideoBackgroundOptions extends Omit<BackgroundOptions, 'preset'
 export interface VideoBackgroundHandle {
   /** Underlying `BackgroundHandle`. */
   readonly handle: BackgroundHandle;
+  /** Active `<canvas>` element inside the host container (or `null`). */
+  readonly canvas: HTMLCanvasElement | null;
   /** Synchronously renders exact frame `frame` (converted via `fps` + `offsetSeconds`). */
   renderFrame(frame: number): void;
-  /** Synchronously seeks to exact time `seconds` and renders the frame. */
+  /** Synchronously renders exact frame index `frame` (alias for `renderFrame(frame)`). */
+  renderFrameIndex(frame: number): void;
+  /** Synchronously renders exact time `seconds` (honoring `offsetSeconds`). */
+  renderFrameAt(seconds: number): void;
+  /** Synchronously seeks to exact time `seconds` (honoring `offsetSeconds`) and renders the frame. */
   seek(seconds: number): void;
   /** Encodes the current frame as a data URL (`image/png`, `image/webp`, `image/jpeg`). */
   toDataUrl(type?: string, quality?: number): string;
@@ -224,7 +230,7 @@ export function createVideoBackground(
   const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : 30;
   const offsetSeconds = typeof options.offsetSeconds === 'number' && Number.isFinite(options.offsetSeconds) ? options.offsetSeconds : 0;
   const initialFrame = options.frame ?? options.initialFrame ?? 0;
-  const initialTime = resolveDeterministicTime({ time: options.time, frame: initialFrame, fps })! + (options.time === undefined ? offsetSeconds : 0);
+  const initialTime = resolveDeterministicTime({ time: options.time, frame: initialFrame, fps })! + offsetSeconds;
 
   const { initialFrame: _initF, offsetSeconds: _off, ...bgRest } = options;
   const mountOpts: BackgroundOptions = {
@@ -242,13 +248,13 @@ export function createVideoBackground(
   const bgHandle = background(el, mountOpts) as SeekableBackgroundHandle;
 
   const getCanvas = (): HTMLCanvasElement | null => {
+    if (bgHandle.canvas) return bgHandle.canvas;
     if (bgHandle.field?.canvas) return bgHandle.field.canvas;
     if (typeof el.querySelector === 'function') return el.querySelector('canvas');
     return null;
   };
 
-  const seek = (seconds: number) => {
-    const t = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 0;
+  const seekAbsolute = (t: number) => {
     if (typeof bgHandle.seek === 'function') {
       bgHandle.seek(t);
     } else if (bgHandle.field && typeof bgHandle.field.seek === 'function') {
@@ -258,11 +264,21 @@ export function createVideoBackground(
     }
   };
 
+  const seek = (seconds: number) => {
+    const t = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 0;
+    seekAbsolute(t + offsetSeconds);
+  };
+
+  const renderFrameIndex = (frame: number) => {
+    seekAbsolute(frameToTime(frame, fps, offsetSeconds));
+  };
+
   return {
     handle: bgHandle,
-    renderFrame(frame: number) {
-      seek(frameToTime(frame, fps, offsetSeconds));
-    },
+    get canvas() { return getCanvas(); },
+    renderFrame: renderFrameIndex,
+    renderFrameIndex,
+    renderFrameAt: seek,
     seek,
     toDataUrl(type = 'image/png', quality?: number) {
       const canvas = getCanvas();
@@ -285,9 +301,15 @@ export interface VideoFieldOptions extends GlyphFieldOptions {
 export interface VideoFieldHandle {
   /** Underlying deterministic `GlyphField` handle. */
   readonly field: GlyphField;
+  /** Mounted `<canvas>` element. */
+  readonly canvas: HTMLCanvasElement;
   /** Synchronously renders exact frame `frame` (converted via `fps` + `offsetSeconds`). */
   renderFrame(frame: number): void;
-  /** Synchronously seeks to exact time `seconds` and renders the frame. */
+  /** Synchronously renders exact frame index `frame` (alias for `renderFrame(frame)`). */
+  renderFrameIndex(frame: number): void;
+  /** Synchronously renders exact time `seconds` (honoring `offsetSeconds`). */
+  renderFrameAt(seconds: number): void;
+  /** Synchronously seeks to exact time `seconds` (honoring `offsetSeconds`) and renders the frame. */
   seek(seconds: number): void;
   /** Encodes the current canvas frame as a data URL (`image/png`, `image/webp`, `image/jpeg`). */
   toDataUrl(type?: string, quality?: number): string;
@@ -305,7 +327,7 @@ export function createVideoField(canvas: HTMLCanvasElement, options: VideoFieldO
   const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : 30;
   const offsetSeconds = typeof options.offsetSeconds === 'number' && Number.isFinite(options.offsetSeconds) ? options.offsetSeconds : 0;
   const initialFrame = options.frame ?? options.initialFrame ?? 0;
-  const initialTime = resolveDeterministicTime({ time: options.time, frame: initialFrame, fps })! + (options.time === undefined ? offsetSeconds : 0);
+  const initialTime = resolveDeterministicTime({ time: options.time, frame: initialFrame, fps })! + offsetSeconds;
 
   const { initialFrame: _initF, offsetSeconds: _off, ...fieldRest } = options;
   const field = mountGlyphField(canvas, {
@@ -318,14 +340,21 @@ export function createVideoField(canvas: HTMLCanvasElement, options: VideoFieldO
     worker: false,
   });
 
+  const seek = (seconds: number) => {
+    const t = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds : 0;
+    field.seek(t + offsetSeconds);
+  };
+  const renderFrameIndex = (frame: number) => {
+    field.seek(frameToTime(frame, fps, offsetSeconds));
+  };
+
   return {
     field,
-    renderFrame(frame: number) {
-      field.seek(frameToTime(frame, fps, offsetSeconds));
-    },
-    seek(seconds: number) {
-      field.seek(seconds);
-    },
+    get canvas() { return canvas; },
+    renderFrame: renderFrameIndex,
+    renderFrameIndex,
+    renderFrameAt: seek,
+    seek,
     toDataUrl(type = 'image/png', quality?: number) {
       return typeof canvas.toDataURL === 'function' ? canvas.toDataURL(type, quality) : '';
     },

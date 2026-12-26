@@ -18,7 +18,7 @@ import { isShaderHover, isShaderTap, type ShaderHover, type ShaderTap } from '..
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 import { mergeOptions, prefersReduced, type KitHandle, type KitOptions } from './core';
 import { disposeKit, ownsCharset, setPosterSource } from './core-live';
-import { resolveShaderPalette, shaderPaletteAccent, type ShaderPaletteName } from './shader-palettes';
+import { attachMediaAnalyser, resolveShaderPalette, shaderPaletteAccent, type ShaderPaletteName } from './shader-palettes';
 import type { WrappedFinish } from './wrapped-field';
 import type { TapStyle } from '../surface/surface-tap';
 
@@ -151,9 +151,9 @@ export interface BackgroundOptions extends KitOptions {
   audio?: BackgroundAudio;
   /** Deterministic playback timestamp in seconds (holds frame at `time` for headless capture / Remotion / video export). */
   time?: number;
-  /** Deterministic frame index (combined with `fps`, default 60, when `time` is unset). */
+  /** Deterministic frame index (combined with `fps`, default 30, when `time` is unset). */
   frame?: number;
-  /** Frame rate used with `frame` (default 60). */
+  /** Frame rate used with `frame` (default 30). */
   fps?: number;
   /** Deterministic PRNG seed for stateful simulations and procedural presets. */
   seed?: number;
@@ -273,6 +273,10 @@ export interface BackgroundPreset {
 export interface BackgroundHandle extends KitHandle<BackgroundOptions> {
   /** The preset on screen. */
   readonly preset: BackgroundPreset;
+  /** Active backing `<canvas>` element for the mounted preset, or `null` when unsupported / destroyed. */
+  readonly canvas: HTMLCanvasElement | null;
+  /** True when the active preset supports native deterministic `seek()` (false for legacy 2D `mountCanvas` presets). */
+  readonly seekable?: boolean;
   /** Cross-fades to another preset, keeping your options. Speed and size return to the new preset's defaults unless you set them. */
   setPreset(preset: BackgroundPreset): void;
   /** Alias for `play()`. */
@@ -281,6 +285,10 @@ export interface BackgroundHandle extends KitHandle<BackgroundOptions> {
   seek(seconds: number): void;
   /** Synchronously renders a frame (optionally seeking to `seconds` first). */
   renderFrame(seconds?: number): void;
+  /** Synchronously renders the exact frame at `seconds` (alias for `renderFrame(seconds)`). */
+  renderFrameAt(seconds: number): void;
+  /** Synchronously renders deterministic frame index `frame` at `fps` (defaults to current `fps` option or `30`). */
+  renderFrameIndex(frame: number, fps?: number): void;
 }
 
 const FADE_MS = 340;
@@ -439,10 +447,13 @@ export function background(
   let beatTimer: ReturnType<typeof setInterval> | null = null;
   let audioRaf = 0;
   let audioCtx: AudioContext | null = null;
+  let ownsAudioCtx = false;
   const stopAudioDriver = () => {
     if (beatTimer !== null) { clearInterval(beatTimer); beatTimer = null; }
     if (audioRaf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(audioRaf); audioRaf = 0; }
-    if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = null; }
+    if (audioCtx && ownsAudioCtx) { void audioCtx.close().catch(() => {}); }
+    audioCtx = null;
+    ownsAudioCtx = false;
   };
   const syncAudioDriver = () => {
     stopAudioDriver();
@@ -460,19 +471,30 @@ export function background(
       let analyser: AnalyserNode | null = null;
       if ('getByteFrequencyData' in src && typeof src.getByteFrequencyData === 'function') {
         analyser = src;
-      } else if (typeof AudioContext !== 'undefined') {
-        try {
-          audioCtx = new AudioContext();
-          analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 128;
-          if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
-            const node = audioCtx.createMediaElementSource(src);
-            node.connect(analyser);
-            analyser.connect(audioCtx.destination);
-          } else if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
+      } else if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
+        const bound = attachMediaAnalyser(src, 256);
+        if (bound) {
+          audioCtx = bound.ctx;
+          ownsAudioCtx = false;
+          analyser = bound.analyser;
+        }
+      } else if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
+        const g = typeof window !== 'undefined' ? window : globalThis;
+        const AC = (g as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+          ?? (g as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AC) {
+          try {
+            audioCtx = new AC();
+            ownsAudioCtx = true;
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 256;
             audioCtx.createMediaStreamSource(src).connect(analyser);
+          } catch {
+            if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = null; }
+            ownsAudioCtx = false;
+            analyser = null;
           }
-        } catch { analyser = null; }
+        }
       }
       if (!analyser) return;
       const bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
@@ -499,6 +521,8 @@ export function background(
   const handle: BackgroundHandle = {
     get supported() { return !!run && !destroyed; },
     get field() { return destroyed ? null : run?.field ?? null; },
+    get canvas() { return destroyed ? null : run?.canvas ?? null; },
+    get seekable() { return !destroyed && !!(run?.seek || run?.field?.seek); },
     get preset() { return state.current.preset; },
     update(next) {
       if (destroyed || !next) return;
@@ -519,7 +543,9 @@ export function background(
       if (destroyed || !Number.isFinite(seconds)) return;
       const t = Math.max(0, seconds);
       if (run?.seek) { run.seek(t); return; }
-      (run?.field as (GlyphField & { seek?(s: number): void }) | null)?.seek?.(t);
+      const f = run?.field as (GlyphField & { seek?(s: number): void }) | null;
+      if (f?.seek) { f.seek(t); return; }
+      run?.refresh();
     },
     renderFrame(seconds?: number) {
       if (destroyed) return;
@@ -531,7 +557,19 @@ export function background(
         else f?.seek?.(t);
       }
       if (f?.renderFrame) f.renderFrame(t);
-      else f?.redraw();
+      else if (f) f.redraw();
+      else run?.refresh();
+    },
+    renderFrameAt(seconds: number) {
+      if (destroyed || !Number.isFinite(seconds)) return;
+      handle.renderFrame(Math.max(0, seconds));
+    },
+    renderFrameIndex(frameIndex: number, fps?: number) {
+      if (destroyed || !Number.isFinite(frameIndex)) return;
+      const rate = typeof fps === 'number' && Number.isFinite(fps) && fps > 0
+        ? fps
+        : (typeof state.current.fps === 'number' && Number.isFinite(state.current.fps) && state.current.fps > 0 ? state.current.fps : 30);
+      handle.renderFrame(Math.max(0, frameIndex / rate));
     },
     setPreset(next) { setPreset(next); syncAudioDriver(); },
     destroy() {

@@ -12,7 +12,8 @@
  * Zero runtime ML dependencies. Works headlessly in Node/Edge (`toFoveatedAscii` -> SVG/HTML)
  * and interactively in browsers (`foveatedAscii` -> live pointer foveation + PNG/SVG/HTML export).
  */
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { runPyramidMicroNet } from './micro-net';
 import { drawImageCover, observeVisible } from './wave2-gl';
 import { FOVEATED_CALIBRATION, SALIENCY_NET_BUNDLE } from './foveated-weights';
@@ -54,6 +55,10 @@ export interface FoveatedGlyph {
 export interface FoveatedAsciiOptions {
   /** Number of coarse base columns (8..28). Fine cells subdivide to `4 × coarseCols`. Default `18`. */
   coarseCols?: number;
+  /** Alias for `coarseCols`. */
+  cols?: number;
+  /** Alias for `coarseCols`. */
+  columns?: number;
   /** Character cell aspect ratio (height / width). Default `1.55`. */
   cellAspect?: number;
   /** Visual mode: `'foveated'` (3-tier Quadtree + overprint) or `'intaglio'` (uniform fine Double-Strike letterpress). Default `'foveated'`. */
@@ -66,7 +71,7 @@ export interface FoveatedAsciiOptions {
   fineThreshold?: number;
   /** Optional interactive focus point `[nx, ny]` in `[0..1]` that boosts local subdivision under cursor/finger. */
   focus?: readonly [number, number] | null;
-  /** Character ramp from sparse to dense. */
+  /** Character ramp from sparse to dense (named `CHARACTER_SETS` key or custom string). */
   charset?: string;
   /** Color mode: `'source'` (photo RGB) or `'mono'`. Default `'source'`. */
   colorMode?: 'source' | 'mono';
@@ -184,14 +189,16 @@ export function toFoveatedAscii(
   height: number,
   options: FoveatedAsciiOptions = {},
 ): FoveatedAsciiResult {
-  const coarseCols = Math.max(6, Math.min(32, Math.round(options.coarseCols ?? 18)));
+  const coarseCols = Math.max(6, Math.min(32, Math.round(options.coarseCols ?? options.columns ?? options.cols ?? 18)));
   const cellAspect = options.cellAspect ?? 1.55;
   const coarseRows = Math.max(4, Math.round((coarseCols * height) / Math.max(1, width * cellAspect)));
   const mode = options.mode ?? 'foveated';
   const overprintAlpha = clamp01(options.overprint ?? FOVEATED_CALIBRATION.overprintAlpha);
   const tMid = options.midThreshold ?? FOVEATED_CALIBRATION.tMid;
   const tFine = options.fineThreshold ?? FOVEATED_CALIBRATION.tFine;
-  const ramp = options.charset && options.charset.length >= 2 ? options.charset : DEFAULT_RAMP;
+  const resolvedCharset = resolveCharset(options.charset);
+  const rampChars = Array.from(resolvedCharset && Array.from(resolvedCharset).length >= 2 ? resolvedCharset : DEFAULT_RAMP);
+  const ramp = rampChars.length >= 2 ? rampChars : Array.from(DEFAULT_RAMP);
   const isLight = options.theme === 'light';
   const focus = options.focus ?? null;
 
@@ -346,8 +353,14 @@ export function toFoveatedAscii(
 }
 
 export interface FoveatedAsciiComponentOptions extends KitOptions, FoveatedAsciiOptions {
-  /** Image URL, `HTMLImageElement`, or `HTMLCanvasElement` (default: first `<img>` inside `element`). */
+  /** Image URL, `HTMLImageElement`, or `HTMLCanvasElement` (default: first `<img>` inside `element`). Alias: `image`. */
   source?: string | HTMLImageElement | HTMLCanvasElement | null;
+  /** Alias for `source`. */
+  image?: string | HTMLImageElement | HTMLCanvasElement | null;
+  /** Font family for rendered typography (alias: `font`). */
+  fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
   /** Interactive cursor/touch focus lens that dynamically refines quadtree resolution where you point! Default `true`. */
   interactive?: boolean;
 }
@@ -385,13 +398,14 @@ function loadSource(src: string | HTMLImageElement | HTMLCanvasElement): Promise
  */
 export function foveatedAscii(element: HTMLElement, options: FoveatedAsciiComponentOptions = {}): FoveatedAsciiHandle {
   const cfg = {
-    source: options.source ?? null,
+    source: options.source ?? options.image ?? null,
     mode: options.mode ?? ('foveated' as 'foveated' | 'intaglio'),
-    coarseCols: options.coarseCols ?? 20,
+    coarseCols: options.coarseCols ?? options.columns ?? options.cols ?? 20,
     overprint: options.overprint ?? FOVEATED_CALIBRATION.overprintAlpha,
     colorMode: options.colorMode ?? ('source' as 'source' | 'mono'),
     theme: options.theme ?? ('dark' as 'dark' | 'light'),
     charset: options.charset,
+    fontFamily: options.font ?? options.fontFamily ?? '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace',
     interactive: options.interactive ?? true,
     reducedMotion: options.reducedMotion,
   };
@@ -403,12 +417,14 @@ export function foveatedAscii(element: HTMLElement, options: FoveatedAsciiCompon
   let latestResult: FoveatedAsciiResult | null = null;
   let focus: [number, number] | null = null;
 
-  const prevPos = element.style.position;
-  if (!prevPos || prevPos === 'static') element.style.position = 'relative';
+  const styles = styleKeeper();
+  const prevPos = typeof getComputedStyle === 'function' ? getComputedStyle(element).position : element.style.position;
+  if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
   element.appendChild(canvas);
+  const ctx2d = canvas.getContext('2d');
 
   const sampleCanvas = document.createElement('canvas');
   let cachedRgba: Uint8ClampedArray | null = null;
@@ -450,7 +466,7 @@ export function foveatedAscii(element: HTMLElement, options: FoveatedAsciiCompon
     });
     latestResult = res;
 
-    const ctx = canvas.getContext('2d');
+    const ctx = ctx2d;
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const isLight = cfg.theme === 'light';
@@ -468,7 +484,7 @@ export function foveatedAscii(element: HTMLElement, options: FoveatedAsciiCompon
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const fontFamily = '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace';
+    const fontFamily = cfg.fontFamily;
 
     // Draw grouped by tier (only 3 font state changes per frame!)
     for (let tier = 0 as 0 | 1 | 2; tier <= 2; tier = (tier + 1) as 0 | 1 | 2) {
@@ -546,32 +562,38 @@ export function foveatedAscii(element: HTMLElement, options: FoveatedAsciiCompon
   loadAndRender();
 
   return {
-    supported: true,
+    get supported() { return Boolean(ctx2d) && !destroyed; },
     field: null,
     get latest() { return latestResult; },
     exportPng() {
       try { return canvas.toDataURL('image/png'); } catch { return ''; }
     },
     exportSvg() {
-      return latestResult ? latestResult.toSvg() : '';
+      return latestResult ? latestResult.toSvg({ fontFamily: cfg.fontFamily }) : '';
     },
     exportHtml() {
-      return latestResult ? latestResult.toHtml() : '';
+      return latestResult ? latestResult.toHtml({ fontFamily: cfg.fontFamily }) : '';
     },
     refresh() {
       sampleSource();
       paint();
     },
     update(next) {
+      if (destroyed) return;
       if (next.mode !== undefined) cfg.mode = next.mode;
-      if (next.coarseCols !== undefined) cfg.coarseCols = next.coarseCols;
+      const nextCols = next.coarseCols ?? next.columns ?? next.cols;
+      if (nextCols !== undefined) cfg.coarseCols = nextCols;
       if (next.overprint !== undefined) cfg.overprint = next.overprint;
       if (next.colorMode !== undefined) cfg.colorMode = next.colorMode;
       if (next.theme !== undefined) cfg.theme = next.theme;
       if (next.charset !== undefined) cfg.charset = next.charset;
+      const nextFont = next.font ?? next.fontFamily;
+      if (nextFont !== undefined) cfg.fontFamily = nextFont;
       if (next.interactive !== undefined) cfg.interactive = next.interactive;
-      if (next.source !== undefined) {
-        cfg.source = next.source;
+      if (next.reducedMotion !== undefined) cfg.reducedMotion = next.reducedMotion;
+      const nextSrc = next.source !== undefined ? next.source : next.image;
+      if (nextSrc !== undefined) {
+        cfg.source = nextSrc;
         loadAndRender();
         return;
       }
@@ -580,6 +602,7 @@ export function foveatedAscii(element: HTMLElement, options: FoveatedAsciiCompon
     pause() { paused = true; },
     play() { paused = false; paint(); },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (moveTimer) cancelAnimationFrame(moveTimer);
       stopVis();
@@ -589,6 +612,7 @@ export function foveatedAscii(element: HTMLElement, options: FoveatedAsciiCompon
       canvas.removeEventListener('pointerup', onLeave);
       canvas.removeEventListener('pointerleave', onLeave);
       canvas.remove();
+      styles.restore();
     },
   };
 }

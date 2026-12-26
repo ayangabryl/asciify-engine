@@ -28,9 +28,9 @@ Preserve the existing framework, design and chosen media. Use one renderer owner
 
 ## 6. Ambient background
 
-“Build [pattern] behind [content] with `background()` from asciify-engine/kit and the [pattern] preset, imported by name. Keep the copy clear with `clear` and a frosted veil, ink from our theme tokens, pause offscreen and destroy on unmount. For a Studio render style on a background, use the downloaded studio-background.js helper and its STUDIO.md instructions.”
+“Build [pattern] behind [content] with `background()` from `asciify-engine/backgrounds` (or `<AsciiHero>` / `<AsciiBackground>` from `asciify-engine/react`) using any of the 25 curated presets (`shaderArcs`, `topographic`, `halo`, `swell`, `fluid`, …) with unified `finish`, `hover`, `click`, and `palette`. Keep the copy clear with `clear` and a frosted veil, ink from our theme tokens, pause offscreen and destroy on unmount.”
 
-The website's Studio background helper renders a continuous procedural source through /studio; it supports the site's 24 styles and 12 looks. Its original template mode uses its own character/dither controls. Never imply every control applies to every renderer.
+All **25** curated backgrounds share **11** Retina & luxury finishes, **23** GPU marks (incl. true 2×4 `braille` & `octant`), **12** built-in hovers, **8** built-in clicks, and deterministic video clocks; for photographic/raster styling on `/studio`, use all **51 `STUDIO_STYLES`** and **88** curated looks ([looks.md](looks.md), 12 built-in `STUDIO_LOOKS`). Never imply every control applies to every renderer.
 
 ## 7. Video or GIF
 

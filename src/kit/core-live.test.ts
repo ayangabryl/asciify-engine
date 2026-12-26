@@ -484,9 +484,13 @@ describe('global look', () => {
     for (const h of [orb, dots, word, kept, late]) h.destroy();
   });
 
-  it('offers every Studio render style the field draws, each as a mark (the line, colour and screen styles are the Studio\'s own)', () => {
-    expect(Object.keys(KIT_STYLES)).toEqual(STUDIO_STYLES.filter(style => !(STUDIO_EXTRA_STYLE_IDS as readonly string[]).includes(style)));
+  it('offers every Studio render style plus native GPU marks in KIT_STYLES', () => {
+    const keys = Object.keys(KIT_STYLES);
+    for (const style of STUDIO_STYLES) expect(keys).toContain(style);
+    for (const mark of ['octant', 'inlay', 'tick', 'bayer', 'blue-noise']) expect(keys).toContain(mark);
     expect(KIT_STYLES.ascii).toEqual({ mark: 'glyph', charset: ' .:-=+*#%@' });
+    expect(KIT_STYLES.braille).toEqual({ mark: 'braille' });
+    expect(KIT_STYLES.octant).toEqual({ mark: 'octant' });
     expect(KIT_STYLES.dots.mark).toBe('dot');
     expect(KIT_STYLES.lego.mark).toBe('lego');
   });

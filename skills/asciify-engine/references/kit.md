@@ -22,7 +22,7 @@ Every function takes these options:
 | `lazy` | `true` | Mount the field only near the viewport and release it far from it. `false` mounts at once, wherever the element is. See Performance and integration. |
 | `poster` | none | A still image under the field: shown until the first GPU frame, while the field is released, and in its place without WebGL. |
 | `globalLook` | `true` | `false` keeps this field's own characters and mark when `setGlobalLook` re-skins the page. |
-| `charset` | the component's own | The characters it draws: a named set (`CHARACTER_SETS`: `standard`, `asciify`, `minimal`, `detailed`, `letters`, `technical`, `blocks`, `braille`, `fish`, `kanji`) or your own, empty to dense (a leading space is added if missing). A component that draws characters keeps its mark (the ocean's tiles stay tiles) and takes the ramp balanced to the house weight; one drawn in marks (dither, dots, ticks, engraving, pixels: `ditherGradient`, `ditherImage`, `globe`, `morphField`, `cursorTrail`'s spray) switches to glyphs in cells of at least 7px. A given `charset` is kept over `setGlobalLook`; `update({ charset: undefined })` gives the component its own back. Full-width sets (`kanji`) draw in square cells, in the system Japanese faces (Hiragino Sans, Yu Gothic, Noto Sans JP), so the glyphs take their Japanese forms and are never squeezed or clipped. `navPill` draws no characters (a plain DOM pill), so it takes none. |
+| `charset` | the component's own | The characters it draws: any of the **31 canonical `CHARACTER_SETS`** by name (case/kebab-insensitive via `resolveCharset()`: `standard`, `asciify`, `minimal`, `detailed`, `letters`, `technical`, `blocks`, `braille`, `fish`, `kanji`, `bars`, `quadrants`, `katakana`, `matrix`, `dots`, `dotsSolid`, `geometric`, `math`, `stars`, `circuit`, `numbers`, `binary`, `bourke`, `terminal`, `lines`, `cross`, `diagonal`, `diamond`, `mixed`, `box`, `photo`) or your own ramp, empty to dense (a leading space is added if missing). A component that draws characters keeps its mark (the ocean's tiles stay tiles) and takes the ramp balanced to the house weight; one drawn in marks (dither, dots, ticks, engraving, pixels: `ditherGradient`, `ditherImage`, `globe`, `morphField`, `cursorTrail`'s spray) switches to glyphs in cells of at least 7px. A given `charset` is kept over `setGlobalLook`; `update({ charset: undefined })` gives the component its own back. Full-width sets (`kanji`) draw in square cells, in the system Japanese faces (Hiragino Sans, Yu Gothic, Noto Sans JP), so the glyphs take their Japanese forms and are never squeezed or clipped. `navPill` draws no characters (a plain DOM pill), so it takes none. |
 
 Every handle has `supported`, `field` (the underlying `GlyphField`, or `null` without WebGL), `update(options)`, `play()`, `pause()` and `destroy()`. `update` merges, and `look` merges key by key, so `update({ look: { cellSize: 6 } })` keeps an earlier `charset`; a look key set to `undefined` is removed, so the component's own value comes back. `update({ poster })` points the poster at a new still, such as the other theme's, without remounting. Components add their own methods, listed below.
 
@@ -34,13 +34,11 @@ useEffect(() => { const b = beam(ref.current!); return () => b.destroy(); }, [])
 
 ## React (4.38)
 
-`asciify-engine/react` mounts any kit function (or `background`, or `mountGlyphField`) on an element and keeps it in step with
-your props. Options that change go through `update()`; callbacks are passed as stable wrappers, so a new function each render
-never remounts; it destroys on unmount and is safe under StrictMode and on the server (it marks itself `"use client"`).
+`asciify-engine/react` ships first-class drop-in components (`<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`), dedicated hooks (`useAsciiBackground`, `useAsciiField`, `useAsciify`), the design-system factory `createAsciifyComponent`, and `preloadBackground` for zero Frame-0 blank flashes. Options that change go through `update()` (and deterministic `frame`/`fps`/`time` props seek synchronously via `useLayoutEffect`); callbacks are passed as stable wrappers so a new function each render never remounts; everything destroys on unmount and is safe under StrictMode and SSR (`"use client"`).
 
 ```tsx
-import { Asciify, useAsciify } from 'asciify-engine/react';
-import { background, halo, odometer } from 'asciify-engine/kit';
+import { AsciiHero, Asciify, useAsciify } from 'asciify-engine/react';
+import { odometer } from 'asciify-engine/components';
 
 function Price({ value }: { value: number }) {
   const [ref] = useAsciify(odometer, { value });
@@ -48,15 +46,13 @@ function Price({ value }: { value: number }) {
 }
 
 export const Hero = () => (
-  <Asciify mount={background} options={{ preset: halo, palette: '--brand' }} className="hero">
+  <AsciiHero preset="shaderArcs" finish="hybrid" palette="thermal-violet" hover="liquid-glass" click="gold-bloom" autoClear className="hero">
     <h1>Characters that belong</h1>
-  </Asciify>
+  </AsciiHero>
 );
 ```
 
-`useAsciify` returns `[ref, handle]` (the handle is null until mounted). `<Asciify>` takes `as` (default `div`) and `onHandle`. The mount function is read when the element mounts, so an inline arrow is fine; to switch to another component, give the element a new `key`.
-Pass options that are objects or arrays as stable values (`useMemo`) when they do not change: a new object each render sends an
-`update()` each render. Vue and Svelte keep the plain `onMounted`/`onDestroy` pattern in the frameworks guide.
+`useAsciify`, `useAsciiBackground`, and `useAsciiField` return `[ref, handle]` (the handle is null until mounted). `<Asciify>` takes `mount`, `options`, `as` (default `div`), and `onHandle`. `<AsciiHero>` and `<AsciiBackground>` accept any of the 25 preset names (or preset objects / custom `defineBackground()`), unified `hover`, `click`, `hoverOptions`, `clickOptions`, `finish`, `mark`, `palette`, `charset`, `post`, `depth`, and deterministic Remotion `frame`/`fps`/`time`/`seed` props. Pass options that are objects or arrays as stable values (`useMemo`) when they do not change. Vue and Svelte keep the plain `onMounted`/`onDestroy` pattern.
 
 ## beam
 
@@ -287,7 +283,7 @@ const off = subscribeGlobalLook(look => menu.value = look?.charset ?? '');
 orb.update({ ink: '--brand', look: { cellSize: 6 } });
 ```
 
-`setGlobalLook({ style })` takes one of the Studio's 24 field-drawn render styles (`KIT_STYLES`, typed `KitStyle`, in `STUDIO_STYLES` order; the 21 line, colour and screen styles of 4.40 are the Studio's own). Glyph-like styles (`ascii`, `blocks`, `braille`, `lines`, `cross`, `diagonal`, `diamond`, `mixed`) bring their ramp, which a `charset` beside them overrides; `dots` is the halftone mark; the rest (`pixel`, `mosaic`, `lego`, `voxel`, `disco`, `dither`, `hex`, `led`, `cmyk`, `stipple`, `engraving`, `crosshatch`, `woodblock`, `risograph`, `pointillism`) switch the field's `mark` and keep each field's own charset, which decides the cells left blank. Unknown styles and empty charsets are dropped. Dot fields skip the look, except backgrounds such as `swell` that are made to take characters. `setGlobalLook(null)` gives each field its own mark and characters back.
+`setGlobalLook({ style })` takes one of the Studio's 24 core field-drawn render styles (`KIT_STYLES`, typed `KitStyle`, in `STUDIO_STYLES` order; the 27 extra optical, line, colour and screen styles in `STUDIO_EXTRA_STYLES` bring `STUDIO_STYLES` to **51** total on `/studio`). Glyph-like styles (`ascii`, `blocks`, `braille`, `lines`, `cross`, `diagonal`, `diamond`, `mixed`) bring their ramp, which a `charset` beside them overrides; `dots` is the halftone mark; the rest (`pixel`, `mosaic`, `lego`, `voxel`, `disco`, `dither`, `hex`, `led`, `cmyk`, `stipple`, `engraving`, `crosshatch`, `woodblock`, `risograph`, `pointillism`) switch the field's `mark` and keep each field's own charset, which decides the cells left blank. Unknown styles and empty charsets are dropped. Dot fields skip the look, except backgrounds such as `swell` that are made to take characters. `setGlobalLook(null)` gives each field its own mark and characters back.
 
 `setGlobalLook({ charset })` balances the set's weight against classic ASCII: block and solid sets draw smaller glyphs so they keep detail, sets without light glyphs (binary) ease off, and faint sets (minimal, braille, code) draw larger, bolder glyphs; tones are untouched. A look applies to every glyph field, live or released (an `inlay` field such as `ocean` keeps its tiles and takes the characters), except dot and other drawn marks (they take a component's own `charset` instead), fields whose own `charset` holds letters (a word or a brand, such as `wordmark`; the named sets, `fish` and `kanji` among them, are ramps and do take it), fields created with `globalLook: false` (use it for a locked region), and components given their own `charset`. An empty `charset` keeps each field's own. `getGlobalLook()` reads the current look, so `subscribeGlobalLook` pairs with React's `useSyncExternalStore`.
 
@@ -649,13 +645,13 @@ Options: `colors` (two to six CSS colours or tokens, faintest light first, the c
 
 ### globe
 
-A 3D interactive optical globe with a built-in world map (Natural Earth 1:50m land, public domain, 2.7 KB), spherical Fresnel atmosphere rim, draggable momentum rotation, geographic coordinate focus, luminous pinpoint markers, great-circle network arcs with traveling comet pulses, and live switching across `dots`, `ascii`, `braille`, and `halftone` modes.
+A 3D interactive optical globe with a built-in world map (Natural Earth 1:50m land, public domain, 2.7 KB), spherical Fresnel atmosphere rim, draggable momentum rotation, geographic coordinate focus, luminous pinpoint markers, great-circle network arcs with traveling comet pulses, and live switching across `mercury`, `prism`, `foil`, `silk`, `dots`, `ascii`, `braille`, and `halftone` modes.
 
 ```ts
 import { globe } from 'asciify-engine/components';
 
 const earth = globe(stageEl, {
-  mode: 'dots',
+  mode: 'mercury',
   lon: -40,
   ink: '#f2efe8',
   accent: '#78b7ff',
@@ -673,21 +669,23 @@ const earth = globe(stageEl, {
 });
 
 earth.focus(35.7, 139.7); // smoothly rotate to Tokyo
-earth.setMode('ascii');   // switch live: 'dots' | 'ascii' | 'braille' | 'halftone'
+earth.setMode('ascii');   // switch live: 'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille' | 'halftone'
 ```
 
-Options: `mode` (`'dots' | 'ascii' | 'braille' | 'halftone'`, default `'dots'`), `speed` (degrees/sec, default `6`; `0` holds still), `lon` (starting longitude, default `-30`), `tilt` (degrees, default `18`), `markers` (`{ lat, lon, label?, color?, size? }[]`), `points` (shorthand `{ lat, lon }[]`), `arcs` (`{ from, to, color? }[]`; when omitted, markers connect in order), `accent` (CSS hex colour for pins, arcs, and pulses), `atmosphere` (0–1 Fresnel rim glow, default `0.8`), `land` (`(lat, lon) => number | boolean` for custom maps), `graticule` (degrees between lines, default `15`; `0` none), `backside` (far-side bleed 0–1, default `0.22`), `size` (share of shorter side, default `0.92`), `drag` (default `true`), `spacing` (dot spacing in CSS px), `label`. Methods: `focus(lat, lon)`, `rotateTo(lon, lat?)`, `setMode(mode)`, `update(options)`, `play()`, `pause()`, `destroy()`; getters `lon`, `mode`.
+Options: `mode` (`'mercury' | 'prism' | 'foil' | 'silk' | 'dots' | 'ascii' | 'braille' | 'halftone'`, default `'dots'`), `speed` (degrees/sec, default `6`; `0` holds still), `lon` (starting longitude, default `-30`), `tilt` (degrees, default `18`), `markers` (`{ lat, lon, label?, color?, size? }[]`), `points` (shorthand `{ lat, lon }[]`), `arcs` (`{ from, to, color? }[]`; when omitted, markers connect in order), `accent` (CSS hex colour for pins, arcs, and pulses), `atmosphere` (0–1 Fresnel rim glow, default `0.8`), `land` (`(lat, lon) => number | boolean` for custom maps), `graticule` (degrees between lines, default `15`; `0` none), `backside` (far-side bleed 0–1, default `0.22`), `size` (share of shorter side, default `0.92`), `drag` (default `true`), `spacing` (dot spacing in CSS px), `label`. Methods: `focus(lat, lon)`, `rotateTo(lon, lat?)`, `setMode(mode)`, `update(options)`, `play()`, `pause()`, `destroy()`; getters `lon`, `mode`.
 
 ### ditherImage
 
-An image drawn in a brand's two tones as dither, pixels, dots or engraving, developing in, lightest marks first, as it scrolls into view.
+Dual-mode photo dithering: **WebGL2 GPU marks** (`mark: 'bayer' | 'blue-noise' | 'dither' | 'dot' | 'engraving' | 'stipple'`) when `algorithm` is omitted, OR **zero-WebGL 19-algorithm perceptual OKLab Canvas2D** when `algorithm` is set (`floyd-steinberg`, `atkinson`, `riemersma`, `blue-noise`, `bayer2`–`bayer16`, `stucki`, `sierra`, `sierra-lite`, `burkes`, `jarvis`, `halftone`, `lines`, `vertical-lines`, `diagonal-lines`, `radial`, `noise`) using unified `PALETTES`, `SHADER_PALETTES`, or custom hex arrays. Develops in, lightest marks first, as it scrolls into view ([dither.md](dither.md)).
 
 ```ts
-ditherImage(figure, { tones: ['--navy', '--brand-blue'], mark: 'dither', cellSize: 5 });   // the <img> inside
-ditherImage(tile, { src: '/aerial.webp', tones: ['transparent', '--brand'], mark: 'pixel', reveal: 'scroll' });
+// WebGL2 GPU mark mode:
+ditherImage(figure, { tones: ['--navy', '--brand-blue'], mark: 'bayer', cellSize: 5 });
+// Zero-WebGL 19-engine OKLab mode:
+ditherImage(tile, { src: '/aerial.webp', algorithm: 'riemersma', palette: 'risograph', colorSpace: 'oklab', linear: true, serpentine: true, reveal: 'scroll' });
 ```
 
-Options: `src` (a URL or `<img>`; default the first `<img>` inside, hidden while drawn), `tones` (`[ground, ink]`, CSS colours or tokens; `'transparent'` keeps the element's own background; default `['transparent', '--ascii-ink-strong']`), `mark` (any field mark, default `'dither'`), `cellSize` (default 5), `reveal` (`'visible'` default, `'scroll'`, `'none'`), `duration` (ms, default 1100), `focus`, `label` (default the image's `alt`). Method: `replay()`.
+Options: `src` (a URL or `<img>`; default the first `<img>` inside, hidden while drawn), `algorithm` (any of 19 `DITHER_ALGORITHMS` for zero-WebGL Canvas2D mode), `palette` (unified `PALETTES`, `SHADER_PALETTES`, legacy Studio aliases `asciify-gold`/`riso-duo`/`paper-dark`/`pastel-dark`, `'original'`, or hex array), `colorSpace` (`'oklab'` default, `'rgb'`, `'luminance'`), `linear`, `serpentine`, `scale`, `amount`, `threshold`, `tones` (`[ground, ink]` for GPU mode; default `['transparent', '--ascii-ink-strong']`), `mark` (any of 23 `FIELD_MARKS`, default `'dither'`), `cellSize` (default 5), `reveal` (`'visible'` default, `'scroll'`, `'none'`), `duration` (ms, default 1100), `focus`, `label` (default the image's `alt`). Method: `replay()`.
 
 ### Field options these use
 
@@ -744,20 +742,27 @@ Options: `creatures` (`{ kind, size?, count? }[]`, kinds `fish`, `shark`, `hamme
 
 ## Backgrounds
 
-The curated backgrounds on asciify.org/backgrounds as one call each. They are scenes of the GPU glyph field, so they follow `setGlobalLook` (the header's characters and the 24 render styles) like every field component, keep a quiet zone for your copy, take `lazy`, `poster`, `globalLook` and the context budget, and hold one still frame under reduced motion. The canvas sits under the element's content (`isolation: isolate`, `z-index: -1`), follows the theme and pauses off screen and in hidden tabs.
+All **25 curated backgrounds** on asciify.org/backgrounds (**7 shaders**, **8 atmospheric**, **5 editorial**, **5 simulation**) as one call each (`asciify-engine/backgrounds`, re-exported on `asciify-engine/kit`, or `<AsciiHero>` / `<AsciiBackground>` on `asciify-engine/react`). Every preset shares one unified API: `hover` (**12** built-in or `defineHover`), `click` (**8** built-in or `defineClick`), `hoverOptions`, `clickOptions`, `finish` (**11** Retina & luxury optical finishes), `mark` (**23** GPU marks including true 2×4 Retina GPU `braille` & `octant`), `palette` (unified `PALETTES`, 20 `SHADER_PALETTES` incl. 4 WCAG AAA, CSS tokens, or custom stops), `charset` (**31** canonical `CHARACTER_SETS`), `post`, `depth`, `scope`, `sample`, `glyphOrder`, `effects`, `audio`, `onClick`, `onHover`, and deterministic `time`/`frame`/`fps`/`seed`/`seek()`/`renderFrame()` (`renderFrameAt(seconds)`). They follow `setGlobalLook`, keep a quiet zone for copy, take `lazy`, `poster`, `globalLook` and the context budget, and hold one still frame under reduced motion. The canvas sits under the element's content (`isolation: isolate`, `z-index: -1`), follows the theme and pauses off screen and in hidden tabs.
 
 ```ts
-import { background, halo, swell } from 'asciify-engine/kit';
+import { background, shaderArcs, halo, swell } from 'asciify-engine/backgrounds';
 
-const bg = background(hero, { preset: halo, clear: headline, speed: 0.8 });
+const bg = background(hero, shaderArcs, {
+  finish: 'hybrid',          // any of 11 finishes: plain | ascii | hybrid | grain | gradient | bayer | halftone | mercury | prism | foil | silk
+  palette: 'thermal-violet', // unified PALETTES, 20 SHADER_PALETTES, CSS token, { light, dark }, or hex stops
+  hover: 'liquid-glass',     // any of 12 built-in hovers, false, or defineHover()
+  click: 'gold-bloom',       // any of 8 built-in clicks, false, or defineClick()
+  clear: headline,
+  speed: 0.8,
+});
 bg.update({ palette: { light: '#5b4bd1', dark: '#8f80ff' }, cellSize: 10 });
-bg.setPreset(swell);              // cross-fades, keeping your options
-bg.update({ cursor: false });     // no pointer response, for any preset
+bg.setPreset(swell);         // cross-fades, keeping your options
+bg.update({ hover: false }); // no pointer response, for any preset
 ```
 
-Presets are separate exports, so a page pays only for the ones it imports. Each GPU preset is a small object over the shared `asciify-engine/field` build (about 23 KB gzip) that every field component uses; `fluid` adds its solver (about 3 KB). To offer a menu of several, import those you list.
+Presets are separate exports, so a page pays only for the ones it imports. Each GPU preset is a small object over the shared `asciify-engine/field` build that every field component uses; `fluid` adds its solver (~3 KB). To offer a menu of several, import those you list (or lazy-load by name via `mountBackground` / `preloadBackground`).
 
-Options: `preset` (required), `palette` (one ink or `{ light, dark }`, winning over `color` and `ink`; default the preset's graphite for the ground), `color` (one ink for both grounds), `speed` (0–5, default the preset's tuned pace, the Speed control on the site), `cellSize` (character size in CSS px, dot spacing for dots; default the preset's), `charset` (characters from empty to dense, or a named set: `standard`, `asciify`, `minimal`, `detailed`, `letters`, `technical`, `blocks`, `braille`, `fish`, `kanji`, `dots`; on a dot preset it asks for characters), `mark` (`'glyph'` or `'dot'`; default the preset's own), `cursor` (pointer response: `false` turns it off, `true` keeps the preset's own, or name `'trail' | 'fluid' | 'lantern'`; every preset also takes the field's shader hovers by name, `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`, `'gravity'` (the field bends round a dark core with a bright rim), `'ripple'` (rings travel out from the pointer), `'scatter'` (the characters shuffle and flicker), or a hover of your own from `defineHover`; `tap` takes `'ring' | 'surface'`, the shader taps `'liquid-glass' | 'gold-bloom' | 'ink-drop' | 'silk-sweep' | 'glyph-decode'`, a click effect of your own, or `false`, see [make-your-own.md](make-your-own.md); a `look.hover` of `'none'` also turns it off), `clear` (an element to keep clear: the field fades out in a soft oval round it; without one each preset keeps its own quiet middle. 4.32.2: or rects in viewport CSS px, or a function returning them, for a text-shaped clear map: the field quiets only right behind each rect, keeps flowing round and between them and bends a little away from their edges; taps and the cursor's glow pass behind the text, quieted by the same map. A function is read once per drawn frame and the field wakes on scroll, so return the same array until something moves; see below), `clearPadding` (rects: CSS px fully quiet round each, default 8), `clearSoftness` (rects: CSS px the quiet falls off over, default 28), `clearStrength` (rects: how much of the field goes behind them, 0–1, default 0.85), `opacity` (default 1, `fluid` 0.7, `swell` 0.6), `text` (`wordField`'s word, default `ASCIIFY`), plus `ink`, `look` (raw glyph-field settings on top, such as `{ mark: 'stipple' }` for a render style) and `reducedMotion`. Methods: `setPreset(preset)`; getter `preset`; `field` is the preset's `GlyphField` (for `field.pulse()`).
+Options: `preset` (or pass preset as 2nd arg: `background(el, preset, opts)`), `finish` / `surface` (**11** Retina & luxury finishes: `'plain'`, `'ascii'`, `'hybrid'`, `'grain'`, `'gradient'`, `'bayer'`, `'halftone'`, `'mercury'`, `'prism'`, `'foil'`, `'silk'`), `palette` (unified `PALETTES`, any of 20 `SHADER_PALETTES` incl. 4 WCAG AAA palettes, `{ light, dark }`, CSS token, single hex, or 2–6 colour stops; default the preset's graphite or shader palette), `color`, `speed` (0–5, default the preset's tuned pace), `cellSize` (CSS px), `charset` (any of the **31 canonical `CHARACTER_SETS`** by name — case/kebab-insensitive via `resolveCharset()` — or custom string; on a dot preset it asks for characters), `mark` (any of **23 `FIELD_MARKS`**: `'glyph'`, `'dot'`, `'pixel'`, `'mosaic'`, `'lego'`, `'voxel'`, `'disco'`, `'dither'`, `'hex'`, `'led'`, `'cmyk'`, `'stipple'`, `'engraving'`, `'crosshatch'`, `'woodblock'`, `'risograph'`, `'pointillism'`, `'inlay'`, `'tick'`, `'bayer'`, `'blue-noise'`, plus true 2×4 Retina GPU `'braille'` & `'octant'`), `hover` (`cursor` alias: `false` / `'none'` turns it off, `true` keeps the preset's own, any of **12** built-in hovers `'fluid'`, `'lantern'`, `'trail'`, `'loupe'`, `'reveal'`, `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`, `'gravity'`, `'ripple'`, `'scatter'`, or a custom hover from `defineHover()`), `hoverOptions` (live numeric hover parameter overrides without recompiling GLSL), `click` (`tap` alias: `false` / `'none'` turns clicks off, any of **8** built-in clicks `'surface'`, `'depth'`, `'ring'`, `'liquid-glass'`, `'gold-bloom'`, `'ink-drop'`, `'silk-sweep'`, `'glyph-decode'`, or a custom click from `defineClick()`), `clickOptions` (live numeric click overrides), `post` (GPU finishing passes), `depth` (enable `SpatialUNetV2` 3D depth/normal/subject guidance), `scope`, `sample`, `glyphOrder`, `effects`, `audio` (`HTMLMediaElement`, `MediaStream`, `AnalyserNode`, or `{ bpm }`), `onHover`, `onClick`, `clear` (an element, rects in viewport CSS px, or a function returning them for a text-shaped clear map), `clearPadding` (default 8), `clearSoftness` (default 28), `clearStrength` (default 0.85), `opacity` (default 1, `fluid` 0.7, `swell` 0.6), `text` (`wordField`'s word, default `ASCIIFY`), `time` / `frame` / `fps` / `seed` / `allowSoftware` / `preserveDrawingBuffer` (deterministic video rendering; see [video-frameworks.md](video-frameworks.md)), plus `ink`, `look` (raw glyph-field overrides), and `reducedMotion`. Methods: `setPreset(preset)`, `seek(seconds)`, `renderFrame(seconds?)` (`renderFrameAt(seconds)`), `resume()`, `play()`, `pause()`, `update(opts)`, `destroy()`; getter `preset`; `field` is the preset's `GlyphField` (for `field.pulse()`).
 
 `swell` draws halftone dots by default. `mark: 'glyph'` or a `charset` writes the same waves in characters (Geist Mono cells, 0.62 wide), and a global look does the same while it is set: a charset or glyph-like style gives it characters, a tile or print style its mark, and `setGlobalLook(null)` gives it its dots back. Every other preset draws characters by default and takes `mark: 'dot'` for a halftone.
 
@@ -799,7 +804,7 @@ save(bg.config);                // the normalised config, to store
 bg.destroy();                   // on unmount
 ```
 
-`BackgroundConfig` keys: `preset` (required: one of `BACKGROUND_IDS`, which are `swell`, `drift`, `halo`, `caustics`, `contour`, `ripple`, `mesh`, `interference`, `constellation`, `cascade`, `wordField`, `fluid`, `estuary`, `capillary`, `shockwave`, or one of your own), `palette`, `accent`, `speed`, `cellSize`, `charset`, `font`, `fontWeight`, `cursor`, `tap`, `mark`, `texture`, `opacity`, `dither`, `text`, `clear` (a CSS selector, looked up inside the element first, then in the page; or `false`), `clearShape` (`'oval'`, the default, fades the field round the first match; `'text'` quiets it only behind each line of text and each button, input or image the selector matches, re-measured when the page scrolls, resizes, loads fonts or changes; add `data-clear="box"` to an element to clear its whole box), `clearPadding`, `clearSoftness`, `clearStrength`, `poster`, `lazy`, `reducedMotion`, `cpuFallback` and `look` (glyph-field settings as JSON). They mean what the same `background()` options mean. `set()` replaces the whole config: keys left out return to the preset's defaults.
+`BackgroundConfig` keys: `preset` (required: one of the **25 `BACKGROUND_IDS`** — **7 shaders**: `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderTopo`, `shaderZine`, `shaderGrain`; **8 atmospheric**: `halo`, `swell`, `drift`, `caustics`, `contour`, `mesh`, `constellation`, `cascade`; **5 editorial**: `topographic`, `ribbon`, `zine`, `interference`, `wordField`; **5 simulation**: `fluid`, `ripple`, `estuary`, `capillary`, `shockwave` — or a custom preset key), `finish` (11 finishes), `palette` (unified `PALETTES`, 20 `SHADER_PALETTES`, `{ light, dark }`, hex, or stops), `accent`, `speed`, `cellSize`, `charset` (31 `CHARACTER_SETS` or custom), `font`, `fontWeight`, `hover` (`cursor` alias), `hoverOptions`, `click` (`tap` alias), `clickOptions`, `mark` (23 `FIELD_MARKS`), `post`, `depth`, `scope`, `sample`, `glyphOrder`, `texture`, `opacity`, `dither`, `text`, `time`, `frame`, `fps`, `seed`, `allowSoftware`, `clear` (a CSS selector, looked up inside the element first, then in the page; or `false`), `clearShape` (`'oval'` default, or `'text'`), `clearPadding`, `clearSoftness`, `clearStrength`, `poster`, `lazy`, `reducedMotion`, `cpuFallback` and `look` (glyph-field settings as JSON). They mean what the same `background()` options mean. `set()` replaces the whole config: keys left out return to the preset's defaults.
 
 Configs from outside the codebase are checked before they are used. `parseBackgroundConfig(input)` takes an object or a JSON string and returns `{ config, issues }` without throwing: unknown keys and wrong types are dropped and named in `issues`, numbers are clamped to their range, text is capped at 400 characters, and functions, elements and prototype keys never come through. `mountBackground` runs it for you; `bg.issues` and the `onIssues` option report what was dropped (show them in a CMS preview). A config with no usable `preset` changes nothing. `loadBackground(id)` resolves a built-in preset (with its `name` and `description`) for a picker.
 
@@ -817,21 +822,41 @@ As an element, for any framework or a CMS template:
 
 Attributes are the config keys in kebab case; `palette-light` and `palette-dark` set an ink per ground, `look` takes JSON, and `config='{"preset":…}'` takes a whole config (single attributes win over it, the `config` property wins over both). Changes are followed live. Properties: `config`, `presets`, `handle` (the `BackgroundHandle`), `issues`, `ready`; methods `play()` and `pause()`; events `ready` and `issues` (`event.detail` is the list). The element is a block whose children sit above the background; before `defineAsciifyBackground()` runs, on the server and without WebGL2 it is just that block, so render it in SSR markup freely and call `defineAsciifyBackground()` on the client (in React, inside `useEffect`; set `config` through a ref or pass attributes).
 
-One family (4.34). Every preset takes the same choices, so only its motion is its own. `texture: 'ramp' | 'letters'` picks how the characters carry the picture: a ramp from empty to dense (the scenes' default), or scattered letters lit by the tone (the simulations' default); `background(el, { preset: halo, texture: 'letters' })` writes the halo in letters, `{ preset: shockwave, texture: 'ramp' }` writes the wind in ` .:-=+*#`. A `charset` beside it supplies the characters either way. Every preset answers the pointer and a click: a click on the open ground sends one ring through a scene preset, and the simulations answer it in their own way (`tap: 'ring' | 'surface'`). `tap: false` turns clicks off and keeps the pointer response; `cursor: false` turns both off on any preset.
+One family. Every preset takes the same choices, so only its motion is its own. `texture: 'ramp' | 'letters'` picks how the characters carry the picture: a ramp from empty to dense (the scenes' default), or scattered letters lit by the tone (the simulations' default); `background(el, halo, { texture: 'letters' })` writes the halo in letters, `background(el, shockwave, { texture: 'ramp' })` writes the wind in ` .:-=+*#`. A `charset` beside it supplies the characters either way. Every preset answers the pointer and a click: a click on the open ground sends a ring (or any of the 8 built-in clicks / `defineClick()`), and the simulations answer it in their own way (`click: 'ring' | 'surface' | 'depth' | …`). `click: false` turns clicks off and keeps the pointer response; `hover: false` turns hover off (`cursor` and `tap` remain backward-compatible aliases).
 
-Your own preset, when the brand wants a look or an interaction of its own:
+Your own preset (`defineBackground` — **5 modes**: `scene`, `simulation`, `shader`, zero-GLSL `paint`, and `source`), when the brand wants a look or an interaction of its own (all 5 modes share all 11 finishes, 23 GPU marks, 12 hovers, 8 clicks, and deterministic `time`/`frame`/`fps`/`seed`; see [make-your-own.md](make-your-own.md)):
 
 ```ts
-import { background, defineBackground, mountBackground } from 'asciify-engine/kit';
+import { background, defineBackground, mountBackground } from 'asciify-engine/backgrounds';
 
+// Mode 1: Built-in `scene`
 const brandWave = defineBackground({
   id: 'brandWave', name: 'Brand wave', description: 'Our waves, in our letters.',
   scene: 'swell', charset: ' .:acme', cellSize: 12, hover: 'lantern',
-  graphite: { light: '#5b4bd1', dark: '#8f80ff' },      // the default ink per ground
-  tune: (settings, dark) => ({ contrast: 1.2, scale: 1.4 }),   // any glyph-field options
+  graphite: { light: '#5b4bd1', dark: '#8f80ff' },
+  tune: (settings, dark) => ({ contrast: 1.2, scale: 1.4 }),
 });
-background(hero, { preset: brandWave });                                // as any built-in
-mountBackground(hero, { preset: 'brandWave' }, { presets: { brandWave } });   // or by name, from a config
+// Mode 2: Custom WebGL2 `shader` (inherits all 11 finishes)
+const sonar = defineBackground({
+  id: 'sonar', name: 'Sonar',
+  shader: `float d = length((uv - 0.5) * vec2(aspect, 1.)); tone = smoothstep(0.75, 1., sin(d * 40. - time * 1.5));`,
+  finish: 'hybrid', palette: 'thermal-violet', hover: 'liquid-glass', click: 'gold-bloom',
+});
+// Mode 3: Zero-GLSL 2D Canvas `paint(ctx, frame)` (also great with stateful `onHover`/`onClick`)
+const rings2d = defineBackground({
+  id: 'rings-2d', name: 'Rings 2D',
+  paint(ctx, { width, height, time, pointer }) {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(pointer.x * width, pointer.y * height, 60 + Math.sin(time * 3) * 18, 0, Math.PI * 2); ctx.stroke();
+  },
+  finish: 'hybrid', mark: 'octant',
+});
+// Mode 4: Live media or 3D canvas `source` — `defineBackground({ id, source: videoOrCanvas, live: true })`
+// Mode 5: Stateful JS `simulation` (below — runs on both GPU and CPU fallback)
+
+background(hero, brandWave);                                              // as any built-in
+mountBackground(hero, { preset: 'brandWave' }, { presets: { brandWave } }); // or by name, from a config
 ```
 
 A preset with its own interaction design is a simulation: an object that holds state on a coarse grid and writes a tone for each cell. The engine feeds it the pointer and clicks in grid cells, draws it in characters, and stops asking for frames once `step` returns false.
@@ -864,29 +889,39 @@ Everything here runs under a strict Content-Security-Policy (`script-src 'self';
 
 `fluid` lays its cells out as the site's hero does: a whole number of 7 × 12.07 px cells (`cellSize` / 0.58 tall) stretched to fill the stage exactly, so rows keep their place down a tall page, drawn at up to 1.5 device pixels per CSS pixel. It does this through the field's `cellFit: 'fill'` (see glyph-field.md), and parts round `clear`.
 
-| Preset | Looks like | Size, speed, pointer |
-| --- | --- | --- |
-| `swell` | A fine grid swelling in slow rolling waves, quiet in the middle; dots by default, or characters | 10, 1, lantern |
-| `drift` | Characters drifting slowly in broad soft lobes, clear round your content | 11, 1, trail |
-| `halo` | A corona breathing slowly round the middle, shaped to the stage (wide on desktop, tall on a phone); the centre stays empty for a headline | 11, 1, lantern |
-| `caustics` | Light through moving water: soft filaments that interlace and lift a little where they cross | 11, 1, lantern |
-| `contour` | Survey lines over a slowly shifting terrain, one character wide, every fifth an index line | 11, 1, lantern |
-| `ripple` | Still water: drops ring outward here and there; the pointer drops its own (`field.pulse`) | 11, 1, drops |
-| `mesh` | Four soft lights on slow paths, a gradient mesh across the whole ramp | 11, 1, trail |
-| `interference` | Two ring grids from orbiting centres; moiré bands open and close where they cross | 11, 1, lantern |
-| `constellation` | Points wandering in their cells, close neighbours linked by fine lines | 11, 1, lantern |
-| `cascade` | Streaks falling in three depths: far ones faint and slow, near ones bright and quick | 11, 1, lantern |
-| `wordField` | Your word (`text`) as a flowing field of letters | 13, 1, trail |
-| `fluid` | The original Asciify hero: flowing folds with a wake behind the cursor | 7, 1, wake |
-| `estuary` | Smoke-soft currents of letters drifting dim; the cursor stirs them and lights the currents it passes along their own contours, fading over a couple of seconds | 10, 1, stir |
-| `capillary` | A faint network of veins in letters; the cursor lights the veins it touches and the light runs along them, a click sends a wave that runs along the veins and lights them | 10, 1, light |
-| `shockwave` | Wind streaks drifting in gusts; the cursor brightens them, a click sends one clean pressure ring that expands fast, eases out and fades in 1.6 s | 10, 1, ring |
+| Preset (25 total) | Group | Looks like | Default hover |
+| --- | --- | --- | --- |
+| `shaderArcs` | Shaders (7) | Mirrored false-color thermal ripples over moving 35mm film grain | `ripple` |
+| `shaderThermal` | Shaders | Diagonal false-color thermal ribbons across calm matte grain | `ripple` |
+| `shaderPrism` | Shaders | Curved full-spectrum thermal crescents in analog film grain | `ripple` |
+| `shaderRibbon` | Shaders | Liquid multi-stop ribbons etched in ASCII, Kanji, Braille, or grain | `fluid` |
+| `shaderTopo` | Shaders | Full-color seismic contours rendered in any Asciify character set | `fluid` |
+| `shaderZine` | Shaders | Kinetic orbital shader plates in halftone, Bayer dither, or glyphs | `ripple` |
+| `shaderGrain` | Shaders | Tactile 35mm analog film grain over sweeping shader folds | `fluid` |
+| `halo` | Atmospheric (8) | A 360° luminous corona breathing around a clear headline centre | `lantern` |
+| `swell` | Atmospheric | A fine grid swelling in slow rolling waves (dots by default, or glyphs) | `trail` |
+| `drift` | Atmospheric | Characters drifting slowly in broad soft lobes, clear round content | `trail` |
+| `caustics` | Atmospheric | Refracted light filaments interlacing across moving water | `fluid` |
+| `contour` | Atmospheric | Architectural survey contour lines drifting over shifting terrain | `trail` |
+| `mesh` | Atmospheric | Four soft lights on slow paths forming a smooth gradient mesh | `fluid` |
+| `constellation` | Atmospheric | Wandering nodes with close neighbours linked by delicate filaments | `lantern` |
+| `cascade` | Atmospheric | Vertical rain streaks falling across three depth planes | `trail` |
+| `topographic` | Editorial (5) | Domain-warped elevation contours that bend smoothly with the pointer | `fluid` |
+| `ribbon` | Editorial | Sweeping liquid folds rendered in any charset or unified finish | `fluid` |
+| `zine` | Editorial | 45° halftone moiré orbitals in dots, Bayer, grain, or glyphs | `ripple` |
+| `interference` | Editorial | Two orbiting ring grids opening and closing kinetic moiré bands | `ripple` |
+| `wordField` (`id: 'field'`) | Editorial | Your own word or brand copy (`text`) rendered across a live GPU field | `trail` |
+| `fluid` | Simulation (5) | The original Navier-Stokes Asciify hero: flowing folds with a liquid wake | `fluid` |
+| `ripple` | Simulation | Concentric interference rings radiating outward from pointer motion | `ripple` |
+| `estuary` | Simulation | Advected currents of letters stirred and illuminated along contours | `fluid` |
+| `capillary` | Simulation | Branching organic veins that light up and propagate waves on click | `trail` |
+| `shockwave` | Simulation | Wind streaks steered by the pointer; clicks send expanding pressure rings | `trail` |
 
 ### Interactive simulations: estuary, capillary, shockwave
 
-Three presets are simulations the visitor plays with rather than scenes: each runs on a coarse grid on the CPU and draws into the field's source, drawn as a dark screen of scattered letters: every cell keeps one character from `a-zA-Z0-9` (`glyphOrder: 'scatter'`, 5 × 10 px cells) and the tone sets how brightly it shows. Every mark and charset still works (`look: { mark: 'dither' }`, `charset: 'braille'` scatters braille, `'kanji'` kanji in square cells), the ink follows the theme, and the defaults are faint enough for a headline on top. They answer the cursor and clicks (`cursor: false` turns both off), hold one still frame under reduced motion, pause off screen, and stop drawing once nothing moves: `capillary` fades its network in and then rests until the pointer wakes it; `estuary` and `shockwave` drift at any `speed` above 0 and with `speed: 0` wait for the pointer. None keeps a quiet middle by default; pass `clear: headline` for one.
+Three presets are interactive simulations the visitor plays with: each runs on a coarse grid on the CPU and draws into the field's source, rendered as a screen of scattered letters (`glyphOrder: 'scatter'`, 5 × 10 px cells) where every cell keeps one character from `a-zA-Z0-9` and tone sets brightness. Every one of the **23 GPU marks**, **11 finishes**, and **31 charsets** still works (`mark: 'dither'`, `mark: 'octant'`, `charset: 'braille'`, `'kanji'` in square cells), the ink follows the theme, and the defaults are faint enough for a headline on top. They answer the pointer and clicks (`hover: false` turns hover off, `click: false` turns clicks off), hold one still frame under reduced motion, pause off screen, and stop drawing once nothing moves: `capillary` fades its network in and then rests until the pointer wakes it; `estuary` and `shockwave` drift at any `speed` above 0 and with `speed: 0` wait for the pointer. None keeps a quiet middle by default; pass `clear: headline` for one.
 
-A click in `shockwave` is a ring of lit letters by default (`tap: 'ring'`): one pressure front drawn in the field's own letters, a smooth circle whose rim lights the wind's own streaks, so it reads as thin diagonal wisps rather than a drawn line, that opens fast and eases to a stop at about 0.44 of the stage height. A broad, dimmer band of lit streaks trails it by a few tenths of a second. It holds together with a few small breaks, then frays into arcs as it fades, gone by about 3.5 s. Every press has the same timing and character; only the patch pattern differs. Presses stack (screen-blended, so overlaps brighten without burning out); past four at once the oldest fades out in 0.18 s. The cursor brightens the streaks near its path with a brush smeared along the wind (a longer tail downwind), as bright as the pointer is fast, fading over half a second. `estuary` and `capillary` default to a surface tap (`tap: 'surface'`): a damped 2D wave on the simulation's grid whose speed and damping come from the preset's own field, calmed behind the front so one front crosses and nothing keeps ringing; in `estuary` it slows in the dense currents and lights them along their contours, in `capillary` it runs fast along the veins and drags through the cells between. Any preset also takes the field's shader taps by name, `tap: 'liquid-glass' | 'gold-bloom' | 'ink-drop' | 'silk-sweep' | 'glyph-decode'`, or a click of your own (any `defineHover` effect that reads `tapAt` / `tapWave`): either replaces the preset's ring, the same on scenes, simulations and fluid; `cursor: 'gold-burnish'` (or any shader hover by name) does the same for the hover. Pass `tap: 'surface'` to `shockwave` for the wave over the wind (carried downwind, buckling in the gusts); with `clear` set to rects (the page's text line boxes) that wave also treats the page's content as a shore: it slows near the copy, bends round it instead of crossing it, and lights the content's edge as the swell arrives. Or pass `tap: 'ring'` to the other two for a round glow or flood. The wave costs about 1 ms a frame on a 240-cell grid and stops once it fades.
+A click in `shockwave` is a ring of lit letters by default (`click: 'ring'`): one pressure front drawn in the field's own letters that opens fast, eases to a stop at about 0.44 of the stage height, and fades by ~3.5 s. `estuary` and `capillary` default to a surface click (`click: 'surface'`): a damped 2D wave on the simulation's grid whose speed and damping follow the preset's own field. Any preset also accepts all **8 built-in clicks** (`click: 'ring' | 'surface' | 'depth' | 'liquid-glass' | 'gold-bloom' | 'ink-drop' | 'silk-sweep' | 'glyph-decode'`) or a custom click from `defineClick()`, and all **12 built-in hovers** (`hover: 'gold-burnish'`, `'liquid-glass'`, …) or `defineHover()` (`cursor` and `tap` remain backward-compatible aliases). Pass `click: 'surface'` to `shockwave` for a wave carried downwind that treats `clear` text line boxes as a shore, or `click: 'ring'` to the other two for a round glow. The wave costs about 1 ms a frame on a 240-cell grid and stops once it fades.
 
 ```ts
 import { background, capillary, estuary, shockwave } from 'asciify-engine/kit';
@@ -946,15 +981,16 @@ Add `data-wave-ignore` to any pinned overlay inside the container to exclude it 
 
 ## wrappedField (4.48)
 
-An editorial 60 fps HiDPI WebGL2 procedural shader rendered in Asciify ASCII glyphs, 64-level Bayer 8×8 dither, 45° lithographic halftone dots, 35mm film grain, or liquid ribbons with etched ASCII contours — with real-time Web Audio / synthetic BPM beat reactivity and interactive seismic shockwaves:
+An editorial 60 fps HiDPI WebGL2 procedural shader across all **6 compositions** (`topographic`, `ribbon`, `zine`, `arcs`, `thermal`, `prism`) and all **11 Retina & luxury finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`) — with all **31 canonical `CHARACTER_SETS`**, unified `PALETTES` / **20 `SHADER_PALETTES`** (incl. 4 WCAG AAA palettes), real-time Web Audio / synthetic BPM beat reactivity, deterministic `time`/`frame`/`fps`/`seed` support, and interactive seismic shockwaves:
 
 ```ts
-import { wrappedField } from 'asciify-engine/kit';
+import { wrappedField } from 'asciify-engine/backgrounds';
 
 const fx = wrappedField(hero, {
-  style: 'topographic',    // 'topographic' | 'ribbon' | 'zine'
-  finish: 'ascii',         // 'ascii' | 'bayer' | 'halftone' | 'hybrid'
-  palette: 'wrapped-acid', // 'wrapped-acid' | 'wrapped-solar' | 'editorial-ink' | 'cyanotype' | 'riso-vermilion' | 'phosphor' | string[]
+  style: 'topographic',    // 'topographic' | 'ribbon' | 'zine' | 'arcs' | 'thermal' | 'prism'
+  finish: 'hybrid',        // any of all 11 finishes: 'plain' | 'ascii' | 'hybrid' | 'grain' | 'gradient' | 'bayer' | 'halftone' | 'mercury' | 'prism' | 'foil' | 'silk'
+  charset: 'standard',     // any of 31 CHARACTER_SETS or custom string
+  palette: 'wrapped-acid', // any of 20 SHADER_PALETTES, unified PALETTES, or string[] stops
   bpm: 116,                // musical pulse even without audio (or pass `audio: audioEl | stream | analyser`)
   clear: headlineEl,       // quiet safe zone behind real HTML typography
 });

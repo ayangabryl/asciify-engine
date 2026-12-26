@@ -1,6 +1,6 @@
 import type { FieldScene } from '../../field';
 import { clearOf, type BackgroundContext, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
-import { isDark } from '../core';
+import { isDark, resolveColor } from '../core';
 import { watchTheme } from '../../field/field-gl';
 import { SHADER_PALETTES, isShaderPaletteName, resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import { wrappedField, type WrappedFinish, type WrappedPalette, type WrappedStyle } from '../wrapped-field';
@@ -56,6 +56,16 @@ function resolveOptions(spec: ShaderSpec, context: BackgroundContext) {
         if (synth) palette = synth;
       }
     }
+  }
+
+  if (s.accent) {
+    const accentHex = resolveColor(s.accent, context.host) ?? s.accent;
+    const stops = Array.isArray(palette)
+      ? [...palette]
+      : [...(resolveShaderPalette(palette) ?? SHADER_PALETTES['thermal-violet'])];
+    if (stops.length >= 4) stops[3] = accentHex;
+    else if (stops.length > 0) stops[stops.length - 1] = accentHex;
+    palette = stops;
   }
 
   const audio = s.audio;
@@ -123,11 +133,15 @@ function needsUnifiedField(s: BackgroundSettings): boolean {
 function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): BackgroundRun | null {
   const scene = spec.style as FieldScene;
   const run = mountField(context, (s, dark) => {
-    const finish = s.finish ?? spec.finish;
+    let finish = s.finish ?? spec.finish;
+    if (!s.finish) {
+      if (s.mark === 'dot') finish = 'halftone';
+      else if (s.dither > 0.05) finish = 'bayer';
+    }
     const defaultRamp = resolveShaderPalette(spec.palette) ?? [...SHADER_PALETTES['thermal-violet']];
     let ramp: string[];
     if (s.ramp && s.ramp.length >= 2) {
-      ramp = s.ramp;
+      ramp = [...s.ramp];
     } else if (finish === 'plain') {
       ramp = [];
     } else {
@@ -135,7 +149,10 @@ function mountUnifiedShader(spec: ShaderSpec, context: BackgroundContext): Backg
       const synth = customInk && customInk !== '#8f8d86' && customInk !== '#7d7b75' && customInk !== '#9a9891'
         ? resolveShaderPalette(customInk) ?? singleColorToFiveStops(customInk)
         : null;
-      ramp = synth ?? defaultRamp;
+      ramp = [...(synth ?? defaultRamp)];
+    }
+    if (s.accent && ramp.length >= 4) {
+      ramp[3] = resolveColor(s.accent, context.host) ?? s.accent;
     }
     const mark = s.mark ?? (finish === 'halftone' ? 'dot' : 'glyph');
     return {
@@ -219,6 +236,12 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
           pause() {
             handle.pause();
           },
+          seek(seconds: number) {
+            handle.seek(seconds);
+          },
+          renderFrame(seconds?: number) {
+            handle.renderFrame(seconds);
+          },
           destroy() {
             unwatchTheme();
             handle.destroy();
@@ -259,11 +282,9 @@ function shaderPreset(spec: ShaderSpec): BackgroundPreset {
         play() { isPaused = false; active?.play(); },
         pause() { isPaused = true; active?.pause(); },
         seek(seconds: number) {
-          if (!unified) swapTo(true);
           active?.seek?.(seconds);
         },
         renderFrame(seconds?: number) {
-          if (typeof seconds === 'number' && !unified) swapTo(true);
           if (active?.renderFrame) active.renderFrame(seconds);
           else if (typeof seconds === 'number') active?.seek?.(seconds);
         },

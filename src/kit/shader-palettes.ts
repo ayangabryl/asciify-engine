@@ -18,7 +18,8 @@ export const SHADER_PALETTES = {
   'wrapped-solar': ['#0b090a', '#4c1dff', '#ff4f17', '#ffcb2e', '#fff8e6'],
   aurora: ['#0c1630', '#2563eb', '#8b5cf6', '#c4b5fd', '#e0f2fe'],
   ember: ['#1c0c07', '#c2410c', '#f97316', '#fbbf24', '#fff7ed'],
-  cobalt: ['#071326', '#0369a1', '#38bdf8', '#93c5fd', '#f0f9ff'],
+  cobalt: ['#040a18', '#0d2b6b', '#1c56c4', '#69abff', '#eef6ff'],
+  'sky-cobalt': ['#071326', '#0369a1', '#38bdf8', '#93c5fd', '#f0f9ff'],
   cyanotype: ['#061124', '#10346e', '#2d76d6', '#8ec7fa', '#f0f7ff'],
   'riso-vermilion': ['#140907', '#7a190e', '#e8481e', '#f5ac6e', '#fcf3e8'],
   phosphor: ['#040906', '#0b381e', '#17a354', '#69ff9f', '#e8fff0'],
@@ -71,11 +72,11 @@ function toFiveStops(stops: readonly string[]): string[] {
 }
 
 const namedPaletteStops = (name: string): readonly string[] | null => {
-  if (Object.prototype.hasOwnProperty.call(SHADER_PALETTES, name)) {
-    return SHADER_PALETTES[name as keyof typeof SHADER_PALETTES];
-  }
   if (Object.prototype.hasOwnProperty.call(PALETTES, name)) {
     return PALETTES[name as UnifiedPaletteName];
+  }
+  if (Object.prototype.hasOwnProperty.call(SHADER_PALETTES, name)) {
+    return SHADER_PALETTES[name as keyof typeof SHADER_PALETTES];
   }
   if (Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, name)) {
     const stops = STUDIO_PALETTES[name];
@@ -147,7 +148,7 @@ export function attachMediaAnalyser(
   src: HTMLMediaElement,
   fftSize = 256,
 ): { ctx: AudioContext; analyser: AnalyserNode } | null {
-  if (typeof window === 'undefined') return null;
+  const g = typeof window !== 'undefined' ? window : globalThis;
   const cached = MEDIA_ANALYSERS?.get(src);
   if (cached) {
     if (cached.ctx.state === 'suspended') {
@@ -155,8 +156,8 @@ export function attachMediaAnalyser(
     }
     return cached;
   }
-  const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
-    ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const AC = (g as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+    ?? (g as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
   try {
     const ctx = new AC();

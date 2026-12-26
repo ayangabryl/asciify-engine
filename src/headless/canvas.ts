@@ -28,6 +28,8 @@ export interface CanvasCellStyle {
   fg?: ColorInput;
   /** Background colour (`#rrggbb`, `#rgb`, `[r, g, b]`, or `null` for transparent). */
   bg?: ColorInput;
+  /** Optional cell coverage alpha (`0..1`, default `1`). */
+  alpha?: number;
 }
 
 export interface CanvasCell {
@@ -134,6 +136,8 @@ export interface AsciiCellPatch {
   readonly ch: string;
   readonly fg: RgbColor | null;
   readonly bg: RgbColor | null;
+  /** Cell coverage alpha (`0..255`), present when the grid carries an `alpha` channel. */
+  readonly alpha?: number;
 }
 
 export interface AsciiGridDiff {
@@ -152,7 +156,7 @@ export interface SerializedCanvasLayer {
   blendMode: CanvasBlendMode;
   offsetX: number;
   offsetY: number;
-  cells: { i: number; ch: string; fg?: [number, number, number]; bg?: [number, number, number] }[];
+  cells: { i: number; ch: string; fg?: [number, number, number]; bg?: [number, number, number]; a?: number }[];
 }
 
 export interface SerializedAsciiCanvas {
@@ -248,10 +252,12 @@ interface InternalLayer {
   offsetX: number;
   offsetY: number;
   chars: string[];
-  /** Bit 0 = has fg, Bit 1 = has bg, Bit 2 = wide-char continuation cell */
+  /** Bit 0 = has fg, Bit 1 = has bg, Bit 2 = wide-char continuation cell, Bit 3 = explicit cell alpha (< 255) */
   flags: Uint8Array;
   fg: Uint8Array;
   bg: Uint8Array;
+  /** Per-cell coverage alpha (0..255, default 255). Preserved from `blit(grid)` when `grid.alpha` is set. */
+  alpha: Uint8Array;
 }
 
 function makeLayer(id: string, name: string, size: number, opts: CanvasLayerOptions = {}): InternalLayer {
@@ -268,6 +274,7 @@ function makeLayer(id: string, name: string, size: number, opts: CanvasLayerOpti
     flags: new Uint8Array(size),
     fg: new Uint8Array(size * 3),
     bg: new Uint8Array(size * 3),
+    alpha: new Uint8Array(size).fill(255),
   };
 }
 
@@ -285,6 +292,7 @@ function cloneLayer(layer: InternalLayer): InternalLayer {
     flags: layer.flags.slice(),
     fg: layer.fg.slice(),
     bg: layer.bg.slice(),
+    alpha: layer.alpha.slice(),
   };
 }
 
@@ -419,7 +427,15 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     layers = snap.layers.map(cloneLayer);
   };
 
-  const writeCellRaw = (l: InternalLayer, x: number, y: number, ch: string, fg: RgbColor | null | undefined, bg: RgbColor | null | undefined) => {
+  const writeCellRaw = (
+    l: InternalLayer,
+    x: number,
+    y: number,
+    ch: string,
+    fg: RgbColor | null | undefined,
+    bg: RgbColor | null | undefined,
+    cellAlpha = 255,
+  ) => {
     if (x < 0 || x >= cols || y < 0 || y >= rws) return;
     const i = y * cols + x;
     // If overwriting the continuation half of a wide glyph, clear its leading cell to avoid a torn glyph.
@@ -431,9 +447,13 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     if (l.chars[i] && graphemeWidth(l.chars[i]) === 2 && x + 1 < cols && (l.flags[i + 1] & 4)) {
       l.chars[i + 1] = '';
       l.flags[i + 1] = 0;
+      l.alpha[i + 1] = 255;
     }
     l.flags[i] &= ~4;
     l.chars[i] = ch;
+    const a8 = Math.max(0, Math.min(255, Math.round(cellAlpha)));
+    l.alpha[i] = a8;
+    if (a8 < 255) l.flags[i] |= 8; else l.flags[i] &= ~8;
     const c3 = i * 3;
     if (fg !== undefined) {
       if (fg === null) l.flags[i] &= ~1;
@@ -450,9 +470,11 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       if (l.chars[ni] && graphemeWidth(l.chars[ni]) === 2 && x + 2 < cols && (l.flags[ni + 1] & 4)) {
         l.chars[ni + 1] = '';
         l.flags[ni + 1] = 0;
+        l.alpha[ni + 1] = 255;
       }
       l.chars[ni] = '';
-      l.flags[ni] = 4;
+      l.flags[ni] = 4 | (a8 < 255 ? 8 : 0);
+      l.alpha[ni] = a8;
       if (fg !== undefined && fg !== null) { l.flags[ni] |= 1; l.fg[ni * 3] = fg[0]; l.fg[ni * 3 + 1] = fg[1]; l.fg[ni * 3 + 2] = fg[2]; }
       if (bg !== undefined && bg !== null) { l.flags[ni] |= 2; l.bg[ni * 3] = bg[0]; l.bg[ni * 3 + 1] = bg[1]; l.bg[ni * 3 + 2] = bg[2]; }
     }
@@ -470,22 +492,32 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
     };
   };
 
-  const compositeGrid = (): { chars: string[]; fg: Uint8Array | null; bg: Uint8Array | null; hasFg: Uint8Array; hasBg: Uint8Array; wideCont: Uint8Array } => {
+  const compositeGrid = (): {
+    chars: string[];
+    fg: Uint8Array | null;
+    bg: Uint8Array | null;
+    alpha: Uint8Array | null;
+    hasFg: Uint8Array;
+    hasBg: Uint8Array;
+    wideCont: Uint8Array;
+  } => {
     const n = cols * rws;
     const chars = new Array<string>(n).fill(emptyChar);
     const hasFg = new Uint8Array(n);
     const hasBg = new Uint8Array(n);
     const wideCont = new Uint8Array(n);
+    const compAlpha = new Float32Array(n);
     const fg = new Uint8Array(n * 3);
     const bg = new Uint8Array(n * 3);
-    let anyFg = false, anyBg = false;
+    let anyFg = false, anyBg = false, anyExplicitAlpha = false;
     const defaultInk = background === 'dark' ? 235 : 24;
     const defaultGround = background === 'dark' ? 12 : 248;
 
     for (let li = 0; li < layers.length; li++) {
       const l = layers[li];
       if (!l.visible || l.opacity <= 0) continue;
-      const alpha = Math.max(0, Math.min(1, l.opacity));
+      const layerOpacity = Math.max(0, Math.min(1, l.opacity));
+      if (layerOpacity < 1) anyExplicitAlpha = true;
       const mode = l.blendMode;
       const ox = l.offsetX, oy = l.offsetY;
       for (let sy = 0; sy < rws; sy++) {
@@ -498,9 +530,19 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
           const si = sRow + sx;
           const ch = l.chars[si];
           const fl = l.flags[si];
-          if (ch === '' && fl === 0 && mode !== 'replace') continue;
+          const hasExplicitCellAlpha = (fl & 8) !== 0;
+          if (hasExplicitCellAlpha) anyExplicitAlpha = true;
+          if (ch === '' && (fl & 7) === 0 && mode !== 'replace') {
+            continue;
+          }
           const di = dRow + dx;
           const s3 = si * 3, d3 = di * 3;
+          const cellAlpha = (hasExplicitCellAlpha ? l.alpha[si] / 255 : 1) * layerOpacity;
+          if (mode === 'replace') {
+            compAlpha[di] = cellAlpha;
+          } else {
+            compAlpha[di] = cellAlpha + compAlpha[di] * (1 - cellAlpha);
+          }
           if (fl & 4) {
             wideCont[di] = 1;
             chars[di] = '';
@@ -516,10 +558,10 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
           if (fl & 1) {
             anyFg = true;
             if (hasFg[di]) {
-              const [r, g, b] = blendRgb(fg[d3], fg[d3 + 1], fg[d3 + 2], l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], alpha, mode);
+              const [r, g, b] = blendRgb(fg[d3], fg[d3 + 1], fg[d3 + 2], l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], cellAlpha, mode);
               fg[d3] = r; fg[d3 + 1] = g; fg[d3 + 2] = b;
             } else {
-              const [r, g, b] = blendRgb(defaultInk, defaultInk, defaultInk, l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], alpha, mode === 'normal' ? 'normal' : mode);
+              const [r, g, b] = blendRgb(defaultInk, defaultInk, defaultInk, l.fg[s3], l.fg[s3 + 1], l.fg[s3 + 2], cellAlpha, mode === 'normal' ? 'normal' : mode);
               fg[d3] = r; fg[d3 + 1] = g; fg[d3 + 2] = b;
               hasFg[di] = 1;
             }
@@ -529,10 +571,10 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
           if (fl & 2) {
             anyBg = true;
             if (hasBg[di]) {
-              const [r, g, b] = blendRgb(bg[d3], bg[d3 + 1], bg[d3 + 2], l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], alpha, mode);
+              const [r, g, b] = blendRgb(bg[d3], bg[d3 + 1], bg[d3 + 2], l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], cellAlpha, mode);
               bg[d3] = r; bg[d3 + 1] = g; bg[d3 + 2] = b;
             } else {
-              const [r, g, b] = blendRgb(defaultGround, defaultGround, defaultGround, l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], alpha, mode);
+              const [r, g, b] = blendRgb(defaultGround, defaultGround, defaultGround, l.bg[s3], l.bg[s3 + 1], l.bg[s3 + 2], cellAlpha, mode);
               bg[d3] = r; bg[d3 + 1] = g; bg[d3 + 2] = b;
               hasBg[di] = 1;
             }
@@ -547,12 +589,24 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
         if (!hasFg[i]) { const c3 = i * 3; fg[c3] = fg[c3 + 1] = fg[c3 + 2] = defaultInk; }
       }
     }
-    if (anyBg) {
+    // Emit `alpha` when any cell has < 1 alpha OR when some cells have `backgrounds` while others stay transparent.
+    // Never backfill transparent cells in `bg` with an opaque default ground colour.
+    let outAlpha: Uint8Array | null = null;
+    if (anyBg || anyExplicitAlpha) {
+      const aArr = new Uint8Array(n);
+      let anySubOpaque = false;
       for (let i = 0; i < n; i++) {
-        if (!hasBg[i]) { const c3 = i * 3; bg[c3] = bg[c3 + 1] = bg[c3 + 2] = defaultGround; }
+        let a8 = Math.max(0, Math.min(255, Math.round(compAlpha[i] * 255)));
+        if (anyBg && !hasBg[i] && a8 === 255) {
+          // Cell has no background colour (transparent bg): keep glyph visible (< 255) or empty (0).
+          a8 = chars[i] === emptyChar && !hasFg[i] ? 0 : 254;
+        }
+        aArr[i] = a8;
+        if (a8 < 255) anySubOpaque = true;
       }
+      if (anySubOpaque) outAlpha = aArr;
     }
-    return { chars, fg: anyFg ? fg : null, bg: anyBg ? bg : null, hasFg, hasBg, wideCont };
+    return { chars, fg: anyFg ? fg : null, bg: anyBg ? bg : null, alpha: outAlpha, hasFg, hasBg, wideCont };
   };
 
   const api: AsciiCanvas = {
@@ -654,6 +708,14 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
                 bot.bg[d3] = top.bg[s3]; bot.bg[d3 + 1] = top.bg[s3 + 1]; bot.bg[d3 + 2] = top.bg[s3 + 2];
               }
             }
+            if ((fl & 8) || alpha < 1) {
+              const srcA = ((fl & 8) ? top.alpha[si] / 255 : 1) * alpha;
+              const dstA = bot.chars[di] === '' && (bot.flags[di] & 7) === 0 ? 0 : (bot.flags[di] & 8) ? bot.alpha[di] / 255 : 1;
+              const nextA = top.blendMode === 'replace' ? srcA : srcA + dstA * (1 - srcA);
+              const a8 = Math.max(0, Math.min(255, Math.round(nextA * 255)));
+              bot.alpha[di] = a8;
+              if (a8 < 255) bot.flags[di] |= 8; else bot.flags[di] &= ~8;
+            }
           }
         }
       }
@@ -669,6 +731,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
         const c3 = i * 3;
         if (comp.fg && comp.hasFg[i]) { flat.flags[i] |= 1; flat.fg[c3] = comp.fg[c3]; flat.fg[c3 + 1] = comp.fg[c3 + 1]; flat.fg[c3 + 2] = comp.fg[c3 + 2]; }
         if (comp.bg && comp.hasBg[i]) { flat.flags[i] |= 2; flat.bg[c3] = comp.bg[c3]; flat.bg[c3 + 1] = comp.bg[c3 + 1]; flat.bg[c3 + 2] = comp.bg[c3 + 2]; }
+        if (comp.alpha && comp.alpha[i] < 255) { flat.flags[i] |= 8; flat.alpha[i] = comp.alpha[i]; }
       }
       layers = [flat];
       activeId = flat.id;
@@ -695,7 +758,10 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       if (!l) return api;
       const fg = style && 'fg' in style ? parseColor(style.fg) : undefined;
       const bg = style && 'bg' in style ? parseColor(style.bg) : undefined;
-      writeCellRaw(l, Math.round(x), Math.round(y), ch, fg, bg);
+      const cellAlpha = style && typeof style.alpha === 'number' && Number.isFinite(style.alpha)
+        ? Math.round(Math.max(0, Math.min(1, style.alpha)) * 255)
+        : 255;
+      writeCellRaw(l, Math.round(x), Math.round(y), ch, fg, bg, cellAlpha);
       return api;
     },
     eraseCell(x, y, layerId) {
@@ -706,6 +772,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       const i = iy * cols + ix;
       l.chars[i] = '';
       l.flags[i] = 0;
+      l.alpha[i] = 255;
       return api;
     },
     clear(rect, layerId) {
@@ -714,13 +781,14 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       if (!rect) {
         l.chars.fill('');
         l.flags.fill(0);
+        l.alpha.fill(255);
         return api;
       }
       const x0 = Math.max(0, Math.round(rect.x)), y0 = Math.max(0, Math.round(rect.y));
       const x1 = Math.min(cols, Math.round(rect.x + rect.width)), y1 = Math.min(rws, Math.round(rect.y + rect.height));
       for (let y = y0; y < y1; y++) {
         const row = y * cols;
-        for (let x = x0; x < x1; x++) { l.chars[row + x] = ''; l.flags[row + x] = 0; }
+        for (let x = x0; x < x1; x++) { l.chars[row + x] = ''; l.flags[row + x] = 0; l.alpha[row + x] = 255; }
       }
       return api;
     },
@@ -961,6 +1029,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       }
 
       const grid: AsciiGrid = 'toGrid' in source ? source.toGrid() : source;
+      const srcAlpha = grid.alpha ?? null;
       for (let r = 0; r < grid.rows; r++) {
         const glyphs = graphemes(grid.lines[r] ?? '');
         const wideStep = glyphs.length < grid.columns;
@@ -968,15 +1037,30 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
         for (let c = 0; c < glyphs.length && col < grid.columns; c++) {
           const ch = glyphs[c];
           const step = wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
-          if (!skipSpaces || ch !== ' ') {
-            const idx3 = (r * grid.columns + col) * 3;
+          const cellIdx = r * grid.columns + col;
+          const cellAlpha = srcAlpha ? srcAlpha[cellIdx] : 255;
+          if (cellAlpha === 0 && bgOverride === undefined) {
+            // Preserve explicit transparency on empty destination cells without overwriting underlying art.
+            const tx = ix + col, ty = iy + r;
+            if (tx >= 0 && tx < cols && ty >= 0 && ty < rws) {
+              const di = ty * cols + tx;
+              if (!skipSpaces || (l.chars[di] === '' && (l.flags[di] & 7) === 0)) {
+                l.chars[di] = '';
+                l.flags[di] = 8;
+                l.alpha[di] = 0;
+              }
+            }
+          } else if (!skipSpaces || ch !== ' ' || cellAlpha < 255) {
+            const idx3 = cellIdx * 3;
             const fg: RgbColor | null | undefined = fgOverride !== undefined
               ? fgOverride
               : grid.colors ? [grid.colors[idx3], grid.colors[idx3 + 1], grid.colors[idx3 + 2]] : undefined;
             const bg: RgbColor | null | undefined = bgOverride !== undefined
               ? bgOverride
-              : grid.backgrounds ? [grid.backgrounds[idx3], grid.backgrounds[idx3 + 1], grid.backgrounds[idx3 + 2]] : undefined;
-            writeCellRaw(l, ix + col, iy + r, ch, fg, bg);
+              : grid.backgrounds && cellAlpha === 255
+                ? [grid.backgrounds[idx3], grid.backgrounds[idx3 + 1], grid.backgrounds[idx3 + 2]]
+                : undefined;
+            writeCellRaw(l, ix + col, iy + r, ch, fg, bg, cellAlpha);
           }
           col += step;
         }
@@ -1072,6 +1156,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             const di = ny * newCols + nx;
             next.chars[di] = old.chars[si];
             next.flags[di] = old.flags[si];
+            next.alpha[di] = old.alpha[si];
             next.fg[di * 3] = old.fg[si * 3]; next.fg[di * 3 + 1] = old.fg[si * 3 + 1]; next.fg[di * 3 + 2] = old.fg[si * 3 + 2];
             next.bg[di * 3] = old.bg[si * 3]; next.bg[di * 3 + 1] = old.bg[si * 3 + 1]; next.bg[di * 3 + 2] = old.bg[si * 3 + 2];
           }
@@ -1091,6 +1176,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
       const copy = cloneLayer(l);
       l.chars.fill('');
       l.flags.fill(0);
+      l.alpha.fill(255);
       for (let y = 0; y < rws; y++) {
         for (let x = 0; x < cols; x++) {
           const tx = wrap ? ((x + sx) % cols + cols) % cols : x + sx;
@@ -1099,6 +1185,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
           const si = y * cols + x, di = ty * cols + tx;
           l.chars[di] = copy.chars[si];
           l.flags[di] = copy.flags[si];
+          l.alpha[di] = copy.alpha[si];
           l.fg[di * 3] = copy.fg[si * 3]; l.fg[di * 3 + 1] = copy.fg[si * 3 + 1]; l.fg[di * 3 + 2] = copy.fg[si * 3 + 2];
           l.bg[di * 3] = copy.bg[si * 3]; l.bg[di * 3 + 1] = copy.bg[si * 3 + 1]; l.bg[di * 3 + 2] = copy.bg[si * 3 + 2];
         }
@@ -1117,6 +1204,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             const si = y * cols + x, di = y * nc + x;
             next.chars[di] = old.chars[si];
             next.flags[di] = old.flags[si];
+            next.alpha[di] = old.alpha[si];
             next.fg[di * 3] = old.fg[si * 3]; next.fg[di * 3 + 1] = old.fg[si * 3 + 1]; next.fg[di * 3 + 2] = old.fg[si * 3 + 2];
             next.bg[di * 3] = old.bg[si * 3]; next.bg[di * 3 + 1] = old.bg[si * 3 + 1]; next.bg[di * 3 + 2] = old.bg[si * 3 + 2];
           }
@@ -1139,6 +1227,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             const si = (iy + r) * cols + (ix + c), di = r * nc + c;
             next.chars[di] = old.chars[si];
             next.flags[di] = old.flags[si];
+            next.alpha[di] = old.alpha[si];
             next.fg[di * 3] = old.fg[si * 3]; next.fg[di * 3 + 1] = old.fg[si * 3 + 1]; next.fg[di * 3 + 2] = old.fg[si * 3 + 2];
             next.bg[di * 3] = old.bg[si * 3]; next.bg[di * 3 + 1] = old.bg[si * 3 + 1]; next.bg[di * 3 + 2] = old.bg[si * 3 + 2];
           }
@@ -1195,7 +1284,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
         lines,
         colors: comp.fg,
         backgrounds: comp.bg,
-        alpha: null,
+        alpha: comp.alpha,
         background,
         cellAspect,
       };
@@ -1222,6 +1311,7 @@ export function createAsciiCanvas(columns: number, rows: number, options: AsciiC
             const entry: SerializedCanvasLayer['cells'][number] = { i, ch };
             if (fl & 1) entry.fg = [l.fg[i * 3], l.fg[i * 3 + 1], l.fg[i * 3 + 2]];
             if (fl & 2) entry.bg = [l.bg[i * 3], l.bg[i * 3 + 1], l.bg[i * 3 + 2]];
+            if ((fl & 8) && l.alpha[i] < 255) entry.a = l.alpha[i];
             cells.push(entry);
           }
           return { ...toInfo(l), cells };
@@ -1278,7 +1368,11 @@ export function deserializeAsciiCanvas(input: SerializedAsciiCanvas | string): A
     for (const cell of spec.cells ?? []) {
       const x = cell.i % data.columns;
       const y = (cell.i / data.columns) | 0;
-      canvas.setCell(x, y, cell.ch, { fg: cell.fg ?? null, bg: cell.bg ?? null }, info.id);
+      canvas.setCell(x, y, cell.ch, {
+        fg: cell.fg ?? null,
+        bg: cell.bg ?? null,
+        ...(cell.a !== undefined ? { alpha: cell.a / 255 } : {}),
+      }, info.id);
     }
     if (spec.locked) canvas.updateLayer(info.id, { locked: true });
     added++;
@@ -1288,9 +1382,32 @@ export function deserializeAsciiCanvas(input: SerializedAsciiCanvas | string): A
   return canvas;
 }
 
+const PLAIN_ASCII_LINE = /^[\x20-\x7e]*$/;
+
+/** Expands a grid line into `cols` column-aligned cell strings (double-width CJK/emoji place `''` in their trailing column). */
+function lineToColumns(line: string, cols: number): string[] {
+  const out = new Array<string>(cols).fill(' ');
+  if (PLAIN_ASCII_LINE.test(line)) {
+    const len = Math.min(cols, line.length);
+    for (let i = 0; i < len; i++) out[i] = line[i];
+    return out;
+  }
+  const glyphs = graphemes(line);
+  const wideStep = glyphs.length < cols;
+  let col = 0;
+  for (let i = 0; i < glyphs.length && col < cols; i++) {
+    const g = glyphs[i];
+    const step = wideStep ? Math.max(1, graphemeWidth(g)) : 1;
+    out[col] = g;
+    if (step === 2 && col + 1 < cols) out[col + 1] = '';
+    col += step;
+  }
+  return out;
+}
+
 /**
  * Computes the minimal list of changed cells between two `AsciiGrid` frames —
- * enables sub-millisecond incremental patching in terminal UIs, DOM editors, and live streams.
+ * properly aligns double-width CJK/emoji graphemes and tracks `alpha` coverage changes.
  */
 export function diffAsciiGrids(prev: AsciiGrid | null, next: AsciiGrid): AsciiGridDiff {
   const cols = next.columns, rows = next.rows;
@@ -1298,25 +1415,35 @@ export function diffAsciiGrids(prev: AsciiGrid | null, next: AsciiGrid): AsciiGr
   const sameSize = !!prev && prev.columns === cols && prev.rows === rows;
   const pCols = sameSize ? prev!.colors : null;
   const nCols = next.colors;
-  const pBg = sameSize ? prev!.backgrounds : null;
-  const nBg = next.backgrounds;
+  const pBg = sameSize ? prev!.backgrounds ?? null : null;
+  const nBg = next.backgrounds ?? null;
+  const pAlpha = sameSize ? prev!.alpha ?? null : null;
+  const nAlpha = next.alpha ?? null;
+  const emitAlpha = !!(pAlpha || nAlpha);
 
   for (let y = 0; y < rows; y++) {
-    const pLine = sameSize ? graphemes(prev!.lines[y] ?? '') : null;
-    const nLine = graphemes(next.lines[y] ?? '');
+    const pCells = sameSize ? lineToColumns(prev!.lines[y] ?? '', cols) : null;
+    const nCells = lineToColumns(next.lines[y] ?? '', cols);
     for (let x = 0; x < cols; x++) {
-      const ch = nLine[x] ?? ' ';
-      const idx3 = (y * cols + x) * 3;
-      const chChanged = !pLine || (pLine[x] ?? ' ') !== ch;
+      const ch = nCells[x];
+      const cellIdx = y * cols + x;
+      const idx3 = cellIdx * 3;
+      const pa = pAlpha ? pAlpha[cellIdx] : 255;
+      const na = nAlpha ? nAlpha[cellIdx] : 255;
+      const pHasBg = !!pBg && pa === 255;
+      const nHasBg = !!nBg && na === 255;
+      const chChanged = !pCells || pCells[x] !== ch;
       const fgChanged = (!!pCols !== !!nCols) || (!!nCols && !!pCols && (pCols[idx3] !== nCols[idx3] || pCols[idx3 + 1] !== nCols[idx3 + 1] || pCols[idx3 + 2] !== nCols[idx3 + 2]));
-      const bgChanged = (!!pBg !== !!nBg) || (!!nBg && !!pBg && (pBg[idx3] !== nBg[idx3] || pBg[idx3 + 1] !== nBg[idx3 + 1] || pBg[idx3 + 2] !== nBg[idx3 + 2]));
-      if (chChanged || fgChanged || bgChanged) {
+      const bgChanged = (pHasBg !== nHasBg) || (pHasBg && nHasBg && (pBg![idx3] !== nBg![idx3] || pBg![idx3 + 1] !== nBg![idx3 + 1] || pBg![idx3 + 2] !== nBg![idx3 + 2]));
+      const alphaChanged = sameSize && pa !== na;
+      if (chChanged || fgChanged || bgChanged || alphaChanged) {
         patches.push({
           x,
           y,
           ch,
-          fg: nCols ? [nCols[idx3], nCols[idx3 + 1], nCols[idx3 + 2]] : null,
-          bg: nBg ? [nBg[idx3], nBg[idx3 + 1], nBg[idx3 + 2]] : null,
+          fg: nCols && na > 0 ? [nCols[idx3], nCols[idx3 + 1], nCols[idx3 + 2]] : null,
+          bg: nHasBg ? [nBg![idx3], nBg![idx3 + 1], nBg![idx3 + 2]] : null,
+          ...(emitAlpha ? { alpha: na } : {}),
         });
       }
     }

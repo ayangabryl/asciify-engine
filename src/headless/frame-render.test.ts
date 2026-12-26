@@ -123,4 +123,72 @@ describe('pure-Node headless frame-render pipeline', () => {
     const gif = await encodeGif([img], [80], true);
     expect(String.fromCharCode(...gif.slice(0, 6))).toBe('GIF89a');
   });
+
+  it('matches browser preset defaults, SCATTER_LOOK, wordField text, fluid stepping, 24K gold foil, luxury glyphs, and pre-glyph dithering', () => {
+    // Non-shader scenes default to neutral monochrome plain finish (no fabricated cobalt/aurora/phosphor).
+    for (const id of ['caustics', 'mesh', 'cascade', 'ripple']) {
+      const g = renderBackgroundFrame(id, { cols: 24, rows: 12, time: 0.6, format: 'grid' });
+      const cols = g.colors!;
+      for (let i = 0; i < cols.length; i += 3) {
+        expect(Math.abs(cols[i] - cols[i + 2]), `${id} neutral monochrome`).toBeLessThanOrEqual(16);
+      }
+    }
+
+    // Swell & Zine default to dot marks in plain finish.
+    for (const id of ['swell', 'zine']) {
+      const g = renderBackgroundFrame(id, { cols: 24, rows: 12, time: 0.6, format: 'grid' });
+      expect(g.cellAspect).toBe(1);
+      expect(g.lines.join('')).toMatch(/[·∙•●]/);
+    }
+
+    // Simulations honor SCATTER_LOOK (`a-zA-Z0-9` letters).
+    for (const id of ['estuary', 'capillary', 'shockwave']) {
+      const g = renderBackgroundFrame(id, { cols: 24, rows: 12, time: 0.8, seed: 3, format: 'grid' });
+      expect(g.lines.join('')).toMatch(/[A-Za-z0-9]/);
+    }
+
+    // wordField supports `text` and `glyphOrder: 'text'`.
+    const wf = renderBackgroundFrame('wordField', {
+      cols: 28,
+      rows: 10,
+      time: 0.5,
+      text: 'ZENITH',
+      glyphOrder: 'text',
+      format: 'grid',
+    });
+    expect(wf.lines.join('')).toMatch(/[ZENITH]/);
+    expect(wf.lines.join('').replace(/[ ZENITH]/g, '')).toBe('');
+
+    // Fluid steps smoothly & deterministically across time.
+    const flA = renderBackgroundFrame('fluid', { cols: 24, rows: 12, time: 0.2, seed: 1, format: 'grid' });
+    const flB = renderBackgroundFrame('fluid', { cols: 24, rows: 12, time: 1.4, seed: 1, format: 'grid' });
+    expect(flA.lines).not.toEqual(flB.lines);
+
+    // Foil renders warm 24K gold metallic tones (R >= G >= B, no rainbow blue/cyan spikes).
+    const foil = renderBackgroundFrame('shaderRibbon', { width: 48, height: 24, time: 0.7, finish: 'foil', format: 'rgba' });
+    let goldPixels = 0;
+    for (let i = 0; i < foil.length; i += 4) {
+      const r = foil[i], g = foil[i + 1], b = foil[i + 2];
+      if (r > 60) {
+        goldPixels++;
+        expect(r).toBeGreaterThanOrEqual(g - 4);
+        expect(g).toBeGreaterThanOrEqual(b - 4);
+      }
+    }
+    expect(goldPixels).toBeGreaterThan(20);
+
+    // Luxury finishes render rasterized glyphs in rgba output.
+    for (const finish of ['mercury', 'prism', 'foil', 'silk'] as const) {
+      const a = renderBackgroundFrame('shaderRibbon', { width: 48, height: 24, time: 0.7, finish, charset: ' .', format: 'rgba' });
+      const b = renderBackgroundFrame('shaderRibbon', { width: 48, height: 24, time: 0.7, finish, charset: ' @', format: 'rgba' });
+      let diff = 0;
+      for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) diff++;
+      expect(diff, `${finish} renders glyphs in rgba`).toBeGreaterThan(20);
+    }
+
+    // Dithering runs BEFORE glyph selection so dithering changes characters as well as colors.
+    const plainG = renderBackgroundFrame('shaderRibbon', { cols: 32, rows: 16, time: 0.7, palette: ['#111111', '#f5f2eb'], format: 'grid' });
+    const ditherG = renderBackgroundFrame('shaderRibbon', { cols: 32, rows: 16, time: 0.7, palette: ['#111111', '#f5f2eb'], ditherAlgorithm: 'atkinson', format: 'grid' });
+    expect(ditherG.lines).not.toEqual(plainG.lines);
+  });
 });

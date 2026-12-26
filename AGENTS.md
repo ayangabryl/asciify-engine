@@ -1,6 +1,6 @@
-# Asciify Engine — Agent Quick Guide (`asciify-engine` v5.3.1)
+# Asciify Engine — Agent Quick Guide (`asciify-engine` v5.4.0)
 
-This repo is the published npm package `asciify-engine` (zero runtime dependencies, **19** tree-shaken entry points, **28** skill reference guides). Full skill router and references live in [`skills/asciify-engine/SKILL.md`](skills/asciify-engine/SKILL.md).
+This repo is the published npm package `asciify-engine` (zero runtime dependencies, **19** tree-shaken entry points, **28** skill reference guides, plus Pure-Python `engine/python/` synced to **v5.4.0**). Full skill router and references live in [`skills/asciify-engine/SKILL.md`](skills/asciify-engine/SKILL.md).
 
 ## Anti-Hand-Rolling Creative Rule
 
@@ -21,7 +21,7 @@ This repo is the published npm package `asciify-engine` (zero runtime dependenci
 | `asciify-engine/live` | Per-cell live-coding (`mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS`, `liveFrameToText`/`Ansi`/`AsciiGrid`) for cellular automata, audio visualizers, clocks, and interactive ASCII games |
 | `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `renderVideoFrameSequence`, `createDeterministicClock`) |
 | `asciify-engine/headless` | Pure-Node / Edge zero-DOM pipeline (`toAsciiGrid`, `toBlockGrid` incl. Unicode 16.0 `'octant'`, `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner`, `gridToSvg`) |
-| `asciify-engine/studio` | 51 render styles, 19 OKLab dither engines (CPU + 11 GPU-accelerated with bit-aligned parity), tonal curves, layered projects, deterministic PNG/GIF/MP4/WebM export |
+| `asciify-engine/studio` | 51 render styles (24 core + 27 extra), 19 OKLab dither engines (CPU + 11 GPU-accelerated with bit-aligned parity) + 128×128 blue noise, `font`/`fontWeight`, tonal curves, layered projects, deterministic PNG/GIF/MP4/WebM (`exportStudio`) & text/ANSI/SVG/HTML (`exportStudioText`/`Ansi`/`Svg`/`Html`) export |
 
 Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-level `mountGlyphField`), `/kit`, `/hover`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/mcp`, `/core`, and root `asciify-engine`.
 
@@ -38,28 +38,31 @@ Also available: `/canvas` (multi-layer ASCII editor & timeline), `/field` (low-l
 3. For dynamic string presets (`preset="shaderArcs"`), pair `preloadBackground(name)` with Remotion's `delayRender()` / `continueRender()` to eliminate Frame-0 blank flashes (or import the preset object directly).
 4. For zero-browser / serverless renders, call `renderBackgroundFrame()` + `ditherPixels()` + `encodePng()` from `asciify-engine/headless`, or run `npx asciify-engine bg <preset> --fps 30 --frames 150 --width 1920 --height 1080 -o out.mp4`.
 
-## Canonical v5.3.1 Counts (Source of Truth)
+## Canonical v5.4.0 Counts (Source of Truth)
 
 | Capability | Count | Canonical Symbol / Location |
 | --- | --- | --- |
 | Tree-shaken entry points | **19** | `package.json` `exports` (includes `./video`, `./live`, `./canvas`) |
 | Curated backgrounds | **25** | `BACKGROUND_GROUPS` (7 shaders, 8 atmospheric, 5 editorial, 5 simulations) |
 | Retina & luxury finishes | **11** | `FIELD_SURFACES` (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`) |
-| Unified field hovers / Studio hovers | **12** / **19** | `FIELD_HOVER_IDS` / `STUDIO_HOVER_IDS` |
-| Unified field clicks / taps | **8** | `FIELD_TAPS` (excl. `none`) |
+| Unified field hovers / Studio hovers | **12** / **19** | `FIELD_HOVER_IDS` / `STUDIO_HOVER_IDS` (plus `defineHover` 11 declarative modes + GLSL) |
+| Unified field clicks | **8** | `FIELD_TAPS` excl. `none` (plus `defineClick` 9 declarative modes + GLSL) |
 | GPU field marks | **23** | `FIELD_MARKS` (incl. true 2×4 Retina GPU `'braille'` & `'octant'`) |
-| Character sets | **31** | `CHARACTER_SETS` / `CHARSETS` (`resolveCharset()`) |
-| Studio render styles | **51** | `STUDIO_STYLES` |
-| Curated Studio looks | **88** | `skills/asciify-engine/references/looks.md` |
+| Character sets | **31** | `CHARACTER_SETS` / `CHARSETS` (case/kebab-insensitive via `resolveCharset()`) |
+| Studio render styles | **51** | `STUDIO_STYLES` (24 core + 27 extra in `STUDIO_EXTRA_STYLES`) |
+| Curated Studio looks | **88** | `skills/asciify-engine/references/looks.md` (12 built-in `STUDIO_LOOKS`) |
 | Flagship components / shadcn items | **24** / **10** | `skills/asciify-engine/references/components.md` / `https://asciify.org/r/registry.json` (incl. `ascii-hero`) |
-| OKLab dither engines (GPU fast-path) | **19** (**11** GPU) | `DITHER_ALGORITHMS` (excl. `none`) |
+| OKLab dither engines (GPU fast-path) | **19** (**11** GPU) | `DITHER_ALGORITHMS` (excl. `none`) + **128×128** toroidal Void-and-Cluster blue noise |
 | Bundled FIGlet fonts | **31** | `BANNER_FONTS` / `STUDIO_TEXT_FONTS` (`resolveFigletFont()`) |
-| Shader palettes (WCAG AAA) | **20** (**4** AAA) | `SHADER_PALETTES` |
+| Unified palettes / Shader palettes | **21** / **20** (**4** AAA) | `PALETTES` (`src/taxonomy.ts`, single source of truth; legacy Studio variants: `asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`) & `SHADER_PALETTES` |
 | MCP recipes / prompts / tools | **18** / **7** / **13** (**16** stdio) | `src/mcp.ts`, `src/cli/mcp.ts` |
+| Pure-Python port | **5.4.0** | `engine/python/` (31 charsets, Unicode 16.0 octants, 19 OKLab dithers, `AsciiCanvas`) |
 | Agent skill reference guides | **28** | `skills/asciify-engine/references/*.md` (incl. `live.md`) |
 
 ## Agent Guardrails
 
 - Always call `.destroy()` (or the returned cleanup) on unmount.
-- Root `asciify-engine` exports v5 `CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS`, `STUDIO_HOVER_IDS`; never import removed v3 `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESETS`, or deprecated preset names (`aurora`, `dna`, `fire`, `rain`, `wave`).
+- Always use canonical `hover:` / `click:` options in new code (not legacy `cursor:` / `tap:`).
+- **Unit & frame conventions**: `cellAspect` is **`width / height`** on GPU `GlyphField` (`asciify-engine/field`, default `1`) and **`height / width`** on `/headless`, `/canvas`, and CLI `--cell-aspect` (default `~1.93`–`2`). Use `renderFrameAt(seconds)` / `seek(seconds)` on `GlyphField`/`BackgroundHandle` (seconds) and `renderFrameIndex(frame)` / `renderFrame(frame)` on `asciify-engine/video` handles (0-based frame index).
+- Root `asciify-engine` exports v5 `CHARSETS`, `STYLES`, `HOVERS`, `PALETTES`, `BACKGROUND_GROUPS`, `FIELD_HOVER_IDS`, `STUDIO_HOVER_IDS`; never import removed v3 `ART_STYLE_PRESETS`, `CHARSET_SEQUENCES`, `LIVING_STYLE_PRESETS`, or deprecated preset names (`aurora`, `dna`, `fire`, `rain`, `silk`, `wave`).
 - When editing `skills/asciify-engine/**` or CLI flags, run `npm run build && npm run test:skill` to validate every documented link, anchor, CLI command, and flag.

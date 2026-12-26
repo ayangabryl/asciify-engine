@@ -1,21 +1,25 @@
-import { mountGlyphField, type FieldMark, type FieldSource, type GlyphField, type GlyphFieldOptions } from '../field';
+import { mountGlyphField, type FieldMark, type FieldSource, type FieldSurface, type GlyphField, type GlyphFieldOptions } from '../field';
 import { currentFieldContext, isSharedFieldCanvas } from '../field/field-gl';
 import { prewarmGlyphAtlas } from '../field/glyph-field';
 import { CHARACTER_SETS, resolveCharset } from '../studio/characters';
 
 /**
- * The Studio's 24 render styles as the glyph field draws them: the glyph-like styles are ramps, the halftone is the dot mark,
- * and the tile and print styles are field marks of the same name.
+ * The Studio's render styles and GPU marks as the glyph field draws them: glyph-like styles carry ramps,
+ * native GPU marks (`dot`, `braille`, `octant`, `inlay`, `tick`, `bayer`, `blue-noise`, tiles & print marks)
+ * render directly per cell, and optical material finishes (`mercury`, `prism`, `foil`, `silk`) engage GPU surfaces.
  */
 export const KIT_STYLES = {
   ascii: { mark: 'glyph', charset: ' .:-=+*#%@' },
   blocks: { mark: 'glyph', charset: ' ░▒▓█' },
-  braille: { mark: 'glyph', charset: ' ⠁⠃⠇⡇⣇⣧⣷⣿' },
+  braille: { mark: 'braille' },
+  octant: { mark: 'octant' },
   dots: { mark: 'dot' },
   lines: { mark: 'glyph', charset: ' -═╪╬' },
   cross: { mark: 'glyph', charset: ' ·+xX#' },
   diagonal: { mark: 'glyph', charset: ' /╱╳' },
   diamond: { mark: 'glyph', charset: ' ·◇◈◆' },
+  inlay: { mark: 'inlay' },
+  tick: { mark: 'tick' },
   mixed: { mark: 'glyph', charset: ' .:+/◇#@' },
   pixel: { mark: 'pixel' },
   mosaic: { mark: 'mosaic' },
@@ -23,6 +27,8 @@ export const KIT_STYLES = {
   voxel: { mark: 'voxel' },
   disco: { mark: 'disco' },
   dither: { mark: 'dither' },
+  bayer: { mark: 'bayer' },
+  'blue-noise': { mark: 'blue-noise' },
   hex: { mark: 'hex' },
   led: { mark: 'led' },
   cmyk: { mark: 'cmyk' },
@@ -32,7 +38,34 @@ export const KIT_STYLES = {
   woodblock: { mark: 'woodblock' },
   risograph: { mark: 'risograph' },
   pointillism: { mark: 'pointillism' },
-} as const satisfies Record<string, { mark: FieldMark; charset?: string }>;
+  mercury: { mark: 'glyph', surface: 'mercury' },
+  prism: { mark: 'glyph', surface: 'prism' },
+  foil: { mark: 'glyph', surface: 'foil' },
+  silk: { mark: 'glyph', surface: 'silk' },
+  foveated: { mark: 'glyph', charset: ' .:-=+*#%@' },
+  intaglio: { mark: 'engraving' },
+  keycap: { mark: 'inlay', charset: ' .:-=+*#%@' },
+  topography: { mark: 'glyph', charset: ' ·─═┼╬' },
+  flow: { mark: 'glyph', charset: ' ·~≈∿≋' },
+  truchet: { mark: 'glyph', charset: ' ╭╮╰╯┼' },
+  schematic: { mark: 'glyph', charset: ' ╶┈╌─│═┼╪╫╋╬' },
+  sketch: { mark: 'crosshatch' },
+  neon: { mark: 'led' },
+  neongrid: { mark: 'hex' },
+  lattice: { mark: 'glyph', charset: ' ·◇◈◆' },
+  isometric: { mark: 'voxel' },
+  thermal: { mark: 'glyph', surface: 'grain', charset: ' .:-=+*#%@' },
+  cyanotype: { mark: 'bayer' },
+  duotone: { mark: 'dot' },
+  warhol: { mark: 'cmyk' },
+  lofi: { mark: 'dither' },
+  comic: { mark: 'dot' },
+  posterize: { mark: 'mosaic' },
+  mezzotint: { mark: 'stipple' },
+  pixelsort: { mark: 'pixel' },
+  anaglyph: { mark: 'glyph', charset: ' .:-=+*#%@' },
+  glitch: { mark: 'glyph', charset: ' ░▒▓█' },
+} as const satisfies Record<string, { mark: FieldMark; charset?: string; surface?: FieldSurface }>;
 export type KitStyle = keyof typeof KIT_STYLES;
 const isKitStyle = (style: unknown): style is KitStyle => typeof style === 'string' && Object.prototype.hasOwnProperty.call(KIT_STYLES, style);
 
@@ -528,7 +561,7 @@ const loseContext = (canvas: HTMLCanvasElement) => {
 export function liveField(config: LiveConfig): Live {
   const { host, kit } = config;
   let canvas = config.canvas, real: GlyphField | null = null, used = false, destroyed = false, failed = false, starting = false;
-  let recorded: GlyphFieldOptions = {}, merged: GlyphFieldOptions = {}, source = config.source, paused = false, shown: string | undefined;
+  let recorded: GlyphFieldOptions = {}, merged: GlyphFieldOptions = {}, source = config.source, paused = false, shown: string | undefined, hadSurfaceOverride = false;
   let settings = {} as GlyphField['settings'];
   let resolveReady: (() => void) | null = null, nextReady: Promise<void> | null = null;
   let shownReady = false, wiping: ReturnType<typeof sweep> = null, unwatch = () => {};
@@ -538,7 +571,7 @@ export function liveField(config: LiveConfig): Live {
    * The global look applies to glyph fields that opted in and whose own characters are not letters (a word or a brand). Letters
    * scattered as a texture (`glyphOrder: 'scatter'`) are no word, so those fields take the look too.
    */
-  const wanted = (): { mark: FieldMark; charset?: string } | undefined => {
+  const wanted = (): { mark: FieldMark; charset?: string; surface?: FieldSurface } | undefined => {
     // A `charset` the component was given is its own choice, kept over the page's look.
     if (!look || kit?.current.globalLook === false || kit?.current.charset) return undefined;
     if ((!drawsCharacters(merged.mark) && !config.glyphs) || (merged.glyphOrder !== 'scatter' && !RAMPS.has(merged.charset ?? '') && LETTER.test(merged.charset ?? ''))) return undefined;
@@ -546,25 +579,30 @@ export function liveField(config: LiveConfig): Live {
     // A charset alone keeps a character mark (an inlay stays tiled); a style brings its own mark.
     const mark: FieldMark = style?.mark ?? (drawsCharacters(merged.mark) ? merged.mark ?? 'glyph' : 'glyph');
     const charset = drawsCharacters(mark) ? look.charset || (style && 'charset' in style ? style.charset : undefined) : undefined;
-    return style || charset ? { mark, charset } : undefined;
+    const surface = style && 'surface' in style ? style.surface : undefined;
+    return style || charset ? { mark, charset, ...(surface ? { surface } : {}) } : undefined;
   };
   const own = (): GlyphFieldOptions => ({
     ...(config.glyphs ? Object.fromEntries(Object.keys(config.glyphs()).map(key => [key, merged[key as keyof GlyphFieldOptions]]).filter(([, value]) => value !== undefined)) : {}),
     mark: merged.mark ?? 'glyph', charset: merged.charset ?? ENGINE_CHARSET,
     glyphScale: merged.glyphScale ?? 0.8, gamma: merged.gamma ?? 1, fontWeight: merged.fontWeight ?? 500,
+    ...(hadSurfaceOverride ? { surface: merged.surface ?? 'plain' } : {}),
   });
-  const lookOptions = (want: { mark: FieldMark; charset?: string }): GlyphFieldOptions => {
-    if (!want.charset) return { ...own(), mark: want.mark };
+  const lookOptions = (want: { mark: FieldMark; charset?: string; surface?: FieldSurface }): GlyphFieldOptions => {
+    const surfaceOpt = want.surface ? { surface: want.surface } : hadSurfaceOverride ? { surface: merged.surface ?? 'plain' } : {};
+    if (!want.charset) return { ...own(), mark: want.mark, ...surfaceOpt };
     // A halftone given characters lays them out as the glyph fields do: its own cells are square and spaced for dots.
     const cells = config.glyphs && !drawsCharacters(merged.mark) ? config.glyphs() : {};
-    return { ...cells, mark: want.mark, charset: want.charset, ...balanceCharset(want.charset, { ...merged, ...cells }) };
+    return { ...cells, mark: want.mark, charset: want.charset, ...balanceCharset(want.charset, { ...merged, ...cells }), ...surfaceOpt };
   };
   /** What changes since the look last applied: the look's options, the field's own back, or null for nothing. */
   const lookPatch = (): GlyphFieldOptions | null => {
-    const want = wanted(), key = want && `${want.mark}\u0000${want.charset ?? ''}`;
+    const want = wanted(), key = want && `${want.mark}\u0000${want.charset ?? ''}\u0000${want.surface ?? ''}`;
     if (key === shown) return null;
     shown = key;
-    return want ? lookOptions(want) : own();
+    const patch = want ? lookOptions(want) : own();
+    hadSurfaceOverride = !!want?.surface;
+    return patch;
   };
 
   const slot: Slot = {
@@ -709,6 +747,8 @@ export function liveField(config: LiveConfig): Live {
     pause() { paused = true; real?.pause(); },
     seek(seconds) { real?.seek(seconds); },
     renderFrame(seconds) { real?.renderFrame(seconds); },
+    renderFrameAt(seconds) { real?.renderFrameAt ? real.renderFrameAt(seconds) : real?.renderFrame(seconds); },
+    renderFrameIndex(frameIndex, fps) { real?.renderFrameIndex ? real.renderFrameIndex(frameIndex, fps) : real?.renderFrame(frameIndex / (fps || real?.settings.fps || 30)); },
     resize() { real?.resize(); },
     destroy() { teardown(); },
   };

@@ -4,6 +4,8 @@ import { glyphNet } from '../glyph-net';
 import { autoTone } from '../glyph-net';
 import { ditherPixels } from '../studio/dither';
 import { STUDIO_PALETTES, type DitherAlgorithm } from '../studio/model';
+import { SHADER_PALETTES, resolveShaderPalette, singleColorToFiveStops } from '../kit/shader-palettes';
+import { PALETTES } from '../taxonomy';
 
 /* Pictures to grids, and grids to what the command writes. */
 
@@ -124,6 +126,50 @@ export function toGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid
   return s.ramp && s.color ? rampGrid(grid, s.ramp) : s.ink ? inkGrid(grid, [s.ink]) : grid;
 }
 
+function normalizeHex6(raw: string): string | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(raw.trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+  return `#${h.toLowerCase()}`;
+}
+
+/**
+ * Resolves a CLI `--palette` value for OKLab image dithering:
+ * 1) comma-separated `#hex` list (or single `#hex`) -> `palette: 'custom', colors: parsedHexes`
+ * 2) `PALETTES` / `SHADER_PALETTES` via `resolveShaderPalette` -> `palette: 'custom', colors: stops`
+ * 3) `STUDIO_PALETTES` -> `palette: key`
+ */
+export function resolveDitherPalette(
+  palette: string | null | undefined,
+): { palette: keyof typeof STUDIO_PALETTES | 'custom'; colors: string[] } {
+  const raw = typeof palette === 'string' ? palette.trim() : '';
+  if (!raw) return { palette: 'original', colors: [] };
+  if (raw.includes(',')) {
+    const parsed = raw.split(',').map(normalizeHex6).filter((c): c is string => c !== null);
+    if (parsed.length >= 2) return { palette: 'custom', colors: parsed };
+  }
+  const singleHex = normalizeHex6(raw);
+  if (singleHex) {
+    const stops = singleColorToFiveStops(singleHex);
+    if (stops) return { palette: 'custom', colors: stops };
+  }
+  if (
+    Object.prototype.hasOwnProperty.call(SHADER_PALETTES, raw) ||
+    Object.prototype.hasOwnProperty.call(PALETTES, raw)
+  ) {
+    const stops = resolveShaderPalette(raw);
+    if (stops && stops.length >= 2) return { palette: 'custom', colors: stops };
+  }
+  if (Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, raw)) {
+    return { palette: raw as keyof typeof STUDIO_PALETTES, colors: [] };
+  }
+  const fallbackStops = resolveShaderPalette(raw);
+  if (fallbackStops && fallbackStops.length >= 2) {
+    return { palette: 'custom', colors: fallbackStops };
+  }
+  return { palette: 'original', colors: [] };
+}
+
 function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | null): AsciiGrid {
   let picture = s.invert ? inverted(pixels) : pixels;
   const background = s.light ? 'light' : 'dark';
@@ -141,11 +187,11 @@ function drawGrid(pixels: AsciiPixels, s: GridSettings, previous: AsciiGrid | nu
       rgba[di + 2] = ch >= 3 ? picture.data[si + 2] : picture.data[si];
       rgba[di + 3] = ch === 4 ? picture.data[si + 3] : 255;
     }
-    const palKey: keyof typeof STUDIO_PALETTES = s.palette && Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, s.palette) ? s.palette as keyof typeof STUDIO_PALETTES : 'original';
+    const resolvedPal = resolveDitherPalette(s.palette);
     ditherPixels(rgba, picture.width, picture.height, {
       algorithm: s.dither as DitherAlgorithm,
-      palette: palKey,
-      colors: [],
+      palette: resolvedPal.palette,
+      colors: resolvedPal.colors,
       colorSpace: 'oklab',
       linear: true,
       serpentine: true,

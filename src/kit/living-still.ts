@@ -15,7 +15,8 @@
  *   - `'sextant'`   — High-res 2×3 OKLab Unicode-style sub-cell mosaic with living flow
  *   - `'blueprint'` — Interactive neural motion-mask + streamline X-ray visualization
  */
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { runPyramidMicroNet } from './micro-net';
 import { coverUvTransform, createGlyphAtlasTexture, drawImageCover, observeVisible, type GlyphAtlasResult } from './wave2-gl';
 import { MOTION_NET_BUNDLE } from './wave3-weights';
@@ -36,8 +37,10 @@ export interface MotionField {
 }
 
 export interface LivingStillOptions extends KitOptions {
-  /** Image URL, `HTMLImageElement`, or `HTMLCanvasElement` (default: first `<img>` inside `element`). */
+  /** Image URL, `HTMLImageElement`, or `HTMLCanvasElement` (default: first `<img>` inside `element`). Alias: `image`. */
   source?: string | HTMLImageElement | HTMLCanvasElement | null;
+  /** Alias for `source`. */
+  image?: string | HTMLImageElement | HTMLCanvasElement | null;
   /** Visual finish: `'photo' | 'ascii' | 'sextant' | 'blueprint'`. Default `'photo'`. */
   finish?: LivingStillFinish;
   /** Flow advection speed (`0..2`). Default `0.85`. */
@@ -48,6 +51,10 @@ export interface LivingStillOptions extends KitOptions {
   interactive?: boolean;
   /** Neural analysis grid resolution (`32..64`). Default `48`. */
   resolution?: number;
+  /** Font family for `'ascii'` finish (alias: `font`). */
+  fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
 }
 
 export interface LivingStillHandle extends KitHandle<LivingStillOptions> {
@@ -260,12 +267,14 @@ function loadSource(src: string | HTMLImageElement | HTMLCanvasElement): Promise
  */
 export function livingStill(element: HTMLElement, options: LivingStillOptions = {}): LivingStillHandle {
   const cfg = {
-    source: options.source ?? null,
+    source: options.source ?? options.image ?? null,
     finish: options.finish ?? ('photo' as LivingStillFinish),
     speed: Math.max(0, Math.min(2.5, options.speed ?? 0.85)),
     strength: Math.max(0, Math.min(2.0, options.strength ?? 0.85)),
     interactive: options.interactive ?? true,
     resolution: Math.max(32, Math.min(64, Math.round(options.resolution ?? 48))),
+    charset: options.charset,
+    fontFamily: options.font ?? options.fontFamily,
     reducedMotion: options.reducedMotion,
   };
 
@@ -278,19 +287,32 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
   let ptrX = 0.5, ptrY = 0.5, ptrOn = 0, targetPtrOn = 0;
   let ptrVx = 0, ptrVy = 0;
 
-  const prevPos = element.style.position;
-  if (!prevPos || prevPos === 'static') element.style.position = 'relative';
+  const styles = styleKeeper();
+  const prevPos = typeof getComputedStyle === 'function' ? getComputedStyle(element).position : element.style.position;
+  if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;';
   element.appendChild(canvas);
 
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const rawGl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const gl = rawGl && typeof rawGl.createShader === 'function' ? rawGl : null;
   let prog: WebGLProgram | null = null;
   let photoTex: WebGLTexture | null = null;
   let motionTex: WebGLTexture | null = null;
   let atlas: GlyphAtlasResult | null = null;
   let srcW = 1, srcH = 1;
+
+  const rebuildAtlas = () => {
+    if (!gl) return;
+    const resolved = resolveCharset(cfg.charset);
+    const chars = resolved && Array.from(resolved).length >= 2 ? Array.from(resolved) : ASCII_RAMP;
+    const next = createGlyphAtlasTexture(gl, chars, cfg.fontFamily);
+    if (next) {
+      if (atlas) gl.deleteTexture(atlas.texture);
+      atlas = next;
+    }
+  };
 
   if (gl) {
     const vs = compileShader(gl, gl.VERTEX_SHADER, LIVING_VERT);
@@ -309,8 +331,9 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     }
-    atlas = createGlyphAtlasTexture(gl, ASCII_RAMP);
+    rebuildAtlas();
   }
+  const ctx2d = gl && prog ? null : canvas.getContext('2d');
 
   function resize(): void {
     const r = element.getBoundingClientRect();
@@ -393,10 +416,9 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
         gl.uniform1i(gl.getUniformLocation(prog, 'uAtlas'), 2);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-    } else {
+    } else if (ctx2d) {
       // 2D fallback
-      const ctx = canvas.getContext('2d');
-      if (ctx) drawImageCover(ctx, imgEl, canvas.width, canvas.height);
+      drawImageCover(ctx2d, imgEl, canvas.width, canvas.height);
     }
   }
 
@@ -452,7 +474,7 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
   loadAndRun();
 
   return {
-    supported: true,
+    get supported() { return Boolean((gl && prog) || ctx2d) && !destroyed; },
     field: null,
     get motion() { return field; },
     exportPng() {
@@ -461,12 +483,20 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
     },
     refresh() { analyzeAndUpload(); render(performance.now()); },
     update(next) {
+      if (destroyed) return;
       if (next.finish !== undefined) cfg.finish = next.finish;
       if (next.speed !== undefined) cfg.speed = Math.max(0, Math.min(2.5, next.speed));
       if (next.strength !== undefined) cfg.strength = Math.max(0, Math.min(2.0, next.strength));
       if (next.interactive !== undefined) cfg.interactive = next.interactive;
-      if (next.source !== undefined) {
-        cfg.source = next.source;
+      if (next.reducedMotion !== undefined) cfg.reducedMotion = next.reducedMotion;
+      let atlasDirty = false;
+      if (next.charset !== undefined && next.charset !== cfg.charset) { cfg.charset = next.charset; atlasDirty = true; }
+      const nextFont = next.font ?? next.fontFamily;
+      if (nextFont !== undefined && nextFont !== cfg.fontFamily) { cfg.fontFamily = nextFont; atlasDirty = true; }
+      if (atlasDirty) rebuildAtlas();
+      const nextSrc = next.source !== undefined ? next.source : next.image;
+      if (nextSrc !== undefined) {
+        cfg.source = nextSrc;
         loadAndRun();
         return;
       }
@@ -475,6 +505,7 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
     play() { paused = false; kick(); },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       stopVis();
@@ -490,6 +521,7 @@ export function livingStill(element: HTMLElement, options: LivingStillOptions = 
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
+      styles.restore();
     },
   };
 }

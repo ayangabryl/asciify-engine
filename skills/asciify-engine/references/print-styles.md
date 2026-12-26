@@ -11,7 +11,7 @@ Six local Canvas renderers live in the optional `asciify-engine/studio` entry. T
 | `risograph` | Two overlapping ink-dot screens; source warmth separates coverage in source-color mode | Second ink, registration offset/direction, texture |
 | `pointillism` | Four small elliptical pigment strokes per sample | Source color, weight, texture, seed |
 
-`STUDIO_PRINT_STYLES` supplies `value`, `label`, and `description` for selectors. `isStudioPrintStyle(style)` identifies this family. The full `STUDIO_STYLES` catalog has 24 styles. Existing `riso` and `print` look IDs remain dither presets; choose `style: 'risograph'` to use the new two-screen renderer. These are print-inspired raster treatments, not physical ink simulation, CMYK separations or vector paths.
+`STUDIO_PRINT_STYLES` supplies `value`, `label`, and `description` for selectors. `isStudioPrintStyle(style)` identifies this family. The full `STUDIO_STYLES` catalog has **51 styles** (`24` core styles — 18 base + 6 print — plus `27` extra styles in `STUDIO_EXTRA_STYLES`). Existing `riso` and `print` look IDs remain dither presets; choose `style: 'risograph'` to use the two-screen renderer. These are print-inspired raster treatments, not physical ink simulation, CMYK separations or vector paths.
 
 ## Live still image
 
@@ -62,22 +62,21 @@ Dense live print rendering costs more than the sample count alone: Pointillism d
 
 The regression suite checks geometry, normalization, scaling, deterministic texture, composition caching and every hover/motion path. CPU geometry timings exclude actual Canvas drawing, decoding, GPU work and browser frame pacing. Visual output, browser export and mobile frame-rate acceptance are still unverified; do not claim competitor parity or guaranteed FPS from these tests.
 
-## Line, colour and screen styles (4.40)
+## Optical, line, colour and screen styles (`STUDIO_EXTRA_STYLES`)
 
-`STUDIO_EXTRA_STYLES` (`value`, `label`, `description`; `isStudioExtraStyle(style)`) adds 21 styles to `STUDIO_STYLES`, drawn a
-cell at a time like the print styles and sharing hover, motion, masks, source shaping, effects and export:
+`STUDIO_EXTRA_STYLES` (`value`, `label`, `description`; `isStudioExtraStyle(style)`) adds **27 styles** to `STUDIO_STYLES` (bringing the full catalog to **51 styles** — 24 core + 27 extra), sharing hover, motion, masks, source shaping, effects and export:
 
-- **Lines that join across cells:** `topography` (contours of the tone, every fifth heavier), `flow` (strokes along the edges,
+- **Optical luxury & typographic (6):** `mercury` (Liquid Mercury 3D beveled chrome), `prism` (Prismatic Glass with Cauchy dispersion), `foil` (24K Gold Foil deboss), `silk` (Kinetic Silk contour streamlines), `foveated` (DINOv2-saliency multi-scale Quadtree ASCII), `intaglio` (double-strike sub-pixel letterpress ASCII).
+- **Lines that join across cells (8):** `topography` (contours of the tone, every fifth heavier), `flow` (strokes along the edges,
   drifting through flat areas), `truchet` (quarter-circle tiles turned to the picture), `schematic` (edges as a blueprint on a
   drafting grid), `sketch` (pencil outlines and hatching), `neon` (edges as glowing tubes), `neongrid`, `lattice`.
-- **Colour:** `thermal`, `cyanotype`, `duotone` (the Studio's characters over a palette-tinted ground), `warhol` (labelled Pop art: the picture
+- **Colour (5):** `thermal`, `cyanotype`, `duotone` (the Studio's characters over a palette-tinted ground), `warhol` (labelled Pop art: the picture
   four times in pop inks), `lofi` (sixteen colours, jittering rows).
-- **Screen:** `keycap` (each cell a key, its legend a character), `isometric` (columns as tall as the tone), `comic`,
+- **Screen (8):** `keycap` (each cell a key, its legend a character), `isometric` (columns as tall as the tone), `comic`,
   `posterize`, `mezzotint`, `pixelsort`, `anaglyph` (red and cyan by depth), `glitch`.
 
-The colour and glyph styles use the Studio's `charset`, so any character set works with them. They are the Studio's own:
-`KIT_STYLES` (the header look of kit fields) keeps the 24 the GPU field draws.
+The colour and glyph styles use the Studio's `charset` (any of the **31 canonical `CHARACTER_SETS`** or a custom string) and optional `font`/`fontWeight`. They are the Studio's own: `KIT_STYLES` (the live `setGlobalLook` glyph-field subset) keeps the 24 core styles the GPU field draws.
 
 They read the ground from `ink`: a dark ink (a light page) darkens marks with tone where a light ink brightens them, so the
-same settings work in both themes with only `ink` and `backdrop.color` swapped (4.41).
+same settings work in both themes with only `ink` and `backdrop.color` swapped.
 

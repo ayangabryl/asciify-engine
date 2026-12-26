@@ -1,14 +1,17 @@
 import type { FieldMark, GlyphFieldOptions } from '../field';
-import { requestFieldFrame } from '../field/field-gl';
+import { cancelFieldFrame, requestFieldFrame } from '../field/field-gl';
 import { ditherPixels } from '../studio/dither';
 import { STUDIO_PALETTES, type DitherAlgorithm } from '../studio/model';
+import { PALETTES, type UnifiedPaletteName } from '../taxonomy';
 import { clamp, entryProgress, house, isDark, kitNow, mergeOptions, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { mountPageField, pageHandle, type PageField } from './page-field';
-import { resolveShaderPalette } from './shader-palettes';
+import { SHADER_PALETTES, resolveShaderPalette, type ShaderPaletteName } from './shader-palettes';
 
 export interface DitherImageOptions extends KitOptions {
   /** The image: a URL or an `<img>`. Default the first `<img>` inside, hidden while the field draws it. */
   src?: string | HTMLImageElement;
+  /** Alias for `src`. */
+  source?: string | HTMLImageElement;
   /**
    * The brand's two tones: `[ground, ink]`, each a CSS colour or token. The ground fills the element under the marks; leave it
    * `'transparent'` to keep the element's own background. Default `['transparent', '--ascii-ink-strong']`.
@@ -36,8 +39,8 @@ export interface DitherImageOptions extends KitOptions {
    */
   algorithm?: DitherAlgorithm;
   /**
-   * Named palette (`STUDIO_PALETTES`, `SHADER_PALETTES`, `PALETTES`, `'original'`) or explicit hex color array
-   * used when `algorithm` is set. Defaults to the two `tones` colors (or `'mono'`).
+   * Named palette (`PALETTES`, `SHADER_PALETTES`, `STUDIO_PALETTES`, `'original'`) or explicit hex color array
+   * used when `algorithm` is set (and as a ramp in WebGL2 mode). Defaults to the two `tones` colors (or `'mono'`).
    */
   palette?: string | readonly string[];
   /** Colour matching space for the zero-WebGL `algorithm` path. Default `'oklab'`. */
@@ -99,6 +102,13 @@ function resolveDitherPalette(
   if (typeof pal === 'string') {
     const trimmed = pal.trim();
     if (trimmed === 'original') return { palette: 'original', colors: [] };
+    // Exact canonical precedence: PALETTES -> SHADER_PALETTES -> STUDIO_PALETTES
+    if (Object.prototype.hasOwnProperty.call(PALETTES, trimmed)) {
+      return { palette: 'custom', colors: [...PALETTES[trimmed as UnifiedPaletteName]] };
+    }
+    if (Object.prototype.hasOwnProperty.call(SHADER_PALETTES, trimmed)) {
+      return { palette: 'custom', colors: [...SHADER_PALETTES[trimmed as ShaderPaletteName]] };
+    }
     if (Object.prototype.hasOwnProperty.call(STUDIO_PALETTES, trimmed)) {
       return { palette: trimmed, colors: [...STUDIO_PALETTES[trimmed]] };
     }
@@ -121,18 +131,28 @@ function resolveDitherPalette(
   return { palette: 'custom', colors: [ground, ink] };
 }
 
+function normalizeSourceUpdate(next: Partial<DitherImageOptions>): Partial<DitherImageOptions> {
+  if (next.source !== undefined && next.src === undefined) {
+    return { ...next, src: next.source };
+  }
+  if (next.src !== undefined && next.source === undefined) {
+    return { ...next, source: next.src };
+  }
+  return next;
+}
+
 function mountCanvas2dDitherImage(
   element: HTMLElement,
   state: { current: ResolvedDitherImageOptions },
   own: HTMLImageElement | null,
-  source: string | HTMLImageElement | null,
 ): DitherImageHandle {
   const o = () => state.current;
+  const source = o().src ?? o().source ?? own ?? null;
   const styles = styleKeeper();
   const noopHandle = (): DitherImageHandle => ({
     supported: false,
     field: null,
-    update(next) { state.current = mergeOptions(state.current, next) as ResolvedDitherImageOptions; },
+    update(next) { state.current = mergeOptions(state.current, normalizeSourceUpdate(next)) as ResolvedDitherImageOptions; },
     play() {},
     pause() {},
     replay() {},
@@ -149,7 +169,8 @@ function mountCanvas2dDitherImage(
   styles.set(element, 'isolation', 'isolate');
   canvas.dataset.asciiKit = '';
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit;z-index:-1;image-rendering:pixelated';
-  const label = o().label ?? (own?.alt || (typeof o().src === 'object' ? (o().src as HTMLImageElement).alt : '') || undefined);
+  const srcObj = o().src ?? o().source;
+  const label = o().label ?? (own?.alt || (typeof srcObj === 'object' ? (srcObj as HTMLImageElement).alt : '') || undefined);
   if (label) {
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', label);
@@ -255,10 +276,10 @@ function mountCanvas2dDitherImage(
   };
   bindSource(source);
 
-  const step = (now: number) => {
+  const step = () => {
     frame = false;
     if (destroyed || paused || start < 0) return;
-    const k = clamp((now - start) / Math.max(1, o().duration));
+    const k = clamp((kitNow(state) - start) / Math.max(1, o().duration));
     level = house(k);
     render();
     if (k < 1) { frame = true; requestFieldFrame(step); } else start = -1;
@@ -292,23 +313,33 @@ function mountCanvas2dDitherImage(
   if (scrolling) { window.addEventListener('scroll', onScroll, { passive: true }); onScroll(); }
 
   return {
-    supported: true,
+    get supported() { return !destroyed; },
     field: null,
     update(next) {
-      const prevSrc = state.current.src;
-      state.current = mergeOptions(state.current, next) as ResolvedDitherImageOptions;
-      if (next.src !== undefined && next.src !== prevSrc) bindSource(next.src ?? own ?? null);
-      else render();
+      if (destroyed) return;
+      const normalized = normalizeSourceUpdate(next);
+      const prevSrc = state.current.src ?? state.current.source;
+      state.current = mergeOptions(state.current, normalized) as ResolvedDitherImageOptions;
+      const nextSrc = state.current.src ?? state.current.source;
+      if ((normalized.src !== undefined || normalized.source !== undefined) && nextSrc !== prevSrc) {
+        bindSource(nextSrc ?? own ?? null);
+      } else {
+        render();
+      }
     },
     play() {
       paused = false;
       if (start >= 0 && !frame && !destroyed) { frame = true; requestFieldFrame(step); }
     },
-    pause() { paused = true; },
+    pause() {
+      paused = true;
+      if (frame) { cancelFieldFrame(step); frame = false; }
+    },
     replay,
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      if (frame) { cancelFieldFrame(step); frame = false; }
       view?.disconnect();
       resize?.disconnect();
       if (scrolling && typeof window !== 'undefined') window.removeEventListener('scroll', onScroll);
@@ -320,39 +351,41 @@ function mountCanvas2dDitherImage(
   };
 }
 
-/** An image drawn in a brand's two tones as ordered pixel squares, dither, dots or engraving, developing in as it scrolls into view. */
-export function ditherImage(element: HTMLElement, options: DitherImageOptions = {}): DitherImageHandle {
-  const state: { current: ResolvedDitherImageOptions } = { current: { ...DEFAULTS, ...options } };
+function mountWebglDitherImage(
+  element: HTMLElement,
+  state: { current: ResolvedDitherImageOptions },
+  own: HTMLImageElement | null,
+): DitherImageHandle {
   const o = () => state.current;
-  const own = o().src ? null : element.querySelector('img');
-  const source = o().src ?? own ?? null;
-
-  if (o().algorithm) {
-    return mountCanvas2dDitherImage(element, state, own, source);
-  }
-
+  let currentSource: string | HTMLImageElement | null = o().src ?? o().source ?? own ?? null;
   const styles = styleKeeper();
   // 0 is blank, 1 fully developed. Under reduced motion, or with no reveal, the image is there at once.
-  let level = o().reveal === 'none' || (o().reducedMotion ?? prefersReduced()) ? 1 : 0, start = -1, frame = false;
+  let level = o().reveal === 'none' || (o().reducedMotion ?? prefersReduced()) ? 1 : 0, start = -1, frame = false, paused = false;
   const look = (dark: boolean): GlyphFieldOptions => {
     const ground = o().tones[0];
     const background = ground === 'transparent' ? 'transparent' : resolveColor(ground, element, dark ? '#000000' : '#ffffff') ?? 'transparent';
+    const palRamp = o().palette && o().palette !== 'original' && !o().look?.ramp
+      ? resolveDitherPalette(o(), element, dark).colors
+      : undefined;
     return {
       mark: o().mark, charset: ' .:-=+*#%@', cellSize: o().cellSize, cellAspect: 1, dotScale: 0.84, levels: 'auto', contrast: 1.1, fit: 'cover',
-      focus: o().focus ?? { x: 0.5, y: 0.5 }, background, ...o().look,
+      focus: o().focus ?? { x: 0.5, y: 0.5 }, background,
+      ...(palRamp && palRamp.length >= 2 ? { ramp: palRamp } : {}),
+      ...o().look,
       // The reveal lowers every tone together, so the screen fills in from its lightest marks to its darkest, as a print develops.
       brightness: (o().look?.brightness ?? 0) - (1 - level),
     };
   };
 
   let page: PageField | null = null;
+  const srcObj = o().src ?? o().source;
   page = mountPageField({
     host: element,
     layer: 'under',
     look,
     ink: () => o().ink ?? o().tones[1],
-    source,
-    label: o().label ?? (own?.alt || (typeof o().src === 'object' ? (o().src as HTMLImageElement).alt : '') || undefined),
+    source: currentSource,
+    label: o().label ?? (own?.alt || (typeof srcObj === 'object' ? (srcObj as HTMLImageElement).alt : '') || undefined),
     kit: state,
     reducedMotion: () => o().reducedMotion,
     onFail: () => { page = null; styles.restore(); },
@@ -360,10 +393,10 @@ export function ditherImage(element: HTMLElement, options: DitherImageOptions = 
   if (page && own) styles.set(own, 'visibility', 'hidden');
   if (page?.still()) level = 1;
 
-  const step = (now: number) => {
+  const step = () => {
     frame = false;
-    if (!page || start < 0) return;
-    const k = clamp((now - start) / o().duration);
+    if (!page || paused || start < 0) return;
+    const k = clamp((kitNow(state) - start) / Math.max(1, o().duration));
     level = house(k);
     page.refresh();
     if (k < 1) { frame = true; requestFieldFrame(step); } else start = -1;
@@ -373,10 +406,10 @@ export function ditherImage(element: HTMLElement, options: DitherImageOptions = 
     if (page.still()) { level = 1; page.refresh(); return; }
     start = kitNow(state); level = 0;
     page.refresh();
-    if (!frame) { frame = true; requestFieldFrame(step); }
+    if (!frame && !paused) { frame = true; requestFieldFrame(step); }
   };
   const onScroll = () => {
-    if (!page || page.still()) return;
+    if (!page || paused || page.still()) return;
     const next = entryProgress(element);
     if (Math.abs(next - level) < 0.004) return;
     level = next;
@@ -392,9 +425,83 @@ export function ditherImage(element: HTMLElement, options: DitherImageOptions = 
   if (scrolling) { window.addEventListener('scroll', onScroll, { passive: true }); onScroll(); }
   page?.refresh();
 
-  return pageHandle(() => page, state, () => {}, { replay }, () => {
+  const h = pageHandle(() => page, state, next => {
+    const nextSrc = next.src ?? next.source ?? own ?? null;
+    if (nextSrc !== currentSource) {
+      currentSource = nextSrc;
+      void page?.field.setSource(nextSrc);
+    }
+  }, { replay }, () => {
+    if (frame) { cancelFieldFrame(step); frame = false; }
     view?.disconnect();
     if (scrolling) window.removeEventListener('scroll', onScroll);
     styles.restore();
   });
+  const basePause = h.pause;
+  const basePlay = h.play;
+  h.pause = () => {
+    paused = true;
+    if (frame) { cancelFieldFrame(step); frame = false; }
+    basePause();
+  };
+  h.play = () => {
+    paused = false;
+    basePlay();
+    if (start >= 0 && !frame && page) { frame = true; requestFieldFrame(step); }
+  };
+  return h;
+}
+
+/** An image drawn in a brand's two tones as ordered pixel squares, dither, dots or engraving, developing in as it scrolls into view. */
+export function ditherImage(element: HTMLElement, options: DitherImageOptions = {}): DitherImageHandle {
+  const initial = normalizeSourceUpdate(options);
+  const state: { current: ResolvedDitherImageOptions } = { current: { ...DEFAULTS, ...initial } };
+  const own = (state.current.src ?? state.current.source) ? null : element.querySelector('img');
+
+  let mode: '2d' | 'gl' = state.current.algorithm ? '2d' : 'gl';
+  let active: DitherImageHandle = mode === '2d'
+    ? mountCanvas2dDitherImage(element, state, own)
+    : mountWebglDitherImage(element, state, own);
+  let paused = false;
+  let destroyed = false;
+
+  return {
+    get supported() { return !destroyed && active.supported; },
+    get field() { return destroyed ? null : active.field; },
+    update(next) {
+      if (destroyed) return;
+      const normalized = normalizeSourceUpdate(next);
+      const wantMode: '2d' | 'gl' = ('algorithm' in normalized ? normalized.algorithm : state.current.algorithm) ? '2d' : 'gl';
+      if (wantMode !== mode) {
+        state.current = mergeOptions(state.current, normalized) as ResolvedDitherImageOptions;
+        active.destroy();
+        mode = wantMode;
+        active = mode === '2d'
+          ? mountCanvas2dDitherImage(element, state, own)
+          : mountWebglDitherImage(element, state, own);
+        if (paused) active.pause();
+      } else {
+        active.update(normalized);
+      }
+    },
+    play() {
+      if (destroyed) return;
+      paused = false;
+      active.play();
+    },
+    pause() {
+      if (destroyed) return;
+      paused = true;
+      active.pause();
+    },
+    replay() {
+      if (destroyed) return;
+      active.replay();
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      active.destroy();
+    },
+  };
 }

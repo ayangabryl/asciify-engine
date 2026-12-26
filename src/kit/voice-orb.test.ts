@@ -100,4 +100,62 @@ describe('voiceOrb', () => {
     expect(el.style.getPropertyValue('--ascii-level')).toBe('0.500');
     orb.destroy();
   });
+
+  it('connects an external audio MediaStream via createMediaStreamSource and closes the owned AudioContext on destroy', () => {
+    const close = vi.fn(async () => {});
+    const connect = vi.fn();
+    const createMediaStreamSource = vi.fn(() => ({ connect }));
+    class FakeMediaStream {
+      getAudioTracks() { return [{ stop() {} }]; }
+    }
+    class Context {
+      createAnalyser() {
+        return {
+          fftSize: 256,
+          smoothingTimeConstant: 0.78,
+          frequencyBinCount: 128,
+          getByteFrequencyData: (arr: Uint8Array) => arr.fill(180),
+        };
+      }
+      createMediaStreamSource = createMediaStreamSource;
+      close = close;
+    }
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    vi.stubGlobal('AudioContext', Context);
+
+    const stream = new FakeMediaStream() as unknown as MediaStream;
+    const el = element('BUTTON');
+    const orb = voiceOrb(as(el), { audio: stream });
+    expect(createMediaStreamSource).toHaveBeenCalledWith(stream);
+    expect(connect).toHaveBeenCalledTimes(1);
+    orb.listen();
+    run(120);
+    expect(orb.current).toBeGreaterThan(0.7);
+    orb.destroy();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps GlyphField visible and avoids mounting silkGl when custom charset, ink, look, or non-silk mode is requested', () => {
+    const webglRequests: string[] = [];
+    const origCreate = document.createElement;
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const node = origCreate.call(document, tag);
+      if (tag.toLowerCase() === 'canvas') {
+        const origGetCtx = (node as unknown as { getContext: (k: string) => unknown }).getContext.bind(node);
+        (node as unknown as { getContext: (k: string) => unknown }).getContext = (k: string) => {
+          if (k === 'webgl2') webglRequests.push(k);
+          return origGetCtx(k);
+        };
+      }
+      return node;
+    }) as typeof document.createElement);
+
+    const el = element('BUTTON');
+    const orb = voiceOrb(as(el), { charset: ' .:+*#@', ink: '#ff5500', mode: 'ascii' });
+    expect(webglRequests).toHaveLength(0);
+    const [canvas] = canvases(el);
+    expect(canvas).toBeDefined();
+    expect(canvas.style.opacity).toBe('1');
+    orb.destroy();
+  });
 });

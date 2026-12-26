@@ -136,24 +136,41 @@ describe('asciify-engine/video', () => {
       scene: 'swell',
       fps: 24,
       initialFrame: 12,
+      offsetSeconds: 0.25,
       seed: 7,
     });
 
     expect(rafCount).toBe(0);
     expect(seenAttrs.some(a => a?.preserveDrawingBuffer === true)).toBe(true);
-    expect(uniforms.get('uTime')).toBeCloseTo(0.5 + seedOffset(7), 6);
-    expect(uniforms.get('uClock')).toBeCloseTo(0.5 + seedOffset(7), 6);
+    expect(uniforms.get('uTime')).toBeCloseTo(0.75 + seedOffset(7), 6);
+    expect(uniforms.get('uClock')).toBeCloseTo(0.75 + seedOffset(7), 6);
 
     video.renderFrame(24);
-    expect(uniforms.get('uTime')).toBeCloseTo(1.0 + seedOffset(7), 6);
+    expect(uniforms.get('uTime')).toBeCloseTo(1.25 + seedOffset(7), 6);
+    video.renderFrameIndex(12);
+    expect(uniforms.get('uTime')).toBeCloseTo(0.75 + seedOffset(7), 6);
+    video.seek(2.0);
+    expect(uniforms.get('uTime')).toBeCloseTo(2.25 + seedOffset(7), 6);
+    video.renderFrameAt(3.0);
+    expect(uniforms.get('uTime')).toBeCloseTo(3.25 + seedOffset(7), 6);
     expect(video.toDataUrl('image/webp')).toBe('data:image/webp;base64,FAKEFRAME');
     expect(video.getCanvas()).toBe(canvas);
+    expect(video.canvas).toBe(canvas);
     expect(rafCount).toBe(0);
 
     video.destroy();
+
+    // Explicit `time` on mount also honors `offsetSeconds`!
+    const withTime = createVideoField(canvas as unknown as HTMLCanvasElement, {
+      scene: 'swell',
+      time: 1.5,
+      offsetSeconds: 0.5,
+    });
+    expect(uniforms.get('uTime')).toBeCloseTo(2.0, 6);
+    withTime.destroy();
   });
 
-  it('createVideoBackground mounts a preset deterministically, seeks frames, and guards un-preloaded string names', async () => {
+  it('createVideoBackground mounts a preset deterministically, seeks frames, honors offsetSeconds, and guards un-preloaded string names', async () => {
     const fakeEl = {
       style: { getPropertyValue: () => '', setProperty() {}, removeProperty() {} },
       querySelector: () => fakeCanvas(),
@@ -162,6 +179,7 @@ describe('asciify-engine/video', () => {
     expect(() => createVideoBackground(fakeEl, 'unloaded-preset-name')).toThrow(/preloadBackground/);
 
     const seekCalls: number[] = [];
+    let mountedTime: number | undefined;
     const mockCanvas = fakeCanvas();
     const customPreset: BackgroundPreset = {
       id: 'custom-video',
@@ -170,7 +188,8 @@ describe('asciify-engine/video', () => {
       cellSize: 12,
       speed: 1,
       cursor: false,
-      mount() {
+      mount(ctx) {
+        mountedTime = ctx.settings().time;
         return {
           field: {
             canvas: mockCanvas as unknown as HTMLCanvasElement,
@@ -185,12 +204,16 @@ describe('asciify-engine/video', () => {
       },
     };
 
-    const bg = createVideoBackground(fakeEl, customPreset, { fps: 30, offsetSeconds: 1.0 });
+    const bg = createVideoBackground(fakeEl, customPreset, { fps: 30, time: 0.5, offsetSeconds: 1.0 });
+    expect(mountedTime).toBeCloseTo(1.5, 6);
     bg.renderFrame(0);
     bg.renderFrame(15);
+    bg.renderFrameIndex(30);
     bg.seek(4.25);
-    expect(seekCalls).toEqual([1.0, 1.5, 4.25]);
+    bg.renderFrameAt(2.5);
+    expect(seekCalls).toEqual([1.0, 1.5, 2.0, 5.25, 3.5]);
     expect(bg.getCanvas()).toBe(mockCanvas);
+    expect(bg.canvas).toBe(mockCanvas);
     expect(bg.toDataUrl()).toBe('data:image/png;base64,FAKEFRAME');
     bg.destroy();
 
@@ -238,5 +261,44 @@ describe('asciify-engine/video', () => {
     });
     expect(aborted).toEqual({ framesRendered: 3, fps: 25, durationSeconds: 3 / 25, aborted: true });
     expect(cpuFrames).toEqual([0, 1, 2]);
+  });
+
+  it('GlyphField update() honors onError, interactionTarget, falsy label: "" and exposes renderFrameAt / renderFrameIndex', async () => {
+    const { mountGlyphField } = await import('./field/glyph-field');
+    const { gl, uniforms } = makeFakeGl();
+    const attrs = new Map<string, string>();
+    const targetA = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as HTMLElement;
+    const targetB = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as HTMLElement;
+    const canvas = {
+      ...fakeCanvas(gl),
+      setAttribute(k: string, v: string) { attrs.set(k, v); },
+    };
+
+    const err1 = vi.fn(), err2 = vi.fn();
+    const field = mountGlyphField(canvas as unknown as HTMLCanvasElement, {
+      scene: 'swell',
+      fps: 24,
+      time: 0,
+      label: 'Initial',
+      interactionTarget: targetA,
+      onError: err1,
+    });
+
+    expect(attrs.get('aria-label')).toBe('Initial');
+    expect(targetA.addEventListener).toHaveBeenCalled();
+
+    field.update({ label: '', interactionTarget: targetB, onError: err2 });
+    expect(attrs.get('aria-label')).toBe('');
+    expect(targetA.removeEventListener).toHaveBeenCalled();
+    expect(targetB.addEventListener).toHaveBeenCalled();
+
+    field.renderFrameAt?.(2.5);
+    expect(uniforms.get('uTime')).toBeCloseTo(2.5, 6);
+    field.renderFrameIndex?.(12);
+    expect(uniforms.get('uTime')).toBeCloseTo(0.5, 6);
+    field.renderFrameIndex?.(15, 30);
+    expect(uniforms.get('uTime')).toBeCloseTo(0.5, 6);
+
+    field.destroy();
   });
 });

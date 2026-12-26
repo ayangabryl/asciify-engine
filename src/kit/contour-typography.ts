@@ -15,15 +15,18 @@
 import { getRenderMode } from '../field/field-gl';
 import { getGlyphPreset, toAsciiGrid, toBlockGrid, toUnicodeShapeGrid } from '../headless';
 import { blockShape } from '../headless/format';
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { inferSpatialField, type SpatialField } from './spatial-field';
 import { drawImageCover, observeVisible } from './wave2-gl';
 
 export type ContourTypographyMode = 'engraving' | 'ascii' | 'stipple' | 'braille' | 'sextant' | 'kanji';
 
 export interface ContourFieldOptions extends KitOptions {
-  /** Source `<img>` to render as form-following 3D typography. Default: first `<img>` in `element`. */
+  /** Source `<img>` to render as form-following 3D typography. Default: first `<img>` in `element`. Alias: `source`. */
   image?: HTMLImageElement | null;
+  /** Alias for `image`. */
+  source?: HTMLImageElement | null;
   /** Visual mode: `'engraving'`, `'ascii'` (6D shape-matched Asciify Optical), `'stipple'`, or `'braille'` (true 2×4 sub-pixel). Default `'engraving'`. */
   mode?: ContourTypographyMode;
   /** Ink hex color (or `'source'` to color strokes/glyphs in the photo's real RGB). Default `'#f2eee6'`. */
@@ -32,16 +35,22 @@ export interface ContourFieldOptions extends KitOptions {
   background?: string;
   /** Spacing between contour lines / character cell height in CSS pixels (4..18). Default `7`. */
   spacing?: number;
+  /** Optional explicit column count for `'ascii'` / `'braille'` / `'sextant'` / `'kanji'` modes (alias: `columns`). */
+  cols?: number;
+  /** Alias for `cols`. */
+  columns?: number;
   /** Streamline & 3D relief strength (0 = flat rigid grid, 1 = full 3D form-following contours). Default `1`. */
   flowAlign?: number;
   /** Subtle living light shimmer sweeping across 3D contours (0 = still museum print). Default `0.45`. */
   motion?: number;
   /** Interactive cursor lens that refracts 3D depth & casts specular key light. Default `true`. */
   interactive?: boolean;
-  /** Custom ASCII ramp or subset for `'ascii'` mode. Default: full 95-char shape-matched ASCII. */
+  /** Custom ASCII ramp or named `CHARACTER_SETS` key for `'ascii'` mode. Default: full 95-char shape-matched ASCII. */
   charset?: string;
-  /** Font family used in `'ascii'` mode. Default `'"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace'`. */
+  /** Font family used in `'ascii'` mode (alias: `font`). Default `'"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace'`. */
   fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
   /** Glyph measurement preset for `'ascii'` mode (`'asciify-optical' | 'dejavu' | 'jetbrains-mono'`). Default `'asciify-optical'`. */
   fontPreset?: 'asciify-optical' | 'dejavu' | 'jetbrains-mono' | 'geist-mono' | 'fira-code' | 'liberation-mono';
 }
@@ -141,16 +150,17 @@ const BAYER4 = [
  */
 export function contourField(element: HTMLElement, options: ContourFieldOptions = {}): ContourFieldHandle {
   const cfg = {
-    image: options.image ?? null,
+    image: options.image ?? options.source ?? null,
     mode: options.mode ?? ('engraving' as ContourTypographyMode),
     ink: options.ink ?? '#f2eee6',
     background: options.background ?? '#0c0b0e',
     spacing: Math.max(4, Math.min(18, options.spacing ?? 7)),
+    cols: options.columns ?? options.cols,
     flowAlign: clamp01(options.flowAlign ?? 1),
     motion: clamp01(options.motion ?? 0.45),
     interactive: options.interactive ?? true,
     charset: options.charset,
-    fontFamily: options.fontFamily ?? '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace',
+    fontFamily: options.font ?? options.fontFamily ?? '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace',
     fontPreset: options.fontPreset ?? ('asciify-optical' as const),
     reducedMotion: options.reducedMotion,
   };
@@ -173,12 +183,11 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
   const pointer = { tx: 0.5, ty: 0.5, x: 0.5, y: 0.5, smooth: 0, active: false };
   const getImg = () => cfg.image ?? element.querySelector<HTMLImageElement>('img');
 
-  const savedPos = element.style.position;
-  const savedOverflow = element.style.overflow;
+  const styles = styleKeeper();
   if (typeof getComputedStyle === 'function' && getComputedStyle(element).position === 'static') {
-    element.style.position = 'relative';
+    styles.set(element, 'position', 'relative');
   }
-  element.style.overflow = 'hidden';
+  styles.set(element, 'overflow', 'hidden');
 
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
@@ -197,7 +206,8 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
   let loc: Record<string, WebGLUniformLocation | null> = {};
 
   try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer });
+    const rawGl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer });
+    gl = rawGl && typeof rawGl.createShader === 'function' ? rawGl : null;
   } catch { gl = null; }
 
   if (gl) {
@@ -375,7 +385,7 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
       const cellAspect = glyphTable.cellAspect ?? 1.96;
       const cellH = Math.max(8, Math.min(18, sp * 1.28));
       const cellW = cellH / cellAspect;
-      const cols = Math.max(36, Math.min(132, Math.round(w / cellW)));
+      const cols = cfg.cols ? Math.max(24, Math.min(160, Math.round(cfg.cols))) : Math.max(36, Math.min(132, Math.round(w / cellW)));
       const rows = Math.max(18, Math.min(72, Math.round(h / cellH)));
       const grid = toAsciiGrid(
         { data: hiRgb, width: hiW, height: hiH, channels: 4 },
@@ -384,7 +394,7 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
           rows,
           cellAspect,
           mode: 'shape',
-          charset: cfg.charset,
+          charset: resolveCharset(cfg.charset),
           background: lightGround ? 'light' : 'dark',
           levels: 'auto',
           contrast: 1.12,
@@ -680,8 +690,6 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
   element.addEventListener('pointermove', onMove, { passive: true });
   element.addEventListener('pointerleave', onLeave, { passive: true });
 
-  const stopVisible = observeVisible(element, (v) => { visible = v; });
-
   // Re-bake once webfont ("Asciify Optical") finishes loading so glyphs are 100% authentic
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     void document.fonts.ready.then(() => {
@@ -701,9 +709,10 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
 
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
-    if (destroyed) return;
+    raf = 0;
+    if (destroyed || paused) return;
+    if (!visible) { last = now; return; }
     raf = requestAnimationFrame(loop);
-    if (paused || !visible) { last = now; return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     const still = !!(cfg.reducedMotion ?? prefersReduced());
@@ -715,27 +724,51 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
     if (baked && still && pointer.smooth < 0.005) return;
     draw();
   };
-  if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+  const startLoop = () => {
+    if (!destroyed && !paused && visible && !raf && typeof requestAnimationFrame === 'function') {
+      last = typeof performance !== 'undefined' ? performance.now() : 0;
+      raf = requestAnimationFrame(loop);
+    }
+  };
+  const stopVisible = observeVisible(element, (v) => {
+    visible = v;
+    if (v) startLoop();
+    else if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+  });
+  startLoop();
 
   return {
-    get supported() { return !!(gl || ctx2d) && !destroyed; },
+    get supported() { return Boolean((gl && prog) || ctx2d) && !destroyed; },
     get field() { return null; },
     get spatial() { return spatial; },
     refresh() { analyze(); draw(); },
     update(patch: Partial<ContourFieldOptions>) {
       if (destroyed) return;
+      const imgChanged = patch.image !== undefined || patch.source !== undefined;
       Object.assign(cfg, patch);
-      if (patch.image !== undefined) analyze();
+      if (patch.source !== undefined && patch.image === undefined) cfg.image = patch.source;
+      const nextFont = patch.font ?? patch.fontFamily;
+      if (nextFont !== undefined) cfg.fontFamily = nextFont;
+      const nextCols = patch.columns ?? patch.cols;
+      if (nextCols !== undefined) cfg.cols = nextCols;
+      if (imgChanged) analyze();
       else bakeBase();
       draw();
     },
-    play() { paused = false; },
-    pause() { paused = true; },
+    play() {
+      if (destroyed) return;
+      paused = false;
+      startLoop();
+    },
+    pause() {
+      paused = true;
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       stopVisible();
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);
       img0?.removeEventListener('load', onImgLoad);
@@ -746,8 +779,7 @@ export function contourField(element: HTMLElement, options: ContourFieldOptions 
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
-      element.style.position = savedPos;
-      element.style.overflow = savedOverflow;
+      styles.restore();
     },
   };
 }

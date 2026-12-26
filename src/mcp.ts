@@ -181,7 +181,7 @@ export const MCP_RECIPES: readonly McpRecipe[] = [
       'Hover effects (`look: { hover: "fluid" }` or `"trail"`, `"ripple"`, `"scatter"`) react ONLY on the rendered font stroke cells drawn by `wordArt()`; empty space around the letters stays completely quiet.',
       'Load your display font via `document.fonts.load(...)` BEFORE calling `wordmark()` so the canvas rasterizes the real typeface rather than a fallback serif.',
       'Mount lazily with `IntersectionObserver` (`rootMargin: "50% 0px"`) and respect `prefers-reduced-motion: reduce` so pages spend 0 WebGL contexts above the fold.',
-      'Scale `cellSize` smoothly with viewport width (`Math.max(4, Math.min(8, host.clientWidth / 190))`) and pass `ink: { light: "#141413", dark: "#f4f3ef" }` or CSS `color: var(--ink)` so it automatically switches ink with your theme.',
+      'Scale `cellSize` smoothly with viewport width (`Math.max(4, Math.min(8, host.clientWidth / 190))`) and pass a CSS colour string (`ink: "#141413"`) or CSS custom property (`ink: "--ink"` / `ink: "var(--ink, #141413)"`) so it automatically switches ink with your theme.',
     ],
     code: `// React / Next.js ("use client") — Background-respecting reactive footer wordmark
 ${imp('{ useEffect, useRef }', 'react')}
@@ -210,8 +210,8 @@ export function FooterWordmark({ brand = 'asciify', font = '"Fraunces", Georgia,
           font,
           fontWeight: 600,
           label: brand,
-          // Transparent canvas inherits your footer background; ink tracks light & dark themes:
-          ink: { light: '#141413', dark: '#f4f3ef' },
+          // Transparent canvas inherits your footer background; pass a CSS colour or custom property (e.g. '--ink'):
+          ink: '#141413',
           // Hover reacts strictly across the glyph font strokes:
           look: {
             cellSize,
@@ -1081,7 +1081,7 @@ const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, destructiveHint: fal
 export const CORE_MCP_TOOLS: readonly McpToolDef[] = [
   {
     name: 'asciify_catalog',
-    title: 'Asciify complete v5.3.1 catalog',
+    title: 'Asciify complete v5.4.0 catalog',
     description: `Returns the structured catalog (with MCP structuredContent) of all ${MCP_BACKGROUNDS.length} GPU backgrounds, ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_COMPONENTS.length} flagship UI components, ${MCP_SHADCN_ITEMS.length} shadcn registry items, ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_RECIPES.length} real-world & creative authoring recipes, and creativeAuthoring hatches (defineBackground paint/shader/simulation, defineHover, defineClick, mountCellProgram, createAsciiCanvas). Filter with \`section\` to stay concise.`,
     annotations: READ_ONLY,
     inputSchema: {
@@ -1835,7 +1835,7 @@ ${clear ? "const copyEl = heroEl.querySelector<HTMLElement>('.hero-copy') ?? und
 // Cleanup:
 // bg.destroy();`;
   } else {
-    // react | nextjs — clean v5.3 <AsciiHero> / <AsciiBackground> from asciify-engine/react
+    // react | nextjs — clean v5.4 <AsciiHero> / <AsciiBackground> from asciify-engine/react
     const directive = framework === 'nextjs' ? `'use client';\n` : '';
     const Tag = clear ? 'AsciiHero' : 'AsciiBackground';
     const extraReactProps: string[] = [];
@@ -2355,7 +2355,7 @@ const wm = wordmark(footerEl, {
   text: 'asciify',
   font: '"Fraunces", Georgia, serif',
   fontWeight: 600,
-  ink: { light: '#141413', dark: '#f4f3ef' },
+  ink: '#141413',
   look: { cellSize: 6, hover: 'fluid' },
 });
 // Cleanup: wm.destroy();`,
@@ -2365,7 +2365,7 @@ const wm = wordmark(footerEl, {
           `    text: 'asciify',
     font: '"Fraunces", Georgia, serif',
     fontWeight: 600,
-    ink: { light: '#141413', dark: '#f4f3ef' },
+    ink: '#141413',
     look: { cellSize: 6, hover: 'fluid' },`,
           'div',
           '',
@@ -3143,7 +3143,7 @@ const RECOMMEND_CANDIDATES: readonly RecommendCandidate[] = [
     keywords: ['footer', 'wordmark', 'logo', 'brand', 'title', 'typography', 'hover', 'transparent', 'font', 'letter', 'editorial'],
     why: 'Inherits your real page background with zero opaque box, tracks light/dark ink tokens, and triggers fluid/trail glyph physics strictly inside the rendered letterform strokes.',
     nextTool: () => ({ tool: 'asciify_recipe', arguments: { id: 'footer-wordmark' } }),
-    snippet: () => `wordmark(el, { text: 'asciify', font: '"Fraunces", Georgia, serif', ink: { light: '#141413', dark: '#f4f3ef' }, look: { cellSize: 6, hover: 'fluid' } });`,
+    snippet: () => `wordmark(el, { text: 'asciify', font: '"Fraunces", Georgia, serif', ink: '#141413', look: { cellSize: 6, hover: 'fluid' } });`,
   },
   {
     id: 'ai-agent-ide-surfaces',
@@ -3452,7 +3452,7 @@ export function recommendAsciify(input: Json): { goal: string; constraints: Reco
     gzipCost: cand.gzipCost,
     runtime: cand.runtime,
     why: constraints.lightMode
-      ? `${cand.why} Light-mode tip: pair with palette "editorial-ink" / "wcag-paper" or \`ink: { light: '#141413', dark: '#f4f3ef' }\`.`
+      ? `${cand.why} Light-mode tip: pair with palette "editorial-ink" / "wcag-paper" or \`ink: '#141413'\`.`
       : cand.why,
     nextToolCall: cand.nextTool(constraints),
     snippet: cand.snippet(constraints),
@@ -3749,7 +3749,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
     const docTopics = await options.docs.listTopics();
     return [
       { uri: 'asciify://skill', name: 'SKILL.md', title: 'Asciify Engine Agent Skill', description: 'Complete map of asciify-engine entries, design rules, backgrounds, components, video pipelines, and workflows.', mimeType: 'text/markdown' },
-      { uri: 'asciify://catalog', name: 'catalog.json', title: 'Asciify v5.3.1 Structured Catalog', description: `JSON catalog of all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
+      { uri: 'asciify://catalog', name: 'catalog.json', title: `Asciify v${options.version} Structured Catalog`, description: `JSON catalog of all ${MCP_BACKGROUNDS.length} backgrounds, ${MCP_FINISHES.length} unified finishes, ${MCP_MARKS.length} GPU marks (incl. 2×4 braille & octant), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ unified PALETTES & STUDIO_PALETTES), ${CHARSET_COUNT} canonical charsets, ${MCP_COMPONENTS.length} flagship components, ${MCP_SHADCN_ITEMS.length} shadcn items, creativeAuthoring hatches, and ${MCP_RECIPES.length} production recipes.`, mimeType: 'application/json' },
       ...docTopics.filter(t => t !== 'skill').map(t => ({
         uri: `asciify://docs/${t}`,
         name: `${t}.md`,
@@ -3938,7 +3938,7 @@ export function createMcpHandler(options: CreateMcpHandlerOptions) {
               version: options.version,
             },
             instructions:
-              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v5.3.1 programmable creative server: ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
+              `Never hand-code a raw <canvas> ASCII, dither, or shader loop — use presets for instant craft, OR invent anything you imagine with defineBackground({ paint | shader | simulation | source }), defineHover(), defineClick(), mountCellProgram() (asciify-engine/live), and createAsciiCanvas() (asciify-engine/canvas). Complete Asciify Engine v${options.version} programmable creative server: ${MCP_BACKGROUNDS.length} GPU backgrounds with ${MCP_FINISHES.length} unified finishes (${MCP_FINISHES.join(', ')}), ${MCP_MARKS.length} GPU marks (including true 2×4 GPU braille & octant), ${MCP_CURSORS.length} unified hovers, ${MCP_CLICKS.length} unified clicks, drop-in React (<AsciiHero>, <AsciiBackground>, <AsciiField>), ${MCP_SHADCN_ITEMS.length} shadcn registry items (incl. ascii-hero), deterministic Remotion/Hyperframes video pipelines (asciify-engine/video & pure-Node renderBackgroundFrame), ${SHADER_PALETTE_COUNT} SHADER_PALETTES (+ ${UNIFIED_PALETTE_COUNT} unified PALETTES & ${STUDIO_PALETTE_COUNT} STUDIO_PALETTES), ${CHARSET_COUNT} canonical character sets, ${MCP_DITHER_ENGINES.length} OKLab dither engines, ${MCP_COMPONENTS.length} flagship UI components (including background-respecting reactive footer wordmarks, Silk Veil, Spatial Relighting, Luxury Optical Materials, Dual-Reality Illusion, Variable-Font Manifesto, Voice Orb, and desktop Agent-IDE AI Token Stream & Reasoning Pulse), ${MCP_RECIPES.length} production & creative authoring recipes, ${MCP_PROMPTS.length} prompts, zero-WebGL SVG dither generator, config/code validator (asciify_validate), weighted recommender (asciify_recommend), component/shadcn codegen (asciify_component_code), diagram/table/box/tree formatters, and full skill documentation. Call asciify_recommend, asciify_catalog, or asciify_recipe before writing Asciify code, and validate with asciify_validate.`,
           });
         }
         case 'ping':

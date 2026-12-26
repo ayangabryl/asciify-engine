@@ -1,4 +1,5 @@
 import { distance } from './style';
+import { FIELD_SURFACES } from '../field/field-model';
 import { DITHER_ALGORITHMS, type DitherAlgorithm } from '../studio/model';
 
 /* The command line: flags in, settings out. No dependencies. */
@@ -15,6 +16,8 @@ export interface CliOptions {
   format: CliFormat | null;
   width: number | null;
   height: number | null;
+  cols: number | null;
+  rows: number | null;
   cellAspect: number | null;
   mode: CliMode;
   charset: string | null;
@@ -49,6 +52,8 @@ export interface CliOptions {
   time: number | null;
   /** Deterministic PRNG seed (backgrounds & video frames). */
   seed: number | null;
+  /** Animation speed multiplier (backgrounds, 0–5). */
+  speed: number | null;
   /** Palette name or hex stops (backgrounds & OKLab dither). */
   palette: string | null;
   /** Surface finish name (backgrounds). */
@@ -92,10 +97,10 @@ export class CliError extends Error {}
 
 /** Every flag the command reads, for "did you mean". */
 const FLAGS = [
-  '--help', '--version', '--skill', '--fix', '--output', '--format', '--width', '--columns', '--height', '--rows', '--cell-aspect', '--mode', '--shape', '--tone',
+  '--help', '--version', '--skill', '--fix', '--output', '--format', '--width', '--cols', '--columns', '--height', '--rows', '--cell-aspect', '--mode', '--shape', '--tone',
   '--braille', '--half', '--quad', '--sextant', '--octant', '--charset', '--color', '--colour', '--no-color', '--no-colour', '--mono', '--256', '--truecolor',
   '--light', '--dark', '--dither', '--palette', '--finish', '--contrast', '--brightness', '--gamma', '--invert', '--net', '--auto', '--relief', '--threshold', '--flip', '--crop',
-  '--start', '--frame', '--time', '--seed', '--fps', '--frames', '--loop', '--no-loop', '--once', '--still',
+  '--start', '--frame', '--time', '--seed', '--speed', '--fps', '--frames', '--loop', '--no-loop', '--once', '--still',
   '--spin', '--yaw', '--pitch', '--zoom', '--fov', '--up', '--shade', '--paint', '--outline',
   '--font-size', '--title', '--background', '--bg', '--ink', '--dark-ink', '--text', '--font', '--webcam', '--camera',
 ];
@@ -116,9 +121,9 @@ function closest(arg: string): string | null {
 /** Reads argv (without node and the script). Throws CliError on a bad flag or value. */
 export function parseArgs(argv: readonly string[]): CliOptions {
   const o: CliOptions = {
-    input: null, inputs: [], output: null, format: null, width: null, height: null, cellAspect: null, mode: 'shape', charset: null,
+    input: null, inputs: [], output: null, format: null, width: null, height: null, cols: null, rows: null, cellAspect: null, mode: 'shape', charset: null,
     color: null, colorDepth: null, light: null, dither: null, contrast: null, brightness: null, gamma: null, invert: false, net: false, auto: false, threshold: null, relief: false, flip: null, crop: null,
-    fps: null, frames: null, loop: null, still: false, start: null, frame: null, time: null, seed: null, palette: null, finish: null,
+    fps: null, frames: null, loop: null, still: false, start: null, frame: null, time: null, seed: null, speed: null, palette: null, finish: null,
     spin: null, yaw: null, pitch: null, zoom: null, fov: null, up: null, shade: null, paint: null, outline: null,
     fontSize: null, title: null, background: null, ink: null, ramp: null, darkInk: null,
     text: null, font: null, webcam: false, help: false, version: false, skill: false, fix: false,
@@ -160,8 +165,10 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         if (!FORMATS.includes(f)) throw new CliError(`--format is one of ${FORMATS.join(', ')}.`);
         o.format = f; break;
       }
-      case '-w': case '--width': case '--columns': o.width = Math.round(number(arg, 1, 2000)); break;
-      case '-H': case '--height': case '--rows': o.height = Math.round(number(arg, 1, 2000)); break;
+      case '-w': case '--width': o.width = Math.round(number(arg, 1, 8192)); break;
+      case '-H': case '--height': o.height = Math.round(number(arg, 1, 8192)); break;
+      case '--cols': case '--columns': o.cols = Math.round(number(arg, 1, 2000)); break;
+      case '--rows': o.rows = Math.round(number(arg, 1, 2000)); break;
       case '--cell-aspect': o.cellAspect = number(arg, 0.25, 8); break;
       case '-m': case '--mode': {
         const m = value(arg) as CliMode;
@@ -184,7 +191,14 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         throw new CliError(`--dither is diffuse, ordered, none, or an OKLab algorithm (${[...STUDIO_DITHER_SET].join(', ')}).`);
       }
       case '--palette': o.palette = value(arg); break;
-      case '--finish': o.finish = value(arg); break;
+      case '--finish': {
+        const f = value(arg).trim().toLowerCase();
+        if (!(FIELD_SURFACES as readonly string[]).includes(f)) {
+          throw new CliError(`--finish is one of ${FIELD_SURFACES.join(', ')}, not "${f}".`);
+        }
+        o.finish = f;
+        break;
+      }
       case '--contrast': o.contrast = number(arg, 0, 3); break;
       case '--brightness': o.brightness = number(arg, -1, 1); break;
       case '--gamma': o.gamma = number(arg, 0.1, 5); break;
@@ -207,6 +221,7 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--frame': o.frame = Math.round(number(arg, 0, 1e7)); break;
       case '--time': o.time = number(arg, 0, 1e7); break;
       case '--seed': o.seed = Math.round(number(arg, -1e9, 1e9)); break;
+      case '--speed': o.speed = number(arg, 0, 5); break;
       case '--fps': o.fps = number(arg, 0.1, 120); break;
       case '--frames': o.frames = Math.round(number(arg, 1, 10000)); break;
       case '--loop': o.loop = true; break;

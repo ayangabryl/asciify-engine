@@ -110,6 +110,19 @@ export interface TextBackgroundOptions {
  * @param color   - Base RGB colour string for the cells (default: `'#505050'`)
  * @param opacity - Base alpha 0–255 (default: `100`)
  */
+let graphemeSegmenter: { segment(input: string): Iterable<{ segment: string }> } | null | undefined;
+
+function splitPatternGraphemes(input: string): string[] {
+  if (/^[\u0020-\u007e\u00a0-\u02ff]*$/.test(input)) return Array.from(input);
+  if (graphemeSegmenter === undefined) {
+    const Segmenter = (Intl as { Segmenter?: new (locale?: string, options?: { granularity: 'grapheme' }) => NonNullable<typeof graphemeSegmenter> }).Segmenter;
+    graphemeSegmenter = Segmenter ? new Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  }
+  return graphemeSegmenter
+    ? Array.from(graphemeSegmenter.segment(input), part => part.segment)
+    : Array.from(input);
+}
+
 export function buildTextFrame(
   text: string,
   cols: number,
@@ -119,8 +132,9 @@ export function buildTextFrame(
 ): AsciiFrame {
   if (!text || cols <= 0 || rows <= 0) return [];
   const parsed = parseColor(color) ?? { r: 80, g: 80, b: 80 };
-  const pattern = text;
+  const pattern = splitPatternGraphemes(text);
   const len = pattern.length;
+  if (len === 0) return [];
 
   return Array.from({ length: rows }, (_, row) =>
     Array.from({ length: cols }, (_, col) => ({

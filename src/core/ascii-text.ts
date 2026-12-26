@@ -10,6 +10,9 @@ import { imageToAsciiFrame } from './renderer';
 /**
  * Convert any image/video/canvas source to a plain multi-line string of ASCII.
  *
+ * Distinct from `asciifyText()`, which renders a text string into a large FIGlet-style ASCII banner.
+ * Alias: {@link imageToAsciiText}.
+ *
  * @example
  * ```ts
  * const text = asciiText(imgEl, { fontSize: 8, colorMode: 'grayscale' });
@@ -35,6 +38,14 @@ export function asciiText(
   }
   return lines.join('\n');
 }
+
+/**
+ * Alias for {@link asciiText}: converts an image, video, or canvas element into a plain multi-line ASCII string.
+ *
+ * Use `imageToAsciiText()` / `asciiText()` for **image/video-to-ASCII** conversion, and `asciifyText()` for
+ * **text-to-banner** FIGlet rendering.
+ */
+export const imageToAsciiText = asciiText;
 
 /**
  * Convert any source to an ASCII string with ANSI 256-colour escape codes.

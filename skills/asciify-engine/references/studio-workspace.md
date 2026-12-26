@@ -35,17 +35,17 @@ Sources are local `File` objects or permitted image/video/GIF URLs. Remote serve
 
 Start with `normalizeStudioSettings({ ... })`, `DEFAULT_STUDIO_SETTINGS`, or `studioLook(id)`. Enumerate `STUDIO_STYLES`, `DITHER_ALGORITHMS`, `STUDIO_PALETTES`, `STUDIO_LOOKS`, and `STUDIO_TEXT_FONTS` rather than guessing IDs. Partial mounts and `update` accept `StudioInput`; complete state is `StudioSettings`.
 
-- `style`: ASCII and character shapes, dots, pixel, mosaic, LEGO-like studded cells (`lego`), isometric tiles (`voxel`), faceted tiles (`disco`), or `dither`. These are canvas treatments, not editable 3D scenes.
-- `charset`, `cellSize`, `colorMode` (`accent`, `source`, `gray`), `ink`: rendering choices. Character density is bounded by the working-size and cell budgets.
+- `style`: all **51 `STUDIO_STYLES`** (`24` core — ASCII, blocks, braille, dots, lines, cross, diagonal, diamond, mixed, pixel, mosaic, lego, voxel, disco, dither, hex, led, cmyk, and 6 print styles — plus `27` extra styles in `STUDIO_EXTRA_STYLES`: optical luxury `mercury`, `prism`, `foil`, `silk`, `foveated`, `intaglio`, and 21 line/colour/screen styles). These are canvas/GPU treatments, not editable 3D scenes.
+- `charset`, `cellSize`, `font`, `fontWeight`, `colorMode` (`accent`, `source`, `gray`), `ink`: rendering choices. `charset` accepts any of the **31 canonical `CHARACTER_SETS`** (case/kebab-insensitive via `resolveCharset()`) or a custom string; optional `font` (CSS font-family) and `fontWeight` match `GlyphField`. Character density is bounded by the working-size and cell budgets.
 - `aspectRatio`: `original`, `16:9`, `9:16`, `1:1`, `4:3`, `3:4`, `21:9`. `studioDimensions` resolves dimensions from the source and rotation.
 - `crop`: normalized `x`/`y` anchor, `zoom` 1–5, rotation in 90-degree steps. Cover framing fills the output.
 - `backdrop`: `solid`, `transparent`, `source`, `blurred`, or `gradient`; `color`, `color2`, `opacity`, `blur`. A wallpaper look is an opt-in composition, not an operating-system wallpaper installer.
-- `color`: brightness, contrast, saturation, grayscale, tint amount/color and blend mode. From 4.5, input black/white points, gamma, shadows and highlights are also available. Tint and lights retain the artwork alpha rather than filling empty glyph cells.
-- `dither`: algorithm, palette/custom colors, amount, scale, threshold, pattern motion (`none`, `drift`, `shimmer`) and speed. Diffusion and ordered patterns differ; animated thresholds can shimmer intentionally.
+- `color`: brightness, contrast, saturation, grayscale, tint amount/color and blend mode, plus input black/white points, gamma, shadows, highlights, per-channel cubic `curves`, and `denoise`. Tint and lights retain the artwork alpha rather than filling empty glyph cells.
+- `dither`: all **19 OKLab dither engines** (`DITHER_ALGORITHMS`: `bayer2`/`4`/`8`/`16`, `floyd-steinberg`, `atkinson`, `stucki`, `sierra`, `sierra-lite`, `burkes`, `jarvis`, `riemersma`, `blue-noise` 128×128, `halftone`, `lines`, `vertical-lines`, `diagonal-lines`, `radial`, `noise`), `colorSpace` (`'oklab'`, `'rgb'`, `'luminance'`), `linear` (IEC γ 2.2), `serpentine`, unified `PALETTES` / `STUDIO_PALETTES` (legacy Studio variants available as `asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`) or custom `colors`, `amount`, `scale`, `threshold`, pattern motion (`none`, `drift`, `shimmer`) and `speed`. 11 ordered/screen algorithms accelerate on WebGL2 (`createStudioGpuDither`) with bit-aligned CPU↔GPU OKLab parity ([dither.md](dither.md)).
 - `mask`: enable/invert and a list of rectangle, ellipse, or brush shapes. Coordinates are normalized to the output canvas. Masks are bounded to 64 shapes and 2,048 total brush points. Masking affects the artwork; the backdrop remains visible.
 - `lights`: at most four colored radial lights with normalized position, radius, and intensity. This is 2D illumination, not physically based material lighting.
 - `effects`: independent character bloom and whole-composition bloom, prism, grain, dust, scanlines, CRT, vignette, glitch, pixelation, halftone, and Gaussian/directional/radial/progressive blur. Optical effects use an optional WebGL pass. Check `capabilities.gpuFinish` after an effect renders; unavailable GPU effects must not be described as applied.
-- `hover`: Trail, Water, Contour, Dissolve, Silk, Vortex, Magnetic Pull, Scatter, or none; strength, normalized radius, optional `edgeSafe`. Hover is live interaction; it is not recorded into offline exports.
+- `hover`: all **19 active hovers** (`STUDIO_HOVERS` + `none`: `trail`, `dissolve`, `contour`, `etch`, `ripple`, `bleed`, `water`, `silk`, `vortex`, `magnetic`, `scatter`, `elastic`, `lens`, `smudge`, `loupe`, `reveal`, `repel`, `tilt`, `haze`); strength, normalized radius, `decay`, `scope`, optional `edgeSafe`. Hover is live interaction; it is not recorded into offline exports.
 
 `serializeStudioSettings` and `parseStudioSettings` round-trip validated, versioned state. Media URLs/files are excluded. Unknown fields are discarded, values are bounded, future schema versions and oversized imports are rejected. Share source files separately. `restyleStudio` chooses another curated look while preserving crop, ratio, and mask.
 
@@ -77,7 +77,18 @@ try {
 }
 ```
 
-Formats: PNG, JPG (`jpeg`), GIF, MP4/H.264, WebM/VP9. MP4/WebM require a compatible WebCodecs encoder; errors describe unavailable encoding instead of silently changing formats. Choose even dimensions for MP4. Videos are silent. Pointer trails belong in the live integration; offline frames contain the source and chosen motion/effects. PNG retains alpha; opaque formats flatten it. GIF timing uses hundredths of a second, distributing rounding across frames.
+Formats: PNG, JPG (`jpeg`), GIF, MP4/H.264, WebM/VP9 via `exportStudio`, plus deterministic **text, ANSI, SVG, and HTML** exports via `exportStudioText`, `exportStudioAnsi`, `exportStudioSvg`, and `exportStudioHtml` (accepting browser media sources or raw `AsciiPixels`, honouring `charset`, `font`, `ink`, `backdrop`, and `colorMode`):
+
+```ts
+import { exportStudioText, exportStudioAnsi, exportStudioSvg, exportStudioHtml } from 'asciify-engine/studio';
+
+const txt = exportStudioText(imageOrPixels, settings, { columns: 100 });
+const ansi = exportStudioAnsi(imageOrPixels, settings, { columns: 100, color: 'truecolor' });
+const svg = exportStudioSvg(imageOrPixels, settings, { columns: 100, title: 'Portrait' });
+const html = exportStudioHtml(imageOrPixels, settings, { columns: 100 });
+```
+
+MP4/WebM require a compatible WebCodecs encoder; errors describe unavailable encoding instead of silently changing formats. Choose even dimensions for MP4. Videos are silent. Pointer trails belong in the live integration; offline frames contain the source and chosen motion/effects. PNG retains alpha; opaque formats flatten it. GIF timing uses hundredths of a second, distributing rounding across frames.
 
 Bounds: 4096 pixels per side and 16 megapixels for stills; video at most 3840×2160 pixels in total, 60 seconds, 60 fps; GIF at most 1280×720 pixels and 600 frames at up to 30 fps. Large exports take time and memory. Use MP4 for longer animation. Cancel with AbortController. `referenceWidth` preserves preview character density when increasing export dimensions; `maxCells` controls the render budget separately.
 
@@ -124,7 +135,7 @@ Studio defaults to a 6-unit cell size. Separate the sampling grid from canvas ba
 
 Start with `cellSize: 6`; the editor remembers each style's size. A Retina preview uses `resize(width, height, pixelRatio)` on a `mountStudioMedia` handle to keep logical cells independent of physical raster resolution. Its `setBudget(maxCells)` changes the upper sampling budget; automatic adaptation may reduce it when frames are slow. At a 960×540 logical canvas, 32,768 cells permit Lego size 4, and 65,536 permit dither scale 3. Keep ASCII at a measured budget such as 12,000 cells. Smaller requested cells cannot bypass the active budget; show `studioGrid`'s actual minimum in controls. Fine grids cost more, so profile hover and motion on target devices. Studio caches Lego stud artwork.
 
-For menus shared with a media hero, import the eight `CHARACTER_SETS` from `asciify-engine/core`; `STUDIO_CHARACTER_SETS` is the identical catalog through `/studio`. A hero need not load the Studio runtime.
+For menus shared with a media hero, import all **31 canonical `CHARACTER_SETS`** from `asciify-engine/core` (or `CHARSETS` from root `asciify-engine`); `STUDIO_CHARACTER_SETS` is the identical 31-set catalog through `/studio`. A hero need not load the Studio runtime.
 
 
 ## Fine detail and controls (4.2)
@@ -135,7 +146,7 @@ For menus shared with a media hero, import the eight `CHARACTER_SETS` from `asci
 - `maxCells` can be explicitly raised to 1,048,576. Defaults remain bounded. For a 960 × 540 reference, `maxCells: 1048576` allows one-pixel dithering. This is a detail option, not a promise of real-time performance at that density. Larger reference frames can still be limited.
 - Mounts expose `setAdaptive(boolean)` and `setBudget(cells)`. The budget cannot exceed the mount's original `maxCells`. Adaptive mode can reduce the grid during animation/hover; disable it deliberately when exact density is more important. Static dither is cached until its source/settings/grid change.
 - New dither algorithms: `vertical-lines`, `diagonal-lines`, `radial`. `lines` remains horizontal; `noise` remains deterministic white noise, not blue noise. New palettes: `gray4`, `gray8`, `rgb8`, `cyberpunk`, `pastel`.
-- `dither.colorSpace` is `rgb` (nearest palette color) or `luminance` (nearest perceived brightness); default `rgb`. `dither.direction` is degrees from −180 to 180, with 0 toward positive X and 90 toward positive Y. It controls drift, with `motion: 'drift'` and `speed: 0.1–3`. Radial drift travels through concentric thresholds, so direction does not apply. Diffusion has no ordered matrix to translate; choose an ordered algorithm for drift.
+- `dither.colorSpace` is `'oklab'` (perceptually uniform, best colour & skin-tone fidelity), `'rgb'` (nearest Euclidean palette color), or `'luminance'` (nearest perceived brightness); combine with `linear: true` (IEC γ 2.2) and `serpentine: true` for print-grade error diffusion. `dither.direction` is degrees from −180 to 180, with 0 toward positive X and 90 toward positive Y. It controls drift, with `motion: 'drift'` and `speed: 0.1–3`. Radial drift travels through concentric thresholds, so direction does not apply. Diffusion has no ordered matrix to translate; choose an ordered algorithm for drift.
 - `effects.rgbSplit` and `effects.sharpen` are 0–1, default 0. RGB split is uniform channel separation; `prism` remains peripheral separation. Both need WebGL finishing. Do not silently claim unsupported effects were rendered.
 - `motion.amount` is 0–2, default 1. It changes displacement/light/dissolve strength without changing phase or speed. Zero retains the stationary image. Enumerate `STUDIO_MOTIONS` for all supported motion types, including the 4.3 additions below.
 
@@ -181,7 +192,7 @@ Stationary artwork, masks, lights, backdrops and character bloom are cached whil
 
 ## Expanded motion library (4.4)
 
-Use `STUDIO_HOVERS` and `STUDIO_MOTIONS` to show all available hovers and still-image motions, plus Off, grouped by behavior. New hover IDs are `etch`, `elastic`, `rake`; the 4.4 motions were later replaced by photo-aware ones (see [upgrading.md](upgrading.md)). `hover.radius` and `hover.strength` are independent of `motion.speed` and `motion.amount`. All remain serialized in look links and saved projects. A static photo needs no video input or AI service to animate.
+Use `STUDIO_HOVERS` (**19** active hovers + `none`) and `STUDIO_MOTIONS` (**10** photo-aware still-image motions + `none`) to show all available hovers and still-image motions, grouped by behavior. (`etch` and `elastic` remain active; legacy `rake` is retired and resolves to `silk` via `DEPRECATED_STUDIO_HOVERS`.) `hover.radius` and `hover.strength` are independent of `motion.speed` and `motion.amount`. All remain serialized in look links and saved projects. A static photo needs no video input or AI service to animate.
 
 Example: `player.update({ motion: { type: 'relight', speed: 1, amount: .7 }, hover: { effect: 'etch', radius: .45, strength: .65 } })`. Tone and character choices remain yours. See [effect behaviors and combinations](studio-effects.md#catalogs-and-useful-combinations-44). Do not run several looping thumbnail canvases just to display this catalog; apply the selected treatment to one shared preview.
 
@@ -191,7 +202,7 @@ Use `color.gamma` to lift midtones (above 1) or deepen them (below 1), from 0.25
 
 `color.blackPoint` (0–0.99, default 0) and `color.whitePoint` (default 1) map the input range before gamma. White is normalized to at least 1/255 above black. These controls apply equally to all Studio renderers before dither/character conversion, preserve source alpha, and round-trip in settings. Neutral settings skip the transform. The 256-entry lookup is rebuilt on configuration changes and reused for source frames. Reset with `{ blackPoint: 0, whitePoint: 1, gamma: 1, shadows: 0, highlights: 0 }`.
 
-`blue-noise` uses a deterministic 64×64 toroidal rank tile generated offline with void-and-cluster relaxation. It suppresses low-frequency clumping; it is not white noise with a different label. A palette-pair projection controls coverage, preserving flat grayscale means for a black/white palette at full strength. Arbitrary color palettes still approximate the source. The original palette uses web-safe channel quantization. The rank tile is 8 KiB in memory, loads only with `/studio`, and has no network request or runtime generator.
+`blue-noise` uses a deterministic **128×128** toroidal Void-and-Cluster + Multi-Level Radial FFT rank tile generated offline with 3-channel dihedral-decorrelated RGB/OKLab thresholds. It suppresses low-frequency clumping with zero grid artifacts; it is not white noise with a different label. A palette-pair projection controls coverage, preserving flat grayscale means for a black/white palette at full strength. Arbitrary color palettes still approximate the source (use `colorSpace: 'oklab'` + `linear: true` for perceptual fidelity). The original palette uses web-safe channel quantization. The rank tile decodes to a 32 KiB `Uint16Array`, loads strictly on demand via the split `blue-noise` chunk, and has no network request or runtime generator.
 
 Keep `dither.motion: 'none'` for a stationary pattern. `drift`, direction and speed translate the matrix; `shimmer` modulates tone. As with Bayer, stable thresholds do not guarantee flicker-free source video—changing source tones can change the quantized result. Start around a 320×180 sampling grid for animated artwork, then measure the target device. More detail is an explicit CPU tradeoff.
 
@@ -249,4 +260,4 @@ The catalog adds six print treatments with fine square cells and an optional `pr
 
 ## Animation starting points (4.10)
 
-Fourteen hover responses and fourteen local still-image motions are available through the public catalogs. The editor's Effects panel and layered editor's Motion panel share all choices, independent size/strength/speed controls and six editable starting combinations from `STUDIO_ANIMATION_PRESETS`. See [lively images](studio-effects.md#lively-images). Existing defaults stay unchanged; animate a photograph deliberately rather than enabling motion for every upload.
+**19** active hover responses (`STUDIO_HOVERS`) and **10** photo-aware still-image motions (`STUDIO_MOTIONS`) are available through the public catalogs, alongside all **51 `STUDIO_STYLES`** (24 core + 27 extra) and **19 OKLab dither engines**. The editor's Effects panel and layered editor's Motion panel share all choices, independent size/strength/speed controls and **7** editable starting combinations from `STUDIO_ANIMATION_PRESETS`. See [lively images](studio-effects.md#lively-images). Existing defaults stay unchanged; animate a photograph deliberately rather than enabling motion for every upload.

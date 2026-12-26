@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { glyphInk, gridToAnsi, gridToHtml, gridToSvg, gridToText, gridsToAnimatedSvg, toAsciiGrid, toBlockGrid } from '../headless';
+import { DITHER_ALGORITHMS, getUnicodeShapePreset, glyphInk, gridToAnsi, gridToHtml, gridToSvg, gridToText, gridsToAnimatedSvg, toAsciiGrid, toBlockGrid, toUnicodeShapeGrid } from '../headless';
+import { CHARACTER_SETS } from '../studio/characters';
 
 const picture = (w: number, h: number, paint: (x: number, y: number) => number, channels: 1 | 3 | 4 = 4) => {
   const data = new Uint8Array(w * h * channels);
@@ -364,5 +365,52 @@ describe('Unicode charsets, Kanji aspect, Unicode 16.0 octants & SVG vectorizati
     const boxSvg = gridToSvg(boxGrid);
     expect(boxSvg).toContain('<path ');
     expect(boxSvg).not.toContain('<text ');
+  });
+
+  it('supports all 19 OKLab DITHER_ALGORITHMS in toAsciiGrid & toBlockGrid (including color: true), 8x8 Bayer, and full Kanji shape set', () => {
+    const grad = picture(64, 32, (x, y) => (x * 2 + y) / 160);
+    const algos = DITHER_ALGORITHMS.filter(a => a !== 'none');
+    expect(algos).toHaveLength(19);
+
+    for (const algo of ['atkinson', 'floyd-steinberg', 'bayer8', 'blue-noise', 'riemersma'] as const) {
+      const ag = toAsciiGrid(grad, { columns: 16, rows: 8, dither: algo, color: true });
+      expect(ag.columns).toBe(16);
+      expect(ag.colors?.length).toBe(16 * 8 * 3);
+
+      const bgMono = toBlockGrid(grad, { columns: 16, rows: 8, mode: 'braille', dither: algo, color: false });
+      expect(bgMono.columns).toBe(16);
+
+      const bgColor = toBlockGrid(grad, { columns: 16, rows: 8, mode: 'half', dither: algo, color: true });
+      expect(bgColor.columns).toBe(16);
+      expect(bgColor.backgrounds?.length).toBe(16 * 8 * 3);
+    }
+
+    // Color block grid honors explicit dither (quantized dithered colors differ from un-dithered).
+    const smoothColor = {
+      data: new Uint8Array(32 * 16 * 4).map((_, idx) => (idx % 4 === 3 ? 255 : Math.floor(((idx >> 2) % 32) * 7.5 + 12))),
+      width: 32,
+      height: 16,
+      channels: 4 as const,
+    };
+    const undithered = toBlockGrid(smoothColor, { columns: 16, rows: 8, mode: 'half', color: true });
+    const dithered = toBlockGrid(smoothColor, { columns: 16, rows: 8, mode: 'half', color: true, dither: 'atkinson' });
+    expect(Array.from(dithered.colors!)).not.toEqual(Array.from(undithered.colors!));
+
+    // All CHARACTER_SETS.kanji glyphs (including 小本長間語書曜驚) are present in unicode-shapes kanji preset.
+    const kanjiPreset = getUnicodeShapePreset('kanji');
+    for (const ch of Array.from(CHARACTER_SETS.kanji.chars)) {
+      expect(kanjiPreset.chars, `missing kanji glyph ${ch}`).toContain(ch);
+    }
+
+    // toAsciiGrid delegates shape mode with kanji/katakana cleanly to toUnicodeShapeGrid.
+    const viaAscii = toAsciiGrid(grad, { columns: 12, rows: 6, mode: 'shape', charset: 'kanji' });
+    const direct = toUnicodeShapeGrid(grad, { columns: 12, rows: 6, preset: 'kanji', cellAspect: 1, contrast: 1 });
+    expect(viaAscii.lines).toEqual(direct.lines);
+
+    // Multi-codepoint ZWJ emoji in previous frame is iterated by graphemes() cleanly.
+    const emojiCs = ' ⚪👩‍💻🟣';
+    const f1 = toAsciiGrid(grad, { columns: 10, rows: 2, mode: 'tone', charset: emojiCs, dither: false });
+    const f2 = toAsciiGrid(grad, { columns: 10, rows: 2, mode: 'tone', charset: emojiCs, dither: false, previous: f1 });
+    expect(f2.lines).toEqual(f1.lines);
   });
 });

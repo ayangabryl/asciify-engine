@@ -5,13 +5,18 @@ A downloaded PNG is one output; it is not a substitute for a live component.
 
 | Desired result | API | Motion/hover owner |
 | --- | --- | --- |
+| Drop-in React / Next.js hero, background, field, or kit hook | `/react` → `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent` | StrictMode & SSR safe; owns mount/update/cleanup and deterministic `frame`/`fps`/`time`/`seed` seeking. |
+| Deterministic Remotion, Hyperframes, Motion Canvas, or FFmpeg video | `/video` → `enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `renderVideoFrameSequence` | Deterministic clock (`renderFrameIndex(frame)` / `seek(seconds)`); zero `rAF` drift and SwiftShader/Lambda safe. See [video-frameworks.md](video-frameworks.md). |
+| Per-cell generative art, Game of Life, audio visualizers, clocks, or ASCII games | `/live` → `mountCellProgram`, `evaluateCellFrame`, `LIVE_PRESETS` | Pure Canvas2D or headless Node; owns `rAF`, DPR, pointer grid coords, and deterministic `.step(dt)`. See [live.md](live.md). |
+| Multi-layer ASCII drawing editor, box-drawing canvas, undo/redo, or frame timeline | `/canvas` → `createAsciiCanvas`, `createAsciiTimeline`, `diffAsciiGrids` | Zero-DOM pure data model with SVG/ANSI/JSON export and minimal cell diffs. |
+| Curated GPU background (25 presets) or custom 5-mode shader/paint/simulation background | `/backgrounds` → `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground()`, `defineHover()`, `defineClick()` | Owns WebGL2/CPU fallback loop, clear zones, 11 finishes, 23 GPU marks, 12 hovers, 8 clicks, and cleanup on `destroy()`. |
+| Flagship UI, AI, reveal, optical, or zero-WebGL OKLab dither component | `/components` (or `/kit`) → `silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `globe`, `voiceOrb`, `streamText`, `thinking`, `wordmark`, `odometer`, … | The component owns its loop, theme ink, posters, reduced motion, and fallback; call `destroy()` on unmount. See [components.md](components.md) & [applying-asciify.md](applying-asciify.md). |
+| Full-bleed GPU glyph field, custom GLSL effects, `worker: true`, or live 3D canvas | `/field` → `mountGlyphField`, `<asciify-field>`, `defineFieldEffect` | The field owns its wake, 23 GPU marks, and drift. Keep a poster or fallback when WebGL2 is unavailable; see [glyph-field.md](glyph-field.md). |
 | Image/video/GIF hero with HTML titles and text cutouts | `/core` media API + optional `/hover` | Disable core hover/motion when `/hover` owns them. |
-| Art-style editor, live still image, saved look, backdrop, masks, PNG/video export | `/studio` → `mountStudio` | Studio owns motion, hover and finishing. Do not stack `mountHover` on it. |
-| Multiple media/text layers with independent styles, placement, blends and exports | `/studio` → `mountStudioProject` (4.8+) | One shared loop and budget; see [layered-projects.md](layered-projects.md). |
+| Art-style editor (51 styles, 19 OKLab dithers), saved look, backdrop, masks, PNG/MP4/GIF/SVG/text export | `/studio` → `mountStudio`, `exportStudio`, `exportStudioText`/`Svg`/`Html`/`Ansi` | Studio owns motion, hover and finishing. Do not stack `mountHover` on it. |
+| Multiple media/text layers with independent styles, placement, blends and exports | `/studio` → `mountStudioProject` | One shared loop and budget; see [layered-projects.md](layered-projects.md). |
 | Application-owned render loop | `/studio` → `createStudioRenderer` | Caller passes time, pointer input, invalidation and cleanup. |
-| ASCII text data | Core frame/text conversion | No animation loop needed unless requested. |
-| Full-bleed hero or brand field that must stay smooth under the cursor, or the user's word as the characters | `/field` → `mountGlyphField` (4.11+) | The field owns its wake and drift. Keep a poster and a `/studio` or core fallback for browsers without a GPU; see [glyph-field.md](glyph-field.md). |
-| Interface component, or a background with no media | `/kit`: one call per component, `background()` with a preset | The kit owns its loop, theme ink, posters and fallback; call `destroy()` on unmount. See [applying-asciify.md](applying-asciify.md). |
+| Headless pixels → ASCII / Unicode 16.0 Octants / SVG / PNG / GIF / FIGlet in Node or Edge | `/headless` + `/decode` | Zero DOM, deterministic across runtimes; see [headless.md](headless.md). |
 
 Choose colors, fonts and sizes from the project's design tokens before writing settings; [design-matching.md](design-matching.md) maps the user's mood words to values.
 

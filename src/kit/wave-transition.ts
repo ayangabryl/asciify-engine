@@ -1,5 +1,8 @@
 import { getRenderMode } from '../field/field-gl';
-import { handle, isDark, prefersReduced, resolveColor, type KitHandle, type KitOptions } from './core';
+import { isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
+import { PALETTES } from '../taxonomy';
+import { handle, isDark, prefersReduced, resolveColor, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { resolveShaderPalette, SHADER_PALETTES } from './shader-palettes';
 
 export type WaveDirection = 'horizontal' | 'vertical' | 'radial';
 export type WavePalette =
@@ -12,7 +15,8 @@ export type WavePalette =
   | 'prism'
   | 'cobalt'
   | 'ember'
-  | string[];
+  | string[]
+  | (string & {});
 export type WaveMark = 'ascii' | 'bayer' | 'blue-noise' | 'glass' | 'glyph' | 'dot';
 
 export interface WaveTransitionOptions extends KitOptions {
@@ -35,9 +39,9 @@ export interface WaveTransitionOptions extends KitOptions {
    * `'glyph'` (alias for `'ascii'`), or `'dot'` (micro-halftone dot screen).
    */
   mark?: WaveMark;
-  /** Custom density-ordered character ramp for `'ascii'` / `'glyph'` marks. Default `' .·:-=+*#%@'`. */
+  /** Custom density-ordered character ramp or named `CHARACTER_SETS` key for `'ascii'` / `'glyph'` marks. Default `' .·:-=+*#%@'`. */
   charset?: string;
-  /** Character cell pitch in CSS pixels for `'ascii'` / `'glyph'` marks (7–18). Default `10`. */
+  /** Character cell pitch in CSS pixels for `'ascii'` / `'glyph'` marks (7–18). Default `8.5`. */
   cellSize?: number;
   /** Total wave sweep duration in ms. Default `900`. */
   duration?: number;
@@ -80,27 +84,27 @@ export interface WaveTransitionHandle extends KitHandle<WaveTransitionOptions> {
   readonly busy: boolean;
 }
 
-/** Curated Asciify editorial & optical palettes (deep ink → mid tone → specular crest). */
+/** Curated Asciify editorial & optical palettes (deep ink → mid tone → specular crest), aligned to canonical `PALETTES` / `SHADER_PALETTES`. */
 export const WAVE_PALETTES = {
   ink: {
     dark: ['#262522', '#b8b3a8', '#f6f3ec'],
     light: ['#141312', '#524e47', '#f4f1ea'],
   },
   cyanotype: {
-    dark: ['#0f2d5e', '#589be8', '#e3f1ff'],
-    light: ['#0b2554', '#2e6ec2', '#dceeff'],
+    dark: PALETTES.cyanotype,
+    light: [PALETTES.cyanotype[1], PALETTES.cyanotype[2], PALETTES.cyanotype[4]],
   },
   vermilion: {
-    dark: ['#7d1f11', '#e8582a', '#ffe9db'],
-    light: ['#6b190d', '#d9451c', '#fae8dc'],
+    dark: PALETTES.vermilion,
+    light: [PALETTES.vermilion[1], PALETTES.vermilion[2], PALETTES.vermilion[4]],
   },
   brass: {
     dark: ['#6e522c', '#ccaa6a', '#fff6e4'],
     light: ['#594120', '#a88342', '#faf0db'],
   },
   phosphor: {
-    dark: ['#0b3b21', '#2fd474', '#dcffea'],
-    light: ['#09301b', '#1c9e54', '#d6f7e4'],
+    dark: PALETTES.phosphor,
+    light: [PALETTES.phosphor[1], PALETTES.phosphor[2], PALETTES.phosphor[4]],
   },
   glass: {
     dark: ['#9fb4cc', '#d8e4f2', '#ffffff'],
@@ -111,12 +115,12 @@ export const WAVE_PALETTES = {
     light: ['#4f3cd9', '#cc3385', '#eb7a28', '#fff2cc'],
   },
   cobalt: {
-    dark: ['#1d4ea8', '#5298f0', '#b8deff', '#f5faff'],
-    light: ['#174294', '#3b82db', '#99c9fa', '#f0f7ff'],
+    dark: PALETTES.cobalt,
+    light: [PALETTES.cobalt[1], PALETTES.cobalt[2], PALETTES.cobalt[4]],
   },
   ember: {
-    dark: ['#8f2c10', '#e0672b', '#f7b87e', '#fff3e6'],
-    light: ['#7d240c', '#cf561f', '#eba365', '#fff0e0'],
+    dark: SHADER_PALETTES.ember,
+    light: [SHADER_PALETTES.ember[1], SHADER_PALETTES.ember[2], SHADER_PALETTES.ember[4]],
   },
 } as const;
 
@@ -509,7 +513,8 @@ function applyTextTransform(text: string, transform: string): string {
 
 /** Builds a razor-sharp 2x Retina monospace ASCII glyph atlas canvas for the WebGL2 fragment shader. */
 function buildGlyphAtlasCanvas(charset: string): { canvas: HTMLCanvasElement; count: number } {
-  const chars = Array.from(charset && charset.length >= 2 ? charset : DEFAULT_CHARSET);
+  const resolved = resolveCharset(charset);
+  const chars = Array.from(resolved && Array.from(resolved).length >= 2 ? resolved : DEFAULT_CHARSET);
   const cell = 64;
   const canvas = document.createElement('canvas');
   canvas.width = cell * chars.length;
@@ -520,9 +525,16 @@ function buildGlyphAtlasCanvas(charset: string): { canvas: HTMLCanvasElement; co
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `500 ${Math.round(cell * 0.74)}px "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const normalFont = `500 ${Math.round(cell * 0.74)}px "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const wideFont = `500 ${Math.round(cell * 0.72)}px ${WIDE_FONT}`;
+    ctx.font = normalFont;
     for (let i = 0; i < chars.length; i++) {
-      ctx.fillText(chars[i], i * cell + cell * 0.5, cell * 0.52);
+      const ch = chars[i];
+      if (!ch || ch === ' ') continue;
+      const wide = isWideGlyph(ch);
+      if (wide) ctx.font = wideFont;
+      ctx.fillText(ch, i * cell + cell * 0.5, cell * 0.52);
+      if (wide) ctx.font = normalFont;
     }
   }
   return { canvas, count: chars.length };
@@ -938,7 +950,8 @@ function createWaveGl(initialCharset: string, preserveDrawingBuffer: boolean): W
     atlasCharset: '',
     loc,
     uploadAtlas(charset: string) {
-      const next = charset && charset.length >= 2 ? charset : DEFAULT_CHARSET;
+      const resolved = resolveCharset(charset);
+      const next = resolved && Array.from(resolved).length >= 2 ? resolved : DEFAULT_CHARSET;
       if (engine.atlasCharset === next) return;
       const built = buildGlyphAtlasCanvas(next);
       engine.atlasCharset = next;
@@ -1013,12 +1026,15 @@ export function waveTransition(
   options: WaveTransitionOptions = {},
 ): WaveTransitionHandle {
   const state = { current: { ...DEFAULTS, ...options } };
+  const styles = styleKeeper();
   let engine: WaveGl | null = null;
   let fromCanvas: HTMLCanvasElement | null = null;
   let toCanvas: HTMLCanvasElement | null = null;
   let queue: Promise<void> = Promise.resolve();
   let pending = 0;
   let rafId = 0;
+  let paused = false;
+  let resumeLoop: (() => void) | null = null;
   let destroyed = false;
 
   const reduced = () => !!(state.current.reducedMotion ?? prefersReduced());
@@ -1026,7 +1042,7 @@ export function waveTransition(
   const ensurePosition = () => {
     if (typeof getComputedStyle === 'function') {
       const pos = getComputedStyle(element).position;
-      if (!pos || pos === 'static') element.style.position = 'relative';
+      if (!pos || pos === 'static') styles.set(element, 'position', 'relative');
     }
   };
 
@@ -1056,9 +1072,12 @@ export function waveTransition(
       stops = dark ? ['#242320', '#b8b3a8', ink] : [ink, '#57534c', '#f4f1ea'];
     } else if (Array.isArray(palette) && palette.length >= 2) {
       stops = palette.map((c) => resolveColor(c, element) ?? c);
-    } else {
-      const preset = WAVE_PALETTES[palette as keyof typeof WAVE_PALETTES] ?? WAVE_PALETTES.ink;
+    } else if (typeof palette === 'string' && Object.prototype.hasOwnProperty.call(WAVE_PALETTES, palette)) {
+      const preset = WAVE_PALETTES[palette as keyof typeof WAVE_PALETTES];
       stops = [...(dark ? preset.dark : preset.light)];
+    } else {
+      const resolved = resolveShaderPalette(palette);
+      stops = resolved ?? [...(dark ? WAVE_PALETTES.ink.dark : WAVE_PALETTES.ink.light)];
     }
     const a = parseHexToVec3(stops[0] ?? '#141312', [0.08, 0.075, 0.07]);
     const b = parseHexToVec3(stops[Math.floor(stops.length * 0.5)] ?? '#9e998f', [0.62, 0.6, 0.56]);
@@ -1208,23 +1227,46 @@ export function waveTransition(
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, toCanvas);
 
     await new Promise<void>((resolve) => {
-      const start = performance.now();
+      let elapsed = 0;
+      let lastNow = performance.now();
+      const finish = () => {
+        resumeLoop = null;
+        rafId = 0;
+        resolve();
+      };
       const tick = (now: number) => {
+        rafId = 0;
         if (destroyed) {
-          resolve();
+          finish();
           return;
         }
-        const elapsed = now - start;
+        if (paused) {
+          lastNow = now;
+          return;
+        }
+        elapsed += Math.max(0, now - lastNow);
+        lastNow = now;
         const p = clamp01(elapsed / duration);
         drawFrame(p, elapsed / 1000);
         if (p < 1) {
           rafId = requestAnimationFrame(tick);
         } else {
-          rafId = 0;
-          resolve();
+          finish();
         }
       };
-      rafId = requestAnimationFrame(tick);
+      resumeLoop = () => {
+        if (destroyed) {
+          finish();
+          return;
+        }
+        if (!paused && !rafId) {
+          lastNow = performance.now();
+          rafId = requestAnimationFrame(tick);
+        }
+      };
+      if (!paused) {
+        rafId = requestAnimationFrame(tick);
+      }
     });
 
     if (!destroyed) {
@@ -1234,7 +1276,22 @@ export function waveTransition(
     }
   };
 
-  const surfaceShim = { field: null, play() {}, pause() {}, destroy() {} } as unknown as Parameters<typeof handle>[0] extends () => infer R ? NonNullable<R> : never;
+  const surfaceShim = {
+    field: null,
+    play() {
+      if (destroyed) return;
+      paused = false;
+      resumeLoop?.();
+    },
+    pause() {
+      paused = true;
+      if (rafId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    },
+    destroy() {},
+  } as unknown as Parameters<typeof handle>[0] extends () => infer R ? NonNullable<R> : never;
   const canGl = typeof document !== 'undefined' && typeof WebGL2RenderingContext !== 'undefined';
 
   return handle(
@@ -1270,11 +1327,14 @@ export function waveTransition(
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
+      resumeLoop?.();
+      resumeLoop = null;
       engine?.destroy();
       engine = null;
       if (fromCanvas) fromCanvas.width = fromCanvas.height = 1;
       if (toCanvas) toCanvas.width = toCanvas.height = 1;
       fromCanvas = toCanvas = null;
+      styles.restore();
       delete element.dataset.wave;
     },
   );

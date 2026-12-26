@@ -1,6 +1,7 @@
 import type { FieldClearZone, FieldEffect, FieldHover as AllFieldHover, FieldScene, GlyphField, GlyphFieldOptions } from '../../field';
 import { isShaderHover, isShaderTap } from '../../field/pointer-looks';
 import { clearOf, type BackgroundContext, type BackgroundMark, type BackgroundPreset, type BackgroundRun, type BackgroundSettings } from '../background';
+import { resolveColor } from '../core';
 import { mountPageField, type PageField } from '../page-field';
 import { SHADER_PALETTES, singleColorToFiveStops } from '../shader-palettes';
 import type { WrappedFinish } from '../wrapped-field';
@@ -42,13 +43,20 @@ export function mountField(context: BackgroundContext, look: (s: BackgroundSetti
   };
   const full = (s: BackgroundSettings, dark: boolean): GlyphFieldOptions => {
     const mine = look(s, dark);
-    const surface = s.finish ?? mine.surface ?? 'plain';
+    let surface: WrappedFinish = s.finish ?? mine.surface ?? 'plain';
+    if (!s.finish && s.dither > 0.05 && !s.mark && !s.charset && surface !== 'plain') {
+      surface = 'bayer';
+    }
     const ramp = s.ramp ?? (mine.ramp && mine.ramp.length ? mine.ramp : shaderRampOf(s, dark, surface));
     const shaderChars = surface === 'ascii' || surface === 'hybrid' || surface === 'mercury' || surface === 'prism' || surface === 'foil' || surface === 'silk';
     // Opaque shader finishes need full [0..1] tonal headroom even on subtle plain-mode presets like Swell (contrast 0.62 / brightness -0.19).
     const shaderTone = surface !== 'plain' ? { contrast: Math.max(1.08, mine.contrast ?? 1), brightness: Math.max(0.02, mine.brightness ?? 0) } : {};
+    const ditherMark = s.dither > 0.05 && !s.mark && !s.charset && surface === 'plain' && mine.mark !== 'dot' ? 'bayer' as const : undefined;
+    const accentHex = s.accent ? (resolveColor(s.accent, context.host) ?? s.accent) : undefined;
     const unified: GlyphFieldOptions = {
-      ...(s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? { mark: s.mark } : {}),
+      ...(s.mark && s.mark !== 'glyph' && s.mark !== 'dot' ? { mark: s.mark } : ditherMark ? { mark: ditherMark } : {}),
+      ...(s.dither > 0 ? { blend: 'on' as const } : {}),
+      ...(accentHex ? { highlight: accentHex } : {}),
       ...(s.hoverOptions ? { hoverOptions: s.hoverOptions } : {}),
       ...(s.clickOptions ? { clickOptions: s.clickOptions } : {}),
       ...(s.post ? { post: s.post } : {}),

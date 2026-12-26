@@ -1,5 +1,5 @@
 import { existsSync, statSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,7 @@ import { openSource, videoFrames, type Picture, type Source } from './cli/media'
 import { formatGrids, inkGrid, pixelsPerCell, shapePicture, toGrid, trimRows, type GridSettings, type Rgb, type WriteSettings } from './cli/render';
 import { gridsToModule, moduleKind } from './cli/module';
 import { relief } from './cli/relief';
-import { CHARACTER_SETS } from './studio/characters';
+import { resolveCharset } from './studio/characters';
 import { encodeGif, encodePng, rasterize, rgbOf, type Raster } from './cli/raster';
 import { encodeVideo } from './cli/video';
 import { BACKGROUND_FRAME_PRESETS, renderBackgroundFrame, type BackgroundFrameFinish } from './headless/frame-render';
@@ -96,9 +96,10 @@ function plan(o: CliOptions, output: string | null, several = false): Plan {
 /** The grid's size for a picture of `width` × `height`: as asked, or filling the terminal, or 80 / 100 columns. */
 function gridSize(p: Plan, width: number, height: number, reserve = 0): { columns: number; rows: number } {
   const { o, cellAspect } = p, aspect = height / width;
-  if (o.width && o.height) return { columns: o.width, rows: o.height };
-  if (o.width) return { columns: o.width, rows: Math.max(1, Math.round((o.width * aspect) / cellAspect)) };
-  if (o.height) return { columns: Math.max(1, Math.round((o.height * cellAspect) / aspect)), rows: o.height };
+  const reqW = o.cols ?? o.width, reqH = o.rows ?? o.height;
+  if (reqW && reqH) return { columns: reqW, rows: reqH };
+  if (reqW) return { columns: reqW, rows: Math.max(1, Math.round((reqW * aspect) / cellAspect)) };
+  if (reqH) return { columns: Math.max(1, Math.round((reqH * cellAspect) / aspect)), rows: reqH };
   // A splash for another command: narrow enough for any terminal.
   if (p.format === 'module') return { columns: 48, rows: Math.max(1, Math.round((48 * aspect) / cellAspect)) };
   if (!p.tty) {
@@ -120,9 +121,9 @@ function settings(p: Plan, columns: number, rows: number, extra: Partial<GridSet
   };
 }
 
-/** -c: the characters given, or a named set (standard, detailed, letters, blocks …). */
+/** -c: the characters given, or any of the 31 canonical named sets (standard, detailed, letters, blocks, kanji …). */
 function charsetOf(charset: string | null) {
-  return charset && Object.prototype.hasOwnProperty.call(CHARACTER_SETS, charset) ? CHARACTER_SETS[charset as keyof typeof CHARACTER_SETS].chars : charset;
+  return charset ? (resolveCharset(charset) ?? charset) : null;
 }
 
 function writeSettings(p: Plan, fps: number, loop: boolean): WriteSettings {
@@ -334,7 +335,7 @@ async function model(p: Plan, model: AsciiModel, name: string) {
 
 // A banner in a figlet font, as text or any of the other formats.
 async function banner(p: Plan, text: string) {
-  const art = await figletBanner(text, p.o.font ?? 'Standard', p.o.width ?? (p.tty ? terminalSize().columns : 100));
+  const art = await figletBanner(text, p.o.font ?? 'Standard', p.o.cols ?? p.o.width ?? (p.tty ? terminalSize().columns : 100));
   if (art === null) throw new CliError(`No figlet font called "${p.o.font}" comes with the engine. It has ${BANNER_FONTS.join(', ')}. For any other figlet font, install figlet beside it (npm i figlet).`);
   const lines = art.replace(/\s+$/, '').split('\n');
   const columns = Math.max(1, ...lines.map(line => line.length));
@@ -359,7 +360,7 @@ async function asciicast(p: Plan, input: string) {
   const raw = await readFile(input, 'utf8');
   const cast = parseAsciicast(raw);
   const theme = p.light ? 'light' : 'dark';
-  const frames = replayAsciicast(cast, { theme, cols: p.o.width ?? undefined, rows: p.o.height ?? undefined });
+  const frames = replayAsciicast(cast, { theme, cols: (p.o.cols ?? p.o.width) ?? undefined, rows: (p.o.rows ?? p.o.height) ?? undefined });
 
   if (p.format === 'svg') {
     const svg = framesToAnimatedSvg(frames, { theme, title: cast.header.title });
@@ -431,38 +432,107 @@ async function welcome() {
   await splash(out, { columns, rows, style, depth: style.on ? terminalColors() : false, light: ground && ground === 'light', motion: style.on });
 }
 
+const BG_PRESET_MAP = new Map<string, string>();
+for (const id of BACKGROUND_FRAME_PRESETS) {
+  BG_PRESET_MAP.set(id, id);
+  BG_PRESET_MAP.set(id.toLowerCase(), id);
+  BG_PRESET_MAP.set(id.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase(), id);
+  BG_PRESET_MAP.set(id.toLowerCase().replace(/[\s_-]+/g, ''), id);
+}
+BG_PRESET_MAP.set('field', 'wordField');
+BG_PRESET_MAP.set('word-field', 'wordField');
+
+function resolveBgPresetId(raw: string): string | null {
+  const trimmed = raw.trim();
+  return BG_PRESET_MAP.get(trimmed) ?? BG_PRESET_MAP.get(trimmed.toLowerCase()) ?? BG_PRESET_MAP.get(trimmed.toLowerCase().replace(/[\s_-]+/g, '')) ?? null;
+}
+
+const COMPRESS_USAGE = [
+  'Usage: asciify-engine compress <video-or-gif> [options]',
+  '',
+  'Options:',
+  '  -o, --output <file>   Write APF1 JSON payload to a file (default: stdout).',
+  '  -w, --width <n>       Field width in cells, 4 to 256 (default: 48).',
+  '  -H, --height <n>      Field height in cells, 4 to 256 (default: 28).',
+  '  --rank <n>            SVD spatial basis rank, 1 to 32 (default: 5).',
+  '  --harmonics <n>       Temporal Fourier harmonics, 1 to 32 (default: 5).',
+  '  --fps <n>             Video sampling frame rate, 0.1 to 60.',
+  '  --frames <n>          Maximum frames to sample, 1 to 500 (default: 48/60).',
+  '  --start <time>        Start offset for video (seconds, mm:ss or hh:mm:ss).',
+  '  -h, --help            Show this help.',
+  '',
+].join('\n');
+
 /** `asciify-engine compress <video-or-gif> [-o out.apf.json]`: compresses a looping hero video into a ~20 KB APF1 procedural field. */
-async function compressHero(args: string[]) {
+async function compressHero(rawArgs: string[]) {
+  const args = [...rawArgs];
   let input = '';
   let output = '';
   let rank = 5;
   let harmonics = 5;
   let width = 48;
   let height = 28;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if ((a === '-o' || a === '--output') && args[i + 1]) output = args[++i];
-    else if (a === '--rank' && args[i + 1]) rank = Number(args[++i]) || 5;
-    else if (a === '--harmonics' && args[i + 1]) harmonics = Number(args[++i]) || 5;
-    else if (a === '--width' && args[i + 1]) width = Number(args[++i]) || 48;
-    else if (a === '--height' && args[i + 1]) height = Number(args[++i]) || 28;
-    else if (!a.startsWith('-')) input = a;
+  let fpsOpt: number | null = null;
+  let framesOpt: number | null = null;
+  let startOpt: number | null = null;
+  const needVal = (flag: string) => {
+    const next = args.shift();
+    if (next === undefined) throw new CliError(`${flag} needs a value.`);
+    return next;
+  };
+  const needNum = (flag: string, min: number, max: number) => {
+    const text = needVal(flag), n = Number(text);
+    if (!Number.isFinite(n) || n < min || n > max) throw new CliError(`${flag} takes a number from ${min} to ${max}, not "${text}".`);
+    return n;
+  };
+  const parseSec = (flag: string, text: string) => {
+    const parts = text.split(':').map(Number);
+    if (!parts.length || parts.length > 3 || parts.some(n => !Number.isFinite(n) || n < 0)) {
+      throw new CliError(`${flag} takes seconds (90), mm:ss or hh:mm:ss, not "${text}".`);
+    }
+    return parts.reduce((total, n) => total * 60 + n, 0);
+  };
+  while (args.length) {
+    let a = args.shift()!;
+    const eq = /^(--[a-z0-9-]+)=(.*)$/s.exec(a);
+    if (eq) { a = eq[1]; args.unshift(eq[2]); }
+    switch (a) {
+      case '-h': case '--help': out.write(COMPRESS_USAGE); return;
+      case '-o': case '--output': output = needVal(a); break;
+      case '--rank': rank = Math.round(needNum(a, 1, 32)); break;
+      case '--harmonics': harmonics = Math.round(needNum(a, 1, 32)); break;
+      case '-w': case '--width': width = Math.round(needNum(a, 4, 256)); break;
+      case '-H': case '--height': height = Math.round(needNum(a, 4, 256)); break;
+      case '--fps': fpsOpt = needNum(a, 0.1, 60); break;
+      case '--frames': framesOpt = Math.round(needNum(a, 1, 500)); break;
+      case '--start': startOpt = parseSec(a, needVal(a)); break;
+      default:
+        if (a.startsWith('-') && a.length > 1) {
+          throw new CliError(`Unknown option ${a} for compress. Run asciify-engine compress --help.`);
+        }
+        input = a;
+    }
   }
   if (!input) throw new CliError('Usage: asciify-engine compress <video-or-gif> [-o hero.apf.json] [--rank 5] [--harmonics 5]');
-  const src = await openSource(input, { webcam: false, maxFrames: 60 });
+  const maxFrames = framesOpt ?? 60;
+  const src = await openSource(input, { webcam: false, maxFrames });
   const frames: { data: Uint8ClampedArray; width: number; height: number }[] = [];
   let durationSec = 6;
   if (src.kind === 'video') {
-    const stream = videoFrames(src, width, height, { fps: Math.min(24, src.fps || 12), limit: 48 });
+    const fps = fpsOpt ?? Math.min(24, src.fps || 12);
+    const limit = framesOpt ?? 48;
+    const stream = videoFrames(src, width, height, { fps, limit, ...(startOpt !== null ? { start: startOpt } : {}) });
     for await (const raw of stream.frames) {
       frames.push({ data: new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), width, height });
+      if (frames.length >= limit) { stream.stop(); break; }
     }
-    durationSec = Math.max(1, frames.length / Math.max(1, Math.min(24, src.fps || 12)));
+    durationSec = Math.max(1, frames.length / Math.max(1, fps));
   } else if (src.kind === 'image' && src.frames.length > 0) {
-    for (const f of src.frames.slice(0, 60)) {
+    const sliced = src.frames.slice(0, maxFrames);
+    for (const f of sliced) {
       frames.push({ data: new Uint8ClampedArray(f.data), width: f.width, height: f.height });
     }
-    durationSec = Math.max(1, src.frames.reduce((acc, f) => acc + (f.delay || 80), 0) / 1000);
+    durationSec = Math.max(1, sliced.reduce((acc, f) => acc + (f.delay || 80), 0) / 1000);
   } else {
     throw new CliError('compress requires an animated GIF or video input.');
   }
@@ -485,8 +555,8 @@ async function renderBgCommand(args: string[]) {
   if (!presetInput) {
     throw new CliError(`Usage: asciify-engine bg <preset> [options]. Presets (${BACKGROUND_FRAME_PRESETS.length}): ${BACKGROUND_FRAME_PRESETS.join(', ')}.`);
   }
-  const preset = presetInput === 'field' || presetInput === 'word-field' ? 'wordField' : presetInput;
-  if (!(BACKGROUND_FRAME_PRESETS as readonly string[]).includes(preset)) {
+  const preset = resolveBgPresetId(presetInput);
+  if (!preset) {
     throw new CliError(`Unknown background preset "${presetInput}". Valid presets (${BACKGROUND_FRAME_PRESETS.length}): ${BACKGROUND_FRAME_PRESETS.join(', ')}.`);
   }
   const output = o.output;
@@ -505,10 +575,13 @@ async function renderBgCommand(args: string[]) {
   const isPixelOut = format === 'png' || format === 'gif' || format === 'mp4' || format === 'webm' || format === 'raw-rgba';
   const width = o.width ?? (isPixelOut ? 640 : 80);
   const height = o.height ?? (isPixelOut ? 360 : 30);
+  const cols = isPixelOut ? (o.cols ?? undefined) : (o.cols ?? o.width ?? 80);
+  const rows = isPixelOut ? (o.rows ?? undefined) : (o.rows ?? o.height ?? 30);
   const common = {
-    ...(isPixelOut ? { width, height } : { cols: width, rows: height }),
+    ...(isPixelOut ? { width, height, ...(cols !== undefined ? { cols } : {}), ...(rows !== undefined ? { rows } : {}) } : { cols, rows }),
     fps,
     seed,
+    ...(o.speed !== null ? { speed: o.speed } : {}),
     ...(palette !== undefined ? { palette } : {}),
     ...(finish ? { finish } : {}),
     ...(o.charset ? { charset: o.charset } : {}),
@@ -518,14 +591,28 @@ async function renderBgCommand(args: string[]) {
   };
 
   if (format === 'raw-rgba') {
-    for (let i = 0; i < frameCount; i++) {
-      const fIdx = startFrame + i;
-      const t = o.time !== null ? o.time + i / fps : undefined;
-      const rgba = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'rgba' }) as Uint8Array;
-      if (output) await writeFile(output, rgba);
-      else out.write(rgba);
+    if (output) {
+      await mkdir(dirname(output), { recursive: true });
+      const fh = await open(output, 'w');
+      try {
+        for (let i = 0; i < frameCount; i++) {
+          const fIdx = startFrame + i;
+          const t = o.time !== null ? o.time + i / fps : undefined;
+          const rgba = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'rgba' }) as Uint8Array;
+          await fh.write(rgba);
+        }
+      } finally {
+        await fh.close();
+      }
+      wrote(output, `${preset} ${width}×${height} raw-rgba, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
+    } else {
+      for (let i = 0; i < frameCount; i++) {
+        const fIdx = startFrame + i;
+        const t = o.time !== null ? o.time + i / fps : undefined;
+        const rgba = renderBackgroundFrame(preset, { ...common, ...(t !== undefined ? { time: t } : { frame: fIdx }), format: 'rgba' }) as Uint8Array;
+        if (!out.write(rgba)) await new Promise<void>(resolve => out.once('drain', resolve));
+      }
     }
-    if (output) wrote(output, `${preset} ${width}×${height} raw-rgba, ${frameCount} frame${frameCount === 1 ? '' : 's'}`);
     return;
   }
 

@@ -99,7 +99,7 @@ export function mountPageField(config: PageFieldConfig): PageField | null {
   const field = live.field;
 
   let themeFrame = false;
-  const refresh = () => { if (destroyed) return; dark = isDark(host); field.update({ ...withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), ...motion(), ...renderOpts(), ink: ink() }); };
+  const refresh = () => { if (destroyed) return; dark = isDark(host); field.update({ ...paced(withCharset({ ...BASE_LOOK, ...config.look(dark) }, kitCharset(kit)), kit?.current.timing?.speed), ...motion(), ...renderOpts(), ink: ink() }); };
   const rethemeNow = () => { themeFrame = false; refresh(); };
   const retheme = () => {
     if (themeFrame || destroyed) return;

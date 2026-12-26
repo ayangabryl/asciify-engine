@@ -1,6 +1,7 @@
 import { getRenderMode } from '../field/field-gl';
 import { CHARACTER_SETS, isWideGlyph, resolveCharset, WIDE_FONT } from '../studio/characters';
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
+import { attachMediaAnalyser } from './shader-palettes';
 import { inferSpatialField } from './spatial-field';
 
 /** What the content-aware Silk Veil draws along its depth-relighting wave or 3D cloth folds. */
@@ -33,6 +34,8 @@ export type SilkVeilDepthMap = string | HTMLImageElement | HTMLCanvasElement | I
 export interface SilkVeilOptions extends KitOptions {
   /** Image element to drape with the veil. Default: first `<img>` inside `element`. */
   image?: HTMLImageElement | null;
+  /** Alias for `image`. */
+  source?: HTMLImageElement | null;
   /** Optional external depth map (e.g. baked Depth Anything V2 + SAM 2 `.webp`) for exact 3D subject/background light refraction. Falls back automatically to real-time client-side bilateral pseudo-depth when omitted or loading. */
   depthMap?: SilkVeilDepthMap;
   /** Visual engine: `'lumen'` (photo-adaptive WebGL2 3D depth relighting wave & optical micro-dots, default) or `'cloth'` (3D organza folds). */
@@ -1241,7 +1244,7 @@ interface SilkVeilConfig {
  */
 export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): SilkVeilHandle {
   const cfg: SilkVeilConfig = {
-    image: options.image,
+    image: options.image ?? options.source,
     depthMap: options.depthMap ?? null,
     variant: options.variant ?? 'lumen',
     mode: options.mode ?? 'dots',
@@ -1278,13 +1281,11 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
 
   const getImg = () => cfg.image ?? element.querySelector<HTMLImageElement>('img');
 
-  const savedPos = element.style.position;
-  const savedOverflow = element.style.overflow;
-  const savedBg = element.style.background;
+  const styles = styleKeeper();
   if (typeof getComputedStyle === 'function' && getComputedStyle(element).position === 'static') {
-    element.style.position = 'relative';
+    styles.set(element, 'position', 'relative');
   }
-  element.style.overflow = 'hidden';
+  styles.set(element, 'overflow', 'hidden');
 
   // Layer 0: Real blurred ambient photo backdrop (samples actual image interior for lush multi-tone bokeh aura)
   const ambientCanvas = document.createElement('canvas');
@@ -1337,22 +1338,26 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       audioBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
       return;
     }
+    if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
+      const bound = attachMediaAnalyser(src, 256);
+      if (bound) {
+        analyser = bound.analyser;
+        audioBins = new Uint8Array(new ArrayBuffer(bound.analyser.frequencyBinCount));
+      }
+      return;
+    }
     if (typeof AudioContext === 'undefined') return;
-    try {
-      audioCtx = new AudioContext();
-      analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 128;
-      if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
-        const node = audioCtx.createMediaElementSource(src);
-        node.connect(analyser);
-        analyser.connect(audioCtx.destination);
-      } else if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
+    if (typeof MediaStream !== 'undefined' && src instanceof MediaStream) {
+      try {
+        audioCtx = new AudioContext();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
         const node = audioCtx.createMediaStreamSource(src);
         node.connect(analyser);
+        audioBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+      } catch {
+        analyser = null;
       }
-      audioBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
-    } catch {
-      analyser = null;
     }
   };
   setupAudio();
@@ -1412,7 +1417,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       const [r, g, b] = content.ambientRgb;
       const mid = `rgb(${Math.round(r * 0.36)}, ${Math.round(g * 0.36)}, ${Math.round(b * 0.36)})`;
       const deep = `rgb(${Math.round(r * 0.14)}, ${Math.round(g * 0.14)}, ${Math.round(b * 0.14)})`;
-      element.style.background = `radial-gradient(ellipse 80% 84% at 50% 48%, ${mid} 0%, ${deep} 100%)`;
+      styles.set(element, 'background', `radial-gradient(ellipse 80% 84% at 50% 48%, ${mid} 0%, ${deep} 100%)`);
     }
   };
 
@@ -2021,13 +2026,15 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       const stateChanged = patch.state !== undefined && patch.state !== cfg.state;
       const variantChanged = patch.variant !== undefined && patch.variant !== cfg.variant;
       const depthChanged = patch.depthMap !== undefined && patch.depthMap !== cfg.depthMap;
+      const imageChanged = patch.image !== undefined || patch.source !== undefined;
       Object.assign(cfg, patch);
+      if (patch.source !== undefined && patch.image === undefined) cfg.image = patch.source;
       if (variantChanged) syncLumenLayer();
       if (audioChanged) setupAudio();
       if (depthChanged) syncDepthSource();
       if (stateChanged) setState(cfg.state);
       else applyPhotoPresentation();
-      if (patch.image !== undefined || patch.contentAware !== undefined || depthChanged) refreshContent();
+      if (imageChanged || patch.contentAware !== undefined || depthChanged) refreshContent();
       draw(time);
     },
     play() { paused = false; },
@@ -2046,9 +2053,7 @@ export function silkVeil(element: HTMLElement, options: SilkVeilOptions = {}): S
       lumenGl = null;
       ambientCanvas.remove();
       canvas.remove();
-      element.style.position = savedPos;
-      element.style.overflow = savedOverflow;
-      element.style.background = savedBg;
+      styles.restore();
       delete element.dataset.veilState;
       const img = getImg();
       if (img) {

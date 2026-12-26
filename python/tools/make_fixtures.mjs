@@ -12,6 +12,8 @@ const OUT = join(here, '..', 'tests', 'fixtures');
 const H = await load('headless');
 const D = await load('diagram');
 const { decodeImage } = await load('decode');
+const ST_DITHER = await load('studio/dither');
+const ST_MODEL = await load('studio/model');
 
 const b64 = bytes => (bytes ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64') : bytes);
 const packed = bytes => Buffer.from(deflateSync(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), { level: 9 })).toString('base64');
@@ -92,6 +94,8 @@ const ASCII_OPTIONS = cols => [
   { mode: 'tone', charset: ' .oO@日本' }, { charset: '/\\|_-' }, { charset: 'abc' }, { charset: 'x' }, { sharpness: 3 }, { sharpness: 1 }, { sharpness: 2.2, dither: false },
   { cellAspect: 1 }, { rows: 7 }, { glyphs }, { glyphs, mode: 'tone', dither: 'ordered' }, { mode: 'tone', dither: false, levels: 'none', background: 'light' },
   { mode: 'tone', charset: ' 🌑🌒🌓' }, { mode: 'tone', charset: '' }, { charset: '' }, { columns: cols + 3, dither: 'ordered', color: true },
+  { charset: 'dots' }, { charset: 'kanji' }, { charset: 'box', mode: 'tone' }, { charset: 'photo', mode: 'tone' },
+  { dither: 'atkinson' }, { dither: 'blue-noise', color: true }, { dither: 'riemersma', mode: 'tone' },
 ].map(o => ({ columns: cols, ...o }));
 const ASCII_PICTURES = { gradient: 40, vgradient: 23, disc: 30, lines: 33, strokes: 48, noise: 31, transparent: 37, rgb: 29, grey: 41, checker: 16, wheel: 50, tiny: 5, dot: 3, small: 40, small3: 9, thin: 60, tall: 4 };
 for (const [name, cols] of Object.entries(ASCII_PICTURES)) ASCII_OPTIONS(cols).forEach((o, i) => run(`${name}/${i}`, name, 'ascii', o));
@@ -129,8 +133,9 @@ for (const [picture, o] of [['photo', { columns: 40, color: true }], ['photo', {
 }
 // Block modes.
 const BLOCK_OPTIONS = [{}, { color: true }, { background: 'light' }, { color: true, background: 'light' }, { dither: 'ordered' }, { dither: false }, { dither: false, threshold: 0.3 },
-  { levels: 'none' }, { dither: true }, { cellAspect: 1, rows: undefined }, { rows: 5 }];
-for (const mode of ['braille', 'half', 'quad', 'sextant']) {
+  { levels: 'none' }, { dither: true }, { cellAspect: 1, rows: undefined }, { rows: 5 },
+  { dither: 'atkinson' }, { dither: 'blue-noise', color: true }, { dither: 'ordered', color: true }];
+for (const mode of ['braille', 'half', 'quad', 'sextant', 'octant']) {
   for (const [name, cols] of Object.entries({ transparent: 24, rgb: 20, grey: 30, tiny: 8, dot: 2, noise: 25, strokes: 40, small: 33 })) {
     BLOCK_OPTIONS.forEach((o, i) => run(`block/${mode}/${name}/${i}`, name, 'block', { mode, columns: cols, ...o }));
   }
@@ -150,8 +155,11 @@ const writerGrids = {
   quad: H.toBlockGrid(pic.transparent, { columns: 16, mode: 'quad', color: true, background: 'light' }),
   sextant: H.toBlockGrid(pic.transparent, { columns: 16, mode: 'sextant', color: true }),
   sextantPlain: H.toBlockGrid(pic.disc, { columns: 12, mode: 'sextant' }),
+  octant: H.toBlockGrid(pic.transparent, { columns: 16, mode: 'octant', color: true }),
+  octantPlain: H.toBlockGrid(pic.disc, { columns: 12, mode: 'octant' }),
   braille: H.toBlockGrid(pic.wheel, { columns: 16, mode: 'braille', color: true }),
   rgbHalf: H.toBlockGrid(pic.rgb, { columns: 12, mode: 'half', color: true }),
+  boxDrawing: { columns: 5, rows: 3, lines: ['╭─┬─╮', '│a│b│', '╰─┴─╯'], colors: null, background: 'dark', cellAspect: 2 },
   markup: { columns: 6, rows: 2, lines: ['<a&b> ', `"q' ▀█`], colors: null, background: 'dark', cellAspect: 2 },
   noAspect: { columns: 3, rows: 1, lines: ['a█b'], colors: Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255]), background: 'dark' },
 };
@@ -183,10 +191,57 @@ write('tables.json', {
   perceptual: f32(Array.from({ length: 4098 }, (_, i) => { const v = Math.min(1, i / 4096); return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055; })),
   powered: Object.fromEntries([1.6, 2.2, 3, 4, 1.0001].map(p => [p, f32(Array.from({ length: 1026 }, (_, i) => Math.min(1, i / 1024) ** p))])),
   powInputs: f64(powInputs),
-  powShape: f64(powInputs.map(t => t ** (1 / 0.75))),
+  powShape: f64(powInputs.map(t => t ** (1 / 0.85))),
   powSrgb: f64(powInputs.map(t => t ** (1 / 2.4))),
-  powGamma: f64(powInputs.map(t => t ** (1 / (1.4 * 0.75)))),
-  inkLift: 1.45 ** 0.5,
+  powGamma: f64(powInputs.map(t => t ** (1 / (1.4 * 0.85)))),
+  inkLift: 1.45 ** 0.45,
+});
+
+// ---- ditherPixels & toUnicodeShapeGrid parity fixtures ----
+const ditherPic = picture(24, 18, 4, (x, y) => [
+  (x / 23) * 255,
+  (y / 17) * 255,
+  ((x * 11 + y * 17) % 256),
+  x === 0 && y === 0 ? 0 : 255,
+]);
+const ditherCases = [];
+for (const algorithm of ST_MODEL.DITHER_ALGORITHMS) {
+  const configs = [
+    { palette: 'pico8', colorSpace: 'oklab', linear: true, serpentine: true, amount: 1, threshold: 0.5 },
+    { palette: 'mono', colorSpace: 'rgb', linear: false, serpentine: false, amount: 0.85, threshold: 0.4 },
+    { palette: 'original', colorSpace: 'oklab', linear: true, serpentine: true, amount: 1, threshold: 0.5 },
+    { palette: 'risograph', colorSpace: 'luminance', linear: false, serpentine: true, amount: 1, threshold: 0.5 },
+  ];
+  for (const cfg of configs) {
+    const buf = new Uint8ClampedArray(ditherPic.data);
+    const opts = { algorithm, colors: [], scale: 1, motion: 'none', speed: 1, direction: 45, ...cfg };
+    ST_DITHER.ditherPixels(buf, ditherPic.width, ditherPic.height, opts, 0);
+    ditherCases.push({ name: `${algorithm}/${cfg.palette}/${cfg.colorSpace}/lin=${cfg.linear}`, options: opts, time: 0, expected: packed(buf) });
+  }
+}
+for (const motion of ['drift', 'shimmer']) {
+  for (const algorithm of ['bayer8', 'blue-noise', 'halftone', 'radial']) {
+    const buf = new Uint8ClampedArray(ditherPic.data);
+    const opts = { algorithm, palette: 'gameboy', colors: [], scale: 1, amount: 0.9, threshold: 0.45, colorSpace: 'oklab', linear: true, serpentine: true, motion, speed: 1.5, direction: 30 };
+    ST_DITHER.ditherPixels(buf, ditherPic.width, ditherPic.height, opts, 1.7);
+    ditherCases.push({ name: `${algorithm}/${motion}`, options: opts, time: 1.7, expected: packed(buf) });
+  }
+}
+const unicodeShapeCases = [];
+for (const preset of H.UNICODE_SHAPE_PRESETS) {
+  for (const [picName, o] of [
+    ['disc', { preset, columns: 16 }],
+    ['wheel', { preset, columns: 16, color: true }],
+    ['strokes', { preset, columns: 20, background: 'light', dither: false }],
+    ['gradient', { preset, columns: 18, levels: 'none', contrast: 1.3, sharpness: 2.2 }],
+  ]) {
+    unicodeShapeCases.push({ name: `${preset}/${picName}/${JSON.stringify(o)}`, picture: picName, options: o, expected: gridOf(H.toUnicodeShapeGrid(pic[picName], o)) });
+  }
+}
+write('v5_parity.json', {
+  ditherInput: { width: ditherPic.width, height: ditherPic.height, channels: 4, data: packed(ditherPic.data) },
+  ditherCases,
+  unicodeShapeCases,
 });
 
 // ---- diagram ----

@@ -15,7 +15,8 @@
  */
 import { getRenderMode } from '../field/field-gl';
 import { resolveDeterministicTime } from '../field/field-model';
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { fieldSupported, prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { NCA_WEIGHTS, type NcaModelWeights, type NcaPhysicsKind } from './nca-weights';
 import { resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from './shader-palettes';
 import { createFlashGovernor, type ColorBlindnessMode } from './wcag-guard';
@@ -200,17 +201,23 @@ vec3 applyCvd(vec3 col, int mode) {
   return clamp(linToSrgb3(clamp(outL, 0.0, 1.0)), 0.0, 1.0);
 }
 
-float bayer4(ivec2 p) {
-  int x = p.x & 3;
-  int y = p.y & 3;
-  int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
-  return (float(m[y * 4 + x]) + 0.5) / 16.0;
+float bayer8(ivec2 p) {
+  int x = p.x & 7;
+  int y = p.y & 7;
+  int q0 = (((x & 1) ^ (y & 1)) << 1) | (y & 1);
+  int q1 = ((((x >> 1) & 1) ^ ((y >> 1) & 1)) << 1) | ((y >> 1) & 1);
+  int q2 = ((((x >> 2) & 1) ^ ((y >> 2) & 1)) << 1) | ((y >> 2) & 1);
+  return (float((q0 << 4) | (q1 << 2) | q2) + 0.5) / 64.0;
 }
 
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+uint pcg(uint v) {
+  uint s = v * 747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+
+float randU(uvec2 p, uint seed) {
+  return float(pcg(p.x ^ pcg(p.y ^ pcg(seed)))) * (1.0 / 4294967295.0);
 }
 
 vec3 sampleRamp(float t) {
@@ -243,21 +250,24 @@ void main() {
   vec3 col = sampleRamp(val);
 
   if (uFinish == 0) {
-    // 24fps monochrome 35mm editorial film grain
-    float g = (hash21(gl_FragCoord.xy + floor(uTime * 24.0) * 17.3) - 0.5) * 0.055;
+    // 24fps monochrome silver-halide PCG film grain (parity with field-surface-shaders.ts)
+    uvec2 px = uvec2(gl_FragCoord.xy);
+    uint fr = uint(floor(uTime * 24.0)) + 29u;
+    float g = ((randU(px, fr) + randU(px, fr + 1013u)) - 1.0) * 0.055;
     col = clamp(col + vec3(g), 0.0, 1.0);
   } else if (uFinish == 2) {
-    // 45-deg halftone dot screen
+    // 45-deg halftone dot screen with area-accurate sqrt() radius
     float c45 = 0.70710678;
     vec2 rot = mat2(c45, -c45, c45, c45) * gl_FragCoord.xy;
     float d = length(fract(rot / 7.5) - 0.5);
-    float dotM = 1.0 - smoothstep(val * 0.48 - 0.06, val * 0.48 + 0.06, d);
+    float rad = sqrt(clamp(val, 0.0, 0.96)) * 0.50;
+    float dotM = smoothstep(rad + 0.06, rad - 0.06, d) * smoothstep(0.03, 0.12, val);
     col = mix(uStops[0], sampleRamp(min(1.0, val + 0.18)), dotM);
   } else if (uFinish == 3) {
-    // Crisp ordered Bayer 4x4 dither
-    float b = bayer4(ivec2(floor(gl_FragCoord.xy / 2.0)));
+    // Crisp 64-level ordered Bayer 8x8 dither
+    float b = bayer8(ivec2(floor(gl_FragCoord.xy / 2.0)));
     float q = floor(val * 4.0 + (b - 0.5)) / 4.0;
-    col = sampleRamp(q);
+    col = sampleRamp(clamp(q, 0.0, 1.0));
   } else if (uFinish == 4) {
     // Real Asciify Optical bitmap glyph atlas sampled per cell (crisp Retina typography at 120fps!)
     vec2 cellPx = vec2(10.0, 16.0);
@@ -349,7 +359,17 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     interactive: options.interactive ?? true,
     seizureSafe: options.seizureSafe ?? true,
     cvd: options.cvd ?? ('none' as 'none' | ColorBlindnessMode),
+    charset: options.charset,
+    seed: typeof options.seed === 'number' && Number.isFinite(options.seed) ? options.seed : 0,
+    allowSoftware: options.allowSoftware,
     reducedMotion: options.reducedMotion,
+  };
+
+  const DEFAULT_CHARSET = ' .:-=+*#%@';
+  const activeGlyphs = () => {
+    const resolved = resolveCharset(cfg.charset);
+    const chars = Array.from(resolved && resolved.length >= 2 ? resolved : DEFAULT_CHARSET);
+    return chars.length >= 2 ? chars : Array.from(DEFAULT_CHARSET);
   };
 
   const initialDet = resolveDeterministicTime({ time: options.time, frame: options.frame, fps: options.fps ?? 30 });
@@ -362,12 +382,11 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
   const brush = { x: 0.5, y: 0.5, r: 0.08, strength: 0 };
   const flashGov = createFlashGovernor({ maxFlashesPerSecond: 2 });
 
-  const savedPos = element.style.position;
-  const savedOverflow = element.style.overflow;
+  const styles = styleKeeper();
   if (typeof getComputedStyle === 'function' && getComputedStyle(element).position === 'static') {
-    element.style.position = 'relative';
+    styles.set(element, 'position', 'relative');
   }
-  element.style.overflow = 'hidden';
+  styles.set(element, 'overflow', 'hidden');
 
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
@@ -388,19 +407,22 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
   let dLoc: Record<string, WebGLUniformLocation | null> = {};
 
   const preserveBuffer = options.preserveDrawingBuffer ?? (getRenderMode().preserveDrawingBuffer || isDet);
-  try {
-    gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: preserveBuffer });
-  } catch { gl = null; }
+  if (fieldSupported({ allowSoftware: cfg.allowSoftware })) {
+    try {
+      const rawGl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: preserveBuffer });
+      gl = rawGl && typeof rawGl.createShader === 'function' ? rawGl : null;
+    } catch { gl = null; }
+  }
 
   const makeSeedBytes = (sz: number) => {
     const data = new Uint8Array(sz * sz * 4);
-    let seed = 0x51a9c3;
+    let seed = (0x51a9c3 ^ Math.imul(Math.round(cfg.seed * 1000) | 0, 2654435761)) >>> 0;
     const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return (seed / 0xffffffff) * 2 - 1; };
     for (let y = 0; y < sz; y++) {
       for (let x = 0; x < sz; x++) {
         const u = (x / sz) * Math.PI * 2;
         const v = (y / sz) * Math.PI * 2;
-        const wave = Math.sin(u * 2 + Math.cos(v * 2)) * 0.22;
+        const wave = Math.sin(u * 2 + Math.cos(v * 2) + cfg.seed * 0.7) * 0.22;
         const p = (y * sz + x) * 4;
         data[p] = Math.round(clamp01((wave + rand() * 0.25) * 0.5 + 0.5) * 255);
         data[p + 1] = Math.round(clamp01((rand() * 0.25) * 0.5 + 0.5) * 255);
@@ -409,6 +431,12 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
       }
     }
     return data;
+  };
+
+  const rebuildAtlas = () => {
+    if (!gl) return;
+    if (atlas) gl.deleteTexture(atlas.texture);
+    atlas = createGlyphAtlasTexture(gl, activeGlyphs(), '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
   };
 
   if (gl) {
@@ -452,12 +480,12 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       for (const n of ['uState', 'uTexel', 'uDt', 'uW1', 'uB1', 'uW2', 'uB2', 'uBrush']) sLoc[n] = gl.getUniformLocation(stepProg, n);
       for (const n of ['uState', 'uAtlas', 'uAtlasCount', 'uRes', 'uStops', 'uFinish', 'uCvd', 'uTime']) dLoc[n] = gl.getUniformLocation(dispProg, n);
-      atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+      rebuildAtlas();
       if (typeof document !== 'undefined' && document.fonts?.ready) {
         void document.fonts.ready.then(() => {
           if (!destroyed && gl) {
-            if (atlas) gl.deleteTexture(atlas.texture);
-            atlas = createGlyphAtlasTexture(gl, [...' .:-=+*#%@'], '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 36);
+            rebuildAtlas();
+            draw();
           }
         });
       }
@@ -608,13 +636,12 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
   element.addEventListener('pointermove', onMove, { passive: true });
   element.addEventListener('click', onClick);
 
-  const stopVisible = observeVisible(element, (v) => { visible = v; });
-
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
-    if (destroyed) return;
+    raf = 0;
+    if (destroyed || paused) return;
+    if (!visible) { last = now; return; }
     raf = requestAnimationFrame(loop);
-    if (paused || !visible) { last = now; return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     const still = !!(cfg.reducedMotion ?? prefersReduced());
@@ -626,10 +653,21 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     }
     draw();
   };
-  if (!isDet && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+  const startLoop = () => {
+    if (!destroyed && !paused && visible && !raf && typeof requestAnimationFrame === 'function') {
+      last = typeof performance !== 'undefined' ? performance.now() : 0;
+      raf = requestAnimationFrame(loop);
+    }
+  };
+  const stopVisible = observeVisible(element, (v) => {
+    visible = v;
+    if (v) startLoop();
+    else if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+  });
+  if (!isDet) startLoop();
 
   return {
-    get supported() { return !destroyed; },
+    get supported() { return Boolean(gl || ctx2d) && !destroyed; },
     get field() { return null; },
     setPhysics(next: NcaPhysicsKind) {
       cfg.physics = next;
@@ -646,19 +684,36 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
     update(patch: Partial<NcaFieldOptions>) {
       if (destroyed) return;
       const physChanged = patch.physics !== undefined && patch.physics !== cfg.physics;
+      const seedChanged = patch.seed !== undefined && Number.isFinite(patch.seed) && patch.seed !== cfg.seed;
+      const charsetChanged = patch.charset !== undefined && patch.charset !== cfg.charset;
       Object.assign(cfg, patch);
+      if (patch.speed !== undefined) cfg.speed = Math.max(0.1, Math.min(2.5, patch.speed));
+      if (patch.seed !== undefined && Number.isFinite(patch.seed)) cfg.seed = patch.seed;
       if (physChanged) packed = packNcaUniforms(NCA_WEIGHTS[cfg.physics]);
+      if (charsetChanged) rebuildAtlas();
       stops = resolveFiveStops(cfg.palette, cfg.physics);
-      if (physChanged) reseed();
+      if (physChanged || seedChanged) reseed();
+      const det = resolveDeterministicTime({ time: patch.time, frame: patch.frame, fps: patch.fps ?? options.fps ?? 30 });
+      if (det !== undefined) {
+        seek(det);
+        return;
+      }
       draw();
     },
-    play() { paused = false; },
-    pause() { paused = true; },
+    play() {
+      if (destroyed) return;
+      paused = false;
+      startLoop();
+    },
+    pause() {
+      paused = true;
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       stopVisible();
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('click', onClick);
       if (gl) {
@@ -672,8 +727,7 @@ export function ncaField(element: HTMLElement, options: NcaFieldOptions = {}): N
         if (dispProg) gl.deleteProgram(dispProg);
       }
       canvas.remove();
-      element.style.position = savedPos;
-      element.style.overflow = savedOverflow;
+      styles.restore();
     },
   };
 }

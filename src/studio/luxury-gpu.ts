@@ -11,7 +11,7 @@ import {
   type LuxuryMaterial,
 } from '../kit/luxury-field';
 import { createBeveledGlyphAtlasTexture, type GlyphAtlasResult } from '../kit/wave2-gl';
-import { resolveCharset } from './characters';
+import { isWideGlyph, resolveCharset, WIDE_FONT } from './characters';
 
 export const STUDIO_LUXURY_STYLES = new Set<string>(['mercury', 'prism', 'foil', 'silk']);
 export const isStudioLuxuryStyle = (style: string): style is LuxuryMaterial => STUDIO_LUXURY_STYLES.has(style);
@@ -69,7 +69,7 @@ void main() {
 
 export interface StudioGpuLuxuryParams {
   readonly style: LuxuryMaterial;
-  readonly source: HTMLCanvasElement;
+  readonly source: HTMLCanvasElement | OffscreenCanvas;
   readonly width: number;
   readonly height: number;
   readonly cellW: number;
@@ -84,19 +84,121 @@ export interface StudioGpuLuxuryParams {
 }
 
 export interface StudioGpuLuxury {
-  render(params: StudioGpuLuxuryParams): HTMLCanvasElement | null;
+  render(params: StudioGpuLuxuryParams): HTMLCanvasElement | OffscreenCanvas | null;
   destroy(): void;
 }
 
+function createWorkerBeveledAtlas(
+  gl: WebGL2RenderingContext,
+  chars: readonly string[],
+  fontFamily = '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace',
+  cellW = 32,
+  cellH = 48,
+): GlyphAtlasResult | null {
+  if (typeof OffscreenCanvas === 'undefined' || !chars.length) return null;
+  const count = chars.length;
+  const w = cellW * count;
+  const h = cellH;
+  const c = new OffscreenCanvas(w, h);
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#ffffff';
+  const normalFont = `600 ${Math.round(cellH * 0.78)}px ${fontFamily}`;
+  const wideFont = `600 ${Math.max(4, Math.min(Math.round(cellH * 0.78), Math.round((cellW - 2) * 0.92)))}px ${WIDE_FONT}`;
+  ctx.font = normalFont;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < count; i++) {
+    const ch = chars[i];
+    if (ch && ch !== ' ') {
+      const wide = isWideGlyph(ch);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(i * cellW + 1, 1, Math.max(1, cellW - 2), Math.max(1, cellH - 2));
+      ctx.clip();
+      ctx.font = wide ? wideFont : normalFont;
+      ctx.fillText(ch, (i + 0.5) * cellW, cellH * 0.52);
+      ctx.restore();
+    }
+  }
+  const src = ctx.getImageData(0, 0, w, h).data;
+  const n = w * h;
+  const mask = new Float32Array(n);
+  for (let i = 0; i < n; i++) mask[i] = src[i * 4 + 3] / 255;
+  const tmp = new Float32Array(n);
+  const height = new Float32Array(n);
+  const kw = [0.12, 0.22, 0.32, 0.22, 0.12];
+  for (let g = 0; g < count; g++) {
+    const xMin = g * cellW, xMax = xMin + cellW - 1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = xMin; x <= xMax; x++) {
+        let s = 0;
+        for (let k = -2; k <= 2; k++) s += mask[row + (x + k < xMin ? xMin : x + k > xMax ? xMax : x + k)]! * kw[k + 2]!;
+        tmp[row + x] = s;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = xMin; x <= xMax; x++) {
+        let s = 0;
+        for (let k = -2; k <= 2; k++) s += tmp[(y + k < 0 ? 0 : y + k >= h ? h - 1 : y + k) * w + x]! * kw[k + 2]!;
+        height[row + x] = s;
+      }
+    }
+  }
+  const out = new Uint8Array(n * 4);
+  for (let g = 0; g < count; g++) {
+    const xMin = g * cellW, xMax = xMin + cellW - 1;
+    for (let y = 0; y < h; y++) {
+      const ym = y > 0 ? y - 1 : 0, yp = y < h - 1 ? y + 1 : h - 1;
+      for (let x = xMin; x <= xMax; x++) {
+        const xm = x > xMin ? x - 1 : xMin, xp = x < xMax ? x + 1 : xMax;
+        const idx = y * w + x;
+        const gx = (height[y * w + xp]! - height[y * w + xm]!) * 2.8;
+        const gy = (height[yp * w + x]! - height[ym * w + x]!) * 2.8;
+        const invLen = 1 / Math.hypot(gx, gy, 1);
+        const o = idx * 4;
+        out[o] = Math.round(mask[idx]! * 255);
+        out[o + 1] = Math.round(Math.min(1, height[idx]! * 1.15) * 255);
+        out[o + 2] = Math.round(((-gx * invLen) * 0.5 + 0.5) * 255);
+        out[o + 3] = Math.round(((-gy * invLen) * 0.5 + 0.5) * 255);
+      }
+    }
+  }
+  const tex = gl.createTexture();
+  if (!tex) return null;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, out);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  return { texture: tex, count, cellW, cellH };
+}
+
+function buildBeveledAtlas(gl: WebGL2RenderingContext, glyphs: readonly string[]): GlyphAtlasResult | null {
+  return typeof document !== 'undefined'
+    ? createBeveledGlyphAtlasTexture(gl, glyphs)
+    : createWorkerBeveledAtlas(gl, glyphs);
+}
+
 export function createStudioGpuLuxury(): StudioGpuLuxury | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
+  const canvas: HTMLCanvasElement | OffscreenCanvas | null =
+    typeof document !== 'undefined'
+      ? document.createElement('canvas')
+      : typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(1, 1)
+        : null;
+  if (!canvas) return null;
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
     preserveDrawingBuffer: true,
     powerPreference: 'high-performance',
-  });
+  }) as WebGL2RenderingContext | null;
   if (!gl || typeof gl.createShader !== 'function') return null;
 
   const compile = (type: number, src: string) => {
@@ -125,7 +227,7 @@ export function createStudioGpuLuxury(): StudioGpuLuxury | null {
     return null;
   }
 
-  let atlas: GlyphAtlasResult | null = createBeveledGlyphAtlasTexture(gl, LUXURY_GLYPH_RAMP);
+  let atlas: GlyphAtlasResult | null = buildBeveledAtlas(gl, LUXURY_GLYPH_RAMP);
   let atlasCharsetKey = '';
   const photoTex = gl.createTexture();
   if (!atlas || !photoTex) {
@@ -170,7 +272,7 @@ export function createStudioGpuLuxury(): StudioGpuLuxury | null {
       const wantedKey = p.charset ? (resolveCharset(p.charset) ?? p.charset) : '';
       if (wantedKey !== atlasCharsetKey) {
         const glyphs = wantedKey ? Array.from(wantedKey) : LUXURY_GLYPH_RAMP;
-        const nextAtlas = glyphs.length >= 2 ? createBeveledGlyphAtlasTexture(gl, glyphs) : null;
+        const nextAtlas = glyphs.length >= 2 ? buildBeveledAtlas(gl, glyphs) : null;
         if (nextAtlas) {
           if (atlas) gl.deleteTexture(atlas.texture);
           atlas = nextAtlas;

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildImageCliArgs, createStdioMcpHandler, MCP_IMAGE_TYPES, sanitizeCliSource } from './mcp';
+import { buildImageCliArgs, buildTextCliArgs, createStdioMcpHandler, MCP_IMAGE_TYPES, sanitizeCliSource } from './mcp';
 import {
   MCP_BACKGROUNDS,
   MCP_CLICKS,
@@ -70,6 +70,24 @@ describe('asciify-engine stdio MCP server', () => {
     expect(buildImageCliArgs('photo.png', { mode: 'octant', dither: 'atkinson', color: true })).toEqual([
       'photo.png', '--mode', 'octant', '--dither', 'atkinson', '--color', '--still',
     ]);
+    expect(buildImageCliArgs('torus', {
+      palette: 'nord', yaw: 45, pitch: -15, zoom: 1.5, fov: 50, up: 'z', shade: 'toon', paint: '#ff8800', outline: 0.4, spin: 60, output: 'torus.svg',
+    })).toEqual([
+      'torus', '--palette', 'nord', '--yaw', '45', '--pitch', '-15', '--zoom', '1.5', '--fov', '50', '--up', 'z', '--shade', 'toon', '--paint', '#ff8800', '--outline', '0.4', '--spin', '60', '-o', 'torus.svg',
+    ]);
+    expect(buildTextCliArgs({
+      text: 'HI', font: 'Small', width: 80, ink: '#111111', darkInk: '#eeeeee', background: 'transparent', fontSize: 16, light: true, title: 'Banner', format: 'svg',
+    })).toEqual([
+      '--text', 'HI', '--font', 'Small', '-w', '80', '--ink', '#111111', '--dark-ink', '#eeeeee', '--background', 'transparent', '--font-size', '16', '--light', '--title', 'Banner', '--format', 'svg',
+    ]);
+
+    const textToolDef = res.result.tools.find(t => t.name === 'asciify_text');
+    for (const k of ['background', 'darkInk', 'fontSize', 'light', 'title']) {
+      expect(textToolDef?.inputSchema.properties).toHaveProperty(k);
+    }
+    for (const k of ['palette', 'yaw', 'pitch', 'zoom', 'fov', 'up', 'shade', 'paint', 'outline', 'spin']) {
+      expect(imageTool?.inputSchema.properties).toHaveProperty(k);
+    }
   });
 
   it('returns the full v5.3 catalog with structuredContent', async () => {
@@ -150,6 +168,16 @@ describe('asciify-engine stdio MCP server', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+
+    // Preserve leading space in custom charset density ramps (must NOT call .trim())!
+    const spaceRamp = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 55,
+      method: 'tools/call',
+      params: { name: 'asciify_background_frame', arguments: { preset: 'halo', cols: 24, rows: 12, charset: ' .:-=+*#%@', format: 'text' } },
+    }) as { result: { isError?: boolean; content: { text: string }[] } };
+    expect(spaceRamp.result.isError).toBeUndefined();
+    expect(spaceRamp.result.content[0].text).toContain(' ');
   });
 
   it('returns valid custom-hover-effect, ascii-canvas-editor, react-nextjs-setup, and remotion-video recipes', async () => {

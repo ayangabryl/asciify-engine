@@ -8,6 +8,7 @@ import {
   diffAsciiGrids,
 } from './canvas';
 import { toAsciiGrid } from './grid';
+import { toBlockGrid } from './blocks';
 
 describe('AsciiCanvas (ASCII editor & layer compositor)', () => {
   it('draws boxes, smart auto-joining lines, ellipses, text, and exports to Text/ANSI/SVG/HTML', () => {
@@ -130,5 +131,45 @@ describe('AsciiCanvas (ASCII editor & layer compositor)', () => {
     expect(c.getCell(3, 1).ch).toBe('K');
     expect(c.toAnsi()).toContain('日本');
     expect(c.toSvg()).toContain('日本');
+  });
+
+  it('preserves grid.alpha on blit/toGrid, avoids opaque backgrounds on transparent cells, and diffs wide chars + alpha', () => {
+    // Transparent half-block grid: left half opaque red, right half transparent.
+    const data = new Uint8Array(20 * 10 * 4);
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) data.set([255, 0, 0, 255], (y * 20 + x) * 4);
+    const blockGrid = toBlockGrid({ data, width: 20, height: 10 }, { columns: 4, rows: 2, mode: 'half', color: true });
+
+    const canvas = canvasFromGrid(blockGrid);
+    const out = canvas.toGrid();
+    expect(out.alpha).toBeTruthy();
+    expect(Array.from(out.alpha!)).toEqual([255, 255, 0, 0, 255, 255, 0, 0]);
+    // Transparent cells stay transparent in SVG (no default ground rect painted over them).
+    const svg = canvas.toSvg();
+    expect(svg).toContain('#ff0000');
+    expect(svg).not.toContain('#0c0c0c');
+
+    // Sparse background cell on a fresh canvas emits alpha so untouched cells keep transparent bg.
+    const sparse = createAsciiCanvas(4, 1);
+    sparse.setCell(0, 0, 'X', { fg: '#ffffff', bg: '#2244ff' });
+    const sparseGrid = sparse.toGrid();
+    expect(sparseGrid.backgrounds).toBeTruthy();
+    expect(Array.from(sparseGrid.alpha!)).toEqual([255, 0, 0, 0]);
+
+    // diffAsciiGrids aligns double-width CJK columns accurately.
+    const w1 = createAsciiCanvas(6, 1);
+    w1.drawText(0, 0, '日本AB');
+    const w2 = createAsciiCanvas(6, 1);
+    w2.drawText(0, 0, '日本XB');
+    const wideDiff = diffAsciiGrids(w1.toGrid(), w2.toGrid());
+    expect(wideDiff.count).toBe(1);
+    expect(wideDiff.patches[0]).toMatchObject({ x: 4, y: 0, ch: 'X' });
+
+    // diffAsciiGrids detects alpha-only changes.
+    const a1 = createAsciiCanvas(2, 1);
+    a1.setCell(0, 0, 'A', { fg: '#ffffff', alpha: 1 });
+    const a2 = createAsciiCanvas(2, 1);
+    a2.setCell(0, 0, 'A', { fg: '#ffffff', alpha: 0.5 });
+    const alphaDiff = diffAsciiGrids(a1.toGrid(), a2.toGrid());
+    expect(alphaDiff.patches.some(p => p.x === 0 && p.y === 0 && p.alpha === 128)).toBe(true);
   });
 });

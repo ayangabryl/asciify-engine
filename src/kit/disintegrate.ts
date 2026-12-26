@@ -25,7 +25,22 @@ export function disintegrate(row: HTMLElement, options: DisintegrateOptions = {}
   const ongoing = running.get(row);
   if (ongoing) return ongoing;
   const o = { ...DEFAULTS, ...options };
-  const view = { current: { lazy: false, globalLook: o.globalLook, timing: o.timing, draw: o.draw } };
+  const view: { current: KitOptions } = {
+    current: {
+      lazy: false,
+      globalLook: o.globalLook,
+      charset: o.charset,
+      timing: o.timing,
+      draw: o.draw,
+      poster: o.poster,
+      allowSoftware: o.allowSoftware,
+      preserveDrawingBuffer: o.preserveDrawingBuffer,
+      time: o.time,
+      frame: o.frame,
+      fps: o.fps,
+      seed: o.seed,
+    },
+  };
   const styles = styleKeeper();
   const height = row.offsetHeight;
   const hide = () => {

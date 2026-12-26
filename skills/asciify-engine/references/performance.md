@@ -2,11 +2,11 @@
 
 What `asciify-engine` promises a host page, measured budgets, and reproducible benchmark numbers. Verified by `npm run bench` (`scripts/benchmark-all.mjs`), `scripts/bundle-cost.mjs`, `tests/host-cost-browser.mjs`, and unit tests in the engine repository.
 
-## Import and bundle (v5.2.0 verified)
+## Import and bundle (v5.4.0 verified)
 
-- **No work at import.** Every one of the 18 entries (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/canvas`, `/field`, `/core`, `/hover`, `/studio`, `/kit`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/mcp`) only defines code: no DOM, canvas, WebGL, observer, timer, frame or global is touched until you call something. Safe under SSR (Next.js, Remix, Astro) without a `window` guard on the import.
-- **`sideEffects: false`, tree-shaken per component, and 5 heavy optional subsystems split on demand.** Five optional ESM chunks download only when a page actually activates them: `spatial-infer.js` (36.4 kB gz, depth/subject neural net), `blue-noise.js` (29.1 kB gz), `field-surface-shaders.js` (7.1 kB gz, Retina/luxury composite finishes), `photo-cues.js` (5.4 kB gz), and `look-effects.js` (4.0 kB gz, shader hovers/clicks).
-- **Measured tree-shaken costs (Rollup + Terser, v5.2.0):**
+- **No work at import.** Every one of the **19** entries (`asciify-engine`, `/backgrounds`, `/components`, `/react`, `/video`, `/canvas`, `/field`, `/core`, `/hover`, `/studio`, `/kit`, `/headless`, `/glyph-net`, `/model`, `/decode`, `/diagram`, `/terminal`, `/live`, `/mcp`) only defines code: no DOM, canvas, WebGL, observer, timer, frame or global is touched until you call something. Safe under SSR (Next.js, Remix, Astro) without a `window` guard on the import.
+- **`sideEffects: false`, tree-shaken per component, and 5 heavy optional subsystems split on demand.** Five optional ESM chunks download only when a page actually activates them: `spatial-infer.js` (36.4 kB gz, depth/subject neural net), `blue-noise.js` (29.1 kB gz, 128×128 Void-and-Cluster + Radial FFT tile), `field-surface-shaders.js` (7.1 kB gz, Retina/luxury composite finishes), `photo-cues.js` (5.4 kB gz), and `look-effects.js` (4.0 kB gz, shader hovers/clicks).
+- **Measured tree-shaken costs (Rollup + Terser):**
   - `dist/field.js`: **181.3 kB minified (62.0 kB gzip)** — down from 293.8 kB (136.7 kB gzip) in 5.1.36 (**-54.6% gzip**).
   - `fieldBackground` alone: **178.0 kB minified (64.3 kB gzip)** — down from 143.0 kB gzip (**-55.0%**).
   - `buttonLoading` / `odometer` / `statusOrb` alone: **65.5–65.9 kB gzip** — down from 144.3–144.7 kB gzip (**-54.5%**).

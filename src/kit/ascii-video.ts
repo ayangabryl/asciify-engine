@@ -1,11 +1,13 @@
 import type { GlyphFieldOptions } from '../field';
 import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
-import { flowLockedAscii, type FlowLockedAsciiHandle } from './flow-locked-ascii';
+import { flowLockedAscii, type FlowLockedAsciiHandle, type FlowLockedAsciiOptions } from './flow-locked-ascii';
 import { mountPageField, pageHandle, type PageField } from './page-field';
 
 export interface AsciiVideoOptions extends KitOptions {
   /** A video URL, or a `<video>` element. Default the first `<video>` inside the element, which is hidden while the field draws it. */
   src?: string | HTMLVideoElement;
+  /** Alias for `src`. */
+  source?: string | HTMLVideoElement;
   /** Starts playing at once. Default true, or false when the visitor prefers reduced motion, which shows the first frame. */
   autoplay?: boolean;
   /** An image URL shown before the first frame is drawn, and in place of the video while it is paused under reduced motion. */
@@ -25,6 +27,7 @@ export interface AsciiVideoHandle extends KitHandle<AsciiVideoOptions> {
 }
 
 const COVER = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;pointer-events:none';
+const isVideoEl = (v: unknown): v is HTMLVideoElement => typeof HTMLVideoElement !== 'undefined' && v instanceof HTMLVideoElement;
 
 /**
  * A video drawn in characters, muted and looping, with play and pause. Without WebGL2 the video itself plays in the element,
@@ -35,28 +38,41 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
   const styles = styleKeeper();
   const added: Element[] = [];
   const inner = element.querySelector('video');
-  const src = state.current.src ?? inner ?? null;
+  const src = state.current.src ?? state.current.source ?? inner ?? null;
   const reduced = () => state.current.reducedMotion ?? prefersReduced();
 
   // Production Flow-Locked Video path: mounts optical-flow stabilized Optical ASCII directly on `<video>`!
   if (state.current.flowLock && src) {
     let vid: HTMLVideoElement;
     let ownsVideo = false;
-    if (src instanceof HTMLVideoElement) {
-      vid = src;
-      if (element.contains(vid)) styles.set(vid, 'opacity', '0');
-    } else {
-      vid = document.createElement('video');
-      vid.src = src;
-      vid.crossOrigin = 'anonymous';
-      vid.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;';
-      element.appendChild(vid);
-      added.push(vid);
+    let destroyed = false;
+    const bindVideo = (nextSrc: string | HTMLVideoElement): HTMLVideoElement => {
+      if (isVideoEl(nextSrc)) {
+        if (ownsVideo && vid) { vid.pause?.(); vid.remove(); }
+        ownsVideo = false;
+        if (element.contains(nextSrc)) styles.set(nextSrc, 'opacity', '0');
+        nextSrc.muted = true;
+        nextSrc.loop = true;
+        nextSrc.playsInline = true;
+        return nextSrc;
+      }
+      if (ownsVideo && vid) {
+        vid.src = nextSrc;
+        return vid;
+      }
+      const created = document.createElement('video');
+      created.src = nextSrc;
+      created.crossOrigin = 'anonymous';
+      created.muted = true;
+      created.loop = true;
+      created.playsInline = true;
+      created.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;';
+      element.appendChild(created);
+      added.push(created);
       ownsVideo = true;
-    }
-    vid.muted = true;
-    vid.loop = true;
-    vid.playsInline = true;
+      return created;
+    };
+    vid = bindVideo(src);
 
     let playing = state.current.autoplay ?? !reduced();
     if (playing) void vid.play?.()?.catch?.(() => {});
@@ -65,27 +81,44 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
       source: vid,
       color: state.current.color ?? true,
       charset: state.current.charset,
+      ink: state.current.ink,
       reducedMotion: state.current.reducedMotion,
       flowLock: true,
     });
     if (!playing) flowHandle.pause();
 
     return {
-      supported: true,
+      get supported() { return !destroyed && flowHandle.supported; },
       field: null,
       get playing() { return playing; },
       toggle() {
+        if (destroyed) return playing;
         if (playing) { playing = false; vid.pause?.(); flowHandle.pause(); }
         else { playing = true; void vid.play?.()?.catch?.(() => {}); flowHandle.play(); }
         return playing;
       },
-      play() { playing = true; void vid.play?.()?.catch?.(() => {}); flowHandle.play(); },
-      pause() { playing = false; vid.pause?.(); flowHandle.pause(); },
+      play() { if (destroyed) return; playing = true; void vid.play?.()?.catch?.(() => {}); flowHandle.play(); },
+      pause() { if (destroyed) return; playing = false; vid.pause?.(); flowHandle.pause(); },
       update(next) {
+        if (destroyed) return;
         Object.assign(state.current, next);
-        flowHandle.update({ color: next.color, charset: next.charset, flowLock: next.flowLock ?? true });
+        const nextSrc = next.src !== undefined ? next.src : next.source;
+        if (nextSrc !== undefined) {
+          vid = bindVideo(nextSrc);
+          if (playing) void vid.play?.()?.catch?.(() => {});
+          flowHandle.setSource(vid);
+        }
+        const patch: Partial<FlowLockedAsciiOptions> = {};
+        if (next.color !== undefined) patch.color = next.color;
+        if (next.charset !== undefined) patch.charset = next.charset;
+        if (next.ink !== undefined) patch.ink = next.ink;
+        if (next.flowLock !== undefined) patch.flowLock = next.flowLock;
+        if (next.reducedMotion !== undefined) patch.reducedMotion = next.reducedMotion;
+        if (Object.keys(patch).length) flowHandle.update(patch);
       },
       destroy() {
+        if (destroyed) return;
+        destroyed = true;
         flowHandle.destroy();
         if (ownsVideo) vid.pause?.();
         added.forEach(el => el.remove());
@@ -99,6 +132,7 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
     ...state.current.look,
   });
 
+  let currentSrc = src;
   let page: PageField | null = null, mounts = 0;
   page = !src ? null : mountPageField({
     host: element,
@@ -112,14 +146,14 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
     reducedMotion: () => state.current.reducedMotion,
     onFail: () => { page = null; styles.restore(); fallback(); },
     // Released far off screen: the video rests and the poster holds the frame until the field draws again.
-    onRelease: () => { drawn = false; syncPoster(); if (src instanceof HTMLVideoElement) src.pause?.(); },
+    onRelease: () => { drawn = false; syncPoster(); if (isVideoEl(currentSrc)) currentSrc.pause?.(); },
     onMount: () => {
       if (!mounts++) return;
       void page?.field.ready.then(() => { drawn = true; syncPoster(); });
-      if (playing && src instanceof HTMLVideoElement) void src.play?.()?.catch?.(() => {});
+      if (playing && isVideoEl(currentSrc)) void currentSrc.play?.()?.catch?.(() => {});
     },
   });
-  if (page && src instanceof HTMLVideoElement) {
+  if (page && isVideoEl(src)) {
     if (element.contains(src)) styles.set(src, 'opacity', '0');
     src.muted = true; src.loop = true; src.playsInline = true;
   }
@@ -142,11 +176,11 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
   // Without the field the video itself plays in the element.
   let plain: HTMLVideoElement | null = null;
   function fallback() {
-    if (plain || !src) return;
-    if (src instanceof HTMLVideoElement) plain = src;
+    if (plain || !currentSrc) return;
+    if (isVideoEl(currentSrc)) plain = currentSrc;
     else {
       plain = document.createElement('video');
-      plain.src = src;
+      plain.src = currentSrc;
       plain.style.cssText = COVER;
       plain.setAttribute('aria-label', state.current.label ?? 'Video');
       if (getComputedStyle(element).position === 'static') styles.set(element, 'position', 'relative');
@@ -163,11 +197,26 @@ export function asciiVideo(element: HTMLElement, options: AsciiVideoOptions = {}
   if (!page) fallback();
   else {
     void page.field.ready.then(() => { drawn = true; if (!playing) page?.field.pause(); syncPoster(); });
-    if (playing && src instanceof HTMLVideoElement) void src.play?.()?.catch?.(() => {});
+    if (playing && isVideoEl(src)) void src.play?.()?.catch?.(() => {});
     syncPoster();
   }
 
   const h = pageHandle(() => page, state, next => {
+    const nextSrc = next.src ?? next.source ?? inner ?? null;
+    if (nextSrc !== currentSrc) {
+      currentSrc = nextSrc;
+      if (page) {
+        if (isVideoEl(nextSrc)) {
+          if (element.contains(nextSrc)) styles.set(nextSrc, 'opacity', '0');
+          nextSrc.muted = true; nextSrc.loop = true; nextSrc.playsInline = true;
+          if (playing) void nextSrc.play?.()?.catch?.(() => {});
+        }
+        void page.field.setSource(nextSrc);
+      } else if (plain && typeof nextSrc === 'string') {
+        plain.src = nextSrc;
+        if (playing) void plain.play?.()?.catch?.(() => {});
+      }
+    }
     // A new poster, such as the other theme's, swaps in place.
     if (poster && next.poster && poster.getAttribute('src') !== next.poster) poster.src = next.poster;
     if (plain && next.poster) plain.poster = next.poster;

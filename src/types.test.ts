@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import * as core from './core';
 import { CHARACTER_SETS } from './studio/characters';
 import { STUDIO_STYLES } from './studio/model';
+import { PALETTES } from './taxonomy';
+import { PALETTE_THEMES } from './types';
 import { resolveCoreStyle } from './core/style';
 import { resolveSourceCrop } from './core/renderer';
 import { computeCanvasRenderSize } from './core/simple-api';
+import { buildTextFrame } from './core/text-frame';
 
 describe('current catalogs', () => {
   it('removes legacy catalog exports from the public media API', () => {
@@ -13,6 +16,20 @@ describe('current catalogs', () => {
   it('retains the curated alphabets and the curated render styles', () => {
     expect(Object.keys(CHARACTER_SETS)).toEqual(['standard','asciify','minimal','detailed','letters','technical','blocks','braille','fish','kanji','bars','quadrants','katakana','matrix','dots','geometric','math','stars','circuit','numbers','binary','bourke','terminal','dotsSolid','lines','cross','diagonal','diamond','mixed','box','photo']);
     expect(STUDIO_STYLES).toEqual(['ascii','blocks','braille','dots','lines','cross','diagonal','diamond','mixed','pixel','mosaic','lego','voxel','disco','dither','hex','led','cmyk','stipple','engraving','crosshatch','woodblock','risograph','pointillism','mercury','prism','foil','silk','foveated','intaglio','keycap','topography','flow','truchet','schematic','sketch','neon','neongrid','lattice','isometric','thermal','cyanotype','duotone','warhol','lofi','comic','posterize','mezzotint','pixelsort','anaglyph','glitch']);
+  });
+  it('aligns PALETTE_THEMES cleanly with canonical taxonomy PALETTES', () => {
+    for (const [name, theme] of Object.entries(PALETTE_THEMES) as [keyof typeof PALETTE_THEMES, (typeof PALETTE_THEMES)[keyof typeof PALETTE_THEMES]][]) {
+      const stops = PALETTES[name] as readonly string[];
+      expect(theme.bg, name).toBe(stops[0]);
+      expect(theme.fg, name).toBe(stops[4]);
+      expect(stops, name).toContain(theme.accent);
+    }
+  });
+  it('exports imageToAsciiText alias for asciiText and handles grapheme clusters safely in buildTextFrame', () => {
+    expect(core.imageToAsciiText).toBe(core.asciiText);
+    const frame = buildTextFrame('🚀✨👍🏽', 6, 1);
+    expect(frame).toHaveLength(1);
+    expect(frame[0].map(c => c.char)).toEqual(['🚀', '✨', '👍🏽', '🚀', '✨', '👍🏽']);
   });
   it('rejects removed shortcuts with migration guidance', () => {
     for(const name of ['binary','katakana','waves','smoke','particles','letters','art','terminal']) expect(()=>resolveCoreStyle(name)).toThrow('asciify-engine/studio');

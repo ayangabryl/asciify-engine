@@ -12,6 +12,8 @@ import {
 } from "./model";
 import { bayer, ditherPixels, rgb } from "./dither";
 import { STUDIO_LOOKS, studioLook, restyleStudio } from "./presets";
+import { isWideCharset, isWideGlyph } from "./characters";
+import { PALETTES } from "../taxonomy";
 
 describe("Studio project interchange", () => {
   it("merges partial updates without resetting unrelated choices", () => {
@@ -324,4 +326,40 @@ it('supports OKLab perceptual color matching and Riemersma Hilbert-curve ditheri
   // OKLab round-trips cleanly through project serialization.
   const s = normalizeStudioSettings({ style: 'dither', dither: { algorithm: 'riemersma', colorSpace: 'oklab', linear: true, palette: 'vermilion' } });
   expect(parseStudioSettings(serializeStudioSettings(s))).toEqual(s);
+});
+
+describe('v5.4.0 canonical palette alignment and wide-glyph detection', () => {
+  it('aligns all 10 shared STUDIO_PALETTES keys with canonical taxonomy PALETTES and preserves legacy names', () => {
+    const shared = [
+      'asciify',
+      'paper',
+      'pastel',
+      'risograph',
+      'cyanotype',
+      'vermilion',
+      'amber',
+      'sepia',
+      'cyberpunk',
+      'nord',
+    ] as const;
+    for (const key of shared) {
+      expect(STUDIO_PALETTES[key], key).toEqual([...PALETTES[key]]);
+    }
+    expect(STUDIO_PALETTES['asciify-gold']).toEqual(['#080808', '#625b38', '#a19558', '#e8b900']);
+    expect(STUDIO_PALETTES['riso-duo']).toEqual(['#f4ebd0', '#f2594b', '#2853a5', '#29232e']);
+    expect(STUDIO_PALETTES['paper-dark']).toEqual(['#121110', '#f4f1ea']);
+    expect(STUDIO_PALETTES['pastel-dark']).toEqual(['#393448', '#a5b4d4', '#9ed9c6', '#e7aac1', '#f5e8be']);
+  });
+
+  it('detects emoji, ZWJ sequences, flags, and CJK Extension G as wide glyphs', () => {
+    expect(isWideGlyph('A')).toBe(false);
+    expect(isWideGlyph('漢')).toBe(true);
+    expect(isWideGlyph('🔥')).toBe(true);
+    expect(isWideGlyph('👩‍💻')).toBe(true);
+    expect(isWideGlyph('🇯🇵')).toBe(true);
+    expect(isWideGlyph('\u{30000}')).toBe(true);
+    expect(isWideCharset(' 🌑🌘🌗🌖🌕')).toBe(true);
+    expect(isWideCharset(' \u{30000}\u{30001}\u{30002}')).toBe(true);
+    expect(isWideCharset(' .:-=+*#%@')).toBe(false);
+  });
 });

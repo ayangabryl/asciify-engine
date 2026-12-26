@@ -1,6 +1,6 @@
 import type { GlyphFieldOptions } from '../field';
 import { getRenderMode } from '../field/field-gl';
-import { clamp, handle, house, kitNow, mountSurface, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, fieldSupported, handle, house, kitNow, mountSurface, prefersReduced, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { attachMediaAnalyser, resolveShaderPalette, SHADER_PALETTES, type ShaderPaletteName } from './shader-palettes';
 
 export type VoicePalette = 'mono' | 'brand' | ShaderPaletteName | readonly string[];
@@ -1009,25 +1009,59 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     return { ...base, ...state.current.look };
   };
   let silkGl: SilkGl | null = null;
+  let silkRaf = 0;
+  let silkPaused = false;
+  let orbDestroyed = false;
+  let ownedAudioCtx: AudioContext | null = null;
   let audioAnalyser: AnalyserNode | null = null;
   let audioBins: Uint8Array<ArrayBuffer> | null = null;
   let boundAudio: VoiceAudio | undefined;
+  const closeOwnedAudio = () => {
+    if (ownedAudioCtx) {
+      void ownedAudioCtx.close().catch(() => {});
+      ownedAudioCtx = null;
+    }
+  };
   const syncAudio = (src: VoiceAudio | undefined) => {
     if (src === boundAudio) return;
     boundAudio = src;
     audioAnalyser = null;
     audioBins = null;
-    if (!src || typeof window === 'undefined') return;
+    closeOwnedAudio();
+    if (!src) return;
     if ('getByteFrequencyData' in src && typeof src.getByteFrequencyData === 'function') {
       audioAnalyser = src;
-      audioBins = new Uint8Array(new ArrayBuffer(src.frequencyBinCount));
+      audioBins = new Uint8Array(new ArrayBuffer(src.frequencyBinCount || 128));
       return;
     }
     if (typeof HTMLMediaElement !== 'undefined' && src instanceof HTMLMediaElement) {
       const bound = attachMediaAnalyser(src, 256);
       if (bound) {
         audioAnalyser = bound.analyser;
-        audioBins = new Uint8Array(new ArrayBuffer(bound.analyser.frequencyBinCount));
+        audioBins = new Uint8Array(new ArrayBuffer(bound.analyser.frequencyBinCount || 128));
+      }
+      return;
+    }
+    const isMediaStream =
+      (typeof MediaStream !== 'undefined' && src instanceof MediaStream) ||
+      (typeof src === 'object' && 'getAudioTracks' in src && typeof (src as MediaStream).getAudioTracks === 'function');
+    if (isMediaStream) {
+      const win = typeof window !== 'undefined' ? (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }) : undefined;
+      const AC = win?.AudioContext
+        ?? win?.webkitAudioContext
+        ?? (globalThis as unknown as { AudioContext?: typeof AudioContext }).AudioContext;
+      if (!AC) return;
+      try {
+        const ctx = new AC();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.78;
+        ctx.createMediaStreamSource(src as MediaStream).connect(analyser);
+        ownedAudioCtx = ctx;
+        audioAnalyser = analyser;
+        audioBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount || 128));
+      } catch {
+        audioAnalyser = null;
       }
     }
   };
@@ -1042,18 +1076,12 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     return clamp((sum / (n * 255)) * 1.45);
   };
 
-  const syncSilkLayer = () => {
-    const mode = state.current.mode;
-    const wantGl = mode === undefined || mode === 'silk' || mode === 'dots' || mode === 'braille' || mode === 'ascii';
-    if (wantGl && !silkGl && surface) {
-      silkGl = mountSilkOrbGl(element, state.current.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer);
-    } else if (!wantGl && silkGl) {
-      silkGl.destroy();
-      silkGl = null;
-    }
-    if (surface) {
-      surface.canvas.style.opacity = silkGl ? '0' : '1';
-    }
+  const wantsSilkGl = (o: VoiceOrbOptions): boolean => {
+    if (o.charset !== undefined || o.ink !== undefined || o.draw !== undefined) return false;
+    if (o.look && Object.keys(o.look).length > 0) return false;
+    const is3dStyle = o.style !== undefined && o.style !== 'silk';
+    const isSilkMode = o.mode === undefined || o.mode === 'silk';
+    return isSilkMode || is3dStyle;
   };
   const canvasStyle = (s: Surface) => { s.canvas.style.filter = !s.dark() && stops.length ? 'brightness(.68) saturate(1.35)' : ''; };
   const swell = (lv: number) => {
@@ -1071,34 +1099,111 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     return Math.max(raw, mediaLv);
   };
 
-  surface = mountSurface({
-    host: element,
-    outset: Math.round((element.offsetWidth || 0) * 0.08),
-    look,
-    ink: () => state.current.ink ?? '--ascii-ink-strong',
-    kit: state,
-    reducedMotion: () => state.current.reducedMotion,
-    onTheme: () => surface && canvasStyle(surface),
-    onFail: () => { surface = null; silkGl?.destroy(); silkGl = null; },
-    paint: ({ pen, w, h, now, still }) => {
-      const dt = then ? Math.min(64, now - then) : 16;
-      then = now;
-      const want = clamp(target(now));
-      if (still || phase === 'done') shown = want;
-      else shown += (want - shown) * (1 - (1 - (want > shown ? 0.45 : 0.12)) ** (dt / 16.7));
-      if (!still) swell(shown);
-      if (silkGl) {
-        silkGl.render(still ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', state.current.mode ?? 'silk', state.current.style ?? 'silk', phase);
-      } else {
+  const stepLevel = (now: number, still: boolean) => {
+    const dt = then ? Math.min(64, now - then) : 16;
+    then = now;
+    const want = clamp(target(now));
+    if (still || phase === 'done') shown = want;
+    else shown += (want - shown) * (1 - (1 - (want > shown ? 0.45 : 0.12)) ** (dt / 16.7));
+    if (!still) swell(shown);
+  };
+
+  const stopSilkLoop = () => {
+    if (silkRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(silkRaf);
+      silkRaf = 0;
+    }
+  };
+  const drawSilkNow = (now: number) => {
+    if (!silkGl || orbDestroyed) return;
+    const still = !!(state.current.reducedMotion ?? prefersReduced());
+    stepLevel(now, still);
+    silkGl.render(still ? 1.2 : now / 1000, shown, stops, state.current.palette === 'mono', state.current.mode ?? 'silk', state.current.style ?? 'silk', phase);
+  };
+  const silkTick = (now: number) => {
+    silkRaf = 0;
+    if (orbDestroyed || silkPaused || !silkGl) return;
+    const still = !!(state.current.reducedMotion ?? prefersReduced());
+    drawSilkNow(kitNow(state) || now);
+    if (!still && typeof requestAnimationFrame === 'function') {
+      silkRaf = requestAnimationFrame(silkTick);
+    }
+  };
+  const kickSilk = () => {
+    if (orbDestroyed || silkPaused || !silkGl) return;
+    const still = !!(state.current.reducedMotion ?? prefersReduced());
+    if (still) {
+      drawSilkNow(kitNow(state));
+      return;
+    }
+    if (!silkRaf && typeof requestAnimationFrame === 'function') {
+      silkRaf = requestAnimationFrame(silkTick);
+    }
+  };
+
+  const ensureGlyphSurface = () => {
+    if (surface || orbDestroyed) return;
+    surface = mountSurface({
+      host: element,
+      outset: Math.round((element.offsetWidth || 0) * 0.08),
+      look,
+      ink: () => state.current.ink ?? '--ascii-ink-strong',
+      kit: state,
+      reducedMotion: () => state.current.reducedMotion,
+      onTheme: () => surface && canvasStyle(surface),
+      onFail: () => { surface = null; },
+      paint: ({ pen, w, h, now, still }) => {
+        stepLevel(now, still);
         paintOrb(pen, w, h, still ? 0 : now / 1000, shown, stops);
+        return true;
+      },
+    });
+    if (surface) canvasStyle(surface);
+  };
+
+  const syncRenderer = () => {
+    if (orbDestroyed) return;
+    const wantGl = wantsSilkGl(state.current) && fieldSupported({ allowSoftware: state.current.allowSoftware });
+    if (wantGl) {
+      if (!silkGl) {
+        silkGl = mountSilkOrbGl(element, state.current.preserveDrawingBuffer ?? getRenderMode().preserveDrawingBuffer);
+        if (silkGl) {
+          if (typeof getComputedStyle === 'function' && getComputedStyle(element).position === 'static') {
+            styles.set(element, 'position', 'relative');
+          }
+          // Avoid allocating/keeping a wasted hidden GlyphField WebGL context while silkGl owns presentation!
+          if (surface) {
+            surface.destroy();
+            surface = null;
+          }
+          kickSilk();
+          return;
+        }
+      } else {
+        kickSilk();
+        return;
       }
-      return true;
-    },
-  });
-  if (surface) {
-    canvasStyle(surface);
-    syncSilkLayer();
-  }
+    } else if (silkGl) {
+      stopSilkLoop();
+      silkGl.destroy();
+      silkGl = null;
+    }
+    ensureGlyphSurface();
+    if (surface) {
+      surface.canvas.style.opacity = '1';
+      surface.refresh();
+      canvasStyle(surface);
+    }
+  };
+
+  syncRenderer();
+
+  const silkSurfaceShim = {
+    field: null,
+    play() { silkPaused = false; kickSilk(); },
+    pause() { silkPaused = true; stopSilkLoop(); },
+    destroy() { stopSilkLoop(); silkGl?.destroy(); silkGl = null; },
+  } as unknown as Surface;
 
   const endMic = () => {
     asking++;
@@ -1112,19 +1217,23 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     if (next === 'done') from = shown;
     phase = next; at = kitNow(state);
     element.dataset.state = next;
-    if (!surface) swell(next === 'listening' ? raw : 0);
-    surface?.kick();
+    if (!surface && !silkGl) swell(next === 'listening' ? raw : 0);
+    if (silkGl) kickSilk();
+    else surface?.kick();
   };
 
-  return handle(() => surface, state, next => {
+  return handle(() => surface ?? (silkGl ? silkSurfaceShim : null), state, next => {
     stops = stopsOf(next.palette);
     if (next.level !== undefined) raw = clamp(next.level);
     syncAudio(next.audio);
-    syncSilkLayer();
-    surface?.refresh();
-    if (surface) canvasStyle(surface);
+    syncRenderer();
   }, {
-    level(value: number) { raw = clamp(Number.isFinite(value) ? value : 0); if (!surface && phase === 'listening') swell(raw); surface?.kick(); },
+    level(value: number) {
+      raw = clamp(Number.isFinite(value) ? value : 0);
+      if (!surface && !silkGl && phase === 'listening') swell(raw);
+      if (silkGl) kickSilk();
+      else surface?.kick();
+    },
     listen: () => show('listening'),
     think: () => show('thinking'),
     speak: () => show('speaking'),
@@ -1158,7 +1267,10 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     get state() { return phase; },
     get current() { return shown; },
   }, () => {
+    orbDestroyed = true;
     endMic();
+    closeOwnedAudio();
+    stopSilkLoop();
     silkGl?.destroy();
     silkGl = null;
     styles.restore();

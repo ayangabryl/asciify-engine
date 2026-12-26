@@ -6,6 +6,7 @@ import { normalizeStudioWarps, type StudioWarp, type StudioWarpEdge } from './wa
 import { DEFAULT_STUDIO_PRINT, STUDIO_PRINT_STYLE_IDS, isStudioPrintStyle, normalizeStudioPrint, type StudioPrintSettings } from './print-model';
 import { STUDIO_EXTRA_STYLE_IDS } from './extra-styles';
 import { resolveCharset } from './characters';
+import { PALETTES } from '../taxonomy';
 /** Serializable, media-independent editing state. No DOM work at import time. */
 export const STUDIO_STYLES = [
   "ascii",
@@ -72,10 +73,12 @@ export const STUDIO_PALETTES: Record<string, readonly string[]> = {
   gray4: ["#000000", "#555555", "#aaaaaa", "#ffffff"],
   gray8: ["#000000", "#242424", "#494949", "#6d6d6d", "#929292", "#b6b6b6", "#dbdbdb", "#ffffff"],
   rgb8: ["#000000", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ffffff"],
-  cyberpunk: ["#08081a", "#3c1670", "#ed299a", "#29dfef", "#fff7bf"],
-  pastel: ["#393448", "#a5b4d4", "#9ed9c6", "#e7aac1", "#f5e8be"],
+  cyberpunk: PALETTES.cyberpunk,
+  pastel: PALETTES.pastel,
+  "pastel-dark": ["#393448", "#a5b4d4", "#9ed9c6", "#e7aac1", "#f5e8be"],
   mono: ["#080808", "#f2f2e8"],
-  asciify: ["#080808", "#625b38", "#a19558", "#e8b900"],
+  asciify: PALETTES.asciify,
+  "asciify-gold": ["#080808", "#625b38", "#a19558", "#e8b900"],
   gameboy: ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"],
   cga: ["#000000", "#55ffff", "#ff55ff", "#ffffff"],
   pico8: [
@@ -114,18 +117,20 @@ export const STUDIO_PALETTES: Record<string, readonly string[]> = {
     "#0088ff",
     "#bbbbbb",
   ],
-  amber: ["#100b00", "#5f3b00", "#c98014", "#ffd17c"],
+  amber: PALETTES.amber,
   ice: ["#081b29", "#25586e", "#69a6b3", "#d9ece7"],
-  risograph: ["#f4ebd0", "#f2594b", "#2853a5", "#29232e"],
-  sepia: ["#201b17", "#6b5039", "#b49868", "#f6e6c5"],
-  nord: ["#2e3440", "#4c566a", "#88c0d0", "#eceff4"],
+  risograph: PALETTES.risograph,
+  "riso-duo": ["#f4ebd0", "#f2594b", "#2853a5", "#29232e"],
+  sepia: PALETTES.sepia,
+  nord: PALETTES.nord,
   dusk: ["#211b35", "#654271", "#c3788c", "#f5c9a3"],
   forest: ["#101f1b", "#355747", "#87a16f", "#e4e3ba"],
   ocean: ["#071b33", "#17577f", "#3fa7a4", "#d9efde"],
   newsprint: ["#191919", "#666666", "#aaaaaa", "#eee9df"],
-  paper: ["#121110", "#f4f1ea"],
-  cyanotype: ["#0b1b34", "#214678", "#6f97c4", "#f1efe8"],
-  vermilion: ["#171311", "#d64424", "#f4efe6"],
+  paper: PALETTES.paper,
+  "paper-dark": ["#121110", "#f4f1ea"],
+  cyanotype: PALETTES.cyanotype,
+  vermilion: PALETTES.vermilion,
   custom: ["#0b0b0a", "#e6e3da"],
 };
 export interface StudioMask {

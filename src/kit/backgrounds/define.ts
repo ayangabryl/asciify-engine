@@ -21,7 +21,8 @@ import {
   type BackgroundRun,
   type BackgroundSettings,
 } from '../background';
-import { defineEffect, isDark, mountSurface, type PaintFrame } from '../core';
+import { resolveDeterministicTime } from '../../field/field-model';
+import { defineEffect, isDark, mountSurface, resolveColor, type PaintFrame } from '../core';
 import { SHADER_PALETTES, resolveShaderPalette, singleColorToFiveStops, type ShaderPaletteName } from '../shader-palettes';
 import type { WrappedFinish } from '../wrapped-field';
 import { mountCpuField, wantsCpuField, type CpuField } from './cpu';
@@ -286,9 +287,7 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
       const getInk = (dark: boolean) => context.ink(dark) ?? fallbackInk;
       const fixedTime = () => {
         const s = getSettings();
-        if (s.time !== undefined) return s.time;
-        if (s.frame !== undefined) return s.frame / (s.fps ?? 60);
-        return undefined;
+        return resolveDeterministicTime({ time: s.time, frame: s.frame, fps: s.fps ?? 30 });
       };
       let lockedTime: number | undefined = fixedTime();
       let timeSec = lockedTime ?? 0, lastNow = 0;
@@ -309,12 +308,13 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
           ramp = (customInk && singleColorToFiveStops(customInk)) || [...SHADER_PALETTES['thermal-violet']];
         }
         const useLetters = s.texture === 'letters' && mark !== 'dot' && s.glyphOrder === undefined;
+        const accentHex = s.accent ? (resolveColor(s.accent, host) ?? s.accent) : undefined;
         return {
           color: spec.color ?? 'ink',
           shade: 0,
           background: 'transparent',
           levels: 'none',
-          blend: s.dither > 0 ? 'on' : 'on',
+          blend: s.dither > 0 ? 'on' : 'auto',
           maxPixelRatio: 2,
           hover: hoverOf(s, 'lantern'),
           ...(mark === 'dot' ? { mark: 'dot', ...dotCells(s) } : { mark, charset: s.charset ?? charset, ...glyphCells(s) }),
@@ -322,7 +322,7 @@ function paintBackgroundPreset(spec: PaintBackgroundSpec): BackgroundPreset {
           clear: clearOf(s, { padding: 0, feather: 0.3, shape: 'ellipse', pointer: 0.8 }),
           ramp: ramp ?? [],
           surface,
-          ...(s.accent ? { highlight: s.accent } : {}),
+          ...(accentHex ? { highlight: accentHex } : {}),
           ...(s.hoverOptions ? { hoverOptions: s.hoverOptions } : {}),
           ...(s.clickOptions ? { clickOptions: s.clickOptions } : {}),
           ...(s.post ? { post: s.post } : {}),

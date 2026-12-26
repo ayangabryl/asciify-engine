@@ -1,8 +1,8 @@
 # Asciify components
 
-Ready-made optical, photographic, shader, typography, and AI components drawn in characters on the GPU. Each entry below includes the exact prompt a person pastes into Claude, Cursor, or Codex alongside the canonical v5 implementation. See every component running live at https://asciify.org/components.
+Ready-made optical, photographic, shader, typography, and AI components drawn in characters on the GPU (`asciify-engine` v5.4.0). Each entry below includes the exact prompt a person pastes into Claude, Cursor, or Codex alongside the canonical v5 implementation. See every component running live at https://asciify.org/components.
 
-Every component imports from `asciify-engine/components` or `asciify-engine/backgrounds` (with full backward-compatible re-exports on `asciify-engine/kit`). See [the kit reference](kit.md) for every option and method. Each component:
+Every component imports from `asciify-engine/components` or `asciify-engine/backgrounds` (with full backward-compatible re-exports on `asciify-engine/kit`) and shares canonical `hover:` / `click:` interaction options and unified `PALETTES`. See [the kit reference](kit.md) for every option and method. Each component:
 
 - mounts its own `aria-hidden` canvas over or inside your element while keeping real HTML text, links, and controls accessible;
 - follows light and dark themes automatically (`ink` accepts any CSS custom property or hex color);
@@ -165,7 +165,7 @@ const print = ditherImage(figureEl, {
 // 2. Zero-WebGL 19-algorithm perceptual OKLab Canvas2D mode (set `algorithm`)
 const okPrint = ditherImage(figureEl, {
   algorithm: 'atkinson', // any of all 19 DITHER_ALGORITHMS (floyd-steinberg, atkinson, riemersma, blue-noise, bayer2-16...)
-  palette: 'risograph',  // STUDIO_PALETTES, SHADER_PALETTES, PALETTES, 'original', or custom hex array
+  palette: 'risograph',  // unified PALETTES (single source of truth), SHADER_PALETTES, legacy Studio aliases (`asciify-gold`, `riso-duo`, `paper-dark`, `pastel-dark`), 'original', or custom hex array
   colorSpace: 'oklab',   // 'oklab' (default) | 'rgb' | 'luminance'
   linear: true,          // IEC 61966-2-1 linear light
   serpentine: true,      // alternating scan direction for error diffusion
@@ -288,19 +288,23 @@ const standaloneHtml = portrait.exportHtml();
 Category: Shaders
 
 Prompt:
-“Put a live Asciify WebGL2 background behind [our hero section] using Topographic, Ribbon, Zine, Halo, or Caustics presets. Keep a clear zone around the headline, answer pointer movement, and fire a shockwave on button click.”
+“Put a live Asciify WebGL2 background behind [our hero section] using any of the 25 curated presets (`shaderArcs`, `topographic`, `ribbon`, `zine`, `halo`, `caustics`, …) with unified `finish`, `hover`, `click`, and `palette`. Keep a clear zone around the headline, answer pointer movement, and fire a shockwave on button click.”
 
 ```ts
-import { background, topographic, ribbon, zine, halo } from 'asciify-engine/backgrounds';
+import { background, topographic } from 'asciify-engine/backgrounds';
 
-const bg = background(heroSection, {
-  preset: topographic,
-  palette: '#69abff',
+const bg = background(heroSection, topographic, {
+  finish: 'hybrid',      // any of 11 finishes: plain | ascii | hybrid | grain | gradient | bayer | halftone | mercury | prism | foil | silk
+  palette: 'cobalt',     // unified PALETTES, 20 SHADER_PALETTES (incl. 4 WCAG AAA), CSS token, or custom stops
+  hover: 'liquid-glass', // any of 12 built-in hovers or defineHover()
+  click: 'gold-bloom',   // any of 8 built-in clicks or defineClick()
   clear: heroText,
 });
 
 ctaButton.onclick = () => bg.field?.pulse({ element: ctaButton, strength: 1.4 });
 ```
+
+In React, use `<AsciiHero preset="topographic" finish="hybrid" palette="cobalt" hover="liquid-glass" click="gold-bloom" autoClear>` or `<AsciiBackground>` from `asciify-engine/react`.
 
 ## morph-hero: Sculptural 3D Morph
 Category: Shaders

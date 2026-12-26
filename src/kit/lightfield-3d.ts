@@ -6,7 +6,8 @@
  * `nautilus`) into an interactive, rotatable 3D character light-field rendered in ONE 120fps WebGL2
  * instanced draw call with hardware Z-buffer occlusion — zero Three.js, zero `.glb` files.
  */
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { decodeBase64Uint8 } from './micro-net';
 import { inferSpatialField } from './spatial-field';
 import { createGlyphAtlasTexture, drawImageCover, observeVisible, type GlyphAtlasResult } from './wave2-gl';
@@ -30,12 +31,20 @@ export interface LightFieldCloud {
 export interface GlyphLightFieldOptions extends KitOptions {
   /** Any photograph URL, `HTMLImageElement`, or `HTMLCanvasElement` to lift into an interactive 3D character relief! */
   source?: string | HTMLImageElement | HTMLCanvasElement | null;
+  /** Alias for `source`. */
+  image?: string | HTMLImageElement | HTMLCanvasElement | null;
   /** Built-in GPU-compiled 360° 3D sculpture: `'winged' | 'knot' | 'nautilus'`. Used when `source` & `cloud` are unset. */
   preset?: LightFieldPresetId;
   /** Optional custom 3D point/splat cloud (overrides `source` and `preset`). */
   cloud?: LightFieldCloud | null;
   /** Surface glyph mark: `'ascii' | 'braille' | 'sextant' | 'dots'`. Default `'ascii'`. */
   mark?: LightFieldMark;
+  /** Custom glyph ramp or named charset for `'ascii'` mark. */
+  charset?: string;
+  /** Monospace font family for glyph atlas rendering. */
+  fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
   /** Background hex color. Default `'#09090c'`. */
   background?: string;
   /** Automatic gentle 3D orbit speed (`0` = still). Default `0.4`. */
@@ -331,16 +340,20 @@ function compileShader(gl: WebGL2RenderingContext, type: number, src: string): W
   return s;
 }
 
+const DEFAULT_LF_FONT = '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace';
+
 /**
  * Mounts an interactive 3D Character Light-Field canvas inside `element`.
  * Works with ANY user photograph (`source`) via on-device 3D depth extrusion, OR built-in 360° sculptures (`preset`).
  */
 export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOptions = {}): GlyphLightFieldHandle {
   const cfg = {
-    source: options.source ?? null,
+    source: options.source ?? options.image ?? null,
     preset: options.preset ?? ('knot' as LightFieldPresetId),
     cloud: options.cloud ?? null,
     mark: options.mark ?? ('ascii' as LightFieldMark),
+    charset: options.charset,
+    fontFamily: options.fontFamily ?? options.font ?? DEFAULT_LF_FONT,
     background: options.background ?? '#09090c',
     autoSpin: options.autoSpin ?? 0.4,
     glyphScale: Math.max(0.5, Math.min(2.0, options.glyphScale ?? 1.0)),
@@ -362,8 +375,9 @@ export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOp
   let lastX = 0;
   let lastY = 0;
 
-  const prevPos = element.style.position;
-  if (!prevPos || prevPos === 'static') element.style.position = 'relative';
+  const keepStyle = styleKeeper();
+  const prevPos = typeof getComputedStyle === 'function' ? getComputedStyle(element).position : element.style.position;
+  if (!prevPos || prevPos === 'static') keepStyle.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;';
@@ -371,13 +385,14 @@ export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOp
 
   let activeCloud: LightFieldCloud = cfg.cloud ?? unpackLightFieldPreset(cfg.preset);
 
-  const gl = canvas.getContext('webgl2', {
+  const rawGl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: true,
     depth: true,
     preserveDrawingBuffer: true,
     powerPreference: 'high-performance',
   });
+  const gl = rawGl && typeof rawGl.createShader === 'function' ? rawGl : null;
   let prog: WebGLProgram | null = null;
   let vao: WebGLVertexArrayObject | null = null;
   let quadBuf: WebGLBuffer | null = null;
@@ -386,6 +401,21 @@ export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOp
   let colBuf: WebGLBuffer | null = null;
   let asciiAtlas: GlyphAtlasResult | null = null;
   let brailleAtlas: GlyphAtlasResult | null = null;
+
+  function resolveAsciiRamp(): string[] {
+    if (!cfg.charset) return ASCII_3D_RAMP;
+    const resolved = resolveCharset(cfg.charset);
+    const chars = resolved ? Array.from(resolved) : [];
+    return chars.length >= 2 ? chars : ASCII_3D_RAMP;
+  }
+
+  function rebuildAtlases(): void {
+    if (!gl || !prog) return;
+    if (asciiAtlas) gl.deleteTexture(asciiAtlas.texture);
+    if (brailleAtlas) gl.deleteTexture(brailleAtlas.texture);
+    asciiAtlas = createGlyphAtlasTexture(gl, resolveAsciiRamp(), cfg.fontFamily, 24, 34);
+    brailleAtlas = createGlyphAtlasTexture(gl, BRAILLE_3D_RAMP, cfg.fontFamily, 24, 34);
+  }
 
   function uploadCloud(cloud: LightFieldCloud): void {
     activeCloud = cloud;
@@ -470,9 +500,7 @@ export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOp
 
       gl.bindVertexArray(null);
       uploadCloud(activeCloud);
-
-      asciiAtlas = createGlyphAtlasTexture(gl, ASCII_3D_RAMP, '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 34);
-      brailleAtlas = createGlyphAtlasTexture(gl, BRAILLE_3D_RAMP, '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 24, 34);
+      rebuildAtlases();
     }
   }
 
@@ -613,7 +641,7 @@ export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOp
   }
 
   return {
-    supported: true,
+    get supported() { return Boolean(gl && prog && vao) && !destroyed; },
     field: null,
     get splatCount() { return activeCloud.count; },
     setOrbit(nextYaw: number, nextPitch: number) {
@@ -642,23 +670,37 @@ export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOp
       try { return canvas.toDataURL('image/png'); } catch { return ''; }
     },
     update(next) {
+      let atlasDirty = false;
       if (next.mark !== undefined) cfg.mark = next.mark;
+      if (next.charset !== undefined && next.charset !== cfg.charset) {
+        cfg.charset = next.charset;
+        atlasDirty = true;
+      }
+      const nextFont = next.fontFamily ?? next.font;
+      if (nextFont !== undefined && nextFont !== cfg.fontFamily) {
+        cfg.fontFamily = nextFont;
+        atlasDirty = true;
+      }
+      if (atlasDirty) rebuildAtlases();
       if (next.background !== undefined) cfg.background = next.background;
       if (next.autoSpin !== undefined) cfg.autoSpin = next.autoSpin;
       if (next.glyphScale !== undefined) cfg.glyphScale = Math.max(0.5, Math.min(2.0, next.glyphScale));
       if (next.interactive !== undefined) cfg.interactive = next.interactive;
+      if (next.reducedMotion !== undefined) cfg.reducedMotion = next.reducedMotion;
+      const nextSource = next.source !== undefined ? next.source : next.image;
       if (next.cloud !== undefined && next.cloud) {
         cfg.cloud = next.cloud;
         uploadCloud(next.cloud);
-      } else if (next.source !== undefined) {
-        cfg.source = next.source;
-        if (next.source) loadPhotoCloud(next.source);
+      } else if (nextSource !== undefined) {
+        cfg.source = nextSource;
+        if (nextSource) loadPhotoCloud(nextSource);
         else uploadCloud(unpackLightFieldPreset(cfg.preset));
       } else if (next.preset !== undefined && next.preset !== cfg.preset) {
         cfg.preset = next.preset;
         cfg.source = null;
         uploadCloud(unpackLightFieldPreset(next.preset));
       }
+      render(performance.now());
       kick();
     },
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
@@ -683,6 +725,7 @@ export function glyphLightField(element: HTMLElement, options: GlyphLightFieldOp
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
+      keepStyle.restore();
     },
   };
 }

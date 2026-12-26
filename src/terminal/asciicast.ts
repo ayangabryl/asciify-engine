@@ -5,6 +5,8 @@
  * that can be exported to animated SVG, animated GIF/APNG via `AsciiGrid`, or plain text.
  */
 import type { AsciiGrid } from '../headless/grid';
+import { graphemes, graphemeWidth } from '../diagram/width';
+import { PALETTES } from '../taxonomy';
 
 export interface AsciicastHeader {
   version: 2;
@@ -87,8 +89,8 @@ export const TERMINAL_THEMES: Record<string, TerminalTheme> = {
   },
   dracula: {
     name: 'Dracula',
-    background: '#1e1f29',
-    foreground: '#f8f8f2',
+    background: PALETTES.dracula[0],
+    foreground: PALETTES.dracula[4],
     cursor: '#ff79c6',
     palette: [
       '#21222c', '#ff5555', '#50fa7b', '#f1fa8c', '#bd93f9', '#ff79c6', '#8be9fd', '#f8f8f2',
@@ -97,9 +99,9 @@ export const TERMINAL_THEMES: Record<string, TerminalTheme> = {
   },
   nord: {
     name: 'Nord',
-    background: '#242933',
-    foreground: '#eceff4',
-    cursor: '#88c0d0',
+    background: PALETTES.nord[0],
+    foreground: PALETTES.nord[4],
+    cursor: PALETTES.nord[3],
     palette: [
       '#3b4252', '#bf616a', '#a3be8c', '#ebcb8b', '#81a1c1', '#b48ead', '#88c0d0', '#e5e9f0',
       '#4c566a', '#d08770', '#a3be8c', '#ebcb8b', '#81a1c1', '#b48ead', '#8fbcbb', '#eceff4',
@@ -107,12 +109,12 @@ export const TERMINAL_THEMES: Record<string, TerminalTheme> = {
   },
   amber: {
     name: 'Amber',
-    background: '#120c04',
-    foreground: '#ffb52e',
-    cursor: '#ffd875',
+    background: PALETTES.amber[0],
+    foreground: PALETTES.amber[3],
+    cursor: PALETTES.amber[4],
     palette: [
-      '#241808', '#ff6b35', '#d4a017', '#ffb52e', '#cc8400', '#e09132', '#f0b850', '#ffd875',
-      '#593e18', '#ff8c5a', '#e8b931', '#ffcf5c', '#e69b1a', '#f2aa4c', '#ffcf70', '#fff0c2',
+      '#241808', '#ff6b35', '#d4a017', PALETTES.amber[3], PALETTES.amber[2], '#e09132', '#f0b850', '#ffd875',
+      PALETTES.amber[1], '#ff8c5a', '#e8b931', '#ffcf5c', '#e69b1a', '#f2aa4c', '#ffcf70', PALETTES.amber[4],
     ],
   },
   green: {
@@ -616,7 +618,14 @@ export function terminalFrameToAsciiGrid(
   const defaultBg = hexToRgbTuple(t.background);
   const lines: string[] = [];
   const colors = new Uint8Array(frame.cols * frame.rows * 3);
-  const backgrounds = new Uint8Array(frame.cols * frame.rows * 3);
+  let hasBg = false;
+  for (let r = 0; r < frame.rows && !hasBg; r++) {
+    for (let c = 0; c < frame.cols; c++) {
+      const cell = frame.cells[r][c];
+      if (cell.bg || cell.inverse) { hasBg = true; break; }
+    }
+  }
+  const backgrounds = hasBg ? new Uint8Array(frame.cols * frame.rows * 3) : null;
 
   for (let r = 0; r < frame.rows; r++) {
     let line = '';
@@ -624,16 +633,18 @@ export function terminalFrameToAsciiGrid(
       const cell = frame.cells[r][c];
       line += cell.char;
       const fgHex = cell.inverse ? (cell.bg ?? t.background) : (cell.fg ?? t.foreground);
-      const bgHex = cell.inverse ? (cell.fg ?? t.foreground) : (cell.bg ?? t.background);
       const fg = cell.fg || cell.inverse ? hexToRgbTuple(fgHex) : defaultFg;
-      const bg = cell.bg || cell.inverse ? hexToRgbTuple(bgHex) : defaultBg;
       const at = (r * frame.cols + c) * 3;
       colors[at] = fg[0];
       colors[at + 1] = fg[1];
       colors[at + 2] = fg[2];
-      backgrounds[at] = bg[0];
-      backgrounds[at + 1] = bg[1];
-      backgrounds[at + 2] = bg[2];
+      if (backgrounds) {
+        const bgHex = cell.inverse ? (cell.fg ?? t.foreground) : (cell.bg ?? t.background);
+        const bg = cell.bg || cell.inverse ? hexToRgbTuple(bgHex) : defaultBg;
+        backgrounds[at] = bg[0];
+        backgrounds[at + 1] = bg[1];
+        backgrounds[at + 2] = bg[2];
+      }
     }
     lines.push(line);
   }
@@ -647,4 +658,41 @@ export function terminalFrameToAsciiGrid(
     background: bgLum > 0.5 ? 'light' : 'dark',
     cellAspect: 2,
   };
+}
+
+/** Convert an engine `AsciiGrid` into a `TerminalFrame` for animated terminal SVG export or replay pipelines. */
+export function asciiGridToTerminalFrame(
+  grid: AsciiGrid,
+  options: { timeMs?: number; durationMs?: number } = {},
+): TerminalFrame {
+  const cols = grid.columns;
+  const rows = grid.rows;
+  const timeMs = options.timeMs ?? 0;
+  const durationMs = Math.max(20, options.durationMs ?? 100);
+  const srcAlpha = grid.alpha ?? null;
+  const cells: TerminalCell[][] = new Array(rows);
+
+  for (let r = 0; r < rows; r++) {
+    const row: TerminalCell[] = Array.from({ length: cols }, () => blankCell());
+    const glyphs = graphemes(grid.lines[r] ?? '');
+    const wideStep = glyphs.length < cols;
+    let col = 0;
+    for (let i = 0; i < glyphs.length && col < cols; i++) {
+      const ch = glyphs[i];
+      const step = wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
+      const idx = r * cols + col;
+      const at = idx * 3;
+      const cov = srcAlpha ? srcAlpha[idx] : 255;
+      const fg = grid.colors && cov > 0 ? rgbToHex(grid.colors[at], grid.colors[at + 1], grid.colors[at + 2]) : null;
+      const bg = grid.backgrounds && cov === 255 ? rgbToHex(grid.backgrounds[at], grid.backgrounds[at + 1], grid.backgrounds[at + 2]) : null;
+      row[col] = { char: ch, fg, bg, bold: false, dim: false, italic: false, underline: false, inverse: false };
+      if (step === 2 && col + 1 < cols) {
+        row[col + 1] = { char: '', fg, bg, bold: false, dim: false, italic: false, underline: false, inverse: false };
+      }
+      col += step;
+    }
+    cells[r] = row;
+  }
+
+  return { timeMs, durationMs, cols, rows, cells };
 }

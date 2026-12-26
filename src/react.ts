@@ -34,6 +34,9 @@ import {
 } from './backgrounds';
 import { mountGlyphField, type GlyphField, type GlyphFieldOptions } from './field';
 import { resolveDeterministicTime } from './field/field-model';
+import { LETTERS } from './kit/backgrounds/gpu';
+import { KIT_STYLES, subscribeGlobalLook, type GlobalLook } from './kit/core-live';
+import { attachMediaAnalyser } from './kit/shader-palettes';
 import { getCachedBackground, preloadBackground, type BackgroundPresetName } from './video';
 
 export { preloadBackground, type BackgroundPresetName };
@@ -49,11 +52,16 @@ export interface AsciifyHandle {
 export type AsciifyMount<O, H extends AsciifyHandle, E extends HTMLElement = HTMLElement> = (element: E, options: O) => H;
 
 type Options = Record<string, unknown>;
-type SeekableHandle = { seek?: (seconds: number) => void; field?: { seek?: (seconds: number) => void } | null };
+type SeekableHandle = {
+  seek?: (seconds: number) => void;
+  seekable?: boolean;
+  field?: { seek?: (seconds: number) => void } | null;
+};
 
 function syncSeekable(handle: unknown, seconds: number): boolean {
   if (!handle || typeof handle !== 'object') return false;
   const h = handle as SeekableHandle;
+  if (h.seekable === false) return false;
   if (typeof h.seek === 'function') {
     h.seek(seconds);
     return true;
@@ -415,6 +423,22 @@ export const AsciiField = forwardRef<HTMLCanvasElement, AsciiFieldProps>(functio
   return createElement('canvas', { ...canvasProps, onClick: onElementClick, ref: both });
 });
 
+function detectDocumentDark(): boolean {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    const root = document.documentElement;
+    const attr = (root.getAttribute?.('data-theme') ?? root.getAttribute?.('data-mode') ?? '').trim().toLowerCase();
+    if (attr === 'dark') return true;
+    if (attr === 'light') return false;
+    const cls = root.classList;
+    if (cls?.contains?.('dark')) return true;
+    if (cls?.contains?.('light')) return false;
+    const className = typeof root.className === 'string' ? root.className : '';
+    if (/\bdark\b/.test(className)) return true;
+    if (/\blight\b/.test(className)) return false;
+  }
+  return typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
+}
+
 /** Resolves a `BackgroundOptions['palette']` into `{ ramp?, ink? }` for `<AsciiHero source={...}>`. */
 function resolveHeroPalette(palette: BackgroundOptions['palette']): { ramp?: string[]; ink?: string } {
   if (!palette) return {};
@@ -428,7 +452,7 @@ function resolveHeroPalette(palette: BackgroundOptions['palette']): { ramp?: str
     return { ink: palette };
   }
   if (typeof palette === 'object') {
-    const dark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)').matches : true;
+    const dark = detectDocumentDark();
     const picked = (palette as { light?: string; dark?: string })[dark ? 'dark' : 'light']
       ?? (palette as { light?: string; dark?: string }).dark
       ?? (palette as { light?: string; dark?: string }).light;
@@ -436,6 +460,8 @@ function resolveHeroPalette(palette: BackgroundOptions['palette']): { ramp?: str
   }
   return {};
 }
+
+const VIDEO_URL_RE = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i;
 
 export type AsciiHeroProps = Omit<AsciiBackgroundProps, 'preset' | 'onHandle'> & {
   /** Background preset name or object (`'halo'`, `'shaderArcs'`, custom `defineBackground(...)`). Default `'halo'`. */
@@ -461,11 +487,171 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
   forwarded,
 ) {
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const hostElRef = useRef<HTMLElement | null>(null);
+  const sourceFieldRef = useRef<GlyphField | null>(null);
   const [clearEl, setClearEl] = useState<HTMLElement | null>(null);
+  const [sourceField, setSourceField] = useState<GlyphField | null>(null);
+  const [sourceFailed, setSourceFailed] = useState(false);
+  const [activeGlobalLook, setActiveGlobalLook] = useState<GlobalLook | null>(null);
   const setContent = useCallback((node: HTMLDivElement | null) => {
     contentRef.current = node;
     if (autoClear && node) setClearEl(node);
   }, [autoClear]);
+  const setHeroNode = useCallback((node: HTMLElement | null) => {
+    hostElRef.current = node;
+    assign<HTMLElement | null>(forwarded as Ref<HTMLElement | null>, node);
+  }, [forwarded]);
+
+  const onHandleRef = useRef(onHandle);
+  onHandleRef.current = onHandle;
+  const onErrorRef = useRef(rest.onError);
+  onErrorRef.current = rest.onError;
+  const drawRef = useRef(rest.draw);
+  drawRef.current = rest.draw;
+
+  const handleSourceField = useCallback((field: GlyphField | null) => {
+    sourceFieldRef.current = field;
+    setSourceField(field);
+    if (field) setSourceFailed(false);
+    onHandleRef.current?.(field);
+  }, []);
+
+  const handleSourceError = useCallback((err: Error) => {
+    setSourceFailed(true);
+    onErrorRef.current?.(err);
+  }, []);
+
+  // Optional globalLook subscription for `<AsciiHero source={...}>`.
+  const wantsGlobalLook = !!source && rest.globalLook !== false && !rest.charset && !rest.text;
+  useEffect(() => {
+    if (!wantsGlobalLook) {
+      setActiveGlobalLook(null);
+      return;
+    }
+    return subscribeGlobalLook(next => setActiveGlobalLook(next));
+  }, [wantsGlobalLook]);
+
+  // Optional lazy IntersectionObserver pause/play for `<AsciiHero source={...}>`.
+  const wantsLazy = !!source && rest.lazy !== false && rest.time === undefined && rest.frame === undefined;
+  useEffect(() => {
+    if (!wantsLazy || !sourceField || !hostElRef.current || typeof IntersectionObserver !== 'function') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) sourceField.play();
+        else sourceField.pause();
+      },
+      { rootMargin: '120px' },
+    );
+    observer.observe(hostElRef.current);
+    return () => observer.disconnect();
+  }, [wantsLazy, sourceField]);
+
+  // Optional BPM / Web Audio pulse driver for `<AsciiHero source={...}>`.
+  const heroAudio = source ? rest.audio : false;
+  const heroReduced = rest.reducedMotion;
+  useEffect(() => {
+    if (!sourceField || !heroAudio || heroReduced === true) return;
+    let beatTimer: ReturnType<typeof setInterval> | null = null;
+    let audioRaf = 0;
+    let ownedCtx: AudioContext | null = null;
+    let cancelled = false;
+    if (typeof heroAudio === 'object' && 'bpm' in heroAudio && heroAudio.bpm > 0) {
+      const intervalMs = Math.max(180, Math.round(60_000 / Math.min(240, heroAudio.bpm)));
+      const rawReact = typeof heroAudio.reactivity === 'number' && Number.isFinite(heroAudio.reactivity) ? heroAudio.reactivity : 0.55;
+      const strength = Math.min(1, Math.max(0.1, rawReact));
+      beatTimer = setInterval(() => {
+        if (!cancelled) sourceField.pulse({ strength });
+      }, intervalMs);
+    } else if (typeof heroAudio === 'object' && typeof requestAnimationFrame === 'function') {
+      let analyser: AnalyserNode | null = null;
+      if ('getByteFrequencyData' in heroAudio && typeof heroAudio.getByteFrequencyData === 'function') {
+        analyser = heroAudio;
+      } else if (typeof HTMLMediaElement !== 'undefined' && heroAudio instanceof HTMLMediaElement) {
+        analyser = attachMediaAnalyser(heroAudio, 256)?.analyser ?? null;
+      } else if (typeof MediaStream !== 'undefined' && heroAudio instanceof MediaStream) {
+        const g = typeof window !== 'undefined' ? window : globalThis;
+        const AC = (g as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
+          ?? (g as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AC) {
+          try {
+            ownedCtx = new AC();
+            analyser = ownedCtx.createAnalyser();
+            analyser.fftSize = 256;
+            ownedCtx.createMediaStreamSource(heroAudio).connect(analyser);
+          } catch {
+            if (ownedCtx) { void ownedCtx.close().catch(() => {}); ownedCtx = null; }
+            analyser = null;
+          }
+        }
+      }
+      if (analyser) {
+        const bins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+        let prevBass = 0, lastHit = 0;
+        const watch = (now: number) => {
+          if (cancelled || !analyser) return;
+          audioRaf = requestAnimationFrame(watch);
+          analyser.getByteFrequencyData(bins);
+          let sum = 0;
+          const n = Math.max(1, Math.min(8, bins.length));
+          for (let i = 0; i < n; i++) sum += bins[i];
+          const bass = sum / (n * 255);
+          if (bass > 0.52 && bass - prevBass > 0.08 && now - lastHit > 160) {
+            lastHit = now;
+            sourceField.pulse({ strength: Math.min(1, bass) });
+          }
+          prevBass = bass * 0.7 + prevBass * 0.3;
+        };
+        audioRaf = requestAnimationFrame(watch);
+      }
+    }
+    return () => {
+      cancelled = true;
+      if (beatTimer !== null) clearInterval(beatTimer);
+      if (audioRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(audioRaf);
+      if (ownedCtx) { void ownedCtx.close().catch(() => {}); }
+    };
+  }, [sourceField, heroAudio, heroReduced]);
+
+  // Optional custom 2D `draw` hook when `<AsciiHero source={canvas} draw={...}>` is provided.
+  const hasHeroDraw = !!source && typeof rest.draw === 'function';
+  useEffect(() => {
+    if (!hasHeroDraw || !sourceField || !(typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement)) return;
+    const pen = source.getContext('2d');
+    if (!pen) return;
+    let raf = 0;
+    let stopped = false;
+    const tick = (now: number) => {
+      if (stopped) return;
+      const w = source.clientWidth || source.width || 1;
+      const h = source.clientHeight || source.height || 1;
+      const more = drawRef.current?.(
+        {
+          pen,
+          width: source.width,
+          height: source.height,
+          w,
+          h,
+          scale: source.width / Math.max(1, w),
+          now,
+          still: heroReduced === true,
+          dark: detectDocumentDark(),
+          box: (el: Element) => {
+            const rb = source.getBoundingClientRect();
+            const eb = el.getBoundingClientRect();
+            return { x: eb.left - rb.left, y: eb.top - rb.top, w: eb.width, h: eb.height };
+          },
+        },
+        () => false,
+      );
+      sourceField.redraw();
+      if (more && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick);
+    };
+    if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    };
+  }, [hasHeroDraw, sourceField, source, heroReduced]);
 
   const heroStyle = useMemo(
     () => ({ position: 'relative' as const, isolation: 'isolate' as const, overflow: 'hidden' as const, ...style }),
@@ -493,13 +679,65 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
         ? { respectReducedMotion: false }
         : {};
 
+    const timingSpeed = typeof rest.timing?.speed === 'number' && Number.isFinite(rest.timing.speed)
+      ? Math.min(8, Math.max(0, rest.timing.speed))
+      : undefined;
+    const baseSpeed = rest.speed ?? rest.look?.speed;
+    const resolvedSpeed = timingSpeed !== undefined
+      ? (baseSpeed ?? 1) * timingSpeed
+      : rest.speed;
+
+    const surfaceMode = rest.surface ?? rest.finish ?? rest.look?.surface ?? 'plain';
+    const ditherVal = typeof rest.dither === 'number' && Number.isFinite(rest.dither) ? rest.dither : 0;
+    const ditherMark = ditherVal > 0.05 && rest.mark === undefined && rest.charset === undefined && surfaceMode === 'plain'
+      ? 'bayer' as const
+      : undefined;
+    const textureOrder = rest.glyphOrder === undefined
+      ? (rest.texture === 'letters' ? 'scatter' as const : rest.texture === 'ramp' ? 'tone' as const : undefined)
+      : undefined;
+    const textOrder = rest.text && rest.glyphOrder === undefined && textureOrder === undefined ? 'text' as const : undefined;
+    const derivedCharset = rest.charset !== undefined
+      ? rest.charset
+      : rest.text
+        ? (rest.text.startsWith(' ') ? rest.text : ' ' + rest.text)
+        : rest.texture === 'letters' && !rest.look?.charset
+          ? LETTERS
+          : undefined;
+
+    const globalStyleSpec = activeGlobalLook?.style ? KIT_STYLES[activeGlobalLook.style] : undefined;
+    const globalPatch: Partial<GlyphFieldOptions> = activeGlobalLook && wantsGlobalLook
+      ? {
+          ...(globalStyleSpec ? { mark: globalStyleSpec.mark } : {}),
+          ...(activeGlobalLook.charset ? { charset: activeGlobalLook.charset } : globalStyleSpec && 'charset' in globalStyleSpec ? { charset: globalStyleSpec.charset } : {}),
+          ...(globalStyleSpec && 'surface' in globalStyleSpec ? { surface: globalStyleSpec.surface } : {}),
+        }
+      : {};
+
+    const resolvedClear: GlyphFieldOptions['clear'] = (() => {
+      if (Array.isArray(clear) || typeof clear === 'function') {
+        return {
+          rects: clear,
+          ...(rest.clearPadding !== undefined ? { padding: rest.clearPadding } : {}),
+          ...(rest.clearSoftness !== undefined ? { softness: rest.clearSoftness } : {}),
+          ...(rest.clearStrength !== undefined ? { strength: rest.clearStrength } : {}),
+        };
+      }
+      const targetEl = clear !== undefined ? clear : (autoClear && clearEl ? clearEl : false);
+      if (targetEl && typeof HTMLElement !== 'undefined' && targetEl instanceof HTMLElement && rest.clearPadding !== undefined) {
+        return { element: targetEl, padding: rest.clearPadding };
+      }
+      return targetEl as GlyphFieldOptions['clear'];
+    })();
+
     const fieldProps: AsciiFieldProps = {
       ...(rest.look ?? {}),
       source,
+      ...(hasHeroDraw ? { live: true } : {}),
       ...(paletteRamp && !rest.look?.ramp ? { ramp: paletteRamp } : {}),
       ...(resolvedInk !== undefined ? { ink: resolvedInk } : {}),
+      ...(rest.accent !== undefined && rest.look?.highlight === undefined ? { highlight: rest.accent } : {}),
       ...(isFieldColorMode ? { color: rest.color as GlyphFieldOptions['color'] } : {}),
-      ...(rest.speed !== undefined ? { speed: rest.speed } : {}),
+      ...(resolvedSpeed !== undefined ? { speed: resolvedSpeed } : {}),
       ...(rest.surface !== undefined ? { surface: rest.surface } : {}),
       ...(rest.finish !== undefined ? { finish: rest.finish } : {}),
       ...(resolvedHover !== undefined ? { hover: resolvedHover as GlyphFieldOptions['hover'] } : {}),
@@ -507,12 +745,13 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       ...(rest.tap !== undefined ? { tap: rest.tap as GlyphFieldOptions['tap'] } : {}),
       ...(rest.hoverOptions !== undefined ? { hoverOptions: rest.hoverOptions } : {}),
       ...(rest.clickOptions !== undefined ? { clickOptions: rest.clickOptions } : {}),
-      ...(rest.mark !== undefined ? { mark: rest.mark } : {}),
-      ...(rest.charset !== undefined ? { charset: rest.charset } : {}),
+      ...(rest.mark !== undefined ? { mark: rest.mark } : ditherMark ? { mark: ditherMark } : {}),
+      ...(ditherVal > 0 ? { blend: 'on' as const } : {}),
+      ...(derivedCharset !== undefined ? { charset: derivedCharset } : {}),
       ...(rest.cellSize !== undefined ? { cellSize: rest.cellSize } : {}),
       ...(rest.scope !== undefined ? { scope: rest.scope } : {}),
       ...(rest.sample !== undefined ? { sample: rest.sample } : {}),
-      ...(rest.glyphOrder !== undefined ? { glyphOrder: rest.glyphOrder } : {}),
+      ...(rest.glyphOrder !== undefined ? { glyphOrder: rest.glyphOrder } : textureOrder ? { glyphOrder: textureOrder } : textOrder ? { glyphOrder: textOrder } : {}),
       ...(rest.brightness !== undefined ? { brightness: rest.brightness } : {}),
       ...(rest.contrast !== undefined ? { contrast: rest.contrast } : {}),
       ...(rest.gamma !== undefined ? { gamma: rest.gamma } : {}),
@@ -524,16 +763,17 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       ...(rest.effects !== undefined ? { effects: rest.effects } : {}),
       ...(rest.onClick !== undefined ? { onClick: rest.onClick } : {}),
       ...(rest.onHover !== undefined ? { onHover: rest.onHover } : {}),
-      ...(rest.onError !== undefined ? { onError: rest.onError } : {}),
       ...(rest.time !== undefined ? { time: rest.time } : {}),
       ...(rest.frame !== undefined ? { frame: rest.frame } : {}),
       ...(rest.fps !== undefined ? { fps: rest.fps } : {}),
       ...(rest.seed !== undefined ? { seed: rest.seed } : {}),
       ...(rest.allowSoftware !== undefined ? { allowSoftware: rest.allowSoftware } : {}),
       ...(rest.preserveDrawingBuffer !== undefined ? { preserveDrawingBuffer: rest.preserveDrawingBuffer } : {}),
+      ...globalPatch,
       ...reducedProps,
-      onHandle: onHandle as ((handle: GlyphField | null) => void) | undefined,
-      clear: clear !== undefined ? (clear as GlyphFieldOptions['clear']) : (autoClear && clearEl ? clearEl : false),
+      onError: handleSourceError,
+      onHandle: handleSourceField,
+      clear: resolvedClear,
       style: {
         position: 'absolute',
         inset: 0,
@@ -544,9 +784,38 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       },
     };
 
+    const showPoster = typeof rest.poster === 'string' && rest.poster.length > 0;
+    const showCpuFallback = sourceFailed && rest.cpuFallback !== false && typeof source === 'string' && !showPoster;
+
     return createElement(
       as,
-      { ...domProps, style: heroStyle, onClick: onElementClick, ref: forwarded },
+      { ...domProps, style: heroStyle, onClick: onElementClick, ref: setHeroNode },
+      showPoster
+        ? createElement('img', {
+            src: rest.poster,
+            alt: '',
+            'aria-hidden': true,
+            style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', zIndex: -2 },
+          })
+        : null,
+      showCpuFallback
+        ? (VIDEO_URL_RE.test(source)
+            ? createElement('video', {
+                src: source,
+                muted: true,
+                loop: true,
+                playsInline: true,
+                autoPlay: rest.reducedMotion !== true,
+                'aria-hidden': true,
+                style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', zIndex: -2 },
+              })
+            : createElement('img', {
+                src: source,
+                alt: '',
+                'aria-hidden': true,
+                style: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', zIndex: -2 },
+              }))
+        : null,
       createElement(AsciiField, fieldProps),
       createElement('div', { ref: setContent, style: { position: 'relative', zIndex: 1 } }, children),
     );
@@ -562,7 +831,7 @@ export const AsciiHero = forwardRef<HTMLElement, AsciiHeroProps>(function AsciiH
       onHandle: onHandle as ((handle: BackgroundHandle | null) => void) | undefined,
       onElementClick,
       clear: clear !== undefined ? clear : (autoClear && clearEl ? clearEl : false),
-      ref: forwarded,
+      ref: setHeroNode,
     },
     createElement('div', { ref: setContent, style: { position: 'relative', zIndex: 1 } }, children),
   );

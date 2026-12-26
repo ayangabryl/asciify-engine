@@ -9,7 +9,8 @@
  *   - `'foil'`    : 24K Gold Foil Deboss (Recessed cotton-rag paper + Ward anisotropic hot-stamped gold)
  *   - `'silk'`    : Kinetic Silk (Grid-free GPU structure-tensor contour-flowing micro-typography)
  */
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import {
   coverUvTransform,
   createBeveledGlyphAtlasTexture,
@@ -47,8 +48,10 @@ export const LUXURY_MATERIALS: readonly {
 ];
 
 export interface LuxuryFieldOptions extends KitOptions {
-  /** Image URL, `HTMLImageElement`, `HTMLVideoElement`, or `HTMLCanvasElement`. */
-  source: string | HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
+  /** Image URL, `HTMLImageElement`, `HTMLVideoElement`, or `HTMLCanvasElement`. Alias: `image`. */
+  source?: string | HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
+  /** Alias for `source`. */
+  image?: string | HTMLImageElement | HTMLVideoElement | HTMLCanvasElement;
   /** Physical optical material. Default `'mercury'`. */
   material?: LuxuryMaterial;
   /** Logical glyph cell width in CSS px (`6..24`). Default `9`. */
@@ -61,6 +64,10 @@ export interface LuxuryFieldOptions extends KitOptions {
   intensity?: number;
   /** Enable interactive pointer / touch studio light tracking. Default `true`. */
   interactive?: boolean;
+  /** Font family for the 3D beveled glyph atlas (alias: `font`). */
+  fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
 }
 
 export interface LuxuryFieldHandle extends KitHandle<LuxuryFieldOptions> {
@@ -619,8 +626,10 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
     tint: options.tint,
     intensity: options.intensity ?? 1.15,
     interactive: options.interactive ?? true,
+    charset: options.charset,
+    fontFamily: options.font ?? options.fontFamily,
     reducedMotion: options.reducedMotion,
-    source: options.source,
+    source: options.source ?? options.image,
   };
 
   let destroyed = false;
@@ -628,8 +637,9 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
   let visible = true;
   let raf = 0;
 
-  const prevPos = element.style.position;
-  if (!prevPos || prevPos === 'static') element.style.position = 'relative';
+  const styles = styleKeeper();
+  const prevPos = typeof getComputedStyle === 'function' ? getComputedStyle(element).position : element.style.position;
+  if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;';
@@ -664,9 +674,20 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
   let uTint: WebGLUniformLocation | null = null;
   let uIntensity: WebGLUniformLocation | null = null;
 
+  const rebuildAtlas = () => {
+    if (!gl) return;
+    const resolved = resolveCharset(cfg.charset);
+    const glyphs = resolved && Array.from(resolved).length >= 2 ? Array.from(resolved) : LUXURY_GLYPH_RAMP;
+    const next = createBeveledGlyphAtlasTexture(gl, glyphs, cfg.fontFamily);
+    if (next) {
+      if (atlas) gl.deleteTexture(atlas.texture);
+      atlas = next;
+    }
+  };
+
   if (gl) {
     prog = linkProg(gl, VERT_SRC, FRAG_SRC);
-    atlas = createBeveledGlyphAtlasTexture(gl, LUXURY_GLYPH_RAMP);
+    rebuildAtlas();
     photoTex = gl.createTexture();
     if (prog) {
       uPhoto = gl.getUniformLocation(prog, 'uPhoto');
@@ -714,6 +735,7 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
 
   let loadSeq = 0;
   function loadSource(src: LuxuryFieldOptions['source']): void {
+    if (!src) return;
     const seq = ++loadSeq;
     activeVideo = null;
     if (typeof src === 'string') {
@@ -854,18 +876,26 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
   kick();
 
   return {
-    supported: Boolean(gl),
+    get supported() { return Boolean(gl && prog && atlas) && !destroyed; },
     field: null,
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
     play() { paused = false; kick(); },
     update(patch) {
+      if (destroyed) return;
       if (patch.material !== undefined) cfg.material = patch.material;
       if (patch.cellSize !== undefined) cfg.cellSize = Math.max(6, Math.min(24, patch.cellSize));
       if (patch.theme !== undefined) cfg.theme = patch.theme;
       if (patch.tint !== undefined) cfg.tint = patch.tint;
       if (patch.intensity !== undefined) cfg.intensity = patch.intensity;
       if (patch.interactive !== undefined) cfg.interactive = patch.interactive;
-      if (patch.source !== undefined) { cfg.source = patch.source; loadSource(patch.source); }
+      if (patch.reducedMotion !== undefined) cfg.reducedMotion = patch.reducedMotion;
+      let atlasDirty = false;
+      if (patch.charset !== undefined && patch.charset !== cfg.charset) { cfg.charset = patch.charset; atlasDirty = true; }
+      const nextFont = patch.font ?? patch.fontFamily;
+      if (nextFont !== undefined && nextFont !== cfg.fontFamily) { cfg.fontFamily = nextFont; atlasDirty = true; }
+      if (atlasDirty) rebuildAtlas();
+      const nextSrc = patch.source ?? patch.image;
+      if (nextSrc !== undefined) { cfg.source = nextSrc; loadSource(nextSrc); }
       draw(performance.now());
     },
     setMaterial(material) {
@@ -889,6 +919,7 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
       return canvas.toDataURL('image/png');
     },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       ro?.disconnect();
@@ -902,6 +933,7 @@ export function luxuryField(element: HTMLElement, options: LuxuryFieldOptions): 
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
+      styles.restore();
     },
   };
 }

@@ -79,7 +79,7 @@ process.stdout.write(gridToAnsi(toBlockGrid(frame, { columns: process.stdout.col
 | Option | Default | What it does |
 | --- | --- | --- |
 | `columns` / `cols` / `rows` | 80 / from aspect | Grid size (`cols` aliases `columns`). Rows follow the picture's aspect and `cellAspect`. |
-| `cellAspect` | 1.93 (or 1 for CJK) | Height over width of a character where it is shown. Automatically defaults to `1` for full-width Unicode/Kanji sets (`isWideCharset`), and `1.93` for monospace ASCII. |
+| `cellAspect` | 1.93 (or 1 for CJK) | **Height over width** of a character where it is shown (`rows = columns * (height / width) / cellAspect`). Automatically defaults to `1` for full-width Unicode/Kanji sets (`isWideCharset`), and `1.93` for monospace ASCII (`2` for `toBlockGrid` / `createAsciiCanvas` / CLI). *Note*: GPU `GlyphField` in `asciify-engine/field` uses the inverse (`width / height`, default `1`). |
 | `mode` | `'shape'` | `'shape'` matches each cell's strokes against every printable ASCII glyph: edges become `/ \ \| _ ( )`. `'tone'` picks by brightness along `charset`, the classic ramp. |
 | `charset` | printable ASCII | Any of the **31 canonical `CHARACTER_SETS`** by name (`resolveCharset`: e.g. `'standard'`, `'kanji'`, `'katakana'`, `'braille'`, `'blocks'`, `'dots'`, `'box'`), or a custom literal string. Non-ASCII / Unicode / Kanji ramps work identically across `toAsciiGrid` and GPU fields (use `toUnicodeShapeGrid({ preset: 'kanji' \| 'katakana' })` for 3×5 directional stroke-matched Kanji/Katakana). |
 | `background` | `'dark'` | `'light'` for dark characters on a light page. |
@@ -187,7 +187,7 @@ On screen, rather than as text, a glyph field (`/field`) draws the characters on
 `asciify-engine/headless` also exports a complete pure-Node / Edge rendering toolkit (zero DOM, zero WebGL, zero native addons):
 
 - **`renderBackgroundFrame(presetId, options)`**: Deterministically renders any of the **25 curated backgrounds** (`BACKGROUND_FRAME_PRESETS`) at exact `time` or `frame` / `fps` + `seed`, across all **11 finishes** (`plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), all 31 `CHARACTER_SETS`, optional `ditherAlgorithm` (all 19 OKLab dither engines), and 6 output formats (`'grid' | 'rgba' | 'png' | 'svg' | 'text' | 'ansi'`). See [video-frameworks.md](video-frameworks.md).
-- **`ditherPixels(rgba, width, height, options, time)`**: In-place perceptual OKLab / linear-light γ 2.2 / serpentine dithering across all **19 `DITHER_ALGORITHMS`** and **`STUDIO_PALETTES`**. See [dither.md](dither.md).
+- **`ditherPixels(rgba, width, height, options, time)`**: In-place perceptual OKLab / linear-light γ 2.2 / serpentine dithering across all **19 `DITHER_ALGORITHMS`** (including 128×128 blue noise and Hilbert-curve `riemersma`) and unified **`PALETTES`** / **`STUDIO_PALETTES`**. See [dither.md](dither.md).
 - **`rasterizeGrid(grid, settings)`**, **`encodePng(frames, delays, loop)`**, **`encodeGif(frames, delays, loop)`**: Rasterizes any `AsciiGrid` (ASCII, symbols, katakana, wide Kanji, blocks, sextants, Unicode 16.0 octants, Braille, and Box Drawing) to RGBA and encodes static PNG, animated APNG (pure `Uint8Array`, runs in Node, Deno, Bun, Workers, and browsers), or animated GIF.
 - **`textBanner(text, { font })`**: Renders FIGlet banners from all **31 bundled fonts** (`BANNER_FONTS` / `STUDIO_TEXT_FONTS`) with case-insensitive & alias resolution via `resolveFigletFont()` (e.g. `'3-d'` or `'ThreeD'`, `'ansi shadow'` or `'AnsiShadow'`).
 

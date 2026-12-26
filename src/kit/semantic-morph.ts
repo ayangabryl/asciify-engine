@@ -12,7 +12,8 @@
  */
 import { getRenderMode } from '../field/field-gl';
 import { getGlyphPreset, toAsciiGrid } from '../headless';
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { MORPH_B1, MORPH_B2, MORPH_W1, MORPH_W2 } from './morph-weights';
 import { createGlyphAtlasTexture, drawImageCover, observeVisible, type GlyphAtlasResult } from './wave2-gl';
 
@@ -439,9 +440,17 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
     duration: Math.max(250, options.duration ?? 1350),
     intervalMs: options.intervalMs ?? 3600,
     semanticWeight: options.semanticWeight ?? 0.72,
-    charset: options.charset ?? ' .:-=+*#%@',
+    charset: options.charset,
     reducedMotion: options.reducedMotion,
   };
+
+  const resolveCustomRamp = (): readonly string[] | null => {
+    const resolved = resolveCharset(cfg.charset);
+    if (!resolved) return null;
+    const chars = Array.from(resolved);
+    return chars.length >= 2 ? chars : null;
+  };
+  let customRamp: readonly string[] | null = resolveCustomRamp();
 
   let destroyed = false;
   let paused = false;
@@ -454,23 +463,26 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
   let animActive = false;
   let animStart = 0;
   let autoTimer: ReturnType<typeof setInterval> | null = null;
+  let loadGen = 0;
 
   // Match container aspect ratio with crisp tall glyph proportions (~1.85:1)
-  const rect0 = element.getBoundingClientRect();
-  const stageAspect = Math.max(0.6, Math.min(2.4, (rect0.width || element.clientWidth || 640) / Math.max(1, rect0.height || element.clientHeight || 440)));
-  const cols = cfg.grid;
-  const rows = Math.max(12, Math.min(64, Math.round((cols / stageAspect) / 1.75)));
-  const N = cols * rows;
+  const calcDims = () => {
+    const r = element.getBoundingClientRect();
+    const aspect = Math.max(0.6, Math.min(2.4, (r.width || element.clientWidth || 640) / Math.max(1, r.height || element.clientHeight || 440)));
+    const nextCols = cfg.grid;
+    const nextRows = Math.max(12, Math.min(64, Math.round((nextCols / aspect) / 1.75)));
+    return { cols: nextCols, rows: nextRows, N: nextCols * nextRows };
+  };
+  let { cols, rows, N } = calcDims();
 
-  const patches: (SemanticPatchSet | null)[] = new Array(cfg.sources.length).fill(null);
+  let patches: (SemanticPatchSet | null)[] = new Array(cfg.sources.length).fill(null);
   const permCache = new Map<string, Uint16Array>();
 
-  const savedPos = element.style.position;
-  const savedOverflow = element.style.overflow;
+  const styles = styleKeeper();
   if (typeof getComputedStyle === 'function' && getComputedStyle(element).position === 'static') {
-    element.style.position = 'relative';
+    styles.set(element, 'position', 'relative');
   }
-  element.style.overflow = 'hidden';
+  styles.set(element, 'overflow', 'hidden');
 
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
@@ -499,8 +511,9 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
       const a = atlases[k];
       if (a) gl.deleteTexture(a.texture);
     }
+    const asciiChars = customRamp ?? PRINTABLE_95;
     atlases = {
-      ascii: createGlyphAtlasTexture(gl, PRINTABLE_95, '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 22, 36),
+      ascii: createGlyphAtlasTexture(gl, asciiChars, '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace', 22, 36),
       braille: createGlyphAtlasTexture(gl, BRAILLE_RAMP, 'ui-monospace, "Apple Symbols", "DejaVu Sans", monospace', 22, 36),
       blocks: createGlyphAtlasTexture(gl, BLOCKS_RAMP, '"Asciify Optical", ui-monospace, Menlo, monospace', 22, 36),
     };
@@ -561,7 +574,8 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
   }
   const ctx2d = gl ? null : canvas.getContext('2d');
 
-  const sampleSource = (src: HTMLImageElement | HTMLCanvasElement, idx: number) => {
+  const sampleSource = (src: HTMLImageElement | HTMLCanvasElement, idx: number, gen: number) => {
+    if (destroyed || gen !== loadGen) return;
     try {
       const hiW = Math.max(192, cols * 3);
       const hiH = Math.max(144, rows * 5);
@@ -602,6 +616,7 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
         }
       }
 
+      if (destroyed || gen !== loadGen) return;
       patches[idx] = { ...base, glyphIndices };
       permCache.clear();
       uploadedKey = '';
@@ -613,19 +628,20 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
   };
 
   const loadSources = () => {
+    const gen = ++loadGen;
     cfg.sources.forEach((src, idx) => {
       if (typeof src === 'string') {
         if (typeof Image === 'undefined') return;
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.onload = () => { if (!destroyed) sampleSource(img, idx); };
+        img.onload = () => { sampleSource(img, idx, gen); };
         img.src = src;
-        if (img.complete && img.naturalWidth > 1) sampleSource(img, idx);
+        if (img.complete && img.naturalWidth > 1) sampleSource(img, idx, gen);
       } else if (typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement) {
-        if (src.complete && src.naturalWidth > 1) sampleSource(src, idx);
-        else src.addEventListener('load', () => { if (!destroyed) sampleSource(src, idx); }, { once: true });
+        if (src.complete && src.naturalWidth > 1) sampleSource(src, idx, gen);
+        else src.addEventListener('load', () => { sampleSource(src, idx, gen); }, { once: true });
       } else {
-        sampleSource(src, idx);
+        sampleSource(src, idx, gen);
       }
     });
   };
@@ -643,7 +659,13 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
   };
 
   const mapGlyphIndex = (p: SemanticPatchSet, i: number, mark: SemanticMorphMark): number => {
-    if (mark === 'ascii') return p.glyphIndices ? p.glyphIndices[i] : Math.min(94, Math.floor(p.luma[i] * 94));
+    if (mark === 'ascii') {
+      if (customRamp) {
+        const l = Math.pow(clamp01(p.luma[i] * 1.15), 0.78);
+        return l < 0.04 ? 0 : Math.min(customRamp.length - 1, Math.max(1, Math.floor(l * customRamp.length)));
+      }
+      return p.glyphIndices ? p.glyphIndices[i] : Math.min(94, Math.floor(p.luma[i] * 94));
+    }
     const l = Math.pow(clamp01(p.luma[i] * 1.15), 0.72);
     if (mark === 'braille') return l < 0.04 ? 0 : Math.min(BRAILLE_RAMP.length - 1, Math.max(1, Math.floor(l * BRAILLE_RAMP.length)));
     if (mark === 'blocks') return l < 0.04 ? 0 : Math.min(BLOCKS_RAMP.length - 1, Math.max(1, Math.floor(l * BLOCKS_RAMP.length)));
@@ -787,7 +809,7 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
         ctx2d.fill();
       } else {
         const gIdx = ease < 0.5 ? mapGlyphIndex(pa, i, cfg.mark) : mapGlyphIndex(pb, j, cfg.mark);
-        const table = cfg.mark === 'braille' ? BRAILLE_RAMP : cfg.mark === 'blocks' ? BLOCKS_RAMP : PRINTABLE_95;
+        const table = cfg.mark === 'braille' ? BRAILLE_RAMP : cfg.mark === 'blocks' ? BLOCKS_RAMP : (customRamp ?? PRINTABLE_95);
         const chGlyph = table[gIdx];
         if (chGlyph && chGlyph !== ' ') ctx2d.fillText(chGlyph, x, y);
       }
@@ -816,17 +838,45 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
 
   const next = () => go((progress >= 0.5 ? toIdx : fromIdx) + 1);
 
-  const stopVisible = observeVisible(element, (v) => {
-    visible = v;
-    if (v && dirty) draw();
-  });
+  const syncAutoTimer = () => {
+    if (autoTimer) {
+      clearInterval(autoTimer);
+      autoTimer = null;
+    }
+    if (cfg.intervalMs > 0 && cfg.sources.length > 1) {
+      autoTimer = setInterval(() => {
+        if (!paused && visible && !destroyed && !animActive) next();
+      }, cfg.intervalMs);
+    }
+  };
 
-  loadSources();
+  const rebuildGridAndSources = () => {
+    const nextDims = calcDims();
+    const sizeChanged = nextDims.N !== N;
+    cols = nextDims.cols;
+    rows = nextDims.rows;
+    N = nextDims.N;
+    if (sizeChanged && gl) {
+      for (const b of [bufPos, bufColA, bufColB, bufMeta]) {
+        if (b) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, b);
+          gl.bufferData(gl.ARRAY_BUFFER, N * 4 * 4, gl.DYNAMIC_DRAW);
+        }
+      }
+    }
+    patches = new Array(cfg.sources.length).fill(null);
+    permCache.clear();
+    uploadedKey = '';
+    fromIdx = Math.min(fromIdx, Math.max(0, cfg.sources.length - 1));
+    toIdx = cfg.sources.length > 1 ? Math.min(toIdx === fromIdx ? (fromIdx + 1) % cfg.sources.length : toIdx, cfg.sources.length - 1) : 0;
+    loadSources();
+  };
 
   const loop = (now: number) => {
-    if (destroyed) return;
+    raf = 0;
+    if (destroyed || paused) return;
+    if (!visible) return;
     raf = requestAnimationFrame(loop);
-    if (paused || !visible) return;
     if (animActive) {
       progress = clamp01((now - animStart) / cfg.duration);
       draw();
@@ -838,13 +888,25 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
       draw();
     }
   };
-  if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+  const startLoop = () => {
+    if (!destroyed && !paused && visible && !raf && typeof requestAnimationFrame === 'function') {
+      raf = requestAnimationFrame(loop);
+    }
+  };
+  const stopVisible = observeVisible(element, (v) => {
+    visible = v;
+    if (v) {
+      if (dirty) draw();
+      startLoop();
+    } else if (raf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  });
 
-  if (cfg.intervalMs > 0 && cfg.sources.length > 1) {
-    autoTimer = setInterval(() => {
-      if (!paused && visible && !destroyed && !animActive) next();
-    }, cfg.intervalMs);
-  }
+  loadSources();
+  startLoop();
+  syncAutoTimer();
 
   return {
     get supported() { return !!(gl || ctx2d) && !destroyed; },
@@ -860,19 +922,47 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
     },
     update(patch: Partial<SemanticMorphOptions>) {
       if (destroyed) return;
+      const sourcesChanged = patch.sources !== undefined;
+      const gridChanged = patch.grid !== undefined && Math.max(16, Math.min(96, Math.round(patch.grid))) !== cfg.grid;
+      const intervalChanged = patch.intervalMs !== undefined && patch.intervalMs !== cfg.intervalMs;
+      const charsetChanged = patch.charset !== undefined && patch.charset !== cfg.charset;
       Object.assign(cfg, patch);
+      if (patch.grid !== undefined) cfg.grid = Math.max(16, Math.min(96, Math.round(patch.grid)));
+      if (patch.duration !== undefined) cfg.duration = Math.max(250, patch.duration);
       if (patch.semanticWeight !== undefined) permCache.clear();
+      if (charsetChanged) {
+        customRamp = resolveCustomRamp();
+        buildAtlases();
+      }
+      if (sourcesChanged || gridChanged) {
+        rebuildGridAndSources();
+        syncAutoTimer();
+      } else if (intervalChanged) {
+        syncAutoTimer();
+      }
+      if (animActive && (cfg.reducedMotion ?? prefersReduced())) {
+        animActive = false;
+        progress = 1;
+        fromIdx = toIdx;
+      }
       uploadedKey = '';
       dirty = true;
       draw();
     },
-    play() { paused = false; },
-    pause() { paused = true; },
+    play() {
+      if (destroyed) return;
+      paused = false;
+      startLoop();
+    },
+    pause() {
+      paused = true;
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       stopVisible();
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       if (autoTimer) clearInterval(autoTimer);
       if (gl) {
         for (const k of Object.keys(atlases) as SemanticMorphMark[]) {
@@ -887,8 +977,7 @@ export function semanticMorph(element: HTMLElement, options: SemanticMorphOption
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
-      element.style.position = savedPos;
-      element.style.overflow = savedOverflow;
+      styles.restore();
     },
   };
 }

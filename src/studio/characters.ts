@@ -1,3 +1,5 @@
+import { graphemes, graphemeWidth } from '../diagram/width';
+
 /** Curated ramps (ASCII, blocks, braille, the ocean's fish letters and Japanese kanji), each ordered by measured glyph ink from empty to dense so tone reads evenly.
  *  Use custom text to supply a different alphabet. */
 export const CHARACTER_SETS = {
@@ -59,12 +61,12 @@ export function resolveCharset(charset: string | undefined): string | undefined 
 
 export const STUDIO_CHARACTER_SETS = CHARACTER_SETS;
 
-const WIDE = /^[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]|^[\u{20000}-\u{3fffd}]/u;
-/** A full-width glyph (CJK ideographs, kana, Hangul, full-width forms): it fills a square, not a tall cell. */
-export const isWideGlyph = (glyph: string) => WIDE.test(glyph);
-/** True when most visible characters in a charset are full-width (e.g. Kanji), so cells should default to square aspect. */
+const WIDE = /^[\u1100-\u115f\u2e80-\ua4cf\ua960-\ua97c\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6b\uff01-\uff60\uffe0-\uffe6]|^[\u{16fe0}-\u{1b2fb}\u{1f004}-\u{1faff}\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u;
+/** A full-width glyph (CJK ideographs incl. Extension G, kana, Hangul, full-width forms, or emoji): it fills a square, not a tall cell. */
+export const isWideGlyph = (glyph: string) => graphemeWidth(glyph) === 2 || WIDE.test(glyph);
+/** True when most visible characters in a charset are full-width (e.g. Kanji or emoji), so cells should default to square aspect. */
 export function isWideCharset(chars: string): boolean {
-  const visible = Array.from(chars).filter(glyph => glyph.trim());
+  const visible = graphemes(chars).filter(glyph => glyph.trim());
   return visible.length > 0 && visible.filter(isWideGlyph).length * 2 > visible.length;
 }
 /** System Japanese faces first, so kanji take their Japanese forms whatever the field's own font. */

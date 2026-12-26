@@ -36,7 +36,7 @@
   </a>
 </p>
 
-**Asciify Engine** is the programmable creative engine where you can **build anything you imagine** in shape-matched **ASCII / Braille / Unicode 16.0 Octant / Kanji art**, **19 perceptual OKLab dithering engines** (Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, Void-and-Cluster Blue Noise, Bayer 2×2–16×16, Halftone, linear-light γ 2.2, serpentine, bit-aligned CPU↔GPU WebGL2 parity), **25 WebGL2 shader backgrounds** (11 Retina & luxury optical finishes, **23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`, 12 unified hovers, 8 clicks), **custom zero-GLSL or GLSL creative authoring** (`defineBackground({ paint | shader | simulation | source })`, `defineHover`, `defineClick`, `mountCellProgram` in `asciify-engine/live`), **deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video**, **React & 10 shadcn UI components**, a **multi-layer ASCII canvas editor**, a **CLI**, and an **MCP server** — all with **zero runtime dependencies** and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
+**Asciify Engine (v5.4.0)** is the programmable creative engine where you can **build anything you imagine** in shape-matched **ASCII / Braille / Unicode 16.0 Octant / Kanji art**, **19 perceptual OKLab dithering engines** (Floyd-Steinberg, Atkinson, Riemersma Hilbert curve, **128×128** Void-and-Cluster + Radial FFT Blue Noise, Bayer 2×2–16×16, Halftone, linear-light γ 2.2, serpentine, bit-aligned CPU↔GPU WebGL2 parity), **25 WebGL2 shader backgrounds** (11 Retina & luxury optical finishes, **23 GPU marks** including true 2×4 Retina GPU `braille` & `octant`, 12 unified hovers, 8 clicks, unified `PALETTES`), **51 Studio styles** (24 core + 27 extra), **custom zero-GLSL or GLSL creative authoring** (`defineBackground({ scene | simulation | shader | paint | source })`, `defineHover` 11 modes + GLSL, `defineClick` 9 modes + GLSL, `mountCellProgram` in `asciify-engine/live`), **deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg video**, **React & 10 shadcn UI components**, a **multi-layer ASCII canvas editor**, a **CLI**, a **Pure-Python v5.4.0 port (`engine/python/`)**, and an **MCP server** (**13** hosted HTTP / **16** local stdio tools, **18** recipes, **7** prompts) — all with **zero runtime dependencies** and **measured speed** (4.3 ms for 1080p CPU shape-matching, 0.2 ms on WebGL2, 12,700 FPS for multi-layer ASCII editing).
 
 ## Install
 
@@ -48,7 +48,7 @@ npm i asciify-engine
 npx shadcn@latest add https://asciify.org/r/ascii-hero.json
 npx shadcn@latest add https://asciify.org/r/silk-veil.json
 
-# Python bindings
+# Pure-Python port (synced to v5.4.0: 31 charsets, Unicode 16.0 octants, 19 OKLab dithers, AsciiCanvas)
 pip install asciify-engine
 
 # Agent Skill (Claude Code, Codex, Cursor, Windsurf, skills.sh — 28 reference guides)
@@ -128,9 +128,9 @@ const pngBytes = renderBackgroundFrame('shaderArcs', {
 });
 ```
 
-### 3. 19 perceptual OKLab dithering engines (`asciify-engine/headless`, `/components`, `/studio`)
+### 3. 19 perceptual OKLab dithering engines & unified palettes (`asciify-engine/headless`, `/components`, `/studio`)
 
-Floyd-Steinberg, Atkinson, Riemersma (Hilbert curve), Void-and-Cluster Blue Noise, Bayer 2×2–16×16, Stucki, Sierra, Sierra-Lite, Burkes, Jarvis, Halftone, Lines, Vertical/Diagonal Lines, Radial, and Noise — in **OKLab** colour space with **IEC linear-light γ 2.2** and **serpentine** scanning, bit-aligned across Studio CPU and WebGL2 GPU (11 GPU-accelerated algorithms):
+Floyd-Steinberg, Atkinson, Riemersma (Hilbert curve), **128×128** Void-and-Cluster + Multi-Level Radial FFT Blue Noise, Bayer 2×2–16×16, Stucki, Sierra, Sierra-Lite, Burkes, Jarvis, Halftone, Lines, Vertical/Diagonal Lines, Radial, and Noise — in **OKLab** colour space with **IEC linear-light γ 2.2** and **serpentine** scanning, bit-aligned across Studio CPU and WebGL2 GPU (11 GPU-accelerated algorithms), sharing `PALETTES` (`taxonomy.ts`) as the single canonical palette source across `background()`, `ditherImage()`, Studio, and CLI (legacy Studio palette variants remain explicitly accessible as `asciify-gold`, `riso-duo`, `paper-dark`, and `pastel-dark`):
 
 ```ts
 import { ditherImage, ditherPatternCss } from 'asciify-engine/components';
@@ -173,8 +173,8 @@ const particleInk = defineBackground({
   },
 });
 
-const vortex = defineHover({ name: 'brand-vortex', mode: 'vortex', radius: 0.26, tint: '#38bdf8' });
-const prismClick = defineClick({ name: 'brand-prism', mode: 'prism', speed: 1.2, tint: '#f472b6' });
+const vortex = defineHover({ name: 'brand-vortex', mode: 'vortex', radius: 0.26, color: '#38bdf8' });
+const prismClick = defineClick({ name: 'brand-prism', mode: 'prism', speed: 1.2, color: '#f472b6' });
 
 background(heroEl, particleInk, {
   finish: 'hybrid',          // or 'mercury' | 'grain' | 'bayer' | 'silk' | ...
@@ -203,7 +203,7 @@ const live = mountCellProgram(canvasEl, ({ u, v }, { time, pointer }) => ({
 import { createAsciiCanvas, createAsciiTimeline, diffAsciiGrids } from 'asciify-engine/canvas';
 
 const canvas = createAsciiCanvas(60, 20);
-canvas.drawRect(2, 1, 24, 7, { style: 'rounded', fg: '#38bdf8' });
+canvas.drawRect(2, 1, 24, 7, { border: 'rounded', fg: '#38bdf8' });
 canvas.drawLine(26, 4, 42, 4, { boxStyle: 'single', fg: '#94a3b8' }); // auto-joins ┼ ┬ ┴ ├ ┤
 canvas.drawText(5, 4, 'asciify-engine', { fg: '#f8fafc' });
 canvas.checkpoint(); // full undo/redo stack + multi-layer blending + JSON serialize
@@ -276,11 +276,11 @@ args = ["-y", "asciify-engine", "mcp"]
 | `asciify-engine/backgrounds` | All 25 curated GPU backgrounds, `background()`, `mountBackground()`, `<asciify-background>`, `defineBackground()`, `defineHover()`, `defineClick()`, 4 NCA physics fields, APF1 procedural heroes, WCAG 2.2 guardrails |
 | `asciify-engine/components` | All 24 flagship UI, AI, reveal, optical & dither components (`silkVeil`, `waveTransition`, `ditherImage`, `ditherPatternSvg`, `luxuryField`, `spatialRelight`, `infiniteAsciiCanvas`, `globe`, `voiceOrb`, `streamText`, `thinking`, `wordmark`, `odometer`, etc.) |
 | `asciify-engine/react` | `<AsciiHero>`, `<AsciiBackground>`, `<AsciiField>`, `<Asciify>`, `useAsciiBackground`, `useAsciiField`, `useAsciify`, `createAsciifyComponent`, `preloadBackground` (2.0 KB gz, SSR, StrictMode & Remotion safe) |
-| `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField`, `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`) |
-| `asciify-engine/field` | Low-level WebGL2 glyph field (`mountGlyphField`, `<asciify-field>`, **23 GPU marks** incl. true 2×4 GPU `braille` & `octant`, `worker: true` with shader hovers/clicks & all 11 finishes, `live: true` 3D sources, `seek()`, `renderFrame()`, `calibrateCharset`, `defineFieldEffect`) |
+| `asciify-engine/video` | Deterministic Remotion / Hyperframes / Motion Canvas / FFmpeg helpers (`enableVideoRenderMode`, `preloadBackground`, `createVideoBackground`, `createVideoField` with `renderFrameIndex(frame)`, `renderVideoFrameSequence`, `createDeterministicClock`, `frameToTime`, `setRenderMode`) |
+| `asciify-engine/field` | Low-level WebGL2 glyph field (`mountGlyphField`, `<asciify-field>`, **23 GPU marks** incl. true 2×4 GPU `braille` & `octant`, `worker: true` with shader hovers/clicks & all 11 finishes, `live: true` 3D sources, `seek(sec)`, `renderFrameAt(sec)` / `renderFrame(sec?)`, `calibrateCharset`, `defineFieldEffect`) |
 | `asciify-engine/canvas` | Multi-layer ASCII editor & animation engine (`createAsciiCanvas`, smart box-joining `drawLine`, `drawRect`, `drawEllipse`, `floodFill`, `undo`/`redo`, `diffAsciiGrids`, `createAsciiTimeline`, JSON serialize) |
 | `asciify-engine/headless` | Zero-DOM `toAsciiGrid`, `toBlockGrid` (braille, half, quad, sextant, Unicode 16.0 `octant`), `toUnicodeShapeGrid`, `gridToAnsi`/`Svg`/`Html`, `gridsToAnimatedSvg`, `measureGlyphs`, `createAsciiGpu`, plus pure-Node `renderBackgroundFrame`, `ditherPixels`, `rasterizeGrid`, `encodePng`, `encodeGif`, `textBanner` |
-| `asciify-engine/studio` | 51 render styles, 19 OKLab dither engines (CPU + 11 GPU-accelerated with bit-aligned parity), tonal curves, warps, layered projects, deterministic PNG/GIF/MP4/WebM export |
+| `asciify-engine/studio` | **51** render styles (24 core + 27 extra), **19** OKLab dither engines (CPU + 11 GPU-accelerated with bit-aligned parity) + 128×128 blue noise, `font`/`fontWeight`, tonal curves, warps, layered projects, deterministic PNG/GIF/MP4/WebM (`exportStudio`) & text/ANSI/SVG/HTML (`exportStudioText`/`Ansi`/`Svg`/`Html`) export |
 | `asciify-engine/kit` | Full kit module re-exporting components, backgrounds, `fieldBackground`, `elementSource`, and `mountSurface` |
 | `asciify-engine/glyph-net` | Learned `autoTone()` and `glyphNet` character matcher (lazy-isolated weights) |
 | `asciify-engine/hover` | 19 interactive media hovers & 10 photo-aware still-image motions (`mountHover`) |
@@ -319,6 +319,7 @@ Measured against aalib.js, three.js `AsciiEffect`, ascii.rest, Devault, ASCII Ma
 - **Zero dependencies**, no work at import, safe under SSR and strict CSP (`script-src 'self'; style-src 'self'`).
 - **One shared WebGL2 context** per page (with automatic off-screen pausing, `prefers-reduced-motion` stills, CPU fallback when WebGL2 is unavailable, and deterministic SwiftShader/Lambda video mode via `enableVideoRenderMode()`).
 - **Visual stability**: patch releases never change rendered output (checked against golden hashes and visual screenshots in CI). See [STABILITY.md](STABILITY.md) and [SECURITY.md](SECURITY.md).
+- **Conventions**: `cellAspect` is **`width / height`** on GPU `GlyphField` (`asciify-engine/field`, default `1`) and **`height / width`** on `/headless`, `/canvas`, and CLI `--cell-aspect` (default `~1.93`–`2`). Use `renderFrameAt(seconds)` / `seek(seconds)` for seconds on `GlyphField`/`BackgroundHandle`, and `renderFrameIndex(frame)` / `renderFrame(frame)` for 0-based frame indices on `asciify-engine/video`.
 
 ## Docs & Contributing
 

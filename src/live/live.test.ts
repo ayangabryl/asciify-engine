@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LIVE_PRESETS,
+  asciiGridToLiveFrame,
   evaluateCellFrame,
   liveFrameToAnsi,
   liveFrameToAsciiGrid,
@@ -54,5 +55,33 @@ describe('asciify-engine/live', () => {
       expect(f.chars.some(ch => ch !== ' ')).toBe(true);
       expect(preset.code).toContain('export function main');
     }
+  });
+
+  it('preserves frame cellAspect, avoids opaque backgrounds when transparent, keeps ZWJ graphemes, and round-trips AsciiGrid', () => {
+    const frame = evaluateCellFrame(
+      ({ x }) => (x === 0 ? { char: '👩‍💻', color: '#ff8800' } : ' '),
+      4,
+      1,
+      { cellAspect: 1.61 },
+    );
+    expect(frame.chars[0]).toBe('👩‍💻');
+
+    const grid = liveFrameToAsciiGrid(frame);
+    expect(grid.cellAspect).toBe(1.61);
+    expect(grid.backgrounds).toBeNull();
+
+    const roundTrip = asciiGridToLiveFrame({
+      columns: 3,
+      rows: 1,
+      lines: ['#.#'],
+      colors: new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255]),
+      backgrounds: null,
+      background: 'dark',
+      cellAspect: 2,
+    });
+    expect(roundTrip.cols).toBe(3);
+    expect(roundTrip.cellAspect).toBe(2);
+    expect(roundTrip.colors).toEqual(['#ff0000', '#00ff00', '#0000ff']);
+    expect(roundTrip.backgrounds).toEqual([null, null, null]);
   });
 });

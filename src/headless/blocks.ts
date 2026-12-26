@@ -1,4 +1,6 @@
 import { levelsOf, type AsciiGrid, type AsciiPixels } from './grid';
+import { ditherPixels } from '../studio/dither';
+import { DITHER_ALGORITHMS, type DitherAlgorithm } from '../studio/model';
 
 /**
  * Sub-cell modes: each character cell holds several pixels as dots or blocks, for the most detail a terminal, a README or a
@@ -24,8 +26,12 @@ export interface BlockGridOptions {
   color?: boolean;
   /** The ground the art sits on: lit pixels are the picture's light on `'dark'`, its dark on `'light'`. Default `'dark'`. */
   background?: 'dark' | 'light';
-  /** Without colour: `'diffuse'` (default; `true` too), `'ordered'` or false (a plain threshold). */
-  dither?: boolean | 'diffuse' | 'ordered';
+  /**
+   * Dithering mode: `'diffuse'` (default without colour; `true` too), `'ordered'` (8×8 Bayer), `false`/`'none'` (plain threshold),
+   * or any of the 19 OKLab `DITHER_ALGORITHMS` (`'atkinson'`, `'floyd-steinberg'`, `'bayer8'`, `'blue-noise'`, `'riemersma'`, …).
+   * Also honoured when `color: true` (pre-dithers sub-pixels in perceptual OKLab before 2-colour partitioning).
+   */
+  dither?: boolean | 'diffuse' | 'ordered' | DitherAlgorithm;
   /** `'auto'` stretches the 1st to 99th percentile of tone to full range (default); `'none'` keeps it. */
   levels?: 'auto' | 'none';
   /** Tone threshold, 0–1, for lit pixels without colour. Default 0.5. */
@@ -94,6 +100,7 @@ for (let y = 0; y < 8; y++) {
     BAYER8[y * 8 + x] = (q * 4 + subRank + 0.5) / 64;
   }
 }
+const OKLAB_DITHER_SET = new Set<string>(DITHER_ALGORITHMS.filter(a => a !== 'none'));
 const LINEAR = new Float32Array(256);
 for (let i = 0; i < 256; i++) { const c = i / 255; LINEAR[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
 const toSrgb = (v: number) => (v <= 0 ? 0 : v >= 1 ? 255 : Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)));
@@ -222,6 +229,43 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
     for (let p = 0; p < n; p++) {
       const k = count[p] > 1 ? count[p] : 1;
       red[p] /= k; green[p] /= k; blue[p] /= k;
+    }
+    // Honor explicit `dither` even when `color: true` by pre-dithering the sub-pixel buffer in OKLab before 2-color partitioning.
+    const explicitColorDither: DitherAlgorithm | null =
+      options.dither === true || options.dither === 'diffuse'
+        ? 'floyd-steinberg'
+        : options.dither === 'ordered'
+          ? 'bayer8'
+          : typeof options.dither === 'string' && OKLAB_DITHER_SET.has(options.dither)
+            ? options.dither as DitherAlgorithm
+            : null;
+    if (explicitColorDither) {
+      const rgba = new Uint8ClampedArray(n * 4);
+      for (let p = 0; p < n; p++) {
+        rgba[p * 4] = toSrgb(red[p]);
+        rgba[p * 4 + 1] = toSrgb(green[p]);
+        rgba[p * 4 + 2] = toSrgb(blue[p]);
+        rgba[p * 4 + 3] = 255;
+      }
+      ditherPixels(rgba, pw, ph, {
+        algorithm: explicitColorDither,
+        palette: 'original',
+        colors: [],
+        colorSpace: 'oklab',
+        linear: true,
+        serpentine: true,
+        amount: 1,
+        threshold: options.threshold ?? 0.5,
+        scale: 1,
+        motion: 'none',
+        speed: 0,
+      });
+      for (let p = 0; p < n; p++) {
+        if (cover && count[p] > 0 && cover[p] / count[p] < 0.5) continue;
+        red[p] = LINEAR[rgba[p * 4]];
+        green[p] = LINEAR[rgba[p * 4 + 1]];
+        blue[p] = LINEAR[rgba[p * 4 + 2]];
+      }
     }
     const M = sx * sy;
     const invM = 1 / M;
@@ -373,9 +417,58 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
     want[p] = light ? 1 - t : t;
   }
   const threshold = options.threshold ?? 0.5;
-  const dither = options.dither === true ? 'diffuse' : options.dither ?? 'diffuse';
+  const rawDither = options.dither === true ? 'diffuse' : options.dither === 'none' ? false : options.dither ?? 'diffuse';
+  const oklabAlgo: DitherAlgorithm | null = typeof rawDither === 'string' && OKLAB_DITHER_SET.has(rawDither) ? rawDither as DitherAlgorithm : null;
   const lit = new Uint8Array(n);
-  if (dither === 'diffuse') {
+  if (oklabAlgo) {
+    // 1-bit perceptual OKLab dither directly on the sub-pixel grid using any of the 19 Studio algorithms.
+    const rgba = new Uint8ClampedArray(n * 4);
+    for (let p = 0; p < n; p++) {
+      const v = Math.max(0, Math.min(255, Math.round(want[p] * 255)));
+      rgba[p * 4] = v; rgba[p * 4 + 1] = v; rgba[p * 4 + 2] = v; rgba[p * 4 + 3] = 255;
+    }
+    ditherPixels(rgba, pw, ph, {
+      algorithm: oklabAlgo,
+      palette: 'custom',
+      colors: ['#000000', '#ffffff'],
+      colorSpace: 'oklab',
+      linear: true,
+      serpentine: true,
+      amount: 1,
+      threshold,
+      scale: 1,
+      motion: 'none',
+      speed: 0,
+    });
+    for (let p = 0; p < n; p++) lit[p] = rgba[p * 4] >= 128 ? 1 : 0;
+    if (color) {
+      const cRgba = new Uint8ClampedArray(n * 4);
+      for (let p = 0; p < n; p++) {
+        cRgba[p * 4] = toSrgb(red[p]);
+        cRgba[p * 4 + 1] = toSrgb(green[p]);
+        cRgba[p * 4 + 2] = toSrgb(blue[p]);
+        cRgba[p * 4 + 3] = 255;
+      }
+      ditherPixels(cRgba, pw, ph, {
+        algorithm: oklabAlgo,
+        palette: 'original',
+        colors: [],
+        colorSpace: 'oklab',
+        linear: true,
+        serpentine: true,
+        amount: 1,
+        threshold,
+        scale: 1,
+        motion: 'none',
+        speed: 0,
+      });
+      for (let p = 0; p < n; p++) {
+        red[p] = LINEAR[cRgba[p * 4]];
+        green[p] = LINEAR[cRgba[p * 4 + 1]];
+        blue[p] = LINEAR[cRgba[p * 4 + 2]];
+      }
+    }
+  } else if (rawDither === 'diffuse') {
     for (let y = 0; y < ph; y++) {
       const rev = (y & 1) === 1;
       const dir = rev ? -1 : 1;
@@ -397,7 +490,7 @@ export function toBlockGrid(pixels: AsciiPixels, options: BlockGridOptions = {})
         }
       }
     }
-  } else if (dither === 'ordered') {
+  } else if (rawDither === 'ordered') {
     for (let y = 0; y < ph; y++) {
       const bRow = (y & 7) * 8;
       const yOff = y * pw;

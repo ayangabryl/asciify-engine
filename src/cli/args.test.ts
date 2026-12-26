@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CliError, formatOf, parseArgs } from './args';
+import { resolveDitherPalette, toGrid } from './render';
+import { FIELD_SURFACES } from '../field/field-model';
+import { SHADER_PALETTES } from '../kit/shader-palettes';
+import { PALETTES } from '../taxonomy';
 
 describe('command-line flags', () => {
   it('reads an input, sizes, modes and formats', () => {
@@ -19,7 +23,7 @@ describe('command-line flags', () => {
   });
   it('says what is wrong with a bad flag or value', () => {
     expect(() => parseArgs(['x.png', '--nope'])).toThrow(CliError);
-    expect(() => parseArgs(['x.png', '-w', 'wide'])).toThrow(/-w takes a number from 1 to 2000/);
+    expect(() => parseArgs(['x.png', '-w', 'wide'])).toThrow(/-w takes a number from 1 to 8192/);
     expect(() => parseArgs(['x.png', '--mode', 'blocks'])).toThrow(/--mode is one of/);
     expect(() => parseArgs(['x.png', '--paint', 'red'])).toThrow(/hex colour/);
     expect(() => parseArgs(['x.png', '-o'])).toThrow(/needs a value/);
@@ -68,5 +72,39 @@ describe('command-line flags', () => {
     expect(o.net).toBe(true);
     expect(o.auto).toBe(true);
     expect(parseArgs(['a.png']).net).toBe(false);
+  });
+  it('supports 4K/8K pixel sizes, separate --cols/--rows, --speed, and validates --finish', () => {
+    const o = parseArgs(['shader-arcs', '-w', '3840', '-H', '2160', '--cols', '120', '--rows', '40', '--speed', '1.5', '--finish', 'hybrid']);
+    expect(o).toMatchObject({ width: 3840, height: 2160, cols: 120, rows: 40, speed: 1.5, finish: 'hybrid' });
+    expect(parseArgs(['x.png', '-w', '8192', '-H', '8192'])).toMatchObject({ width: 8192, height: 8192 });
+    expect(() => parseArgs(['x.png', '-w', '8193'])).toThrow(/-w takes a number from 1 to 8192/);
+    expect(() => parseArgs(['x.png', '--speed', '9'])).toThrow(/--speed takes a number from 0 to 5/);
+    for (const surface of FIELD_SURFACES) {
+      expect(parseArgs(['shaderArcs', '--finish', surface]).finish).toBe(surface);
+    }
+    expect(() => parseArgs(['shaderArcs', '--finish', 'bogus'])).toThrow(/--finish is one of/);
+  });
+  it('resolves --palette across hex lists, PALETTES, SHADER_PALETTES, and STUDIO_PALETTES for OKLab dithering', () => {
+    expect(resolveDitherPalette('#111,#eee')).toEqual({ palette: 'custom', colors: ['#111111', '#eeeeee'] });
+    expect(resolveDitherPalette('thermal-violet')).toEqual({ palette: 'custom', colors: [...SHADER_PALETTES['thermal-violet']] });
+    expect(resolveDitherPalette('nord')).toEqual({ palette: 'custom', colors: [...PALETTES.nord] });
+    expect(resolveDitherPalette('gameboy')).toEqual({ palette: 'gameboy', colors: [] });
+    expect(resolveDitherPalette('pico8')).toEqual({ palette: 'pico8', colors: [] });
+
+    // End-to-end OKLab image dither honors custom hex list in `toGrid`
+    const data = new Uint8Array(16 * 8 * 4);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) {
+      const i = (y * 16 + x) * 4, v = Math.round((x / 15) * 255);
+      data[i] = v; data[i + 1] = v; data[i + 2] = v; data[i + 3] = 255;
+    }
+    const grid = toGrid({ data, width: 16, height: 8, channels: 4 }, {
+      columns: 16, rows: 8, mode: 'tone', cellAspect: 2, charset: ' .:-=+*#%@', color: true, light: false,
+      dither: 'atkinson', palette: '#102030,#f0e0d0', contrast: null, brightness: null, gamma: null, invert: false, threshold: null,
+    });
+    for (let i = 0; i < grid.colors!.length; i += 3) {
+      const r = grid.colors![i], g = grid.colors![i + 1], b = grid.colors![i + 2];
+      const ok = (r === 0x10 && g === 0x20 && b === 0x30) || (r === 0xf0 && g === 0xe0 && b === 0xd0);
+      expect(ok).toBe(true);
+    }
   });
 });

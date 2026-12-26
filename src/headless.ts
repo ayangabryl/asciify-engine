@@ -93,3 +93,5 @@ export type {
   FigletFontEntry,
   StudioTextFont,
 } from './headless/frame-render';
+export { asciiGridToLiveFrame } from './live/program';
+export { asciiGridToTerminalFrame } from './terminal/asciicast';

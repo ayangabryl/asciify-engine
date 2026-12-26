@@ -190,34 +190,34 @@ publishButton.addEventListener('click', async () => {
 
 ## 9. Backgrounds
 
-`background(element, { preset })` draws any of the 12 curated presets from asciify.org/backgrounds under the element's content. Choose by surface:
+`background(element, preset, options)` (or `<AsciiHero>` / `<AsciiBackground>` from `asciify-engine/react`) draws any of the **25 curated presets** from `asciify-engine/backgrounds` (re-exported on `/kit`) under the element's content. All 25 presets share one unified API: `hover` (**12** built-in or `defineHover`), `click` (**8** built-in or `defineClick`), `hoverOptions`, `clickOptions`, `finish` (**11** Retina & luxury finishes: `plain`, `ascii`, `hybrid`, `grain`, `gradient`, `bayer`, `halftone`, `mercury`, `prism`, `foil`, `silk`), `mark` (**23** GPU marks including true 2×4 Retina GPU `braille` & `octant`), `palette` (unified `PALETTES`, 20 `SHADER_PALETTES` incl. 4 WCAG AAA, CSS tokens, or custom stops), `charset` (**31** canonical `CHARACTER_SETS`), `post`, `depth`, `scope`, `sample`, `glyphOrder`, `effects`, `audio`, `onClick`, `onHover`, and deterministic `time`/`frame`/`fps`/`seed`/`seek()`/`renderFrame()`. Choose by surface:
 
-| Surface | Presets | Notes |
+| Surface | Presets (25 total) | Notes |
 | --- | --- | --- |
-| Product hero, pricing, docs landing, behind copy | `swell`, `drift`, `halo`, or `fieldBackground` `hero` | Grounds that clear around `clear`. `swell` is the finest, a grid in slow waves (dots, or characters with `mark: 'glyph'`) quiet in the middle even without `clear`; `halo` frames a single headline; `fieldBackground` `hero` is asciify.org's own hero, with ripples and `pulse()`. |
-| A brand or name moment | `wordField` (id `field`), `fieldBackground` `brand` | Your word in the field; keep copy off its centre. |
-| Art-first hero with little copy | `fluid`, `mesh` | `fluid` is the original Asciify hero, 7px cells at 0.7 opacity; `mesh` is a soft gradient in characters. Not behind reading text. |
-| Quiet texture: section bands, footers, empty states, side panels | `caustics`, `contour`, `interference`, `constellation` | Fine lines, slow. Safe behind text with `clear`. |
-| An ambient or interactive moment | `ripple`, `cascade` | `ripple` drops rings where the pointer moves; `cascade` falls in three depths. Keep them away from forms and body copy. |
+| Full-color shader heroes & campaign surfaces (**7 shaders**) | `shaderArcs`, `shaderThermal`, `shaderPrism`, `shaderRibbon`, `shaderTopo`, `shaderZine`, `shaderGrain` | Multi-stop liquid & thermal GPU shaders with 35mm film grain, etched glyphs, halftone, or luxury finishes; pair with WCAG AAA `SHADER_PALETTES` (`wcag-cobalt`, `wcag-amber`, `wcag-teal`, `wcag-paper`) or a frosted veil behind copy. |
+| Product hero, pricing, docs landing, behind copy (**atmospheric**) | `swell`, `drift`, `halo`, or `fieldBackground` `hero` | Quiet grounds that clear around `clear`. `swell` is a fine grid in slow waves (dots, or characters with `mark: 'glyph'`) quiet in the middle even without `clear`; `halo` frames a single headline; `fieldBackground` `hero` is asciify.org's own hero, with ripples and `pulse()`. |
+| Editorial compositions & brand moments (**5 editorial**) | `topographic`, `ribbon`, `zine`, `interference`, `wordField` (id `field`) | Domain-warped contours, sweeping ribbons, 45° halftone orbitals, moiré rings, or your own brand words (`wordField`). Keep copy off the centre or protect it with `clear`. |
+| Quiet texture: section bands, footers, empty states, side panels (**atmospheric**) | `caustics`, `contour`, `mesh`, `constellation`, `cascade` | Fine filaments, survey contours, soft gradient meshes, linked nodes, or 3-depth streaks (`cascade`). Safe behind text with `clear` (keep `cascade` away from forms and body copy). |
+| Interactive & organic physics heroes (**5 simulations**) | `fluid`, `ripple`, `estuary`, `capillary`, `shockwave` | `fluid` is the original Navier-Stokes Asciify hero; `ripple` drops concentric rings; `estuary`, `capillary`, and `shockwave` are interactive pointer simulations visitors stir, illuminate, and ripple. Keep away from forms and dense reading copy. |
 
 Keep them calm:
 
-- `speed` at or below the preset's default; `cursor: false` near forms and copy.
+- `speed` at or below the preset's default; `hover: false` near forms and copy.
 - Every preset keeps a quiet zone; still `clear` the copy and add the veil from section 3.
 - One background per page section, under one `isolation: isolate` host with its own background colour.
 - `setPreset()` cross-fades in place for a picker; do not mount a second background.
 
 ```ts
-import { background, contour, caustics } from 'asciify-engine/kit';
+import { background, contour, caustics } from 'asciify-engine/backgrounds';
 
-const section = background(features, { preset: contour, clear: featuresCopy, opacity: 0.8, cursor: false });
-themePicker.addEventListener('change', () => section.setPreset(caustics)); // keeps clear, opacity and cursor
+const section = background(features, contour, { clear: featuresCopy, opacity: 0.8, hover: false });
+themePicker.addEventListener('change', () => section.setPreset(caustics)); // keeps clear, opacity and hover
 ```
 
 ```ts
-import { background, drift } from 'asciify-engine/kit';
+import { background, drift } from 'asciify-engine/backgrounds';
 
-const bg = background(hero, { preset: drift, clear: heroCopy, poster: '/stills/drift-light.webp' });
+const bg = background(hero, drift, { clear: heroCopy, hover: 'lantern', click: 'ring', poster: '/stills/drift-light.webp' });
 signUpButton.addEventListener('click', () => bg.field?.pulse({ element: signUpButton, strength: 1.2 })); // GPU presets expose the field
 ```
 

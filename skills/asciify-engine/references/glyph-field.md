@@ -68,7 +68,7 @@ element is 320 px tall until CSS sizes it. Moving it within the page keeps its f
 | `charset` | `' .,:-=+*#%@'` | Any of the **31 canonical `CHARACTER_SETS` keys** (`'braille'`, `'kanji'`, `'blocks'`, `'dots'`, `'photo'`, etc. — resolved automatically via `resolveCharset()`, case-insensitive & kebab-case), or any custom grapheme ramp ordered from empty to dense (up to 256 graphemes). Full-width glyphs (kanji, kana, Hangul) automatically draw in square cells (`cellAspect: 1`) in system Japanese faces (`"Hiragino Sans"`, `"Yu Gothic"`, `"Noto Sans JP"`). |
 | `calibrateCharset` | `false` | (5.3) When `true`, measures rendered glyph alpha ink in the active font and reorders the `charset` ramp monotonically from empty to dense (applies in `glyphOrder: 'tone'`). |
 | `ramp` | `[]` | A gradient map in ink colour mode: two to six `#rrggbb` stops the tone runs through, faintest first, in place of the one `ink`. The `tick` mark draws its wash in the ramp and its ticks a step up it (`ditherGradient`). |
-| `cellSize`, `cellAspect` | `12`, `1` | Cell height in CSS px; width ÷ height. Monospaced ramps look best near `0.6`. Cells are whole device pixels, and glyphs are sampled texel for texel. |
+| `cellSize`, `cellAspect` | `12`, `1` | Cell height in CSS px; **`width / height`** (default `1` square; monospaced ramps look best near `0.6`). Cells are whole device pixels, and glyphs are sampled texel for texel. *Convention note*: GPU `GlyphField` uses **`width / height`**, whereas `asciify-engine/headless`, `asciify-engine/canvas`, and CLI `--cell-aspect` use **`height / width`** (default `~1.93`–`2`). |
 | `cellFit` | `'pixel'` | `'pixel'` snaps each cell to whole device pixels, so a fractional `cellSize` rounds and rows drift from a renderer that does not. `'fill'` fits a whole number of cells of at least `cellSize` × `cellAspect` and stretches them to fill the canvas exactly, as the core renderer lays out a frame; each glyph stays texel for texel, centred in its cell. |
 | `sample` | `'area'` | How each cell reads its source. `'area'` averages the cell, so an edge ramps through the charset. `'point'` reads the cell's centre, so drawn shapes land as whole cells. `'shape'` (4.33) reads the cell in 3 by 5 parts and picks, among the characters near its tone, the one whose ink lies where the picture's light does: strokes and edges follow the picture. Best for type, logos, line art and photos with `FIELD_PHOTO_CHARSET`; glyph mark and tone order only, cells 8 device px and up (smaller cells sample as `'area'`). |
 | `font`, `fontWeight`, `glyphScale` | monospace, `500`, `0.8` | Any loaded CSS font. The atlas is redrawn when the font finishes loading. |
@@ -84,8 +84,11 @@ element is 320 px tall until CSS sizes it. Moving it within the page keeps its f
 | `fit`, `focus` | `'cover'`, centre | `focus` moves the cover crop (0–1 on each axis). |
 | `vignette` | `0` | Darkens toward the corners. |
 | `drift`, `speed` | `0`, `1` | Slow ambient sampling drift keeps a still image alive; `speed` scales drift and generated scenes. |
-| `hover` | `'fluid'` | `'fluid'`: an ink-in-water wake that bends the image and swirls the characters. `'lantern'`: a soft light that follows the pointer and lifts characters with no distortion. `'trail'`: the Asciify Trail, the same ink field as the studio's Trail hover: in the wake, sparse characters fill in and dense ones open up, then settle, with no distortion. `'loupe'`: a glass loupe glides after the pointer and magnifies the characters it covers through a soft rim. `'reveal'`: under a soft spotlight the characters take the source's own colours (best over a photo in one ink). Loupe and Reveal use the `lantern` radius, strength and follow. Shader hovers `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`, `'gravity'`, `'ripple'`, `'scatter'` (see [Shader hovers and taps](#shader-hovers-and-taps-5132)). `'none'`: still under the pointer. `FIELD_HOVERS` lists them with labels. See `scope`. |
-| `tap` | `'surface'` | How a press on a photo or video source answers, and what `pulse()` sends there. `'surface'`: a damped wave that travels over the picture itself, read from the source's light, depth, detail, water and sky (every frame for video): fast over water, sky and smooth areas, slow on detail, held back by strong edges and the subject's outline so it wraps round the subject; water carries it furthest with glints on the crest, sky swells softly, busy ground gives a short shudder, one front that settles behind itself with no bounce or echoes (4.32.1), and the front is shaded by the photo's own light so it reads as lying on the surface. `'ring'`: the plain expanding ring (presses send it too). `'none'`: presses do nothing (`pulse()` still sends the ring). Fields without a source, and drawn sources such as a canvas, keep the ring. Skipped under reduced motion; links, buttons and inputs never tap. |
+| `finish` / `surface` | `'plain'` | Any of the **11 Retina & luxury GPU finishes** (`FIELD_SURFACES`): `'plain'` (transparent ground), `'ascii'`, `'hybrid'`, `'grain'`, `'gradient'`, `'bayer'`, `'halftone'`, `'mercury'`, `'prism'`, `'foil'`, `'silk'`. `finish` is the canonical alias for `surface`. |
+| `hover`, `hoverOptions` | `'fluid'` | `'fluid'`: an ink-in-water wake that bends the image and swirls the characters. `'lantern'`: a soft light that follows the pointer and lifts characters with no distortion. `'trail'`: the Asciify Trail, the same ink field as the studio's Trail hover: in the wake, sparse characters fill in and dense ones open up, then settle, with no distortion. `'loupe'`: a glass loupe glides after the pointer and magnifies the characters it covers through a soft rim. `'reveal'`: under a soft spotlight the characters take the source's own colours (best over a photo in one ink). Loupe and Reveal use the `lantern` radius, strength and follow. Shader hovers `'liquid-glass'`, `'gold-burnish'`, `'studio-light'`, `'silk-fold'`, `'gravity'`, `'ripple'`, `'scatter'` (see [Shader hovers and taps](#shader-hovers-and-taps-5132)), a custom hover from `defineHover()`, or `'none'` / `false`. `FIELD_HOVERS` lists them with labels. `hoverOptions` tunes numeric hover parameters (`radius`, `strength`, `speed`, `tint`, …) without recompiling GLSL. See `scope`. |
+| `click` (`tap` alias), `clickOptions` | `'surface'` | Canonical click / tap response (`tap` remains a backward-compatible alias) and what `pulse()` sends there. `'surface'`: a damped wave that travels over the picture itself, read from the source's light, depth, detail, water and sky (every frame for video): fast over water, sky and smooth areas, slow on detail, held back by strong edges and the subject's outline so it wraps round the subject; water carries it furthest with glints on the crest, sky swells softly, busy ground gives a short shudder, one front that settles behind itself with no bounce or echoes, and the front is shaded by the photo's own light so it reads as lying on the surface. `'depth'`: a 3D geodesic shockwave guided by on-device `SpatialUNetV2` depth (`depth: true`). `'ring'`: the plain expanding ring. Shader clicks `'liquid-glass'`, `'gold-bloom'`, `'ink-drop'`, `'silk-sweep'`, `'glyph-decode'`, a custom click from `defineClick()`, or `'none'` / `false`. `clickOptions` tunes numeric click parameters (`speed`, `width`, `strength`, `tint`, `depthBend`, …). Skipped under reduced motion; links, buttons and inputs never trigger clicks. |
+| `depth` | `false` | Enables on-device `SpatialUNetV2` 3D depth, surface-normal, and subject-mask guidance (`depth`, `subject`, `normal`, `depthAt(uv)` in custom GLSL). Auto-enabled when `click: 'depth'` or an effect sets `depth: true`. |
+| `onHover`, `onClick` | none | Pointer callbacks receiving `{ x, y, uvX, uvY, active }` (`onHover`) and `{ x, y, uvX, uvY, event }` (`onClick`). |
 | `scope` | `'all'` | Where the pointer response acts: `'all'`, `'subject'` (only on the source's subject) or `'outside'` (only on the ground around it). The subject is the source's alpha, or for an opaque source on a plain, even border its distance from that ground (the same detection as `/studio`), feathered at the edge; a busy photo and generated scenes act as `'all'`. Video re-reads the subject about six times a second on a 96-cell grid. Applies to every hover. |
 | `trail` | `{ strength: 0.55, radius: 0.45 }` | Same meaning and defaults as the studio's Trail hover, so a look moves between renderers unchanged. |
 | `lantern` | soft | `radius` (fraction of height), `strength`, `trail` (seconds its tail takes to fade), `follow` (how tightly the light catches the pointer). |
@@ -96,7 +99,7 @@ element is 320 px tall until CSS sizes it. Moving it within the page keeps its f
 | `respectReducedMotion` | `true` | Under reduced motion, drift and generated scenes stop and the wake bends a quarter as far. Video still plays unless you pause it. |
 | `interactionTarget` | `window` | Where pointer movement is read. Use the hero element when it dispatches synthetic pointer events. |
 
-`update(options)` merges and rebuilds only what changed (the atlas for type changes, the simulation for resolution changes). `setSource(source)` swaps media. `pointer(x, y)` moves the wake in CSS pixels relative to the canvas (`pointer(null)` lifts it), which is useful for an intro stroke. `redraw()` draws immediately, so you can copy the canvas with `drawImage` in the same task, for example to cross-fade between looks. For deterministic video capture (5.3), `seek(seconds)` pauses auto-advance, sets `uClock` to `seconds`, and synchronously renders the exact frame; `renderFrame(seconds?)` paints an exact frame synchronously; and `resume()` (alias for `play()`) resumes automatic `rAF` playback.
+`update(options)` merges and rebuilds only what changed (the atlas for type changes, the simulation for resolution changes). `setSource(source)` swaps media. `pointer(x, y)` moves the wake in CSS pixels relative to the canvas (`pointer(null)` lifts it), which is useful for an intro stroke. `redraw()` draws immediately, so you can copy the canvas with `drawImage` in the same task, for example to cross-fade between looks. For deterministic video capture, `seek(seconds)` pauses auto-advance, sets `uClock` to `seconds`, and synchronously renders the exact frame; `renderFrame(seconds?)` (and unambiguous v5.4.0 alias `renderFrameAt(seconds)`) paints an exact timestamp in **seconds** synchronously — whereas `createVideoBackground` / `createVideoField` in `asciify-engine/video` take a **0-based frame index** in `renderFrame(frameIndex)` / `renderFrameIndex(frameIndex)` (converted via `frame / fps + offsetSeconds`). `resume()` (alias for `play()`) resumes automatic `rAF` playback.
 
 ## Photos, video and 3D: FIELD_PHOTO_CHARSET (4.33)
 
@@ -146,7 +149,7 @@ gsap.to(swell.params, { strength: 0, duration: 0.6 }); // params are live: setti
 - **Presses** (5.1.31): `tapAt(i)` is the i-th of the last four presses, newest last, as `(x, y, ageSeconds, strength)`
   (`strength` 0 for an empty slot); `tapCount` says how many; `tapWave(i, uv, speed, width)` is a ready-made travelling ring.
   Presses come from the pointer and from `field.pulse()`, on photos, video and generated scenes alike, whatever `tap` draws
-  (pass `tap: 'none'` to let your effect be the only answer).
+  (pass `click: 'none'` to let your effect be the only answer).
 - **The picture anywhere** (5.1.31): `source(p)` and `sourceBlur(p, blur)` return the source colour at any `uv` (blur in mip
   levels): chromatic splits, focus pulls, edge glows, refraction. On a generated scene they return the scene.
 - **Surface** (with `depth: true`): `depth`, `subject`, `normal` and `depthAt(p)` from the on-device depth map, on stills and
@@ -161,19 +164,19 @@ gsap.to(swell.params, { strength: 0, duration: 0.6 }); // params are live: setti
 
 ### Shader hovers and taps (5.1.32)
 
-Part of the field's own `hover` and `tap` lineup, no imports or effects needed. They read the picture's relief and depth, the
+Part of the field's own `hover` and `click` (`tap` alias) lineup, no imports or effects needed. They read the picture's relief and depth, the
 pointer's speed and each press, so one name looks the same over a photo, a video or a generated scene:
 
 ```ts
 import { mountGlyphField } from 'asciify-engine/field';
 
-mountGlyphField(canvas, { source: video, hover: 'liquid-glass', tap: 'gold-bloom' });
+mountGlyphField(canvas, { source: video, hover: 'liquid-glass', click: 'gold-bloom' });
 ```
 
 - `hover`: `liquid-glass` (a lens that stretches with the cursor's speed, rim dispersion, specular), `gold-burnish` (warm
   raking light over the picture's relief), `studio-light` (a softbox over the surface), `silk-fold` (folds along the cursor's
   path with a pearl sheen), `gravity`, `ripple`, `scatter`; beside `fluid`, `lantern`, `trail`, `loupe`, `reveal`.
-- `tap`: `liquid-glass` (a refracting ripple), `gold-bloom` (gold light flowing over the surface's depth), `ink-drop` (an
+- `click` (`tap` alias): `liquid-glass` (a refracting ripple), `gold-bloom` (gold light flowing over the surface's depth), `ink-drop` (an
   ultramarine blot that feathers and lifts), `silk-sweep` (a band of pearl light), `glyph-decode` (a scrambling ring of
   characters); beside `surface`, `depth`, `ring`. These work on any source or scene; `surface` and `depth` need a photo or video.
 - `FIELD_HOVERS` / `FIELD_TAPS` list every one with labels and descriptions, for pickers.
@@ -235,7 +238,7 @@ saveButton.addEventListener('click', () => field.pulse({ element: saveButton }))
 - Ink: the muted text token, not the accent. On light grounds a mid grey such as `#9a988f`; on dark about `#5f5e58`.
 - Clear zone: always set one when text sits over the field. Measure contrast at the busiest frame anyway.
 - Pulse: one ring per meaningful event (saved, sent, connected), not on every click. It is skipped under reduced motion.
-- Over a photo or video the pulse is a surface tap (see `tap`); pass `tap: 'ring'` for the plain ring there too.
+- Over a photo or video the pulse is a surface click (see `click`); pass `click: 'ring'` for the plain ring there too.
 - `pulse({ x, y })` takes CSS pixels relative to the canvas; `pulse({ element })` starts at the element's centre; no argument starts at the centre.
 
 

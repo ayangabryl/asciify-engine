@@ -169,4 +169,73 @@ describe('asciify-engine/react exports', () => {
     expect(html1).toContain('<div');
     expect(html2).toContain('<div');
   });
+
+  it('createAsciifyBinding falls through to update() when a 2D mountCanvas handle reports seekable: false', () => {
+    const updates: Record<string, unknown>[] = [];
+    const seeks: number[] = [];
+    const binding = createAsciifyBinding<
+      { frame?: number; fps?: number },
+      { destroy(): void; update(o: Record<string, unknown>): void; seek(t: number): void; seekable: boolean }
+    >(() => ({
+      seekable: false,
+      update(next) { updates.push(next); },
+      seek(t) { seeks.push(t); },
+      destroy() {},
+    }));
+    binding.set({ frame: 0, fps: 30 });
+    binding.attach({} as HTMLElement);
+    binding.set({ frame: 10, fps: 30 });
+    expect(seeks).toHaveLength(0);
+    expect(updates).toEqual([{ frame: 10 }]);
+    binding.detach();
+  });
+
+  it('AsciiHero source mode forwards accent, dither, texture, poster, text, timing, clearPadding/Softness/Strength, lazy, globalLook, audio, draw, cpuFallback without leaking DOM attributes and checks documentElement theme before matchMedia', () => {
+    const prevDoc = (globalThis as Record<string, unknown>).document;
+    const prevMm = (globalThis as Record<string, unknown>).matchMedia;
+    try {
+      // Simulate <html data-theme="light"> while OS prefers dark: palette.light must win over matchMedia!
+      (globalThis as Record<string, unknown>).document = {
+        documentElement: {
+          getAttribute: (name: string) => (name === 'data-theme' ? 'light' : null),
+          classList: { contains: () => false },
+          className: '',
+        },
+      };
+      (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: true });
+
+      const html = renderToStaticMarkup(
+        createElement(AsciiHero, {
+          source: '/photo.jpg',
+          palette: { light: '#123456', dark: '#fedcba' },
+          accent: '#ff8800',
+          dither: 0.5,
+          texture: 'letters',
+          audio: { bpm: 120 },
+          clear: [{ left: 0, top: 0, width: 100, height: 20 }],
+          clearPadding: 12,
+          clearSoftness: 36,
+          clearStrength: 0.9,
+          poster: '/poster.webp',
+          lazy: false,
+          globalLook: false,
+          timing: { speed: 2 },
+          draw: () => false,
+          text: 'ASCIIFY',
+          cpuFallback: true,
+        } as Record<string, unknown>, createElement('h1', null, 'Hero')),
+      );
+      expect(html).toContain('src="/poster.webp"');
+      expect(html).toContain('<h1>Hero</h1>');
+      for (const forbidden of [
+        'accent=', 'dither=', 'texture=', 'audio=', 'clearPadding', 'clearSoftness', 'clearStrength',
+        'poster=', 'lazy=', 'globalLook', 'timing=', 'draw=', 'text=', 'cpuFallback',
+      ]) {
+        expect(html, forbidden).not.toContain(forbidden);
+      }
+    } finally {
+      (globalThis as Record<string, unknown>).document = prevDoc;
+      (globalThis as Record<string, unknown>).matchMedia = prevMm;
+    }
+  });
 });

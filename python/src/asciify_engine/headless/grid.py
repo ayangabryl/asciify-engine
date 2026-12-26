@@ -1,9 +1,10 @@
-# Port of engine/src/headless/grid.ts
+# Port of engine/src/headless/grid.ts and CHARACTER_SETS / resolveCharset from engine/src/studio/characters.ts.
 #
 # Pixels in, characters out, with no dependencies. JavaScript's Float32Array buffers are array('f') here (a store rounds to
 # float32, a read gives the float32 back as a double, as in JavaScript); plain numbers and Float64Arrays are Python floats.
 # The arithmetic runs in the same order, so the same pixels and options give the same characters and colours.
 import math
+import re
 from array import array
 from base64 import b64decode
 from bisect import bisect_left
@@ -13,7 +14,123 @@ from operator import add
 from typing import Any, Optional, Sequence
 
 from .._js import js_pow, js_round, to_uint8
+from ..diagram.width import grapheme_width, graphemes
+from .dither import DITHER_ALIASES, STUDIO_DITHER_SET, dither_pixels
 from .glyph_table import GLYPH_CELL_ASPECT, GLYPH_CHARS, GLYPH_COLS, GLYPH_COVERAGE, GLYPH_INK, GLYPH_ROWS
+
+# All 31 canonical character sets from engine/src/studio/characters.ts (empty to dense by measured glyph ink).
+CHARACTER_SETS = {
+    'standard': ' .:-=+*#%@',
+    'asciify': ' .:-=+YCIFSA#@',
+    'minimal': ' .:+',
+    'detailed': ' .,:;-~=+*xX#%@',
+    'letters': ' .liLTYCFSAWM',
+    'technical': ' ._:;+/>=][{}*$#@',
+    'blocks': ' ░▒▓█',
+    'braille': ' ⠁⠃⠇⡇⣇⣧⣷⣿',
+    'fish': " .'-,:;txoSX%#8@",
+    'kanji': ' 一二人小大中日本目田長間語書曜驚霧',
+    'bars': ' ▁▂▃▄▅▆▇█',
+    'quadrants': ' ▗▚▙█',
+    'katakana': ' ･ｰﾆﾉﾝｲｼﾘｱﾜﾂﾊｻﾈﾙﾎ',
+    'matrix': ' ･ｰ:1ﾆﾉ7ｲｼﾘ2ｱﾂ5ﾊｻ9ﾈ0ﾎ',
+    'dots': ' ·∙•○◎◉●',
+    'geometric': ' ·◦▫△◇○□◎▪▲◆◉●■',
+    'math': ' ·∶∴÷×≈∞∫±≠≡∑∈⊕∀∇∏',
+    'stars': ' ·⋆✧☆✦✶★✷✸✹✺',
+    'circuit': ' ╶┈╌─│═┼╪╫╋╬',
+    'numbers': ' 7132456980',
+    'binary': ' 01',
+    'bourke': " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
+    'terminal': ' .-=o#@',
+    'dotsSolid': ' ·∙•●',
+    'lines': ' -═╪╬',
+    'cross': ' ·+xX#',
+    'diagonal': ' /╱╳',
+    'diamond': ' ·◇◈◆',
+    'mixed': ' .:+/◇#@',
+    'box': ' ─│┌┐└┘├┤┬┴┼═║╔╗╚╝╬',
+    'photo': ' _.,:;*!/<[j7Jy23A#0DRNB',
+}
+
+CHARACTER_SET_LABELS = {
+    'standard': 'Classic ASCII',
+    'asciify': 'Asciify',
+    'minimal': 'Minimal',
+    'detailed': 'Detailed',
+    'letters': 'Letters',
+    'technical': 'Technical',
+    'blocks': 'Tonal blocks',
+    'braille': 'Braille',
+    'fish': 'Fish',
+    'kanji': 'Kanji (Japanese)',
+    'bars': 'Bars',
+    'quadrants': 'Quadrants',
+    'katakana': 'Katakana (half-width)',
+    'matrix': 'Matrix',
+    'dots': 'Dots',
+    'geometric': 'Geometric',
+    'math': 'Math',
+    'stars': 'Stars',
+    'circuit': 'Circuit',
+    'numbers': 'Numbers',
+    'binary': 'Binary',
+    'bourke': '70 levels (Paul Bourke)',
+    'terminal': 'Terminal',
+    'dotsSolid': 'Dots (solid)',
+    'lines': 'Lines',
+    'cross': 'Cross',
+    'diagonal': 'Diagonal',
+    'diamond': 'Diamond',
+    'mixed': 'Mixed',
+    'box': 'Box drawing',
+    'photo': 'Photo (24 levels)',
+}
+
+_CHARSET_ALIASES = {}
+for _key in CHARACTER_SETS:
+    _CHARSET_ALIASES[_key.lower()] = _key
+    _kebab = re.sub(r'([a-z])([A-Z])', r'\1-\2', _key).lower()
+    _CHARSET_ALIASES[_kebab] = _key
+    _snake = re.sub(r'([a-z])([A-Z])', r'\1_\2', _key).lower()
+    _CHARSET_ALIASES[_snake] = _key
+
+
+def resolve_charset(charset: Optional[str]) -> Optional[str]:
+    """A named set's characters (exact or case-insensitive/kebab/snake key), or your own characters with the empty
+    first step a ramp needs. None for nothing."""
+    if not charset:
+        return None
+    if isinstance(charset, dict) and 'chars' in charset:
+        charset = charset['chars']
+    if charset in CHARACTER_SETS:
+        return CHARACTER_SETS[charset]
+    alias = _CHARSET_ALIASES.get(charset.lower())
+    if alias is not None:
+        return CHARACTER_SETS[alias]
+    return charset if charset.startswith(' ') else ' ' + charset
+
+
+_WIDE_RE = re.compile(
+    r'^[\u1100-\u115f\u2e80-\ua4cf\ua960-\ua97c\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6b\uff01-\uff60\uffe0-\uffe6]'
+    r'|^[\U00016fe0-\U0001b2fb\U0001f004-\U0001faff\U00020000-\U0003fffd]'
+)
+_PLAIN_ASCII = re.compile(r'^[\x20-\x7e]*$')
+
+
+def _split_cells(s: str) -> list:
+    return list(s) if _PLAIN_ASCII.match(s) else graphemes(s)
+
+
+def is_wide_glyph(glyph: str) -> bool:
+    """A full-width glyph (CJK ideographs incl. Extension G, kana, Hangul, full-width forms, or emoji): fills a square."""
+    return grapheme_width(glyph) == 2 or bool(_WIDE_RE.match(glyph))
+
+
+def is_wide_charset(chars: str) -> bool:
+    """True when most visible characters in a charset are full-width (e.g. Kanji or emoji), so cells default to square aspect."""
+    visible = [g for g in graphemes(chars) if g.strip()]
+    return len(visible) > 0 and sum(1 for g in visible if is_wide_glyph(g)) * 2 > len(visible)
 
 
 @dataclass
@@ -119,22 +236,23 @@ def clamp01(v):
 
 
 SUB = GLYPH_COLS * GLYPH_ROWS
-# Matching weights, tuned on photos, line art and type against an SSIM score of the result (see the engine's bench/): how much
-# a sub-cell counts by how much ink glyphs can put there, the structure below which a cell takes a fill character, the extra
-# cost of ink where the picture is dark, the softening between neighbouring sub-cells, the weight of tone against shape, and
-# the cost of matching a glyph a third of a cell off centre.
-DIM_WEIGHT, STRUCTURE, EXTRA_INK, SOFTEN, TONE_WEIGHT, SHIFT_COST = 2, 0.15, 1, 0.5, 256, 0.15
-# How much worse a kept character (see `previous`) may be than the best one, in shape cells and in fill cells.
-KEEP_MARGIN, KEEP_TONE, FILL_ALL, INK_SCALE, STROKE_LIFT = 1.6, 0.1, 'symbols', 1.45, 0.5
-# Shape mode's tone curve under the caller's `gamma`: targets are perceptual, but a glyph's light adds up as light, so at a
-# distance mid tones read too bright unless they are asked a little darker.
-SHAPE_GAMMA = 0.75
-# Tone mode reads each cell's tone a little steeper (contrast) and pushed away from its eight neighbours' (an unsharp mask a
-# cell wide), so edges and strokes stay crisp where a glyph cannot follow them by shape.
+# v5 GPU-calibrated matching weights (matching engine/src/headless/grid.ts).
+DIM_WEIGHT, STRUCTURE, EXTRA_INK, SOFTEN, TONE_WEIGHT, SHIFT_COST = 1.4, 0.08, 1, 0.65, 128, 0.15
+KEEP_MARGIN, KEEP_TONE, FILL_ALL, INK_SCALE, STROKE_LIFT = 1.6, 0.1, 'symbols', 1.45, 0.45
+SHAPE_GAMMA = 0.85
+EDGE_CUT, GRAD_WEIGHT = 0.12, 0.5
 TONE_CONTRAST, TONE_EDGE = 1.15, 0.75
-# The sharper edges change more cells between frames, so with `previous` a tone cell keeps its character over a wider margin.
 TONE_KEEP = 1.5
 BAYER = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+# 8x8 Bayer ordered matrix (64 levels, matching to_block_grid) for smooth, flicker-free ordered dithering.
+BAYER8 = _f32(64)
+for _by in range(8):
+    for _bx in range(8):
+        _bq = BAYER[(_by >> 1) * 4 + (_bx >> 1)]
+        _bsub = ((_by & 1) << 1) | (_bx & 1)
+        _bsr = 0 if _bsub == 0 else 1 if _bsub == 3 else 2 if _bsub == 2 else 3
+        BAYER8[_by * 8 + _bx] = (_bq * 4 + _bsr + 0.5) / 64
+_BAYER8 = BAYER8.tolist()
 
 
 def soften(v, at, out, amount):
@@ -145,15 +263,28 @@ def soften(v, at, out, amount):
         for k in range(SUB):
             out[k] = v[at + k]
         return
-    side = amount / 4
-    for y in range(GLYPH_ROWS):
-        for x in range(GLYPH_COLS):
-            this = v[at + y * GLYPH_COLS + x]
-            left = v[at + y * GLYPH_COLS + x - 1] if x > 0 else this
-            right = v[at + y * GLYPH_COLS + x + 1] if x < GLYPH_COLS - 1 else this
-            up = v[at + (y - 1) * GLYPH_COLS + x] if y > 0 else this
-            down = v[at + (y + 1) * GLYPH_COLS + x] if y < GLYPH_ROWS - 1 else this
-            out[y * GLYPH_COLS + x] = this * (1 - amount) + (left + right + up + down) * side
+    self_w = 1 - amount
+    side = amount * 0.25
+    v0, v1, v2 = v[at], v[at + 1], v[at + 2]
+    v3, v4, v5 = v[at + 3], v[at + 4], v[at + 5]
+    v6, v7, v8 = v[at + 6], v[at + 7], v[at + 8]
+    v9, v10, v11 = v[at + 9], v[at + 10], v[at + 11]
+    v12, v13, v14 = v[at + 12], v[at + 13], v[at + 14]
+    out[0] = v0 * self_w + (v0 + v1 + v0 + v3) * side
+    out[1] = v1 * self_w + (v0 + v2 + v1 + v4) * side
+    out[2] = v2 * self_w + (v1 + v2 + v2 + v5) * side
+    out[3] = v3 * self_w + (v3 + v4 + v0 + v6) * side
+    out[4] = v4 * self_w + (v3 + v5 + v1 + v7) * side
+    out[5] = v5 * self_w + (v4 + v5 + v2 + v8) * side
+    out[6] = v6 * self_w + (v6 + v7 + v3 + v9) * side
+    out[7] = v7 * self_w + (v6 + v8 + v4 + v10) * side
+    out[8] = v8 * self_w + (v7 + v8 + v5 + v11) * side
+    out[9] = v9 * self_w + (v9 + v10 + v6 + v12) * side
+    out[10] = v10 * self_w + (v9 + v11 + v7 + v13) * side
+    out[11] = v11 * self_w + (v10 + v11 + v8 + v14) * side
+    out[12] = v12 * self_w + (v12 + v13 + v9 + v12) * side
+    out[13] = v13 * self_w + (v12 + v14 + v10 + v13) * side
+    out[14] = v14 * self_w + (v13 + v14 + v11 + v14) * side
 
 
 FILL = ' .:-=+*#%@'
@@ -200,13 +331,8 @@ def glyph_table(glyphs=None):
 
 def build_table(coverage, mean):
     """A glyph's tone is the light it gives off at reading size, measured with anti-aliasing; its strokes come from the outline."""
-    # Shape vectors: each sub-cell scaled by the most ink any glyph puts there, so a flat patch of the picture asks for an
-    # even glyph and a bright stroke asks for the glyph with that stroke, though no glyph inks the whole top or bottom of its
-    # cell.
     count = len(GLYPH_CHARS)
     shape = _f32(len(coverage))
-    # How much any glyph can ink each sub-cell: the bands above capitals and below the baseline hold little but accents and
-    # descenders, so a mismatch there counts for less (a line running through the whole cell still reads as `|`).
     peak = 0
     for v in coverage:
         peak = max(peak, v)
@@ -218,8 +344,6 @@ def build_table(coverage, mean):
         weight[k] = js_pow(most / peak, DIM_WEIGHT)
         for g in range(count):
             shape[g * SUB + k] = coverage[g * SUB + k] / peak
-    # Each glyph's shape is then scaled to its own peak: a stroke is compared as a stroke, however thin the font draws it,
-    # and how much ink a glyph carries is weighed separately by its tone.
     soft, one = _f32(len(shape)), _f32(SUB)
     for g in range(count):
         soften(shape, g * SUB, one, SOFTEN)
@@ -232,25 +356,47 @@ def build_table(coverage, mean):
 
 
 def shifted_table(t):
-    """The glyph side of the shape score, laid out for a dot product: for every glyph and each of the three shifts, its
-    weighted ink per part and the sum of its weighted ink squared. With the extra-ink cost at 1 the score is
-    sum(w * (ink - t)^2) = sum(w * ink^2) - 2 * dot(w * ink, t) + sum(w * t^2), so a cell is three short dot products a glyph."""
+    """The glyph side of the shape score, laid out for a dot product, plus directional gradients and clipped-edge penalty."""
     if t.shifted is not None:
         return t.shifted
     count = len(GLYPH_CHARS)
-    ink, square = _f32(count * 3 * SUB), _f32(count * 3)
+    ink = _f32(count * 3 * SUB)
+    square = _f32(count * 3)
+    gx = _f32(count * 3)
+    gy = _f32(count * 3)
     for g in range(count):
         for s in range(3):
             shift, at = s - 1, (g * 3 + s) * SUB
-            sq = 0
+            sq = 0.0
+            sum_gx = 0.0
+            sum_top = 0.0
+            sum_bot = 0.0
             for y in range(GLYPH_ROWS):
+                c0 = 0.0
+                c2 = 0.0
                 for x in range(GLYPH_COLS):
                     frm, k = x - shift, y * GLYPH_COLS + x
-                    v = 0 if frm < 0 or frm >= GLYPH_COLS else t.shape[g * SUB + y * GLYPH_COLS + frm]
+                    v = 0.0 if frm < 0 or frm >= GLYPH_COLS else t.shape[g * SUB + y * GLYPH_COLS + frm]
                     ink[at + k] = t.weight[k] * v
                     sq += t.weight[k] * v * v
+                    if x == 0:
+                        c0 = v
+                    elif x == GLYPH_COLS - 1:
+                        c2 = v
+                    if y < 2:
+                        sum_top += v
+                    elif y >= GLYPH_ROWS - 2:
+                        sum_bot += v
+                if shift != 0:
+                    dropped_x = 0 if shift < 0 else GLYPH_COLS - 1
+                    dropped_k = y * GLYPH_COLS + dropped_x
+                    dropped_v = t.shape[g * SUB + dropped_k]
+                    sq += t.weight[dropped_k] * dropped_v * dropped_v
+                sum_gx += c2 - c0
             square[g * 3 + s] = sq
-    t.shifted = (ink, square)
+            gx[g * 3 + s] = sum_gx / GLYPH_ROWS
+            gy[g * 3 + s] = (sum_bot - sum_top) / (2 * GLYPH_COLS)
+    t.shifted = (ink, square, gx, gy)
     return t.shifted
 
 
@@ -272,11 +418,8 @@ def _finite(value, fallback, lo, hi):
 
 
 def sample_shrink(data, width, height, channels, ground, columns, step, sub_y, col_at, col_cell, tones, counts, cell_rgb, cell_counts):
-    """Adds every `step`-th pixel's light to the sub-cell (and the cell colour) it falls in. Each pixel row is summed into one
-    small row of sub-cells first and added to the grid once, and how many pixels each sub-cell took is counted by row and
-    column rather than pixel by pixel."""
+    """Adds every `step`-th pixel's light to the sub-cell (and the cell colour) it falls in."""
     offset, sub_columns = step >> 1, columns * GLYPH_COLS
-    # Sub-cell column of each sampled pixel, and how many sampled pixels each sub-cell column and sub-cell row holds.
     sub_x, per_col, per_row = [0] * width, [0.0] * sub_columns, [0.0] * (len(tones) // sub_columns)
     for x in range(offset, width, step):
         c = col_cell[x]
@@ -287,7 +430,6 @@ def sample_shrink(data, width, height, channels, ground, columns, step, sub_y, c
         per_row[sub_y[y]] += 1
     row_sum = [0.0] * sub_columns
     row_rgb = [0.0] * (columns * 3) if cell_rgb is not None else None
-    # Where each sub-cell column lands in the grid's buffer, from the start of its row.
     landing = [(sx // GLYPH_COLS) * SUB + sx % GLYPH_COLS for sx in range(sub_columns)]
     row_at = -1
 
@@ -310,6 +452,7 @@ def sample_shrink(data, width, height, channels, ground, columns, step, sub_y, c
     cells3 = [col_cell[x] * 3 for x in xs]
     span = channels * step
     lin, lum_r, lum_g, lum_b = _LINEAR, _LUM_R, _LUM_G, _LUM_B
+    inv255 = 1 / 255
     for y in range(offset, height, step):
         sy = sub_y[y]
         if sy != row_at:
@@ -321,11 +464,11 @@ def sample_shrink(data, width, height, channels, ground, columns, step, sub_y, c
             values = data[i:end:span]
             if row_rgb is None:
                 for v, sx in zip(values, sxs):
-                    row_sum[sx] += lum_r[v] + lum_g[v] + lum_b[v]
+                    row_sum[sx] += lin[v]
             else:
                 for v, sx, cell in zip(values, sxs, cells3):
-                    row_sum[sx] += lum_r[v] + lum_g[v] + lum_b[v]
                     red = lin[v]
+                    row_sum[sx] += red
                     row_rgb[cell] += red
                     row_rgb[cell + 1] += red
                     row_rgb[cell + 2] += red
@@ -340,7 +483,7 @@ def sample_shrink(data, width, height, channels, ground, columns, step, sub_y, c
                     row_rgb[cell + 1] += lin[gv]
                     row_rgb[cell + 2] += lin[bv]
                 continue
-            a = alpha / 255
+            a = alpha * inv255
             g0 = ground * (1 - a)
             red, green, blue = lin[rv] * a + g0, lin[gv] * a + g0, lin[bv] * a + g0
             row_sum[sx] += 0.2126 * red + 0.7152 * green + 0.0722 * blue
@@ -394,10 +537,7 @@ def fill_targets(tones, target, lo, hi, contrast, brightness, gamma, light):
 
 
 def shape_score_at(at, soft, shape, weight, limit):
-    """How far glyph `at` (its index times SUB in the shape table) is from the cell's softened target: tried centred and a
-    third of a cell to either side (at a small cost), so a stroke off centre still matches the glyph drawn with it centred.
-    Ink where the picture is dark costs more than ink missing where it is bright: stray bars read as noise. Stops once past
-    `limit`. (The matcher takes the faster dot product while EXTRA_INK is 1, as tuned.)"""
+    """Fallback shape score when EXTRA_INK != 1."""
     score = math.inf
     for shift in (-1, 0, 1):
         if shift and not SHIFT_COST:
@@ -418,74 +558,120 @@ def shape_score_at(at, soft, shape, weight, limit):
     return score
 
 
-def spread_error(target, columns, rows, c, r, error, stride):
-    """Hands the tone a cell could not show to the cells still to come, spread evenly over their sub-cells (Floyd–Steinberg)."""
-    if c + 1 < columns:
-        at, e = (r * columns + c + 1) * stride, error * (7 / 16)
-        for k in range(at, at + stride):
-            target[k] += e
-    if r + 1 >= rows:
+def _spread_neighbor(target, idx, error, frac, stride, base_means, self_mean):
+    w = frac
+    if base_means is not None:
+        nb = base_means[idx]
+        if nb <= 0.004 or nb >= 0.996:
+            return
+        diff = nb - self_mean
+        g = 1 - (-diff if diff < 0 else diff) / EDGE_CUT
+        if g <= 0:
+            return
+        w *= g
+    e = error * w
+    if stride == 1:
+        target[idx] += e
         return
-    nxt = (r + 1) * columns
-    if c > 0:
-        at, e = (nxt + c - 1) * stride, error * (3 / 16)
-        for k in range(at, at + stride):
-            target[k] += e
-    at, e = (nxt + c) * stride, error * (5 / 16)
+    at = idx * stride
     for k in range(at, at + stride):
         target[k] += e
+
+
+def spread_error(target, columns, rows, c, r, error, stride, base_means=None):
+    """Hands the tone a cell could not show to the cells still to come, damped across luminance discontinuities."""
+    self_idx = r * columns + c
+    self_mean = 0.0
+    if base_means is not None:
+        self_mean = base_means[self_idx]
+        if self_mean <= 0.004 or self_mean >= 0.996:
+            return
     if c + 1 < columns:
-        at, e = (nxt + c + 1) * stride, error * (1 / 16)
-        for k in range(at, at + stride):
-            target[k] += e
+        _spread_neighbor(target, self_idx + 1, error, 0.4375, stride, base_means, self_mean)
+    if r + 1 >= rows:
+        return
+    next_row = self_idx + columns
+    if c > 0:
+        _spread_neighbor(target, next_row - 1, error, 0.1875, stride, base_means, self_mean)
+    _spread_neighbor(target, next_row, error, 0.3125, stride, base_means, self_mean)
+    if c + 1 < columns:
+        _spread_neighbor(target, next_row + 1, error, 0.0625, stride, base_means, self_mean)
 
 
 def _fast_rows(t):
-    """shifted_table per glyph: the three shifts' weighted ink as tuples, and their squares, for fast_score_of."""
-    ink, square = shifted_table(t)
+    """shifted_table per glyph: (ink_tuple, square, gx, gy) for shifts 0 (-1), 1 (0), 2 (+1)."""
+    ink, square, gx, gy = shifted_table(t)
     ink = ink.tolist()
-    t.fast = [tuple((tuple(ink[(g * 3 + s) * SUB:(g * 3 + s + 1) * SUB]), square[g * 3 + s]) for s in range(3)) for g in range(len(GLYPH_CHARS))]
+    sq = square.tolist()
+    gxl = gx.tolist()
+    gyl = gy.tolist()
+    t.fast = [
+        tuple((tuple(ink[(g * 3 + s) * SUB:(g * 3 + s + 1) * SUB]), sq[g * 3 + s], gxl[g * 3 + s], gyl[g * 3 + s]) for s in range(3))
+        for g in range(len(GLYPH_CHARS))
+    ]
     return t.fast
 
 
-def fast_score_of(rows, soft, glyph, soft_square):
-    """The shape score from shifted_table: three dot products, the best of the shifts."""
+def fast_score_of(rows, soft, glyph, soft_square, cell_gx, cell_gy, limit):
+    """The shape score from shifted_table: unrolled 15-element dot products + directional gradient with exact shift pruning."""
     s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14 = soft
-    score = math.inf
-    for s, (ink, square) in enumerate(rows[glyph]):
-        if s != 1 and not SHIFT_COST:
-            continue
-        i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13, i14 = ink
-        dot = (i0 * s0 + i1 * s1 + i2 * s2 + i3 * s3 + i4 * s4 + i5 * s5 + i6 * s6 + i7 * s7 + i8 * s8 + i9 * s9
-               + i10 * s10 + i11 * s11 + i12 * s12 + i13 * s13 + i14 * s14)
-        v = square - 2 * dot + soft_square + (SHIFT_COST if s != 1 else 0)
-        if v < score:
-            score = v
-    return score
+    g_shifts = rows[glyph]
+    # Shift 0 (centred, s = 1)
+    ink, square, ggx, ggy = g_shifts[1]
+    i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13, i14 = ink
+    dot = (i0 * s0 + i1 * s1 + i2 * s2 + i3 * s3 + i4 * s4 + i5 * s5 + i6 * s6 + i7 * s7 + i8 * s8 + i9 * s9
+           + i10 * s10 + i11 * s11 + i12 * s12 + i13 * s13 + i14 * s14)
+    score = square - 2 * dot + soft_square
+    if GRAD_WEIGHT > 0:
+        dx = ggx - cell_gx
+        dy = ggy - cell_gy
+        score += GRAD_WEIGHT * (dx * dx + dy * dy)
+    if not SHIFT_COST or SHIFT_COST >= limit or SHIFT_COST >= score:
+        return score
+
+    # Shift -1 (s = 0)
+    ink, square, ggx, ggy = g_shifts[0]
+    i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13, i14 = ink
+    dot = (i0 * s0 + i1 * s1 + i2 * s2 + i3 * s3 + i4 * s4 + i5 * s5 + i6 * s6 + i7 * s7 + i8 * s8 + i9 * s9
+           + i10 * s10 + i11 * s11 + i12 * s12 + i13 * s13 + i14 * s14)
+    v = square - 2 * dot + soft_square + SHIFT_COST
+    if GRAD_WEIGHT > 0:
+        dx = ggx - cell_gx
+        dy = ggy - cell_gy
+        v += GRAD_WEIGHT * (dx * dx + dy * dy)
+    if v < score:
+        score = v
+
+    # Shift +1 (s = 2)
+    ink, square, ggx, ggy = g_shifts[2]
+    i0, i1, i2, i3, i4, i5, i6, i7, i8, i9, i10, i11, i12, i13, i14 = ink
+    dot = (i0 * s0 + i1 * s1 + i2 * s2 + i3 * s3 + i4 * s4 + i5 * s5 + i6 * s6 + i7 * s7 + i8 * s8 + i9 * s9
+           + i10 * s10 + i11 * s11 + i12 * s12 + i13 * s13 + i14 * s14)
+    v = square - 2 * dot + soft_square + SHIFT_COST
+    if GRAD_WEIGHT > 0:
+        dx = ggx - cell_gx
+        dy = ggy - cell_gy
+        v += GRAD_WEIGHT * (dx * dx + dy * dy)
+    return v if v < score else score
 
 
 def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, tone_of, stroke_tone, fill, shape_mode, sharpness, sharpen,
                 diffuse, ordered, previous, cell_rgb, stride):
-    """Picks every cell's character. Flat cells take a fill character by tone (nearest, or ordered between the two around
-    it); cells with structure are matched by shape among the glyphs near their tone."""
+    """Picks every cell's character. Flat cells take a fill character by tone; cells with structure are matched by shape."""
     out = []
     colors = bytearray(columns * rows * 3) if cell_rgb is not None else None
     soft_target = _f32(SUB)
     in_fill = [False] * len(glyphs)
     for g in fill:
         in_fill[g] = True
-    # Glyphs in order of tone, so each cell scans outward from the tone it wants and stops on a side once the tone term alone
-    # costs more than the best match so far: the same answer as trying every glyph, in a fraction of the work.
     by_tone = sorted(range(len(indices)), key=lambda g: stroke_tone[g])
     tone_sorted = [stroke_tone[g] for g in by_tone]
     glyph_index = {char: g for g, char in enumerate(glyphs)}
     picked = [0] * columns
     keep_tone = KEEP_TONE if shape_mode else KEEP_TONE * TONE_KEEP
-    # The branch-free score (see shifted_table) whenever ink over and ink missing cost the same, as tuned.
     fast_shape = shape_mode and EXTRA_INK == 1
     fast = (table.fast or _fast_rows(table)) if fast_shape else None
-    # The fill characters sorted by tone (ties in fill order), so a flat cell finds its neighbours by binary search: the same
-    # characters a scan of the whole fill ramp would pick, in a few steps instead of one per character.
+    base_means = cell_means(target, stride).tolist() if (diffuse and shape_mode and EDGE_CUT > 0) else None
     fill_order = [-1] * len(glyphs)
     for i, g in enumerate(fill):
         if fill_order[g] < 0:
@@ -493,23 +679,22 @@ def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, to
     sorted_fill = sorted(fill, key=lambda g: (tone_of[g], fill_order[g]))
     sorted_tone = [tone_of[g] for g in sorted_fill]
     last = len(sorted_fill) - 1
+    w_list = weight.tolist()
 
     def run_start(i):
-        """Index of the first character in the run of equal tones that ends at `i`."""
         while i > 0 and sorted_tone[i - 1] == sorted_tone[i]:
             i -= 1
         return i
 
-    sub_range = range(SUB)
     for r in range(rows):
-        prev_line = list(previous[r]) if previous is not None and r < len(previous) and previous[r] else None
+        prev_line = _split_cells(previous[r]) if previous is not None and r < len(previous) and previous[r] else None
         for c in range(columns):
             base = (r * columns + c) * stride
             cell = target[base:base + stride].tolist()
-            cell = [0 if v < 0 else 1 if v > 1 else v for v in cell]
-            want = reduce(add, cell, 0) / stride
-            most = max(0, max(cell))
-            best, spread2, best_score = 0, 0, math.inf
+            cell = [0.0 if v < 0 else 1.0 if v > 1 else v for v in cell]
+            want = reduce(add, cell, 0.0) / stride
+            most = max(0.0, max(cell))
+            best, spread2, best_score = 0, 0.0, math.inf
             if shape_mode:
                 for v in cell:
                     d = v - want
@@ -517,12 +702,11 @@ def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, to
             structured = shape_mode and math.sqrt(spread2 / SUB) > STRUCTURE * (want + 0.08)
             keep = glyph_index.get(prev_line[c]) if prev_line is not None and c < len(prev_line) else None
             if structured:
-                # Sharpen the cell's own contrast so a soft edge still reads as a stroke on one side, then take the
-                # nearest glyph.
                 if sharpness > 1 and most > 0:
+                    inv_most = 1024 / most
                     sharpened = []
                     for v in cell:
-                        x = (v / most) * 1024
+                        x = v * inv_most
                         i = int(x)
                         sharpened.append(most * (sharpen[i] + (sharpen[i + 1] - sharpen[i]) * (x - i)))
                     cell = array('f', sharpened)
@@ -531,16 +715,27 @@ def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, to
                 for v in soft_target:
                     if v > peak:
                         peak = v
-                soft = array('f', [v / peak for v in soft_target]).tolist()
-                soft_square = 0
+                inv_peak = 1 / peak
+                for k in range(SUB):
+                    soft_target[k] *= inv_peak
+                soft = soft_target.tolist()
+                s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14 = soft
+                soft_square = 0.0
+                cell_gx = 0.0
+                cell_gy = 0.0
                 if fast_shape:
-                    for k in sub_range:
-                        soft_square += weight[k] * soft[k] * soft[k]
+                    soft_square = (
+                        w_list[0] * s0 * s0 + w_list[1] * s1 * s1 + w_list[2] * s2 * s2 + w_list[3] * s3 * s3 + w_list[4] * s4 * s4
+                        + w_list[5] * s5 * s5 + w_list[6] * s6 * s6 + w_list[7] * s7 * s7 + w_list[8] * s8 * s8 + w_list[9] * s9 * s9
+                        + w_list[10] * s10 * s10 + w_list[11] * s11 * s11 + w_list[12] * s12 * s12 + w_list[13] * s13 * s13 + w_list[14] * s14 * s14
+                    )
+                    if GRAD_WEIGHT > 0:
+                        cell_gx = ((s2 - s0) + (s5 - s3) + (s8 - s6) + (s11 - s9) + (s14 - s12)) * 0.2
+                        cell_gy = ((s9 + s10 + s11 + s12 + s13 + s14) - (s0 + s1 + s2 + s3 + s4 + s5)) * (1 / 6)
                 hi = bisect_left(tone_sorted, want)
                 lo = hi - 1
                 lo_open, hi_open = lo >= 0, hi < len(by_tone)
                 while lo_open or hi_open:
-                    # Take whichever side is nearer in tone next.
                     use_lo = lo_open and (not hi_open or want - tone_sorted[lo] <= tone_sorted[hi] - want)
                     g = by_tone[lo if use_lo else hi]
                     miss = stroke_tone[g] - want
@@ -551,8 +746,11 @@ def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, to
                         else:
                             hi_open = False
                         continue
-                    score = tone_cost + (fast_score_of(fast, soft, indices[g], soft_square) if fast_shape
-                                         else shape_score_at(indices[g] * SUB, soft, shape, weight, best_score - tone_cost))
+                    score = tone_cost + (
+                        fast_score_of(fast, soft, indices[g], soft_square, cell_gx, cell_gy, best_score - tone_cost)
+                        if fast_shape
+                        else shape_score_at(indices[g] * SUB, soft, shape, weight, best_score - tone_cost)
+                    )
                     if score < best_score:
                         best_score, best = score, g
                     if use_lo:
@@ -561,19 +759,17 @@ def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, to
                     else:
                         hi += 1
                         hi_open = hi < len(by_tone)
-                # With the previous frame given, a cell keeps its character while that is still nearly as good: still
-                # footage stays still instead of trading between near-equal glyphs.
                 if keep is not None and keep != best:
                     miss = stroke_tone[keep] - want
-                    kept = TONE_WEIGHT * miss * miss + (fast_score_of(fast, soft, indices[keep], soft_square) if fast_shape
-                                                        else shape_score_at(indices[keep] * SUB, soft, shape, weight, math.inf))
+                    kept_tone = TONE_WEIGHT * miss * miss
+                    kept = kept_tone + (
+                        fast_score_of(fast, soft, indices[keep], soft_square, cell_gx, cell_gy, best_score + KEEP_MARGIN - kept_tone)
+                        if fast_shape
+                        else shape_score_at(indices[keep] * SUB, soft, shape, weight, math.inf)
+                    )
                     if kept <= best_score + KEEP_MARGIN:
                         best = keep
             elif ordered:
-                # Ordered dithering: between the fill characters just below and just above the tone, the cell's place in a
-                # 4×4 pattern decides, in proportion to how close the tone is to each. Smooth gradients without the
-                # frame-to-frame churn of error diffusion, and exact black or white stay exact.
-                # The nearest fill tone at or below the cell's, and at or above it (the first in fill order among equal tones).
                 up = bisect_left(sorted_tone, want)
                 hi = sorted_fill[up] if up <= last else -1
                 down = up if up <= last and sorted_tone[up] == want else up - 1
@@ -586,12 +782,10 @@ def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, to
                     best = lo
                 else:
                     span = tone_of[hi] - tone_of[lo]
-                    best = hi if span and (want - tone_of[lo]) / span > (BAYER[(r & 3) * 4 + (c & 3)] + 0.5) / 16 else lo
-                # An empty cell is always empty: no character is kept over nothing.
+                    best = hi if span and (want - tone_of[lo]) / span > _BAYER8[(r & 7) * 8 + (c & 7)] else lo
                 if keep is not None and keep != best and want > 0 and in_fill[keep] and abs(tone_of[keep] - want) <= keep_tone:
                     best = keep
             else:
-                # The nearest fill tone either side; on a tie, the one that comes first in fill order, as a scan would choose.
                 up = bisect_left(sorted_tone, want)
                 down = up - 1
                 best_delta = math.inf
@@ -607,7 +801,7 @@ def match_cells(columns, rows, target, glyphs, indices, shape, weight, table, to
                     best = keep
             picked[c] = best
             if diffuse:
-                spread_error(target, columns, rows, c, r, want - (stroke_tone if structured else tone_of)[best], stride)
+                spread_error(target, columns, rows, c, r, want - (stroke_tone if structured else tone_of)[best], stride, base_means)
             if colors is not None:
                 at = (r * columns + c) * 3
                 for k in range(3):
@@ -646,7 +840,7 @@ def edge_sharpened(cells, columns, rows, amount):
 
 
 def levels_of(tones):
-    """The 2nd and 98th percentile tones (on a 256-step histogram), or the full range for a nearly flat picture."""
+    """The 1st and 99th percentile tones (on a 256-step histogram), or the full range for a nearly flat picture."""
     lo, hi = 0, 1
     hist = [0] * 256
     for t in tones:
@@ -674,64 +868,164 @@ def levels_of(tones):
 def prepare_match(charset, glyphs_option, sharpness, mode):
     """The glyphs a grid may use and their tones."""
     mean = glyph_table(glyphs_option).mean
-    # By character, as the engine reads a charset (Array.from), and the default characters for an empty one.
-    pool = list(charset or GLYPH_CHARS)
+    resolved = resolve_charset(charset)
+    pool = _split_cells(resolved or GLYPH_CHARS)
     known = [char for char in pool if char in GLYPH_CHARS]
-    glyphs = list(dict.fromkeys(pool if mode != 'shape' else known if len(known) >= 2 else list(GLYPH_CHARS)))
+    has_non_ascii = len(known) < len(pool)
+    glyphs = list(dict.fromkeys(pool if has_non_ascii else (known if len(known) >= 2 else list(GLYPH_CHARS)) if mode == 'shape' else pool))
     indices = [GLYPH_CHARS.index(char) if char in GLYPH_CHARS else -1 for char in glyphs]
     all_known = all(i >= 0 for i in indices)
-    sharpness = _finite(sharpness, 1.6, 1, 4)
+    sharpness = _finite(sharpness, 1.8, 1, 4)
     shape_mode = mode == 'shape' and all_known
-    # Flat cells, with no structure inside, take a fill character by tone; only cells with an edge or a stroke are matched by
-    # shape. The fill ramp is the classic one, kept to the characters the charset allows.
     fill_set = None if FILL_ALL == 'all' else FILL_SYMBOLS if FILL_ALL == 'symbols' else FILL
     every = list(range(len(glyphs)))
     fill = [g for g in every if glyphs[g] in fill_set] if shape_mode and fill_set else every
     if len(fill) < 2:
         fill = every
-    # Every glyph's tone on the target's 0–1 scale: its ink as a share of the densest fill character's. A ramp with
-    # characters the table does not know keeps the given order, evenly spaced. The tone scale is the classic fill ramp's (its
-    # densest is @), whichever characters fill flat cells.
     ramp = [g for g in every if glyphs[g] in FILL] if shape_mode else fill
     fill_top = max([*(mean[indices[g]] if all_known else 0 for g in (ramp or fill)), 1e-6]) * (INK_SCALE if shape_mode else 1)
     tone_of = [mean[index] / fill_top if all_known else g / max(1, len(glyphs) - 1) for g, index in enumerate(indices)]
-    # Cells with a stroke in them weigh tone on the unstretched scale (INK_SCALE fills flat areas fuller; on a stroke it
-    # would trade the stroke's shape for ink).
     stroke_tone = [t * (js_pow(INK_SCALE, STROKE_LIFT) if shape_mode else 1) for t in tone_of]
     return glyphs, indices, tone_of, stroke_tone, fill, shape_mode, sharpness
 
 
-def grid_params(width, height, columns, rows, cell_aspect, background, mode, contrast, brightness, gamma, dither, color):
+def grid_params(width, height, columns, rows, cell_aspect, background, mode, contrast, brightness, gamma, dither, color, charset=None, cols=None):
     """The grid size and tone settings the options ask for."""
-    cell_aspect = _finite(cell_aspect, GLYPH_CELL_ASPECT, 0.25, 8)
-    columns = js_round(_finite(columns, 80, 1, 2000))
+    resolved = resolve_charset(charset)
+    default_aspect = 1 if (resolved and is_wide_charset(resolved)) else GLYPH_CELL_ASPECT
+    cell_aspect = _finite(cell_aspect, default_aspect, 0.25, 8)
+    raw_cols = columns if columns is not None else cols
+    columns = js_round(_finite(raw_cols, 80, 1, 2000))
     rows = js_round(_finite(rows, max(1, js_round(columns * (height / width) / cell_aspect)), 1, 2000))
     light = background == 'light'
     mode = 'tone' if mode == 'tone' else 'shape'
     contrast, brightness, gamma = _finite(contrast, 1, 0, 3), _finite(brightness, 0, -1, 1), _finite(gamma, 1, 0.1, 5)
     dither = 'diffuse' if dither is None else dither
-    diffuse, ordered = dither is True or dither == 'diffuse', dither == 'ordered'
-    return int(columns), int(rows), cell_aspect, light, mode, contrast, brightness, gamma, diffuse, ordered, bool(color)
+    oklab_dither = dither.strip().lower() if _is_studio_dither(dither) else None
+    diffuse = (oklab_dither is None) and (dither is True or dither == 'diffuse')
+    ordered = (oklab_dither is None) and (dither == 'ordered')
+    return int(columns), int(rows), cell_aspect, light, mode, contrast, brightness, gamma, diffuse, ordered, oklab_dither, bool(color)
 
 
-def to_ascii_grid(pixels: Any, columns: Optional[float] = 80, rows: Optional[float] = None, mode: str = 'shape', charset: Optional[str] = None,
+def _is_studio_dither(dither) -> bool:
+    if not isinstance(dither, str):
+        return False
+    low = dither.strip().lower()
+    return low in STUDIO_DITHER_SET or low in DITHER_ALIASES
+
+
+def _pre_dither_oklab(data, width, height, channels, dw, dh, algorithm, light, palette=None):
+    """Downsamples (or copies) pixels to dw x dh RGBA and runs perceptual OKLab dither_pixels()."""
+    rgba = bytearray(dw * dh * 4)
+    ground = 255 if light else 0
+    if dw == width and dh == height:
+        for i in range(width * height):
+            si, di = i * channels, i * 4
+            r = data[si]
+            g = data[si + 1] if channels >= 3 else r
+            b = data[si + 2] if channels >= 3 else r
+            a = data[si + 3] if channels == 4 else 255
+            if a < 255:
+                k = a / 255
+                inv = 1 - k
+                r = js_round(r * k + ground * inv)
+                g = js_round(g * k + ground * inv)
+                b = js_round(b * k + ground * inv)
+            rgba[di], rgba[di + 1], rgba[di + 2], rgba[di + 3] = r, g, b, 255
+    else:
+        for y in range(dh):
+            y0 = (y * height) // dh
+            y1 = max(y0 + 1, ((y + 1) * height) // dh)
+            for x in range(dw):
+                x0 = (x * width) // dw
+                x1 = max(x0 + 1, ((x + 1) * width) // dw)
+                sr = sg = sb = 0.0
+                cnt = 0
+                for py in range(y0, y1):
+                    for px in range(x0, x1):
+                        si = (py * width + px) * channels
+                        r = float(data[si])
+                        g = float(data[si + 1]) if channels >= 3 else r
+                        b = float(data[si + 2]) if channels >= 3 else r
+                        if channels == 4:
+                            a = data[si + 3]
+                            if a < 255:
+                                k = a / 255
+                                inv = 1 - k
+                                r = r * k + ground * inv
+                                g = g * k + ground * inv
+                                b = b * k + ground * inv
+                        sr += r
+                        sg += g
+                        sb += b
+                        cnt += 1
+                di = (y * dw + x) * 4
+                rgba[di] = js_round(sr / cnt)
+                rgba[di + 1] = js_round(sg / cnt)
+                rgba[di + 2] = js_round(sb / cnt)
+                rgba[di + 3] = 255
+    dither_pixels(
+        rgba, dw, dh,
+        algorithm=algorithm,
+        palette='original' if palette is None else palette,
+        color_space='oklab',
+        linear=True,
+        serpentine=True,
+        amount=1.0,
+        threshold=0.5,
+    )
+    return bytes(rgba), dw, dh, 4
+
+
+def to_ascii_grid(pixels: Any, columns: Optional[float] = None, rows: Optional[float] = None, mode: str = 'shape', charset: Optional[str] = None,
                   background: str = 'dark', levels: str = 'auto', contrast: Optional[float] = 1, brightness: Optional[float] = 0,
-                  gamma: Optional[float] = 1, dither: Any = 'diffuse', previous: Optional[AsciiGrid] = None, sharpness: Optional[float] = 1.6,
-                  color: bool = False, cell_aspect: Optional[float] = GLYPH_CELL_ASPECT, glyphs: Any = None) -> AsciiGrid:
+                  gamma: Optional[float] = 1, dither: Any = 'diffuse', previous: Optional[AsciiGrid] = None, sharpness: Optional[float] = 1.8,
+                  color: bool = False, cell_aspect: Optional[float] = None, glyphs: Any = None, cols: Optional[float] = None,
+                  palette: Any = None) -> AsciiGrid:
     """Converts pixels to a grid of characters. Pure, synchronous and deterministic.
 
     `pixels` has `data` (bytes, bytearray or a list of 0–255 values, row by row), `width`, `height` and `channels` (4 RGBA,
-    the default, 3 RGB or 1 grey), as attributes or dict keys. `mode` 'shape' picks the character whose strokes best match
-    each cell; 'tone' picks by brightness along `charset`. `dither` True or 'diffuse' (Floyd–Steinberg), 'ordered' (steady
-    from frame to frame) or False. `previous` is the grid this one follows, such as the last frame of a video: a cell keeps
-    its character while that is still nearly as good a match. `glyphs` is a measured font table ({'coverage': 95 × 15
-    values 0–255, 'ink': 95 values 0–1}) from the JavaScript engine's measureGlyphs().
+    the default, 3 RGB or 1 grey), as attributes or dict keys. `columns` (or alias `cols`) defaults to 80. `mode` 'shape'
+    picks the character whose strokes best match each cell (and delegates Kanji/Katakana to measured 3×5 Unicode shapes);
+    'tone' picks by brightness along `charset` (any of 31 named `CHARACTER_SETS` or a custom ramp). `dither` accepts
+    True/'diffuse' (edge-aware Floyd–Steinberg), 'ordered' (8×8 Bayer), False/'none', or any of the 19 OKLab dither engines.
     """
-    data, width, height, channels = _read_pixels(pixels, 'to_ascii_grid')
-    columns, rows, cell_aspect, light, mode, contrast, brightness, gamma, diffuse, ordered, want_color = grid_params(
-        width, height, columns, rows, cell_aspect, background, mode, contrast, brightness, gamma, dither, color)
+    orig_data, orig_w, orig_h, orig_channels = _read_pixels(pixels, 'to_ascii_grid')
+    columns, rows, cell_aspect, light, mode, contrast, brightness, gamma, diffuse, ordered, oklab_dither, want_color = grid_params(
+        orig_w, orig_h, columns, rows, cell_aspect, background, mode, contrast, brightness, gamma, dither, color, charset=charset, cols=cols)
 
-    # Each pixel as linear light, transparent pixels showing the ground the text sits on.
+    # When mode == 'shape' and charset resolves to 'kanji' or 'katakana', delegate to measured 3x5 Unicode shape matching.
+    raw_key = charset.strip().lower() if isinstance(charset, str) else ''
+    resolved_charset = resolve_charset(charset)
+    unicode_preset = None
+    if mode == 'shape':
+        if raw_key == 'kanji' or resolved_charset == CHARACTER_SETS['kanji']:
+            unicode_preset = 'kanji'
+        elif raw_key == 'katakana' or resolved_charset == CHARACTER_SETS['katakana']:
+            unicode_preset = 'katakana'
+
+    data, width, height, channels = orig_data, orig_w, orig_h, orig_channels
+    if oklab_dither is not None:
+        dw = columns if mode == 'tone' else min(orig_w, columns * GLYPH_COLS)
+        dh = rows if mode == 'tone' else min(orig_h, rows * GLYPH_ROWS)
+        data, width, height, channels = _pre_dither_oklab(orig_data, orig_w, orig_h, orig_channels, dw, dh, oklab_dither, light, palette=palette)
+
+    if unicode_preset is not None:
+        from .unicode_shapes import to_unicode_shape_grid
+        return to_unicode_shape_grid(
+            {'data': data, 'width': width, 'height': height, 'channels': channels},
+            columns=columns,
+            rows=rows,
+            preset=unicode_preset,
+            cell_aspect=cell_aspect,
+            background='light' if light else 'dark',
+            levels=levels,
+            contrast=contrast,
+            sharpness=sharpness,
+            dither=False if oklab_dither is not None else (dither is not False and dither != 'none'),
+            color=want_color,
+        )
+
     ground = 1 if light else 0
     rgb = _f32(3)
 
@@ -745,13 +1039,8 @@ def to_ascii_grid(pixels: Any, columns: Optional[float] = 80, rows: Optional[flo
             r, g, b = r * a + ground * (1 - a), g * a + ground * (1 - a), b * a + ground * (1 - a)
         out[0], out[1], out[2] = r, g, b
 
-    # Average light per sub-cell (and colour per cell). Shrinking, as is usual, every pixel is added to the sub-cell it falls
-    # in, in one pass; enlarging (sub-cells under a pixel) reads boxes from summed-area tables instead.
     cw, ch = width / columns, height / rows
     sw, sh = cw / GLYPH_COLS, ch / GLYPH_ROWS
-    # Tone mode with a pixel a cell works a cell at a time: every part of a cell would hold the same value, so levels,
-    # targets and dithering come out the same with one value a cell. The same for a few whole pixels a cell: each cell
-    # averages its block.
     kx, ky = width / columns, height / rows
     blocks = kx.is_integer() and ky.is_integer() and kx <= 4 and ky <= 4 and (mode == 'tone' or (kx == 1 and ky == 1))
     cell_level = mode == 'tone' and blocks
@@ -759,8 +1048,6 @@ def to_ascii_grid(pixels: Any, columns: Optional[float] = 80, rows: Optional[flo
     tones = _f32(columns * rows * stride)
     cell_rgb = _f32(columns * rows * 3) if want_color else None
     if blocks:
-        # A frame drawn down to the grid, at one pixel a cell or a small whole block: each cell is its block's light, in
-        # every part of it.
         kx, ky = int(kx), int(ky)
         n = kx * ky
         for r in range(rows):
@@ -787,14 +1074,11 @@ def to_ascii_grid(pixels: Any, columns: Optional[float] = 80, rows: Optional[flo
         cell_counts = _f32(columns * rows) if cell_rgb is not None else None
         sub_x = [min(columns * GLYPH_COLS - 1, math.floor(x / sw)) for x in range(width)]
         sub_y = [min(rows * GLYPH_ROWS - 1, math.floor(y / sh)) for y in range(height)]
-        # Where each pixel column lands: its sub-cell's offset within the row of cells.
         col_at, col_cell = [0] * width, [0] * width
         for x in range(width):
             sx = sub_x[x]
             c = sx // GLYPH_COLS
             col_at[x], col_cell[x] = c * SUB + (sx - c * GLYPH_COLS), c
-        # Sub-cells four or more pixels across are averaged from every second pixel each way: a quarter of the reads, the
-        # same picture.
         step = max(1, math.floor(min(sw, sh) / 2))
         sample_shrink(data, width, height, channels, ground, columns, step, sub_y, col_at, col_cell, tones, counts, cell_rgb, cell_counts)
         finish_tones(tones, counts)
@@ -831,19 +1115,49 @@ def to_ascii_grid(pixels: Any, columns: Optional[float] = 80, rows: Optional[flo
                     for k in range(3):
                         cell_rgb[(r * columns + c) * 3 + k] = box(tables[k + 1], c * cw, r * ch, (c + 1) * cw, (r + 1) * ch)
     lo, hi = (0, 1) if levels == 'none' else levels_of(tones)
-    # What each sub-cell asks for, 0–1: light on dark wants ink where the picture is bright, dark on light where it is dark.
     table = glyph_table(glyphs)
     glyph_list, indices, tone_of, stroke_tone, fill, shape_mode, sharpness = prepare_match(charset, glyphs, sharpness, mode)
     target, sharpen = _f32(len(tones)), powered_table(sharpness)
-    # Matched as seen: a share of the densest fill character's light, on the perceptual scale. Tone mode only ever reads a
-    # cell's average, so it works a cell at a time, with edges sharpened.
     tone_cells = not shape_mode
     fill_targets(tones, target, lo, hi, contrast * TONE_CONTRAST if tone_cells else contrast, brightness, gamma if tone_cells else gamma * SHAPE_GAMMA, light)
     cells = edge_sharpened(target if stride == 1 else cell_means(target, stride), columns, rows, TONE_EDGE) if tone_cells else target
     prev = _get(previous, 'lines') if previous is not None and _get(previous, 'columns') == columns and _get(previous, 'rows') == rows else None
     lines, colors = match_cells(columns, rows, cells, glyph_list, indices, table.shape, table.weight, table, tone_of, stroke_tone, fill, shape_mode,
                                 sharpness, sharpen, diffuse, ordered, prev, cell_rgb if want_color else None, 1 if tone_cells else stride)
+    if oklab_dither is not None and colors is not None and mode == 'shape':
+        cell_rgba = bytearray(columns * rows * 4)
+        for i in range(columns * rows):
+            cell_rgba[i * 4] = colors[i * 3]
+            cell_rgba[i * 4 + 1] = colors[i * 3 + 1]
+            cell_rgba[i * 4 + 2] = colors[i * 3 + 2]
+            cell_rgba[i * 4 + 3] = 255
+        dither_pixels(
+            cell_rgba, columns, rows,
+            algorithm=oklab_dither,
+            palette='original' if palette is None else palette,
+            color_space='oklab',
+            linear=True,
+            serpentine=True,
+            amount=1.0,
+            threshold=0.5,
+        )
+        quant_colors = bytearray(columns * rows * 3)
+        for i in range(columns * rows):
+            quant_colors[i * 3] = cell_rgba[i * 4]
+            quant_colors[i * 3 + 1] = cell_rgba[i * 4 + 1]
+            quant_colors[i * 3 + 2] = cell_rgba[i * 4 + 2]
+        colors = bytes(quant_colors)
     return AsciiGrid(columns, rows, lines, colors, 'light' if light else 'dark', cell_aspect)
 
 
-__all__: Sequence[str] = ('AsciiGrid', 'ASCII_SYMBOLS', 'glyph_ink', 'to_ascii_grid')
+__all__: Sequence[str] = (
+    'ASCII_SYMBOLS',
+    'AsciiGrid',
+    'CHARACTER_SETS',
+    'CHARACTER_SET_LABELS',
+    'glyph_ink',
+    'is_wide_charset',
+    'is_wide_glyph',
+    'resolve_charset',
+    'to_ascii_grid',
+)

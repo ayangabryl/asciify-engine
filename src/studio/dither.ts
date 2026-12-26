@@ -5,9 +5,15 @@ import {
 } from "./model";
 import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE, blueNoiseRgbAt } from './blue-noise';
 
+const pcg32 = (v: number): number => {
+  const s = (Math.imul(v >>> 0, 747796405) + 2891336453) >>> 0;
+  const w = Math.imul(((s >>> ((s >>> 28) + 4)) ^ s) >>> 0, 277803737) >>> 0;
+  return ((w >>> 22) ^ w) >>> 0;
+};
+
 export const noise = (x: number, y: number) => {
-  const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return v - Math.floor(v);
+  const h = pcg32((Math.floor(x) | 0) ^ pcg32(Math.floor(y) | 0));
+  return (h >>> 8) / 16777216;
 };
 
 export function bayer(x: number, y: number, size: number): number {
@@ -178,11 +184,15 @@ for (const [name, taps] of Object.entries(kernels) as [DitherAlgorithm, [number,
   flatKernels[name] = { len, dx, dy, w };
 }
 
-export const rgb = (hex: string) => [
-  parseInt(hex.slice(1, 3), 16),
-  parseInt(hex.slice(3, 5), 16),
-  parseInt(hex.slice(5, 7), 16),
-];
+export const rgb = (hex: string): [number, number, number] => {
+  const h = hex.trim().replace(/^#/, "");
+  const full = h.length === 3 ? h[0] + h[0] + h[1] + h[1] + h[2] + h[2] : h;
+  return [
+    parseInt(full.slice(0, 2), 16) || 0,
+    parseInt(full.slice(2, 4), 16) || 0,
+    parseInt(full.slice(4, 6), 16) || 0,
+  ];
+};
 
 // Pattern algorithm kind enum (hoisted out of the pixel loop so zero string comparisons run per pixel).
 const PAT_NONE = 0;
@@ -254,10 +264,7 @@ export function ditherPixels(
   const wb = linear ? 0.0722 : 0.114;
 
   for (let i = 0; i < palLen; i++) {
-    const hex = colors[i];
-    const sr = parseInt(hex.slice(1, 3), 16);
-    const sg = parseInt(hex.slice(3, 5), 16);
-    const sb = parseInt(hex.slice(5, 7), 16);
+    const [sr, sg, sb] = rgb(colors[i]);
     palSrgbR[i] = sr;
     palSrgbG[i] = sg;
     palSrgbB[i] = sb;

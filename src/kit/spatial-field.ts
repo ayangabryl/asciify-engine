@@ -15,10 +15,10 @@
  * low-end devices without WebGL2).
  */
 import { getRenderMode } from '../field/field-gl';
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { SPATIAL_NET_CHANNELS, SPATIAL_NET_LAYERS, SPATIAL_NET_WEIGHTS_B64 } from './spatial-weights';
 import { boxBlur1ch, runSpatialUNet, type SpatialUNetBundle } from './micro-net';
-import { coverUvTransform, observeVisible } from './wave2-gl';
+import { coverUvTransform, drawImageCover, observeVisible } from './wave2-gl';
 
 export interface SpatialField {
   readonly width: number;
@@ -42,6 +42,8 @@ export interface SpatialField {
 export interface SpatialRelightOptions extends KitOptions {
   /** Image element to turn into a 3D spatial scene. Default: first `<img>` inside `element`. */
   image?: HTMLImageElement | null;
+  /** Alias for `image`. */
+  source?: HTMLImageElement | null;
   /** Optional external RGB-packed or grayscale depth map URL/element (falls back automatically to on-device SpatialMicroNet!). */
   depthMap?: string | HTMLImageElement | HTMLCanvasElement | null;
   /** 3D parallax displacement depth (0..1). Default `0.55`. */
@@ -290,7 +292,7 @@ void main() {
  */
 export function spatialRelight(element: HTMLElement, options: SpatialRelightOptions = {}): SpatialRelightHandle {
   const cfg = {
-    image: options.image ?? null,
+    image: options.image ?? options.source ?? null,
     depthMap: options.depthMap ?? null,
     parallax: options.parallax ?? 0.55,
     light: options.light ?? 0.9,
@@ -311,15 +313,16 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
   let photoW = 1;
   let photoH = 1;
   let spatial: SpatialField | null = null;
+  let loadedDepthEl: HTMLImageElement | HTMLCanvasElement | null = null;
+  let depthToken = 0;
   const pointer = { tx: 0.5, ty: 0.45, x: 0.5, y: 0.45, active: false };
   const getImg = () => cfg.image ?? element.querySelector<HTMLImageElement>('img');
 
-  const savedPos = element.style.position;
-  const savedOverflow = element.style.overflow;
+  const styles = styleKeeper();
   if (typeof getComputedStyle === 'function' && getComputedStyle(element).position === 'static') {
-    element.style.position = 'relative';
+    styles.set(element, 'position', 'relative');
   }
-  element.style.overflow = 'hidden';
+  styles.set(element, 'overflow', 'hidden');
 
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden', 'true');
@@ -382,6 +385,65 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
   }
   if (!gl) canvas.style.display = 'none';
 
+  const applyExternalDepthMap = (base: SpatialField, luma: Float32Array, depthSrc: HTMLImageElement | HTMLCanvasElement): SpatialField => {
+    const { width: sz, height: sh } = base;
+    const dCanvas = document.createElement('canvas');
+    dCanvas.width = sz;
+    dCanvas.height = sh;
+    const dCtx = dCanvas.getContext('2d', { willReadFrequently: true });
+    if (!dCtx) return base;
+    try {
+      drawImageCover(dCtx, depthSrc, sz, sh);
+      const dPx = dCtx.getImageData(0, 0, sz, sh).data;
+      const n = sz * sh;
+      const depth = new Float32Array(n);
+      const subjectMask = new Float32Array(n);
+      let rgbPacked = false;
+      for (let i = 0; i < n; i++) {
+        const p = i * 4;
+        if (Math.abs(dPx[p]! - dPx[p + 1]!) > 10 || Math.abs(dPx[p]! - dPx[p + 2]!) > 10) {
+          rgbPacked = true;
+          break;
+        }
+      }
+      let dMin = 1, dMax = 0;
+      for (let i = 0; i < n; i++) {
+        const d = dPx[i * 4]! / 255;
+        depth[i] = d;
+        if (d < dMin) dMin = d;
+        if (d > dMax) dMax = d;
+      }
+      const dSpan = Math.max(0.08, dMax - dMin);
+      for (let i = 0; i < n; i++) {
+        if (rgbPacked) {
+          subjectMask[i] = dPx[i * 4 + 1]! / 255;
+        } else {
+          const t = clamp01((depth[i]! - dMin) / dSpan);
+          subjectMask[i] = clamp01((t - 0.32) / 0.42);
+        }
+      }
+      const normalX = new Float32Array(n);
+      const normalY = new Float32Array(n);
+      for (let y = 0; y < sh; y++) {
+        const ym = y > 0 ? y - 1 : 0;
+        const yp = y + 1 < sh ? y + 1 : sh - 1;
+        for (let x = 0; x < sz; x++) {
+          const xm = x > 0 ? x - 1 : 0;
+          const xp = x + 1 < sz ? x + 1 : sz - 1;
+          const i = y * sz + x;
+          const gx = (depth[y * sz + xp]! - depth[y * sz + xm]!) * 2.4;
+          const gy = (depth[yp * sz + x]! - depth[ym * sz + x]!) * 2.4;
+          normalX[i] = Math.tanh(-gx);
+          normalY[i] = Math.tanh(-gy);
+        }
+      }
+      const { tangentX, tangentY, coherence } = computeTangentField(luma, normalX, normalY, sz, sh);
+      return { width: sz, height: sh, depth, normalX, normalY, subjectMask, tangentX, tangentY, coherence };
+    } catch {
+      return base;
+    }
+  };
+
   let photoReady = false;
   const uploadSpatial = () => {
     const img = getImg();
@@ -401,7 +463,15 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
       const [scX, scY, offX, offY] = coverUvTransform(photoW, photoH, dstW, dstH);
       g.drawImage(img, offX * photoW, offY * photoH, scX * photoW, scY * photoH, 0, 0, sz, sz);
       const px = g.getImageData(0, 0, sz, sz).data;
-      spatial = inferSpatialField(px, sz, sz);
+      let inferred = inferSpatialField(px, sz, sz);
+      if (loadedDepthEl) {
+        const luma = new Float32Array(sz * sz);
+        for (let i = 0; i < sz * sz; i++) {
+          luma[i] = (0.2126 * px[i * 4]! + 0.7152 * px[i * 4 + 1]! + 0.0722 * px[i * 4 + 2]!) / 255;
+        }
+        inferred = applyExternalDepthMap(inferred, luma, loadedDepthEl);
+      }
+      spatial = inferred;
 
       if (gl && texPhoto && texSpatial) {
         gl.activeTexture(gl.TEXTURE0);
@@ -422,6 +492,42 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     } catch {
       // Cross-origin image gracefully keeps underlying <img> visible
     }
+  };
+
+  const syncDepthSource = () => {
+    const src = cfg.depthMap;
+    const token = ++depthToken;
+    loadedDepthEl = null;
+    if (!src) return;
+    if (typeof src === 'string') {
+      if (typeof Image === 'undefined') return;
+      const dImg = new Image();
+      dImg.crossOrigin = 'anonymous';
+      dImg.decoding = 'async';
+      dImg.onload = () => {
+        if (destroyed || token !== depthToken) return;
+        loadedDepthEl = dImg;
+        uploadSpatial();
+        draw();
+      };
+      dImg.src = src;
+      if (dImg.complete && dImg.naturalWidth > 1) loadedDepthEl = dImg;
+      return;
+    }
+    if (typeof HTMLImageElement !== 'undefined' && src instanceof HTMLImageElement) {
+      if (src.complete && src.naturalWidth > 1) {
+        loadedDepthEl = src;
+      } else {
+        src.addEventListener('load', () => {
+          if (destroyed || token !== depthToken) return;
+          loadedDepthEl = src;
+          uploadSpatial();
+          draw();
+        }, { once: true });
+      }
+      return;
+    }
+    loadedDepthEl = src;
   };
 
   const draw = () => {
@@ -486,6 +592,7 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
   element.addEventListener('pointermove', onMove, { passive: true });
   element.addEventListener('pointerleave', onLeave, { passive: true });
 
+  syncDepthSource();
   const img0 = getImg();
   const onImgLoad = () => { if (!destroyed) { uploadSpatial(); draw(); } };
   if (img0) {
@@ -493,13 +600,12 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     else img0.addEventListener('load', onImgLoad, { once: true });
   }
 
-  const stopVisible = observeVisible(element, (v) => { visible = v; });
-
   let last = typeof performance !== 'undefined' ? performance.now() : 0;
   const loop = (now: number) => {
-    if (destroyed) return;
+    raf = 0;
+    if (destroyed || paused) return;
+    if (!visible) { last = now; return; }
     raf = requestAnimationFrame(loop);
-    if (paused || !visible) { last = now; return; }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;
@@ -507,10 +613,21 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     pointer.y += (pointer.ty - pointer.y) * Math.min(1, dt * 8);
     draw();
   };
-  if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(loop);
+  const startLoop = () => {
+    if (!destroyed && !paused && visible && !raf && typeof requestAnimationFrame === 'function') {
+      last = typeof performance !== 'undefined' ? performance.now() : 0;
+      raf = requestAnimationFrame(loop);
+    }
+  };
+  const stopVisible = observeVisible(element, (v) => {
+    visible = v;
+    if (v) startLoop();
+    else if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+  });
+  startLoop();
 
   return {
-    get supported() { return !destroyed; },
+    get supported() { return Boolean(gl && prog) && !destroyed; },
     get field() { return null; },
     get spatial() { return spatial; },
     lookAt(x: number, y: number) {
@@ -522,17 +639,29 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
     refresh() { uploadSpatial(); draw(); },
     update(patch: Partial<SpatialRelightOptions>) {
       if (destroyed) return;
+      const depthChanged = patch.depthMap !== undefined && patch.depthMap !== cfg.depthMap;
+      const imgChanged = patch.image !== undefined || patch.source !== undefined;
       Object.assign(cfg, patch);
-      if (patch.image !== undefined || patch.resolution !== undefined) uploadSpatial();
+      if (patch.source !== undefined && patch.image === undefined) cfg.image = patch.source;
+      if (patch.resolution !== undefined) cfg.resolution = Math.max(32, Math.min(64, patch.resolution));
+      if (depthChanged) syncDepthSource();
+      if (imgChanged || patch.resolution !== undefined || depthChanged) uploadSpatial();
       draw();
     },
-    play() { paused = false; },
-    pause() { paused = true; },
+    play() {
+      if (destroyed) return;
+      paused = false;
+      startLoop();
+    },
+    pause() {
+      paused = true;
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       stopVisible();
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; }
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerleave', onLeave);
       img0?.removeEventListener('load', onImgLoad);
@@ -543,8 +672,7 @@ export function spatialRelight(element: HTMLElement, options: SpatialRelightOpti
         if (prog) gl.deleteProgram(prog);
       }
       canvas.remove();
-      element.style.position = savedPos;
-      element.style.overflow = savedOverflow;
+      styles.restore();
       const img = getImg();
       if (img) img.style.transform = '';
     },

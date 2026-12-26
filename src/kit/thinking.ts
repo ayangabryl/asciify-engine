@@ -61,7 +61,8 @@ const SHIMMER_CSS = `
 const rolled = new Map<string, string[]>();
 /** The glyphs a roll runs through: the `charset`'s, when one is given, else `glyphs`. Split by code point, so kanji roll whole. */
 const rollGlyphs = (o: { glyphs: string; charset?: string }) => {
-  const key = o.charset ? resolveCharset(o.charset)!.replace(/\s/g, '') || o.glyphs : o.glyphs;
+  const resolved = o.charset ? resolveCharset(o.charset) : undefined;
+  const key = resolved ? resolved.replace(/\s/g, '') || o.glyphs : o.glyphs;
   let list = rolled.get(key);
   if (!list) rolled.set(key, (list = [...key]));
   return list;

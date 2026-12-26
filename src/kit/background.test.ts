@@ -4,9 +4,17 @@ const { mount, support } = vi.hoisted(() => ({ mount: vi.fn(), support: { on: tr
 vi.mock('../field', () => ({ isGlyphFieldSupported: () => support.on, mountGlyphField: mount, defineFieldEffect: (spec: unknown) => spec, FIELD_HOVER_EFFECTS: { gravity: () => 'gravity', ripple: () => 'ripple', scatter: () => 'scatter' } }));
 
 import { background, backgroundCharset, type BackgroundPreset } from './background';
-import { parseBackgroundConfig } from './background-config';
+import { mountBackground, parseBackgroundConfig } from './background-config';
 import { backgroundConfigFromAttributes } from './background-element';
 import { isShaderPaletteName, resolveShaderPalette, SHADER_PALETTES } from './shader-palettes';
+import { PALETTES, STYLE_GROUPS, STYLES } from '../taxonomy';
+import { KIT_STYLES } from './core-live';
+import { mountPageField } from './page-field';
+import { ditherImage } from './dither-image';
+import { asciiVideo } from './ascii-video';
+import { compare } from './compare';
+import { disintegrate } from './disintegrate';
+import { wantsCpuField } from './backgrounds/cpu';
 import { fieldWorkerFits } from '../field/field-offscreen';
 import { aurora } from './backgrounds/aurora';
 import { facet } from './backgrounds/facet';
@@ -38,6 +46,7 @@ const context2d = (canvas: FakeElement) => {
       if (key in target) return target[key];
       if (key === 'fillText') return (text: string) => drawn.push({ text, fill: target.fillStyle, font: target.font });
       if (key === 'createImageData') return (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+      if (key === 'getImageData') return (_x: number, _y: number, w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
       if (key === 'getTransform') return () => ({ a: 1 });
       if (key === 'createRadialGradient' || key === 'createLinearGradient') return () => ({ addColorStop() {} });
       return () => {};
@@ -64,9 +73,12 @@ class FakeElement {
   clientWidth = 400;
   clientHeight = 300;
   offsetWidth = 400;
+  offsetHeight = 40;
   isConnected = true;
   constructor(public tagName = 'DIV') {}
   get children() { return this.childNodes; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
   getBoundingClientRect() { return { left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300 }; }
   appendChild(node: FakeElement) { node.remove(); node.parentElement = this; this.childNodes.push(node); return node; }
   insertBefore(node: FakeElement, before: FakeElement | null) { node.remove(); node.parentElement = this; const i = before ? this.childNodes.indexOf(before) : -1; if (i < 0) this.childNodes.push(node); else this.childNodes.splice(i, 0, node); return node; }
@@ -101,13 +113,15 @@ beforeEach(() => {
   mount.mockReset(); support.on = true;
   field = { ready: Promise.resolve(), update: vi.fn(), setSource: vi.fn(async () => {}), redraw: vi.fn(), pulse: vi.fn(), play: vi.fn(), resume: vi.fn(), pause: vi.fn(), seek: vi.fn(), renderFrame: vi.fn(), resize: vi.fn(), destroy: vi.fn(), settings: {} };
   mount.mockImplementation((canvas: FakeElement) => Object.assign(field, { canvas }));
-  const body = new FakeElement('BODY'), root = new FakeElement('HTML');
+  const body = new FakeElement('BODY'), head = new FakeElement('HEAD'), root = new FakeElement('HTML');
+  root.appendChild(head);
   root.appendChild(body);
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('Element', FakeElement);
   vi.stubGlobal('document', {
-    body, documentElement: root, hidden: false,
+    body, head, documentElement: root, hidden: false,
     createElement: (tag: string) => new FakeElement(tag.toUpperCase()),
+    getElementById: () => null,
     addEventListener: vi.fn(), removeEventListener: vi.fn(),
   });
   let id = 0;
@@ -736,5 +750,181 @@ describe('unified backgrounds, palettes, finishes & deterministic controls', () 
     expect(fieldWorkerFits({ hover: 'gravity', click: 'ink-drop' })).toBe(true);
     expect(fieldWorkerFits({ onClick: () => {} })).toBe(false);
     expect(fieldWorkerFits({ effects: [{ name: 'x', params: {}, displace: '', shade: 'tone=1.;', animate: false, depth: false, subscribe: () => () => {} }] })).toBe(false);
+  });
+
+  it('enforces single-source PALETTES precedence (cobalt aligned, sky-cobalt preserved, asciify unified)', () => {
+    expect(SHADER_PALETTES.cobalt).toEqual(PALETTES.cobalt);
+    expect(SHADER_PALETTES['sky-cobalt']).toEqual(['#071326', '#0369a1', '#38bdf8', '#93c5fd', '#f0f9ff']);
+    expect(resolveShaderPalette('cobalt')).toEqual([...PALETTES.cobalt]);
+    expect(resolveShaderPalette('asciify')).toEqual([...PALETTES.asciify]);
+    expect(resolveShaderPalette('sky-cobalt')).toEqual(['#071326', '#0369a1', '#38bdf8', '#93c5fd', '#f0f9ff']);
+  });
+
+  it('exposes .canvas, .renderFrameAt(), .renderFrameIndex(), and .seekable on BackgroundHandle and wires accent/dither', async () => {
+    const el = host();
+    const bg = background(as(el), { preset: drift, lazy: false, accent: '#ff8800', dither: 0.5, fps: 24 });
+    await flush();
+    expect(bg.canvas).toBe(kitCanvases(el)[0]);
+    expect(bg.seekable).toBe(true);
+    expect(mount.mock.calls[0][1]).toMatchObject({ highlight: '#ff8800', blend: 'on', mark: 'bayer' });
+    bg.renderFrameAt(1.5);
+    expect(field.seek).toHaveBeenCalledWith(1.5);
+    bg.renderFrameIndex(12);
+    expect(field.seek).toHaveBeenLastCalledWith(0.5);
+    bg.renderFrameIndex(15, 30);
+    expect(field.seek).toHaveBeenLastCalledWith(0.5);
+    bg.destroy();
+    expect(bg.canvas).toBeNull();
+
+    // 2D mountCanvas presets report seekable: false so React binding falls through to update()
+    const canvasBg = background(as(host()), { preset: facet });
+    expect(canvasBg.seekable).toBe(false);
+    expect(canvasBg.canvas).toBeTruthy();
+    canvasBg.destroy();
+  });
+
+  it('routes media audio through attachMediaAnalyser so pause/play and update({ audio }) never throw InvalidStateError', async () => {
+    class FakeMediaEl {}
+    const createMediaElementSource = vi.fn(() => ({ connect: vi.fn() }));
+    const closeCtx = vi.fn(async () => {});
+    class FakeAudioContext {
+      state = 'running';
+      createAnalyser() { return { fftSize: 256, smoothingTimeConstant: 0.78, frequencyBinCount: 128, connect: vi.fn(), getByteFrequencyData: vi.fn() }; }
+      createMediaElementSource = createMediaElementSource;
+      destination = {};
+      resume = vi.fn(async () => {});
+      close = closeCtx;
+    }
+    vi.stubGlobal('HTMLMediaElement', FakeMediaEl);
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const media = new FakeMediaEl() as unknown as HTMLMediaElement;
+    const bg = background(as(host()), { preset: halo, lazy: false, audio: media });
+    await flush();
+    expect(createMediaElementSource).toHaveBeenCalledTimes(1);
+    bg.pause();
+    expect(closeCtx).not.toHaveBeenCalled();
+    bg.play();
+    bg.update({ audio: media });
+    expect(createMediaElementSource).toHaveBeenCalledTimes(1);
+    bg.destroy();
+    expect(closeCtx).not.toHaveBeenCalled();
+  });
+
+  it('preserves timing.speed in page-field refresh(), respects explicit allowSoftware: false in wantsCpuField(), and exposes mountBackground().update()', async () => {
+    const kit = { current: { lazy: false, timing: { speed: 0.25 } } };
+    const page = mountPageField({
+      host: as(host()),
+      kit,
+      look: () => ({ scene: 'halo', speed: 2 }),
+      ink: () => '#ffffff',
+      reducedMotion: () => false,
+    });
+    await flush();
+    expect(mount.mock.calls[0][1].speed).toBeCloseTo(0.5);
+    page!.refresh();
+    expect(field.update).toHaveBeenLastCalledWith(expect.objectContaining({ speed: 0.5 }));
+    page!.destroy();
+
+    // Explicit allowSoftware: false is respected even when time/frame is set
+    support.on = false;
+    const cpuWant = wantsCpuField({
+      host: as(host()),
+      kit: { current: {} },
+      settings: () => ({ allowSoftware: false, time: 1.5, cpuFallback: true } as never),
+      ink: () => undefined,
+      reducedMotion: () => false,
+      onFail() {},
+    });
+    expect(cpuWant).toBe(true);
+    support.on = true;
+
+    // parseBackgroundConfig accepts preserveDrawingBuffer & lists loupe/reveal/none/depth in error messages
+    const parsed = parseBackgroundConfig({ preset: 'halo', preserveDrawingBuffer: true });
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.config?.preserveDrawingBuffer).toBe(true);
+    const badHover = parseBackgroundConfig({ preset: 'halo', hover: 'nope' });
+    expect(badHover.issues[0]).toContain('loupe');
+    expect(badHover.issues[0]).toContain('reveal');
+    expect(badHover.issues[0]).toContain('none');
+    const badClick = parseBackgroundConfig({ preset: 'halo', click: 'nope' });
+    expect(badClick.issues[0]).toContain('depth');
+    expect(badClick.issues[0]).toContain('none');
+
+    // mountBackground exposes .update() alias
+    const mounted = mountBackground(as(host()), { preset: 'halo', lazy: false });
+    expect(typeof mounted.update).toBe('function');
+    mounted.destroy();
+  });
+
+  it('expands KIT_STYLES beyond 24 with native braille/octant/inlay/tick/bayer/blue-noise & extra Studio styles and updates STYLE_GROUPS', () => {
+    expect(Object.keys(KIT_STYLES).length).toBeGreaterThan(24);
+    expect(KIT_STYLES.braille).toEqual({ mark: 'braille' });
+    expect(KIT_STYLES.octant).toEqual({ mark: 'octant' });
+    expect(KIT_STYLES.inlay).toEqual({ mark: 'inlay' });
+    expect(KIT_STYLES.tick).toEqual({ mark: 'tick' });
+    expect(KIT_STYLES.bayer).toEqual({ mark: 'bayer' });
+    expect(KIT_STYLES['blue-noise']).toEqual({ mark: 'blue-noise' });
+    expect(KIT_STYLES.mercury).toEqual({ mark: 'glyph', surface: 'mercury' });
+    expect(STYLE_GROUPS.glyphs).toContain('tick');
+    expect(STYLE_GROUPS.glyphs).toContain('octant');
+    expect(STYLE_GROUPS.dither).not.toContain('tick');
+    expect(STYLE_GROUPS.dither).toContain('lines');
+    expect(STYLE_GROUPS.dither).toHaveLength(19);
+    expect(STYLE_GROUPS.print).toContain('dither');
+    expect(STYLE_GROUPS.print).toContain('bayer');
+    expect(new Set(STYLES).size).toBe(STYLES.length);
+  });
+
+  it('accepts source aliases in ditherImage, asciiVideo, and compare, and forwards KitOptions in disintegrate', async () => {
+    // ditherImage WebGL2 source alias + update({ src }) calls setSource
+    const d = ditherImage(as(host()), { source: '/a.png', reveal: 'none', lazy: false });
+    await flush();
+    expect(mount.mock.calls[0][1].source).toBe('/a.png');
+    d.update({ src: '/b.png' });
+    expect(field.setSource).toHaveBeenCalledWith('/b.png');
+    d.update({ source: '/c.png' });
+    expect(field.setSource).toHaveBeenCalledWith('/c.png');
+    d.destroy();
+
+    // asciiVideo accepts source alias and flowLock:true has dynamic supported + forwards update()
+    mount.mockClear();
+    const v = asciiVideo(as(host()), { source: '/clip.mp4', lazy: false });
+    await flush();
+    expect(mount.mock.calls[0][1].source).toBe('/clip.mp4');
+    v.destroy();
+
+    const flowEl = host();
+    const fv = asciiVideo(as(flowEl), { source: '/clip.mp4', flowLock: true, color: true });
+    expect(fv.supported).toBe(true);
+    fv.update({ color: false, flowLock: false, source: '/clip2.mp4' });
+    fv.destroy();
+    expect(fv.supported).toBe(false);
+
+    // compare accepts source alias
+    const c = compare(as(host()), { source: '/pic.png', reducedMotion: true });
+    expect(c.supported).toBe(true);
+    c.destroy();
+
+    // disintegrate forwards charset / deterministic options
+    mount.mockClear();
+    const list = host(), li = new FakeElement('LI');
+    list.appendChild(li);
+    const done = disintegrate(as(li), { charset: 'blocks', allowSoftware: true, preserveDrawingBuffer: true, time: 0.5, reducedMotion: true });
+    await done;
+    expect(mount.mock.calls[0][1]).toMatchObject({ charset: ' ░▒▓█', allowSoftware: true, preserveDrawingBuffer: true, time: 0.5 });
+
+    // ditherImage switches cleanly to OKLab Canvas2D on update({ algorithm }) and uses canonical PALETTES.asciify
+    mount.mockClear();
+    const dHost = host();
+    const fakeImg = { complete: true, naturalWidth: 16, naturalHeight: 16, width: 16, height: 16, alt: '', addEventListener() {}, removeEventListener() {} } as unknown as HTMLImageElement;
+    const d2 = ditherImage(as(dHost), { source: fakeImg, reveal: 'none', lazy: false });
+    await flush();
+    expect(d2.field).not.toBeNull();
+    d2.update({ algorithm: 'bayer4', palette: 'asciify', scale: 2, colorSpace: 'oklab', linear: true, serpentine: true, amount: 1, threshold: 0.5 });
+    expect(d2.field).toBeNull();
+    expect(d2.supported).toBe(true);
+    d2.pause();
+    d2.destroy();
+    expect(d2.supported).toBe(false);
   });
 });

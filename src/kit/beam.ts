@@ -1,7 +1,8 @@
 import type { GlyphFieldOptions } from '../field';
 import { clamp, handle, hash, mountSurface, smoothstep, type KitHandle, type KitOptions, type Surface } from './core';
+import { resolveShaderPalette } from './shader-palettes';
 
-export type BeamPalette = 'colorful' | 'mono' | 'ocean' | 'sunset' | readonly string[];
+export type BeamPalette = 'colorful' | 'mono' | 'ocean' | 'sunset' | readonly string[] | (string & {});
 export type BeamMode = 'rotate' | 'pulse' | 'progress';
 
 export interface BeamOptions extends KitOptions {
@@ -51,7 +52,15 @@ const RED = rgbOf('#ff4a4a'), GREEN = rgbOf('#2fd67b');
 
 /** 256 steps of a looped palette, each at full value with its luminance, so a pixel is one lookup. */
 export function beamPalette(palette: BeamPalette) {
-  const stops = (typeof palette === 'string' ? BEAM_PALETTES[palette] ?? BEAM_PALETTES.colorful : palette.length ? palette : BEAM_PALETTES.colorful).map(rgbOf);
+  const stops = (
+    typeof palette === 'string'
+      ? (Object.prototype.hasOwnProperty.call(BEAM_PALETTES, palette)
+          ? BEAM_PALETTES[palette as keyof typeof BEAM_PALETTES]
+          : resolveShaderPalette(palette) ?? BEAM_PALETTES.colorful)
+      : palette.length
+        ? palette
+        : BEAM_PALETTES.colorful
+  ).map(rgbOf);
   const lut = new Float32Array(256 * 4);
   for (let i = 0; i < 256; i++) {
     const x = (i / 256) * stops.length, j = Math.floor(x), t = x - j;

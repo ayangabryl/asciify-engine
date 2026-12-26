@@ -231,3 +231,14 @@ describe('finishing passes from 4.40', () => {
   });
 });
 
+describe('case- and kebab-insensitive charset resolution', () => {
+  it('resolves named charsets regardless of case or kebab-case while keeping raw custom strings verbatim', () => {
+    expect(normalizeFieldSettings({ charset: 'Braille' }).charset).toBe(' ⠁⠃⠇⡇⣇⣧⣷⣿');
+    expect(normalizeFieldSettings({ charset: 'DOTSSOLID' }).charset).toBe(' ·∙•●');
+    expect(normalizeFieldSettings({ charset: 'dots-solid' }).charset).toBe(' ·∙•●');
+    expect(normalizeFieldSettings({ charset: 'Dots-Solid' }).charset).toBe(' ·∙•●');
+    expect(normalizeFieldSettings({ charset: ' .:-=+*#%@' }).charset).toBe(' .:-=+*#%@');
+    expect(normalizeFieldSettings({ charset: 'HELLO' }).charset).toBe('HELLO');
+  });
+});
+

@@ -8,6 +8,7 @@
 
 import { inferSaliencyField } from '../kit/foveated-ascii';
 import { FOVEATED_CALIBRATION } from '../kit/foveated-weights';
+import { PALETTES as CANONICAL_PALETTES } from '../taxonomy';
 import { isWideGlyph, WIDE_FONT } from './characters';
 
 export const STUDIO_EXTRA_STYLE_IDS = [
@@ -91,7 +92,7 @@ function lut(stops: readonly string[]) {
 const at = (table: string[], t: number) => table[Math.round(clamp(t) * 63)];
 const PALETTES = {
   thermal: lut(['#05010f', '#2d0a5e', '#7a1572', '#c8305b', '#f26a2e', '#fbb43a', '#fff6c8']),
-  cyanotype: lut(['#0a2547', '#123a6e', '#2a5f9e', '#7fa5cf', '#e6eef6']),
+  cyanotype: lut(CANONICAL_PALETTES.cyanotype),
   duotone: lut(['#1f1147', '#5b2a6e', '#c4475d', '#ff7a4d', '#ffe2c2']),
   neongrid: lut(['#ff2fb3', '#b13dff', '#3d7bff', '#29e0ff']),
 };

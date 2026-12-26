@@ -59,8 +59,11 @@ it('pauses automatic motion and releases owned media once on abort or repeated d
   const player=mountStudioMedia(canvas,media,{settings:{motion:{type:'current'}},signal:controller.signal});
   advance();expect(queue.size).toBe(1);
   player.pause();advance();expect(queue.size).toBe(0);
+  player.play();advance();expect(queue.size).toBe(1);
+  player.pause();advance();expect(queue.size).toBe(0);
   player.pause(false);advance();expect(queue.size).toBe(1);
   controller.abort();player.destroy();
+  expect(() => player.update({ cellSize: 8 })).not.toThrow();
   expect(queue.size).toBe(0);expect(media.destroy).toHaveBeenCalledTimes(1);expect(renderer.destroy).toHaveBeenCalledTimes(1);
 });
 it('exposes the last painted phase for accurate snapshots after a speed edit',()=>{

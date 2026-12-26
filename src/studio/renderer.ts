@@ -636,16 +636,14 @@ export function createStudioRendererCore(
       } else if (isDither) {
         const stableDither = stableComposition;
         let drewGpuDither = false;
-        if (media.video && !live && motion === "none" && isGpuDitherAlgorithm(state.dither.algorithm)) {
+        const canGpuDither = isGpuDitherAlgorithm(state.dither.algorithm);
+        if (canGpuDither && !live && motion === "none" && (!stableDither || ditherCacheKey !== key)) {
           if (gpuDither === undefined) gpuDither = createStudioGpuDither();
-          if (gpuDither) {
-            sample.ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), cols, rows), 0, 0);
-            if (gpuDither.render(sample.canvas, cols, rows, state.dither, time)) {
-              art.ctx.imageSmoothingEnabled = false;
-              art.ctx.drawImage(gpuDither.canvas, 0, 0, w, h);
-              ditherCacheKey = "";
-              drewGpuDither = true;
-            }
+          if (gpuDither && gpuDither.render(pixels, cols, rows, state.dither, time)) {
+            art.ctx.imageSmoothingEnabled = false;
+            art.ctx.drawImage(gpuDither.canvas, 0, 0, w, h);
+            ditherCacheKey = "";
+            drewGpuDither = true;
           }
         }
         if (!drewGpuDither) {
@@ -689,12 +687,25 @@ export function createStudioRendererCore(
                   data[i + 3] = sampled[3] * alpha;
                 }
             }
-            ditherPixels(data, cols, rows, state.dither, time);
-            sample.ctx.putImageData(new ImageData(data, cols, rows), 0, 0);
-            ditherCacheKey = stableDither ? key : "";
+            if (canGpuDither) {
+              if (gpuDither === undefined) gpuDither = createStudioGpuDither();
+              if (gpuDither && gpuDither.render(data, cols, rows, state.dither, time)) {
+                art.ctx.imageSmoothingEnabled = false;
+                art.ctx.drawImage(gpuDither.canvas, 0, 0, w, h);
+                ditherCacheKey = "";
+                drewGpuDither = true;
+              }
+            }
+            if (!drewGpuDither) {
+              ditherPixels(data, cols, rows, state.dither, time);
+              sample.ctx.putImageData(new ImageData(data, cols, rows), 0, 0);
+              ditherCacheKey = stableDither ? key : "";
+            }
           }
-          art.ctx.imageSmoothingEnabled = false;
-          art.ctx.drawImage(sample.canvas, 0, 0, w, h);
+          if (!drewGpuDither) {
+            art.ctx.imageSmoothingEnabled = false;
+            art.ctx.drawImage(sample.canvas, 0, 0, w, h);
+          }
         }
       } else {
         // Round marks (Pointillism's pigments, Stipple, LED emitters, Dots) are filled on the GPU when the host can (a

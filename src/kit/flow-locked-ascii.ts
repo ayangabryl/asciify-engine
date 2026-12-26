@@ -10,7 +10,8 @@
  * live webcam (`enableWebcam()`), smooth panning photography (`image`), and live side-by-side
  * Naive vs Flow-Locked comparison (`compareSplit`).
  */
-import { prefersReduced, type KitHandle, type KitOptions } from './core';
+import { resolveCharset } from '../studio/characters';
+import { prefersReduced, styleKeeper, type KitHandle, type KitOptions } from './core';
 import { observeVisible } from './wave2-gl';
 import { FLOW_LOCK_PARAMS } from './wave3-weights';
 
@@ -48,7 +49,9 @@ export function createFlowLockedTracker(
   rows: number,
   options: FlowLockedTrackerOptions = {},
 ): FlowLockedTracker {
-  const ramp = options.charset && options.charset.length >= 2 ? options.charset : ' .:-=+*#%@';
+  const resolved = resolveCharset(options.charset);
+  const rampChars = Array.from(resolved && Array.from(resolved).length >= 2 ? resolved : ' .:-=+*#%@');
+  const ramp = rampChars.length >= 2 ? rampChars : Array.from(' .:-=+*#%@');
   const levels = ramp.length - 1;
   const baseMargin = options.baseMargin ?? FLOW_LOCK_PARAMS.baseMargin;
   const edgeSlope = options.edgeSlope ?? FLOW_LOCK_PARAMS.edgeSlope;
@@ -178,10 +181,16 @@ export interface FlowLockedAsciiOptions extends KitOptions {
   source?: HTMLVideoElement | HTMLCanvasElement | null;
   /** Optional photograph URL/element rendered with a smooth cinematic camera pan when no `<video>` is bound. */
   image?: string | HTMLImageElement | null;
-  /** Character columns (36..120). Default `84`. */
+  /** Character columns (36..120). Default `84`. Alias: `columns`. */
   cols?: number;
-  /** Character ramp. Default `" .'`^,:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"`. */
+  /** Alias for `cols`. */
+  columns?: number;
+  /** Character ramp or named `CHARACTER_SETS` key. Default `" .'`^,:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$"`. */
   charset?: string;
+  /** Font family for rendered glyphs (alias: `font`). */
+  fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
   /** Render in true source RGB color (`true`) or crisp monochrome `ink` (`false`). Default `true`. */
   color?: boolean;
   /** Foreground ink hex (when `color: false`). Default `'#f2eee6'`. */
@@ -219,8 +228,9 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
   const cfg = {
     source: options.source ?? null,
     image: options.image ?? null,
-    cols: Math.max(32, Math.min(128, Math.round(options.cols ?? 84))),
+    cols: Math.max(32, Math.min(128, Math.round(options.columns ?? options.cols ?? 84))),
     charset: options.charset ?? DEFAULT_RAMP,
+    fontFamily: options.font ?? options.fontFamily ?? '"Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace',
     color: options.color ?? true,
     ink: options.ink ?? '#f2eee6',
     background: options.background ?? '#09090c',
@@ -239,12 +249,14 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
   let webcamVideo: HTMLVideoElement | null = null;
   let panImg: HTMLImageElement | null = null;
 
-  const prevPos = element.style.position;
-  if (!prevPos || prevPos === 'static') element.style.position = 'relative';
+  const styles = styleKeeper();
+  const prevPos = typeof getComputedStyle === 'function' ? getComputedStyle(element).position : element.style.position;
+  if (!prevPos || prevPos === 'static') styles.set(element, 'position', 'relative');
 
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
   element.appendChild(canvas);
+  const ctx2d = canvas.getContext('2d');
 
   let cols = cfg.cols;
   let rows = 44;
@@ -380,7 +392,7 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
           flowY: locked.flowY,
         });
 
-        const ctx = canvas.getContext('2d');
+        const ctx = ctx2d;
         if (ctx) {
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.fillStyle = cfg.background;
@@ -397,7 +409,7 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
 
           const cellW = cw / cols;
           const cellH = ch / rows;
-          ctx.font = `600 ${Math.max(7.5, Math.round(cellH * 0.94))}px "Asciify Optical", "JetBrains Mono", ui-monospace, Menlo, monospace`;
+          ctx.font = `600 ${Math.max(7.5, Math.round(cellH * 0.94))}px ${cfg.fontFamily}`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           const midCol = Math.floor(cols * 0.5);
@@ -472,7 +484,7 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
   kick();
 
   return {
-    supported: true,
+    get supported() { return Boolean(ctx2d) && !destroyed; },
     field: null,
     setSource(source) {
       stopWebcamInternal();
@@ -514,26 +526,33 @@ export function flowLockedAscii(element: HTMLElement, options: FlowLockedAsciiOp
       try { return canvas.toDataURL('image/png'); } catch { return ''; }
     },
     update(next) {
+      if (destroyed) return;
       if (next.source !== undefined) { stopWebcamInternal(); cfg.source = next.source; tracker.reset(); naiveTracker.reset(); }
       if (next.image !== undefined) { cfg.image = next.image; loadPanImage(next.image); }
       if (next.charset !== undefined) { cfg.charset = next.charset; resize(); }
-      if (next.cols !== undefined) { cfg.cols = Math.max(32, Math.min(128, Math.round(next.cols))); resize(); }
+      const nextCols = next.columns ?? next.cols;
+      if (nextCols !== undefined) { cfg.cols = Math.max(32, Math.min(128, Math.round(nextCols))); resize(); }
+      const nextFont = next.font ?? next.fontFamily;
+      if (nextFont !== undefined) cfg.fontFamily = nextFont;
       if (next.color !== undefined) cfg.color = next.color;
       if (next.ink !== undefined) cfg.ink = next.ink;
       if (next.background !== undefined) cfg.background = next.background;
       if (next.compareSplit !== undefined) cfg.compareSplit = next.compareSplit;
       if (next.flowLock !== undefined) cfg.flowLock = next.flowLock;
       if (next.onMetrics !== undefined) cfg.onMetrics = next.onMetrics;
+      if (next.reducedMotion !== undefined) cfg.reducedMotion = next.reducedMotion;
     },
     pause() { paused = true; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
     play() { paused = false; kick(); },
     destroy() {
+      if (destroyed) return;
       destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       stopWebcamInternal();
       stopVis();
       ro?.disconnect();
       canvas.remove();
+      styles.restore();
     },
   };
 }

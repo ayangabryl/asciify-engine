@@ -100,19 +100,22 @@ export function mountStudioProjectMedia(canvas:HTMLCanvasElement,input:StudioPro
   options.signal?.addEventListener('abort',destroy,{once:true});
   const assertLive=()=>{if(disposed)throw new Error('Project player has been destroyed.');};
   const update=(next:StudioProjectInput)=>{
-    assertLive();const normalized=normalizeStudioProject(next);assertProjectSources(normalized,media);
+    if(disposed)return;
+    const normalized=normalizeStudioProject(next);assertProjectSources(normalized,media);
     if(width===project.width&&height===project.height){width=normalized.width;height=normalized.height;}
     project=normalized;renderer.configure(project);
     for(const id of clocks.keys())if(!project.layers.some(l=>l.id===id))clocks.delete(id);
     motion();
   };
+  const pause=(value=true)=>{assertLive();paused=value;motion();};
   motion();
   return {canvas,
     get project(){return normalizeStudioProject(project);},get time(){return time;},get motionTimes(){return {...phases};},
     get paused(){return paused||reduced.matches;},get maxCells(){return renderer.maxCells;},get pixelRatio(){return renderer.pixelRatio;},get quality(){return renderer.quality;},
-    update,updateLayer:(id:string,patch:StudioLayerPatch)=>update(updateStudioProjectLayer(project,id,patch)),
+    update,updateLayer:(id:string,patch:StudioLayerPatch)=>{if(disposed)return;update(updateStudioProjectLayer(project,id,patch));},
     resize(w:number,h:number,pixelRatio?:number){assertLive();if(!Number.isFinite(w)||!Number.isFinite(h)||w<2||h<2)throw new Error('Project dimensions must be positive finite numbers.');width=w;height=h;if(pixelRatio!==undefined)renderer.setPixelRatio(pixelRatio);motion();},
-    pause(value=true){assertLive();paused=value;motion();},
+    play(){pause(false);},
+    pause,
     async seek(seconds:number){
       assertLive();if(!Number.isFinite(seconds)||seconds<0)throw new Error('Project time must be finite and non-negative.');
       const generation=++seekGeneration;seekController?.abort();seekController=new AbortController();

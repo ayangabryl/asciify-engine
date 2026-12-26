@@ -6,6 +6,7 @@
  * hot-swap updates, and plain-text / ANSI / AsciiGrid export.
  */
 import type { AsciiGrid } from '../headless/grid';
+import { graphemes, graphemeWidth } from '../diagram/width';
 
 export interface CellCoord {
   /** Column index (0 .. cols - 1). */
@@ -57,13 +58,17 @@ export interface LiveFrame {
   chars: string[];
   colors: (string | null)[];
   backgrounds: (string | null)[];
+  /** Cell height-to-width aspect ratio (default `1 / 0.62` ≈ `1.6129` matching `mountCellProgram`). */
+  cellAspect?: number;
 }
 
 export interface MountCellProgramOptions {
-  /** Cell size in CSS pixels (height). Width defaults to cellSize * 0.6. Default: 14. */
+  /** Cell size in CSS pixels (height). Width defaults to cellSize * 0.62. Default: 14. */
   cellSize?: number;
-  /** Explicit column count (overrides auto-fit to canvas width). */
+  /** Explicit column count (overrides auto-fit to canvas width). Alias: `columns`. */
   cols?: number;
+  /** Alias for `cols`. */
+  columns?: number;
   /** Explicit row count (overrides auto-fit to canvas height). */
   rows?: number;
   /** Target frames per second. Default: 30. */
@@ -72,8 +77,10 @@ export interface MountCellProgramOptions {
   color?: string;
   /** Default canvas background color. Default: '#0c0d10'. */
   background?: string;
-  /** Font family. */
+  /** Font family. Alias: `font`. */
   fontFamily?: string;
+  /** Alias for `fontFamily`. */
+  font?: string;
   /** Pause automatically under prefers-reduced-motion. Default: true. */
   respectReducedMotion?: boolean;
   /** Called if the user's program throws during evaluation. */
@@ -94,6 +101,18 @@ export interface LiveProgramHandle {
   destroy(): void;
 }
 
+const DEFAULT_CELL_WIDTH_RATIO = 0.62;
+const DEFAULT_CELL_ASPECT = 1 / DEFAULT_CELL_WIDTH_RATIO;
+
+function firstGrapheme(s: string): string {
+  if (!s.length) return ' ';
+  const c0 = s.charCodeAt(0);
+  if (c0 >= 0x20 && c0 <= 0x7e && (s.length === 1 || (s.charCodeAt(1) >= 0x20 && s.charCodeAt(1) <= 0x7e))) {
+    return s[0];
+  }
+  return graphemes(s)[0] ?? ' ';
+}
+
 /**
  * Evaluate a per-cell `main(coord, ctx)` program once into a `LiveFrame`.
  * Pure and deterministic: works in browsers, workers, and Node.
@@ -102,7 +121,7 @@ export function evaluateCellFrame(
   main: CellMain,
   cols: number,
   rows: number,
-  state: Partial<Pick<CellContext, 'time' | 'frame' | 'fps' | 'pointer'>> = {},
+  state: Partial<Pick<CellContext, 'time' | 'frame' | 'fps' | 'pointer'>> & { cellAspect?: number } = {},
 ): LiveFrame {
   const c = Math.max(1, Math.floor(cols));
   const r = Math.max(1, Math.floor(rows));
@@ -136,9 +155,9 @@ export function evaluateCellFrame(
       let fg: string | null = null;
       let bg: string | null = null;
       if (typeof out === 'string') {
-        ch = out.length ? [...out][0] : ' ';
+        ch = firstGrapheme(out);
       } else if (out && typeof out === 'object') {
-        ch = out.char && out.char.length ? [...out.char][0] : ' ';
+        ch = out.char ? firstGrapheme(out.char) : ' ';
         fg = out.color ?? null;
         bg = out.background ?? null;
       }
@@ -149,7 +168,15 @@ export function evaluateCellFrame(
     }
     lines[y] = line;
   }
-  return { cols: c, rows: r, lines, chars, colors, backgrounds };
+  return {
+    cols: c,
+    rows: r,
+    lines,
+    chars,
+    colors,
+    backgrounds,
+    cellAspect: typeof state.cellAspect === 'number' && state.cellAspect > 0 ? state.cellAspect : DEFAULT_CELL_ASPECT,
+  };
 }
 
 /** Format a `LiveFrame` as plain multi-line text. */
@@ -228,6 +255,11 @@ export function liveFrameToAnsi(frame: LiveFrame, defaultColor = '#e8e6df'): str
   return rows.join('\n');
 }
 
+function rgbToHex(r: number, g: number, b: number): string {
+  const h = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${h(r)}${h(g)}${h(b)}`;
+}
+
 /** Convert a `LiveFrame` to an engine `AsciiGrid` for PNG/GIF/SVG/HTML export. */
 export function liveFrameToAsciiGrid(
   frame: LiveFrame,
@@ -238,16 +270,28 @@ export function liveFrameToAsciiGrid(
   const defBg = parseColorRgb(defaultBackground, [12, 13, 16]);
   const total = frame.cols * frame.rows;
   const colors = new Uint8Array(total * 3);
-  const backgrounds = new Uint8Array(total * 3);
+  const anyBg = frame.backgrounds.some(b => b !== null);
+  const backgrounds = anyBg ? new Uint8Array(total * 3) : null;
+  let alpha: Uint8Array | null = null;
+  let anyTransparentBg = false;
+  if (anyBg) alpha = new Uint8Array(total).fill(255);
+
   for (let i = 0; i < total; i++) {
     const fg = frame.colors[i] ? parseColorRgb(frame.colors[i]!, defFg) : defFg;
-    const bg = frame.backgrounds[i] ? parseColorRgb(frame.backgrounds[i]!, defBg) : defBg;
     colors[i * 3] = fg[0];
     colors[i * 3 + 1] = fg[1];
     colors[i * 3 + 2] = fg[2];
-    backgrounds[i * 3] = bg[0];
-    backgrounds[i * 3 + 1] = bg[1];
-    backgrounds[i * 3 + 2] = bg[2];
+    if (backgrounds) {
+      if (frame.backgrounds[i]) {
+        const bg = parseColorRgb(frame.backgrounds[i]!, defBg);
+        backgrounds[i * 3] = bg[0];
+        backgrounds[i * 3 + 1] = bg[1];
+        backgrounds[i * 3 + 2] = bg[2];
+      } else {
+        anyTransparentBg = true;
+        alpha![i] = frame.chars[i] === ' ' && !frame.colors[i] ? 0 : 254;
+      }
+    }
   }
   const bgLum = (defBg[0] * 0.2126 + defBg[1] * 0.7152 + defBg[2] * 0.0722) / 255;
   return {
@@ -256,8 +300,54 @@ export function liveFrameToAsciiGrid(
     lines: frame.lines,
     colors,
     backgrounds,
+    ...(anyTransparentBg ? { alpha } : {}),
     background: bgLum > 0.5 ? 'light' : 'dark',
-    cellAspect: 1.93,
+    cellAspect: typeof frame.cellAspect === 'number' && frame.cellAspect > 0 ? frame.cellAspect : DEFAULT_CELL_ASPECT,
+  };
+}
+
+/** Convert an engine `AsciiGrid` into a `LiveFrame` for live-program inspection, ANSI output, or compositing. */
+export function asciiGridToLiveFrame(grid: AsciiGrid): LiveFrame {
+  const cols = grid.columns;
+  const rows = grid.rows;
+  const total = cols * rows;
+  const chars = new Array<string>(total).fill(' ');
+  const colors = new Array<string | null>(total).fill(null);
+  const backgrounds = new Array<string | null>(total).fill(null);
+  const lines = new Array<string>(rows);
+  const srcAlpha = grid.alpha ?? null;
+
+  for (let r = 0; r < rows; r++) {
+    const line = grid.lines[r] ?? '';
+    lines[r] = line;
+    const glyphs = graphemes(line);
+    const wideStep = glyphs.length < cols;
+    let col = 0;
+    for (let i = 0; i < glyphs.length && col < cols; i++) {
+      const ch = glyphs[i];
+      const step = wideStep ? Math.max(1, graphemeWidth(ch)) : 1;
+      const idx = r * cols + col;
+      const at = idx * 3;
+      const cov = srcAlpha ? srcAlpha[idx] : 255;
+      chars[idx] = ch;
+      if (grid.colors && cov > 0) {
+        colors[idx] = rgbToHex(grid.colors[at], grid.colors[at + 1], grid.colors[at + 2]);
+      }
+      if (grid.backgrounds && cov === 255) {
+        backgrounds[idx] = rgbToHex(grid.backgrounds[at], grid.backgrounds[at + 1], grid.backgrounds[at + 2]);
+      }
+      if (step === 2 && col + 1 < cols) chars[idx + 1] = '';
+      col += step;
+    }
+  }
+  return {
+    cols,
+    rows,
+    lines,
+    chars,
+    colors,
+    backgrounds,
+    ...(typeof grid.cellAspect === 'number' && grid.cellAspect > 0 ? { cellAspect: grid.cellAspect } : {}),
   };
 }
 
@@ -273,14 +363,14 @@ export function mountCellProgram(
   if (!ctx2d) throw new Error('Could not obtain 2D canvas context');
 
   let main = initialMain;
-  let opts: Required<Omit<MountCellProgramOptions, 'cols' | 'rows' | 'onError'>> & Pick<MountCellProgramOptions, 'cols' | 'rows' | 'onError'> = {
+  let opts: Required<Omit<MountCellProgramOptions, 'cols' | 'columns' | 'rows' | 'font' | 'onError'>> & Pick<MountCellProgramOptions, 'cols' | 'rows' | 'onError'> = {
     cellSize: initialOptions.cellSize ?? 14,
-    cols: initialOptions.cols,
+    cols: initialOptions.cols ?? initialOptions.columns,
     rows: initialOptions.rows,
     fps: initialOptions.fps ?? 30,
     color: initialOptions.color ?? '#e8e6df',
     background: initialOptions.background ?? '#0c0d10',
-    fontFamily: initialOptions.fontFamily ?? 'SFMono-Regular, Menlo, Consolas, monospace',
+    fontFamily: initialOptions.fontFamily ?? initialOptions.font ?? 'SFMono-Regular, Menlo, Consolas, monospace',
     respectReducedMotion: initialOptions.respectReducedMotion ?? true,
     onError: initialOptions.onError,
   };
@@ -322,7 +412,7 @@ export function mountCellProgram(
 
     let next: LiveFrame;
     try {
-      next = evaluateCellFrame(main, cols, rows, { time, frame, fps: opts.fps, pointer });
+      next = evaluateCellFrame(main, cols, rows, { time, frame, fps: opts.fps, pointer, cellAspect: cellH / cellW });
     } catch (err) {
       opts.onError?.(err);
       return lastFrame;
@@ -420,7 +510,10 @@ export function mountCellProgram(
       paint();
     },
     update(nextOpts: Partial<MountCellProgramOptions>) {
-      opts = { ...opts, ...nextOpts };
+      const normalized: Partial<typeof opts> = { ...nextOpts };
+      if (nextOpts.columns !== undefined && nextOpts.cols === undefined) normalized.cols = nextOpts.columns;
+      if (nextOpts.font !== undefined && nextOpts.fontFamily === undefined) normalized.fontFamily = nextOpts.font;
+      opts = { ...opts, ...normalized };
       paint();
     },
     snapshot() {
