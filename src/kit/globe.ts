@@ -388,12 +388,12 @@ function evaluateWaveWithSlope(
     const theta = HALF_PI - fastAsin(clampedCos);
     const u = (theta - rip.front) * rip.invW;
 
-    // 3-part physical elastic shockwave: crisp leading crest + deep shadow trough + gentle secondary trailing wave
+    // Crisp physical elastic shockwave: clean outward elevation crest + gentle elastic recovery (no deep dark moat)
     const g1 = Math.exp(-0.5 * u * u);
     const u2 = (u + 1.65) * 1.1111111; // / 0.90
-    const g2 = -0.58 * Math.exp(-0.5 * u2 * u2);
+    const g2 = -0.22 * Math.exp(-0.5 * u2 * u2);
     const u3 = (u + 3.20) * 0.952381;  // / 1.05
-    const g3 = 0.30 * Math.exp(-0.5 * u3 * u3);
+    const g3 = 0.12 * Math.exp(-0.5 * u3 * u3);
 
     const dec = rip.decay;
     wave += (g1 + g2 + g3) * dec;
@@ -1051,16 +1051,17 @@ function paintRetinaSphere(p: RetinaSphereParams) {
       const wv = waveOut[0];
       const dnx = waveOut[1], dny = waveOut[2], dnz = waveOut[3];
       if (wv !== 0 || dnx !== 0 || dny !== 0 || dnz !== 0) {
-        // Smooth horizon taper right at the grazing rim so the dome silhouette visibly breathes without ever grazing the dial
-        const et = clamp(edgeDist / 0.24);
-        const edgeTaper = 0.06 + 0.94 * et * et * (3 - 2 * et);
-        r = 1 + WAVE_DISP * wv * edgeTaper;
-        s *= clamp(1 + wv * 0.20, 0.76, 1.24);
+        // Taper radial displacement smoothly to 0 well before the grazing horizon so dots never pile up on the rim arc
+        const et = clamp(edgeDist / 0.34);
+        const sEt = et * et * (3 - 2 * et);
+        const edgeTaper = sEt * sEt;
+        r = 1 + 0.088 * wv * edgeTaper;
+        s *= clamp(1 + wv * 0.14 * edgeTaper, 0.86, 1.16);
 
-        // Perturb 3D surface normal by analytical wave slope and rotate into view space for true ridge/trough lighting
-        let nx0 = x0 + dnx * 1.35;
-        let ny0 = y0 + dny * 1.35;
-        let nz0 = z0 + dnz * 1.35;
+        // Perturb 3D surface normal by analytical wave slope for subtle physical crest/valley lighting (no harsh dark-circle cutout)
+        let nx0 = x0 + dnx * 1.15;
+        let ny0 = y0 + dny * 1.15;
+        let nz0 = z0 + dnz * 1.15;
         const invLen = 1 / Math.sqrt(nx0 * nx0 + ny0 * ny0 + nz0 * nz0);
         nx0 *= invLen; ny0 *= invLen; nz0 *= invLen;
         const nwx = nx0 * cosC - nz0 * sinC;
@@ -1070,28 +1071,19 @@ function paintRetinaSphere(p: RetinaSphereParams) {
 
         const waveNdotL = clamp(nwx * lx + nvy * ly + nvz * lz);
         const slopeDelta = waveNdotL - sphereNdotL;
-        // Sunlit front slope & elevated crest gleam bright; back slope & trough drop into sculpted shadow valley
-        waveShade = clamp(1 + slopeDelta * 1.48 + (wv < 0 ? wv * 0.96 : wv * 0.56), 0.22, 1.76);
-        const crestEnergy = Math.max(0, wv * 1.25 + Math.max(0, slopeDelta) * 0.85);
+        // Tactile physical ridge highlight without ever punching a dark circular shadow fade into continents
+        waveShade = clamp(1 + (slopeDelta * 0.42 + (wv < 0 ? wv * 0.16 : wv * 0.22)) * edgeTaper, 0.90, 1.24);
+        const crestEnergy = Math.max(0, wv * 0.92 + Math.max(0, slopeDelta) * 0.52) * edgeTaper;
         if (crestEnergy > 0.02) {
           const ndotH = clamp(nwx * hx + nvy * hy + nvz * hz);
-          spec = Math.pow(ndotH, 5) * clamp(crestEnergy, 0, 1.35);
+          spec = Math.pow(ndotH, 5) * clamp(crestEnergy, 0, 1.0) * 0.34;
         }
       }
     }
 
     const persp = PERSP_NORM / (CAM_D - vz * r);
-    let pxN = wx * r * persp;
-    let pyN = vy * r * persp;
-    if (dialReserve > 0 && r > 1) {
-      const sr2 = pxN * pxN + pyN * pyN;
-      if (sr2 > 1) {
-        const sr = Math.sqrt(sr2);
-        const soft = (1 + 0.017 * Math.tanh((sr - 1) / 0.017)) / sr;
-        pxN *= soft;
-        pyN *= soft;
-      }
-    }
+    const pxN = wx * r * persp;
+    const pyN = vy * r * persp;
     const sx = cx + pxN * R;
     const sy = cy - pyN * R;
     if (sy - s > h + 4 || sy + s < -4 || sx - s > w + 4 || sx + s < -4) continue;
@@ -1106,7 +1098,7 @@ function paintRetinaSphere(p: RetinaSphereParams) {
         const baseCountry = darkSurface
           ? 0.90 + 0.16 * (0.55 + 0.45 * sphereNdotL) * (0.68 + 0.32 * frontPow)
           : 0.84 + 0.14 * (0.55 + 0.45 * sphereNdotL) * (0.68 + 0.32 * frontPow);
-        const countryLight = clamp(baseCountry * waveShade + spec * (darkSurface ? 0.78 : 0.45), 0.24, 1.78);
+        const countryLight = clamp(baseCountry * waveShade + spec * (darkSurface ? 0.56 : 0.36), 0.78, 1.56);
         pushAccent(sx, sy, s * (darkSurface ? 1.07 : 1.12), countryLight);
         continue;
       }
@@ -1325,42 +1317,42 @@ export function globeRoutes(
       const visible = q[2] >= HORIZON_VZ || pxN * pxN + pyN * pyN > 1;
       pts.push([cx + pxN * R, cy - pyN * R, visible]);
     }
-    pen.lineWidth = Math.max(0.9, R * 0.0052);
-    pen.strokeStyle = `rgba(${ar},${ag},${ab},0.34)`;
+    pen.lineWidth = Math.max(0.85, R * 0.0044);
+    pen.strokeStyle = `rgba(${ar},${ag},${ab},0.32)`;
     pen.beginPath();
     let on = false;
     for (const [x, y, visible] of pts) { if (visible) { if (on) pen.lineTo(x, y); else pen.moveTo(x, y); on = true; } else on = false; }
     pen.stroke();
     if (still) continue;
-    const head = ((now / 2400 + i * 0.31) % 1) * (steps + 12) - 6;
-    pen.lineWidth = Math.max(1.5, R * 0.0105);
+    const head = ((now / 2600 + i * 0.31) % 1) * (steps + 10) - 5;
+    pen.lineWidth = Math.max(1.3, R * 0.0085);
     for (let k = 1; k <= steps; k++) {
       const d = head - k;
-      if (d < 0 || d > 10 || !pts[k][2] || !pts[k - 1][2]) continue;
-      const tail = (1 - d / 10) ** 1.3;
-      pen.strokeStyle = `rgba(${Math.round(ar + (255 - ar) * 0.45)},${Math.round(ag + (255 - ag) * 0.45)},${Math.round(ab + (255 - ab) * 0.45)},${(tail * 0.96).toFixed(3)})`;
+      if (d < 0 || d > 8 || !pts[k][2] || !pts[k - 1][2]) continue;
+      const tail = (1 - d / 8) ** 1.4;
+      pen.strokeStyle = `rgba(${Math.round(ar + (255 - ar) * 0.55)},${Math.round(ag + (255 - ag) * 0.55)},${Math.round(ab + (255 - ab) * 0.55)},${(tail * 0.92).toFixed(3)})`;
       pen.beginPath(); pen.moveTo(pts[k - 1][0], pts[k - 1][1]); pen.lineTo(pts[k][0], pts[k][1]); pen.stroke();
     }
   }
 
-  for (const [i, point] of points.entries()) {
+  // Crisp architectural cartographic nodes (clean obsidian knockout + pure pinpoint + tight hairline ring — zero blurry radial glows or giant fading radar circles)
+  for (const point of points) {
     const at = globeProject(point, centre, tilt, w, h, size, layout, dialReserve);
     if (!at.front) continue;
     const [mr, mg, mb] = point.color ? hexToRgbTuple(point.color) : baseRgb;
     const scale = point.size ?? 1;
-    const r = Math.max(1.8, R * 0.014 * scale), depth = 0.55 + 0.45 * at.depth;
-    const halo = pen.createRadialGradient(at.x, at.y, 0, at.x, at.y, r * 2.8);
-    halo.addColorStop(0, `rgba(${mr},${mg},${mb},${(0.45 * depth).toFixed(3)})`);
-    halo.addColorStop(1, `rgba(${mr},${mg},${mb},0)`);
-    pen.fillStyle = halo;
-    pen.beginPath(); pen.arc(at.x, at.y, r * 2.8, 0, Math.PI * 2); pen.fill();
-    pen.fillStyle = `rgb(${Math.round(mr + (255 - mr) * 0.65)},${Math.round(mg + (255 - mg) * 0.65)},${Math.round(mb + (255 - mb) * 0.65)})`;
+    const r = Math.max(2.0, R * 0.0115 * scale);
+    const depth = 0.65 + 0.35 * at.depth;
+    // Crisp dark knockout collar separates the pinpoint cleanly from dense continent dots
+    pen.fillStyle = '#0c0d10';
+    pen.beginPath(); pen.arc(at.x, at.y, r * 1.9, 0, Math.PI * 2); pen.fill();
+    // Tight hairline architectural ring
+    pen.strokeStyle = `rgba(${mr},${mg},${mb},${(0.72 * depth).toFixed(3)})`;
+    pen.lineWidth = Math.max(0.9, R * 0.0042);
+    pen.beginPath(); pen.arc(at.x, at.y, r * 1.9, 0, Math.PI * 2); pen.stroke();
+    // Razor-sharp solid pinpoint core
+    pen.fillStyle = `rgb(${Math.round(mr + (255 - mr) * 0.7)},${Math.round(mg + (255 - mg) * 0.7)},${Math.round(mb + (255 - mb) * 0.7)})`;
     pen.beginPath(); pen.arc(at.x, at.y, r, 0, Math.PI * 2); pen.fill();
-    if (still) continue;
-    const age = ((now + i * 537) % 2400) / 2400;
-    pen.strokeStyle = `rgba(${mr},${mg},${mb},${((1 - age) ** 1.6 * 0.78 * depth).toFixed(3)})`;
-    pen.lineWidth = Math.max(0.85, R * 0.0058);
-    pen.beginPath(); pen.arc(at.x, at.y, r + R * age * 0.085, 0, Math.PI * 2); pen.stroke();
   }
 }
 

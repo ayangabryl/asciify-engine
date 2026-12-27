@@ -31,7 +31,7 @@ describe('asciify-engine stdio MCP server', () => {
       params: { protocolVersion: '2025-11-25' },
     }) as { result: { protocolVersion: string; capabilities: Record<string, unknown>; serverInfo: { name: string; version: string; websiteUrl?: string; icons?: unknown[] }; instructions: string } };
     expect(res.result.protocolVersion).toBe('2025-11-25');
-    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.9.4', websiteUrl: 'https://asciify.org' });
+    expect(res.result.serverInfo).toMatchObject({ name: 'asciify-engine', version: '5.9.5', websiteUrl: 'https://asciify.org' });
     expect(res.result.serverInfo.icons?.length).toBeGreaterThan(0);
     expect(res.result.capabilities).toHaveProperty('tools');
     expect(res.result.capabilities).toHaveProperty('resources');

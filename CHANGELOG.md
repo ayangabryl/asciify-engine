@@ -2,6 +2,15 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.9.5 (2026-12-28)
+
+### Improved
+
+- **Restrained 1-Bit Swiss Print Craft & Zero-Fade Globe Waves & Network Nodes (`src/kit/globe.ts`, `src/kit/globe-modes.ts`):**
+  - **Architectural Network Markers (`globeRoutes`)**: Replaced blurry `createRadialGradient` glowing halos and expanding fading radar-circle rings with razor-sharp cartographic nodes (matte obsidian `#0c0d10` knockout collar, tight hairline architectural ring, crisp solid pinpoint core, and refined `0.85px` arcs).
+  - **Zero-Fade Physical 3D Impact Waves (`dots`, `braille`, `ascii`, `halftone`)**: Replaced aggressive dark-trough circular shadow fades and `tanh` horizon rim crushing with a smooth zero-spill horizon taper (`edgeDist / 0.34`, quintic ease-in), restrained elastic shockwave kernel (`g2 = -0.22`, `g3 = 0.12`), and non-darkening physical crest modeling (`waveShade` clamped to `[0.90, 1.24]`) so continents keep pure coast-to-coast ink & Pantone terracotta `#e45a22` with zero dark circular fade cutouts.
+  - **1-Bit Swiss Print Ink & Clean Negative Space (`braille`, `ascii`, `halftone`)**: Lifted Braille (`0.70–1.0`) and ASCII (`0.54–1.0`) land ink out of washed-out grey alpha fades, hushed far-hemisphere backside stipple (`0.12–0.22`) to match `dots` obsidian negative space, unified coast-to-coast terracotta luminance across all modes, and upgraded `halftone` to crisp solid-ink high-contrast radius modulation (`0.08–0.45 × pitch`).
+
 ## 5.9.4 (2026-12-27)
 
 ### Improved

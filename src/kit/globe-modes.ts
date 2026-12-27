@@ -169,9 +169,9 @@ function evaluateWaveHeight(
     const u = (theta - rip.front) * rip.invW;
     const g1 = u > -3.7 && u < 3.7 ? Math.exp(-0.5 * u * u) : 0;
     const u2 = (u + 1.65) * 1.1111111;
-    const g2 = u2 > -3.7 && u2 < 3.7 ? -0.58 * Math.exp(-0.5 * u2 * u2) : 0;
+    const g2 = u2 > -3.7 && u2 < 3.7 ? -0.22 * Math.exp(-0.5 * u2 * u2) : 0;
     const u3 = (u + 3.20) * 0.952381;
-    const g3 = u3 > -3.7 && u3 < 3.7 ? 0.30 * Math.exp(-0.5 * u3 * u3) : 0;
+    const g3 = u3 > -3.7 && u3 < 3.7 ? 0.12 * Math.exp(-0.5 * u3 * u3) : 0;
     wave += (g1 + g2 + g3) * rip.decay;
   }
 
@@ -219,9 +219,9 @@ function evaluateWaveWithSlope(
     // 3-part physical elastic shockwave: crisp leading crest + deep shadow trough + gentle secondary ring
     const g1 = u > -3.7 && u < 3.7 ? Math.exp(-0.5 * u * u) : 0;
     const u2 = (u + 1.65) * 1.1111111;
-    const g2 = u2 > -3.7 && u2 < 3.7 ? -0.58 * Math.exp(-0.5 * u2 * u2) : 0;
+    const g2 = u2 > -3.7 && u2 < 3.7 ? -0.22 * Math.exp(-0.5 * u2 * u2) : 0;
     const u3 = (u + 3.20) * 0.952381;
-    const g3 = u3 > -3.7 && u3 < 3.7 ? 0.30 * Math.exp(-0.5 * u3 * u3) : 0;
+    const g3 = u3 > -3.7 && u3 < 3.7 ? 0.12 * Math.exp(-0.5 * u3 * u3) : 0;
 
     const dec = rip.decay;
     wave += (g1 + g2 + g3) * dec;
@@ -324,13 +324,14 @@ function computeWaveLighting(
 
   const waveNdotL = clamp(nwx * LX + nvy * LY + nvz * LZ);
   const slopeDelta = waveNdotL - sphereNdotL;
-  out[0] = clamp(1 + slopeDelta * 1.50 + (wave < 0 ? wave * 0.96 : wave * 0.56), 0.22, 1.76);
+  // Tactile physical ridge modeling only — never punches a dark faded circle through continents
+  out[0] = clamp(1 + slopeDelta * 0.40 + (wave < 0 ? wave * 0.14 : wave * 0.20), 0.92, 1.22);
 
-  const crestEnergy = Math.max(0, wave * 1.26 + Math.max(0, slopeDelta) * 0.86);
+  const crestEnergy = Math.max(0, wave * 0.88 + Math.max(0, slopeDelta) * 0.50);
   if (crestEnergy > 0.02) {
     const ndotH = clamp(nwx * HX + nvy * HY + nvz * HZ);
     const nh2 = ndotH * ndotH;
-    out[1] = nh2 * nh2 * ndotH * (crestEnergy > 1.35 ? 1.35 : crestEnergy);
+    out[1] = nh2 * nh2 * ndotH * (crestEnergy > 1.0 ? 1.0 : crestEnergy) * 0.30;
   } else {
     out[1] = 0;
   }
@@ -387,20 +388,11 @@ function computeCellInvDisp(
   if (wave === 0) return r2 <= 1 ? 1 : 0;
 
   const edgeDist0 = vz > HORIZON_VZ ? vz - HORIZON_VZ : 0;
-  const et = edgeDist0 >= 0.24 ? 1 : edgeDist0 * INV_EDGE_BAND;
-  const edgeBase = dialReserve > 0 ? 0.14 : 0.24;
-  const edgeTaper = edgeBase + (1 - edgeBase) * et * et * (3 - 2 * et);
-  const dispR = 1 + WAVE_DISP * wave * edgeTaper;
-
-  let sRatio = 1;
-  if (dialReserve > 0 && r2 > 1) {
-    const sr = Math.sqrt(r2);
-    const normExcess = (sr - 1) * INV_DIAL_RIM;
-    if (normExcess >= 0.995) return 0;
-    const srIn = 1 + DIAL_RIM_MAX * 0.5 * Math.log((1 + normExcess) / (1 - normExcess));
-    sRatio = srIn / sr;
-  }
-  return sRatio / dispR;
+  const et = edgeDist0 >= 0.34 ? 1 : edgeDist0 / 0.34;
+  const sEt = et * et * (3 - 2 * et);
+  const edgeTaper = sEt * sEt;
+  const dispR = 1 + 0.088 * wave * edgeTaper;
+  return r2 <= 1 ? 1 / dispR : 0;
 }
 
 /** Exact far-hemisphere perspective intersection test; returns `backDepth` in `[0.25..1]` if land hits, else `0`. */
@@ -790,11 +782,11 @@ export function paintRetinaBrailleSphere(p: GlobeModeRenderParams): void {
   const visMinX = Math.max(-dotR, cx - boundR - halfSub);
   const visMaxX = Math.min(w + dotR, cx + boundR + halfSub);
 
-  const inkMinA = 0.22;
+  const inkMinA = 0.12;
   const inkMaxA = 1.0;
   const inkInvSpan = (BRAILLE_INK_LEVELS - 1) / (inkMaxA - inkMinA);
-  const accMinL = 0.24;
-  const accMaxL = 1.78;
+  const accMinL = 0.72;
+  const accMaxL = 1.48;
   const accInvSpan = (BRAILLE_ACCENT_LEVELS - 1) / (accMaxL - accMinL);
 
   for (let row = minCellRow; row <= maxCellRow; row++) {
@@ -939,9 +931,9 @@ export function paintRetinaBrailleSphere(p: GlobeModeRenderParams): void {
                 backDepth = sampleBacksideLand(u0, v0, r2, grid, cosC, sinC, ct, st);
               }
               if (backDepth > 0) {
-                const backTone = clamp(backGain * backDepth, 0.04, 0.24);
+                const backTone = clamp(backGain * backDepth, 0.03, 0.18);
                 if (backTone > bayer) {
-                  const bAlpha = darkSurface ? 0.30 + 0.20 * backDepth : 0.24 + 0.16 * backDepth;
+                  const bAlpha = darkSurface ? 0.14 + 0.08 * backDepth : 0.12 + 0.07 * backDepth;
                   const bIdx = clamp(Math.round((bAlpha - inkMinA) * inkInvSpan), 0, BRAILLE_INK_LEVELS - 1);
                   brailleInkPool.push(bIdx, sx, sy);
                 }
@@ -993,19 +985,19 @@ export function paintRetinaBrailleSphere(p: GlobeModeRenderParams): void {
           }
 
           // Continuous 3D dome tone: ~0.88 sunlit upper-right dome -> ~0.48 mid-latitudes -> ~0.18 curving limb
-          const baseT = clamp(0.12 + 0.80 * dome, 0.16, 0.89);
+          const baseT = clamp(0.14 + 0.78 * dome, 0.18, 0.90);
           const ditherT = cellHasWave
-            ? clamp(baseT * (0.28 + 0.72 * waveShade) + spec * 0.46, 0.14, 0.98)
+            ? clamp(baseT * (0.86 + 0.14 * waveShade) + spec * 0.22, 0.18, 0.96)
             : baseT;
 
-          // Selected country: preserves exact sculpted 3D Bayer stipple density (never a flat 1.0 solid slab)
+          // Selected country: rich Pantone matte terracotta across the full country with crisp 3D Bayer texture
           if (selectedCountryId > 0 && cid === selectedCountryId) {
             if (!hasOriginFlood || (x0 * co0 + y0 * co1 + z0 * co2) >= countryFloodCos) {
-              const selT = clamp(ditherT * 1.06, 0.24, 0.94);
+              const selT = clamp(ditherT * 1.06, 0.28, 0.94);
               if (selT > bayer) {
-                const baseCountry = (darkSurface ? 0.62 : 0.58) + 0.56 * dome;
+                const baseCountry = (darkSurface ? 0.86 : 0.82) + 0.22 * dome;
                 const countryLight = clamp(
-                  baseCountry * waveShade + spec * (darkSurface ? 0.78 : 0.45),
+                  baseCountry * waveShade + spec * (darkSurface ? 0.50 : 0.32),
                   accMinL,
                   accMaxL,
                 );
@@ -1017,10 +1009,11 @@ export function paintRetinaBrailleSphere(p: GlobeModeRenderParams): void {
           }
 
           if (ditherT > bayer) {
-            const baseInk = (darkSurface ? 0.38 : 0.36) + 0.54 * baseT;
+            // Pure 1-bit Swiss print Braille: crisp solid ink (0.76..1.0) where 8×8 Bayer density carries the shading, zero grey alpha mush!
+            const baseInk = (darkSurface ? 0.76 : 0.72) + 0.22 * baseT;
             const inkAlpha = clamp(
-              baseInk * (0.44 + 0.56 * waveShade) + spec * (darkSurface ? 0.52 : 0.34),
-              inkMinA,
+              baseInk * (0.72 + 0.28 * waveShade) + spec * (darkSurface ? 0.28 : 0.18),
+              0.70,
               inkMaxA,
             );
             const iIdx = clamp(Math.round((inkAlpha - inkMinA) * inkInvSpan), 0, BRAILLE_INK_LEVELS - 1);
@@ -1134,12 +1127,12 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
   const visMinX = Math.max(-cellW, cx - boundR - subDx);
   const visMaxX = Math.min(w + cellW, cx + boundR + subDx);
 
-  const inkMinA = 0.18;
+  const inkMinA = 0.12;
   const inkMaxA = 1.0;
   const inkInvSpan = (ASCII_INK_LEVELS - 1) / (inkMaxA - inkMinA);
-  // Keep ASCII terracotta vivid from deep rust (#7a280a) through #e45a22 to bright sunlit peach (#ff9c66+)
-  const accMinL = 0.46;
-  const accMaxL = 1.72;
+  // Keep ASCII terracotta vivid Pantone #e45a22 across the whole country with crisp sunlit crest lift
+  const accMinL = 0.72;
+  const accMaxL = 1.48;
   const accInvSpan = (ASCII_ACCENT_LEVELS - 1) / (accMaxL - accMinL);
 
   const subU = subDx * invR;
@@ -1248,8 +1241,8 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
           if (backHits > 0) {
             const avgDepth = sumBackDepth / backHits;
             const bCov = backHits * 0.25;
-            const bAlpha = clamp(backScale * (0.52 + 0.48 * avgDepth) * (0.50 + 0.50 * bCov), 0.18, 0.34);
-            const glyphIdx = backHits >= 3 && avgDepth > 0.64 ? 3 : 2;
+            const bAlpha = clamp(backScale * (0.34 + 0.34 * avgDepth) * (0.50 + 0.50 * bCov), 0.12, 0.20);
+            const glyphIdx = 2;
             const bIdx = clamp(Math.round((bAlpha - inkMinA) * inkInvSpan), 0, ASCII_INK_LEVELS - 1);
             asciiInkPool.push(bIdx, pxDraw, pyDraw, glyphIdx);
           }
@@ -1291,8 +1284,8 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
 
       // Sculpted full-ramp 3D tone across ' .·:-=+*#%@' (avoids flat uniform #% wall on front-center continents)
       const sculptedDome = Math.pow(clamp(dome, 0, 1), 1.32);
-      const baseT = clamp(0.10 + 0.88 * sculptedDome, 0.10, 0.98);
-      const shadedT = clamp(baseT * (0.26 + 0.74 * waveShade) + spec * 0.48, 0.10, 0.98);
+      const baseT = clamp(0.12 + 0.86 * sculptedDome, 0.12, 0.98);
+      const shadedT = clamp(baseT * (0.84 + 0.16 * waveShade) + spec * 0.24, 0.12, 0.98);
       const covMul = ASCII_COV_MUL[landHits];
       const bayer = BAYER4[bayerRowOff | (col & 3)];
       const ditheredT = clamp(shadedT * covMul + (bayer - 0.5) * 0.12, 0.06, 0.995);
@@ -1300,10 +1293,10 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
 
       // Selected country keeps the FULL 3D typographic character ramp in vivid luminous Pantone terracotta
       if (selHits > 0 && selHits * 2 >= landHits) {
-        const covLift = 0.84 + 0.16 * (landHits * 0.25);
-        const baseCountry = (darkSurface ? 0.66 : 0.60) + 0.56 * sculptedDome;
+        const covLift = 0.88 + 0.12 * (landHits * 0.25);
+        const baseCountry = (darkSurface ? 0.84 : 0.80) + 0.24 * sculptedDome;
         const countryLight = clamp(
-          (baseCountry * (0.42 + 0.58 * waveShade) + spec * (darkSurface ? 0.74 : 0.42)) * covLift,
+          (baseCountry * (0.82 + 0.18 * waveShade) + spec * (darkSurface ? 0.48 : 0.30)) * covLift,
           accMinL,
           accMaxL,
         );
@@ -1312,11 +1305,12 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
         continue;
       }
 
-      const covAlpha = 0.66 + 0.34 * (landHits * 0.25);
-      const baseInk = (darkSurface ? 0.32 : 0.34) + 0.64 * baseT;
+      const covAlpha = 0.78 + 0.22 * (landHits * 0.25);
+      // Crisp letterpress ink (0.58..1.0) so glyph weight carries the shading rather than washed-out grey opacity fades
+      const baseInk = (darkSurface ? 0.58 : 0.56) + 0.40 * baseT;
       const inkAlpha = clamp(
-        baseInk * (0.44 + 0.56 * waveShade) * covAlpha + spec * (darkSurface ? 0.46 : 0.30),
-        inkMinA,
+        baseInk * (0.72 + 0.28 * waveShade) * covAlpha + spec * (darkSurface ? 0.28 : 0.18),
+        0.54,
         inkMaxA,
       );
       const iIdx = clamp(Math.round((inkAlpha - inkMinA) * inkInvSpan), 0, ASCII_INK_LEVELS - 1);
@@ -1397,14 +1391,13 @@ export function paintRetinaHalftoneSphere(p: GlobeModeRenderParams): void {
     drawGraticule(pen, cx, cy, R, dpr, c0, ct, st, graticule, ir, ig, ib);
   }
 
-  // Exact 45°-rotated square lattice:
-  // Neighbor vectors (±step45, step45) have Euclidean length `pitch` at ±45°
-  const pitch = clamp(Rcss * 0.011, 3.2, 5.6) * dpr;
+  // Exact 45°-rotated Swiss offset print halftone lattice (solid ink, dramatic radius modulation, zero cheap fading polka-dots!)
+  const pitch = clamp(Rcss * 0.0092, 2.8, 4.4) * dpr;
   const step45 = pitch * SQRT1_2;
   const colStride = step45 * 2;
-  const subOff = step45 * 0.5; // Exact 4 quadrant centers of the 45°-rotated square cell
-  const maxDotR = pitch * 0.48;
-  const minDotR = pitch * 0.16;
+  const subOff = step45 * 0.5;
+  const maxDotR = pitch * 0.45;
+  const minDotR = pitch * 0.08;
 
   const hasWaves = ripples.length > 0 || (hover !== null && hover.strength > 0.01);
   const maxRimR = hasWaves ? (dialReserve > 0 ? 1.0169 : 1.075) : 1;
@@ -1542,10 +1535,10 @@ export function paintRetinaHalftoneSphere(p: GlobeModeRenderParams): void {
 
       const edgeDist = vz > HORIZON_VZ ? vz - HORIZON_VZ : 0;
       const frontDepth = edgeDist * INV_FRONT_SPAN;
-      const limb = 0.16 + 0.84 * frontDepth * (1.28 - 0.28 * frontDepth);
-      const sphereNdotL = clamp(vx * LX + vy * LY + vz * LZ);
-      const key = 0.12 + 0.88 * sphereNdotL * (0.45 + 0.55 * sphereNdotL);
-      const dome = key * limb;
+      const limb = 0.12 + 0.88 * frontDepth * (1.20 - 0.20 * frontDepth);
+      const sphereNdotL = clamp(vx * 0.44 + vy * 0.54 + vz * 0.717);
+      const key = 0.08 + 0.92 * sphereNdotL * (0.34 + 0.66 * sphereNdotL);
+      const dome = Math.pow(clamp(key * limb, 0, 1), 1.45);
 
       // Analytical wave-slope lighting evaluated ONCE per wave-touched land halftone dot
       let waveShade = 1;
@@ -1565,35 +1558,23 @@ export function paintRetinaHalftoneSphere(p: GlobeModeRenderParams): void {
         }
       }
 
-      // Area-accurate halftone tone -> circular dot radius strictly proportional to sqrt(tone)
-      const baseTone = clamp(0.14 + 0.78 * dome, 0.14, 0.90);
-      const shadedTone = clamp(baseTone * (0.28 + 0.72 * waveShade) + spec * 0.46, 0.11, 1.0);
+      // True Swiss offset halftone: 100% solid opaque ink where dot RADIUS carries the entire 3D light-to-shadow gradient!
+      const baseTone = clamp(0.06 + 0.90 * dome, 0.06, 0.96);
+      const shadedTone = clamp(baseTone * (0.52 + 0.48 * waveShade) + spec * 0.24, 0.05, 1.0);
       const cov = landHits * 0.25;
-      const covTone = shadedTone * (0.14 + 0.86 * cov);
+      const covTone = shadedTone * (0.12 + 0.88 * cov);
 
-      // Selected country: seamless Swiss halftone dot sizing in Pantone matte terracotta
       if (selHits > 0 && selHits * 2 >= landHits) {
-        const selTone = clamp(covTone * 1.06, 0.11, 1.0);
-        const r = clamp(0.48 * Math.sqrt(selTone) * pitch, minDotR, maxDotR);
-        const baseCountry = (darkSurface ? 0.64 : 0.60) + 0.54 * dome;
-        const countryLight = clamp(
-          baseCountry * waveShade + spec * (darkSurface ? 0.78 : 0.45),
-          accMinL,
-          accMaxL,
-        );
+        const selTone = clamp(covTone * 1.04, 0.06, 1.0);
+        const r = clamp(0.45 * Math.sqrt(selTone) * pitch, minDotR, maxDotR);
+        const countryLight = clamp((0.92 + 0.14 * dome) * (0.76 + 0.24 * waveShade) + spec * 0.26, accMinL, accMaxL);
         const aIdx = clamp(Math.round((countryLight - accMinL) * accInvSpan), 0, HALFTONE_ACCENT_LEVELS - 1);
         halftoneAccentPool.push(aIdx, sx, sy, r);
         continue;
       }
 
-      const r = clamp(0.48 * Math.sqrt(covTone) * pitch, minDotR, maxDotR);
-      // Primary tonal hierarchy comes from dot radius; crisp ink sheen adds depth & wave sparkle
-      const baseInk = (darkSurface ? 0.52 : 0.50) + 0.42 * baseTone;
-      const inkAlpha = clamp(
-        baseInk * (0.48 + 0.52 * waveShade) + spec * (darkSurface ? 0.46 : 0.30),
-        0.28,
-        inkMaxA,
-      );
+      const r = clamp(0.45 * Math.sqrt(covTone) * pitch, minDotR, maxDotR);
+      const inkAlpha = clamp(0.92 + spec * 0.08, 0.88, inkMaxA);
       const iIdx = clamp(Math.round((inkAlpha - inkMinA) * inkInvSpan), 0, HALFTONE_INK_LEVELS - 1);
       halftoneInkPool.push(iIdx, sx, sy, r);
     }
