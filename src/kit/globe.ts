@@ -17,6 +17,8 @@ import {
   type GlobeDialItem,
   type GlobeDialOptions,
 } from './globe-dial';
+import { paintRetinaAsciiSphere, paintRetinaBrailleSphere, paintRetinaHalftoneSphere } from './globe-modes';
+import { createGlobeOpticalGl, type GlobeOpticalGl, type GlobeOpticalMode } from './globe-optical-gl';
 
 export { GLOBE_COUNTRIES, findGlobeCountry, globeCountryAt };
 export type { GlobeCountry, GlobeDialItem, GlobeDialOptions };
@@ -1545,16 +1547,24 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
 
   let overlay: HTMLCanvasElement | null = null;
   let overlayPen: CanvasRenderingContext2D | null = null;
+  let opticalGl: GlobeOpticalGl | null = null;
+  let opticalGlTried = false;
   let dialCtrl: GlobeDialController | null = null;
   const ensureOverlay = () => {
     if (overlay || typeof document === 'undefined') return overlayPen;
     const c = document.createElement('canvas');
     c.setAttribute('aria-hidden', 'true');
-    c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit';
+    c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:inherit;z-index:2';
     element.appendChild(c);
     overlay = c;
     overlayPen = c.getContext('2d');
     return overlayPen;
+  };
+  const ensureOpticalGl = () => {
+    if (opticalGl || opticalGlTried || typeof document === 'undefined') return opticalGl;
+    opticalGlTried = true;
+    opticalGl = createGlobeOpticalGl(element);
+    return opticalGl;
   };
   const clearOverlay = () => {
     if (overlay && overlayPen) overlayPen.clearRect(0, 0, overlay.width, overlay.height);
@@ -1680,6 +1690,11 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     resolution: (w, h) => {
       const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
       const isSphere = sphere();
+      const customField = Boolean(o().land || o().charset || o().dots === 'field' || o().look);
+      // Direct native-Retina overlay/WebGL modes draw on their own 2x Retina canvas, avoiding wasted 10 MB blank texImage2D uploads
+      if (!customField && (hasRichOverlay() || !isSphere)) {
+        return [64, Math.max(8, Math.round(64 * (h / Math.max(1, w))))];
+      }
       const maxDim = isSphere
         ? MAX_SPHERE
         : activeMode() === 'braille'
@@ -1692,6 +1707,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     },
     onFail: () => {
       surface = null;
+      opticalGl?.destroy(); opticalGl = null;
       overlay?.remove(); overlay = null; overlayPen = null;
       dialCtrl?.destroy(); dialCtrl = null;
       styles.restore();
@@ -1833,27 +1849,34 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       const resolvedInkHex = resolveColor(o().ink ?? '--ascii-ink-strong', element) ?? (dark ? '#ece8df' : '#18181b');
       const inkRgb = hexRgb(resolvedInkHex) as [number, number, number];
       const accentRgb = hexToRgbTuple(resolveAccentHex());
+      const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+      const retScale = Math.min(1, MAX_SPHERE / Math.max(lastBoxW * dpr, lastBoxH * dpr, 1));
+      const retW = Math.max(8, Math.round(lastBoxW * dpr * retScale));
+      const retH = Math.max(8, Math.round(lastBoxH * dpr * retScale));
+      const retPx = retW / Math.max(1, lastBoxW);
+      const dialResRet = dialReserveCss() * retPx;
+      const customField = Boolean(o().land || o().charset || o().dots === 'field' || o().look);
 
       if (sphere()) {
-        const { R } = globeGeometry(width, height, o().size, layoutNow, dialResPx);
-        const Rcss = R / Math.max(0.5, px);
-        const spacing = o().spacing ?? clamp(Rcss * 0.0052, 2.6, 3.4);
-        const step = clamp((spacing / (Math.max(1, Rcss) * 1.18)) / RAD, 0.34, 3.4);
-        const dotSet = getAtlasDotSet(step, o().land ? land : undefined, o().land ? landKey : 'ne50m');
-
+        opticalGl?.hide();
         if (useDirectRetinaSphere) {
-          // Crisp native 1x1 physical Retina rendering directly on overlay — ZERO 2x2 blockiness & ZERO texImage2D upload!
+          const { R } = globeGeometry(retW, retH, o().size, layoutNow, dialResRet);
+          const Rcss = R / Math.max(0.5, retPx);
+          const spacing = o().spacing ?? clamp(Rcss * 0.0052, 2.6, 3.4);
+          const step = clamp((spacing / (Math.max(1, Rcss) * 1.18)) / RAD, 0.34, 3.4);
+          const dotSet = getAtlasDotSet(step, o().land ? land : undefined, o().land ? landKey : 'ne50m');
+          // Crisp native 1x1 physical Retina rendering directly on overlay — ZERO 2x2 blockiness & ZERO 10 MB blank texImage2D upload!
           pen.clearRect(0, 0, width, height);
           const op = ensureOverlay();
           if (overlay && op) {
-            if (overlay.width !== width || overlay.height !== height) {
-              overlay.width = width;
-              overlay.height = height;
+            if (overlay.width !== retW || overlay.height !== retH) {
+              overlay.width = retW;
+              overlay.height = retH;
             }
-            op.clearRect(0, 0, width, height);
+            op.clearRect(0, 0, retW, retH);
             paintRetinaSphere({
-              pen: op, w: width, h: height, px, centre, tilt, size: o().size,
-              layout: layoutNow, dialReserve: dialResPx, dotSet,
+              pen: op, w: retW, h: retH, px: retPx, centre, tilt, size: o().size,
+              layout: layoutNow, dialReserve: dialResRet, dotSet,
               graticule: o().graticule, backside: o().backside, spacing,
               atmosphere: o().atmosphere, oceanDots: o().oceanDots,
               inkRgb, accentRgb, monochrome: false, darkSurface: dark,
@@ -1861,13 +1884,18 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
               countryOrigin, countryFloodCos,
               ripples, hover: o().hover !== false ? hoverState : null, now,
             });
-            globeRoutes(op, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent, layoutNow, dialResPx);
+            globeRoutes(op, markers, centre, tilt, retW, retH, o().size, now, still, arcs, o().accent, layoutNow, dialResRet);
             if (activePin && o().pin) {
-              drawDropPin(op, activePin, centre, tilt, width, height, px, o().size, layoutNow, dialResPx, now, still, dark);
+              drawDropPin(op, activePin, centre, tilt, retW, retH, retPx, o().size, layoutNow, dialResRet, now, still, dark);
             }
           }
         } else {
           // Bare monochrome single-canvas mode (preserves 1-canvas DOM footprint & full GlyphField ink inheritance)
+          const { R } = globeGeometry(width, height, o().size, layoutNow, dialResPx);
+          const Rcss = R / Math.max(0.5, px);
+          const spacing = o().spacing ?? clamp(Rcss * 0.0052, 2.6, 3.4);
+          const step = clamp((spacing / (Math.max(1, Rcss) * 1.18)) / RAD, 0.34, 3.4);
+          const dotSet = getAtlasDotSet(step, o().land ? land : undefined, o().land ? landKey : 'ne50m');
           clearOverlay();
           paintRetinaSphere({
             pen, w: width, h: height, px, centre, tilt, size: o().size,
@@ -1880,8 +1908,121 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
           });
           globeRoutes(pen, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent, layoutNow, dialResPx);
         }
+      } else if (!customField && luxuryMode) {
+        // Native 2x Retina WebGL2 3D PBR Optical Sphere (Liquid Mercury, Prismatic Crystal, 24K Gold Foil, Kinetic Silk)
+        const glRenderer = ensureOpticalGl();
+        const { cx, cy, R } = globeGeometry(retW, retH, o().size, layoutNow, dialResRet);
+        const prepared = ripples.length > 0 ? prepareRipples(ripples, now) : [];
+        const renderedGl = Boolean(glRenderer && glRenderer.render({
+          mode: modeNow as GlobeOpticalMode,
+          width: retW,
+          height: retH,
+          px: retPx,
+          cx,
+          cy,
+          R,
+          centre,
+          tilt,
+          dialReserve: dialResRet,
+          backside: o().backside,
+          graticule: o().graticule,
+          darkSurface: dark,
+          inkRgb,
+          accentRgb,
+          selectedCountryId: selectedCountry?.id ?? 0,
+          countryOrigin,
+          countryFloodCos,
+          ripples: prepared,
+          hover: o().hover !== false && hoverState.strength > 0.01 ? hoverState : null,
+          now,
+        }));
+
+        if (renderedGl) {
+          pen.clearRect(0, 0, width, height);
+          if (hasVectorOverlay) {
+            const op = ensureOverlay();
+            if (overlay && op) {
+              if (overlay.width !== retW || overlay.height !== retH) {
+                overlay.width = retW;
+                overlay.height = retH;
+              }
+              op.clearRect(0, 0, retW, retH);
+              globeRoutes(op, markers, centre, tilt, retW, retH, o().size, now, still, arcs, o().accent, layoutNow, dialResRet);
+              if (activePin && o().pin) {
+                drawDropPin(op, activePin, centre, tilt, retW, retH, retPx, o().size, layoutNow, dialResRet, now, still, dark);
+              }
+            }
+          } else {
+            clearOverlay();
+          }
+        } else {
+          // Graceful fallback when WebGL2 is unavailable (e.g., headless unit tests)
+          if (!image || image.width !== width || image.height !== height) image = pen.createImageData(width, height);
+          globeFrame(image, centre, tilt, o().size, land, o().graticule, o().backside, {
+            layout: layoutNow,
+            dialReserve: dialResPx,
+            ripples,
+            now,
+            hover: o().hover !== false ? hoverState : null,
+            selectedCountryId: selectedCountry?.id ?? 0,
+            countryFloodCos,
+            countryOrigin,
+            useAtlas: true,
+            useSourceRgb: wantSourceColor() && dark,
+            darkSurface: dark,
+            inkRgb,
+            accentRgb,
+          });
+          pen.putImageData(image, 0, 0);
+          clearOverlay();
+          globeRoutes(pen, markers, centre, tilt, width, height, o().size, now, still, arcs, o().accent, layoutNow, dialResPx);
+        }
+      } else if (!customField && (modeNow === 'braille' || modeNow === 'ascii' || modeNow === 'halftone')) {
+        // Native 2x Retina 8x8 Bayer Dithered 2x4 Braille, Editorial Swiss Letterpress ASCII, and 45° Print Halftone
+        opticalGl?.hide();
+        pen.clearRect(0, 0, width, height);
+        const op = ensureOverlay();
+        if (overlay && op) {
+          if (overlay.width !== retW || overlay.height !== retH) {
+            overlay.width = retW;
+            overlay.height = retH;
+          }
+          op.clearRect(0, 0, retW, retH);
+          const { cx, cy, R } = globeGeometry(retW, retH, o().size, layoutNow, dialResRet);
+          const prepared = ripples.length > 0 ? prepareRipples(ripples, now) : [];
+          const modeParams = {
+            pen: op,
+            w: retW,
+            h: retH,
+            px: retPx,
+            cx,
+            cy,
+            R,
+            centre,
+            tilt,
+            dialReserve: dialResRet,
+            backside: o().backside,
+            graticule: o().graticule,
+            darkSurface: dark,
+            inkRgb,
+            accentRgb,
+            selectedCountryId: selectedCountry?.id ?? 0,
+            countryOrigin,
+            countryFloodCos,
+            ripples: prepared,
+            hover: o().hover !== false && hoverState.strength > 0.01 ? hoverState : null,
+          };
+          if (modeNow === 'braille') paintRetinaBrailleSphere(modeParams);
+          else if (modeNow === 'ascii') paintRetinaAsciiSphere(modeParams);
+          else paintRetinaHalftoneSphere(modeParams);
+          globeRoutes(op, markers, centre, tilt, retW, retH, o().size, now, still, arcs, o().accent, layoutNow, dialResRet);
+          if (activePin && o().pin) {
+            drawDropPin(op, activePin, centre, tilt, retW, retH, retPx, o().size, layoutNow, dialResRet, now, still, dark);
+          }
+        }
       } else {
-        // ASCII / 2x4 Retina Braille / Halftone / Mercury / Prism / Gold Foil / Silk GPU field modes
+        // Custom `land` / `charset` / `dots: 'field'` / `look` override GPU GlyphField path
+        opticalGl?.hide();
         if (!image || image.width !== width || image.height !== height) image = pen.createImageData(width, height);
         const useSourceRgb = wantSourceColor() && dark;
         globeFrame(image, centre, tilt, o().size, land, o().graticule, o().backside, {
@@ -2294,6 +2435,8 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     element.removeEventListener('pointerleave', leave);
     dialCtrl?.destroy();
     dialCtrl = null;
+    opticalGl?.destroy();
+    opticalGl = null;
     overlay?.remove();
     overlay = null;
     overlayPen = null;

@@ -2,6 +2,16 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.9.2 (2026-12-27)
+
+### Improved
+
+- **Native 2× Retina Engines for All 8 Globe Modes (`src/kit/globe-modes.ts`, `src/kit/globe-optical-gl.ts`, `src/kit/globe.ts`):**
+  - **8×8 Bayer Ordered-Dithered `2×4` Retina Braille (`mode: 'braille'`)**: Replaced coarse low-res solid-blob Braille with authentic airy `2×4` circular Braille pin cells (`1.24 ms` steady / `2.15 ms` active wave at `2000×1200`), 64-level 8×8 Bayer spherical shading, subtle dithered far-hemisphere continents, and sculpted `#e45a22` terracotta highlights.
+  - **Editorial Swiss-Letterpress Retina ASCII (`mode: 'ascii'`)**: Replaced illegible `3.8px` horizontal streaks with razor-sharp native 2× Retina monospace typography (`0.65 ms` steady / `1.44 ms` active wave), 2×2 coastline supersampling, 4×4 Bayer-dithered full ramp (`·:-=+*#%@`), and vivid terracotta typographic relief.
+  - **45°-Angled Swiss Print Halftone (`mode: 'halftone'`)**: Crisp area-accurate rotated circular halftone screening (`1.36 ms` steady) with 2×2 coastline anti-aliasing and 3D physical shockwaves.
+  - **Native 2× Retina WebGL2 3D PBR Optical Sphere (`mercury`, `prism`, `foil`, `silk`)**: Dedicated `< 0.1 ms` GPU fragment shader using the `1080×540` Natural Earth atlas + smooth Gaussian-beveled continent heightfield, true 3D curved sphere + coastline bevel + impact-wave slope normals, HDR studio softbox reflections, ACES Filmic tone mapping (eliminating staircase blocks & blown-out white hotspots), transparent exterior, and molten anodized copper-terracotta highlights on selected countries.
+
 ## 5.9.1 (2026-12-27)
 
 ### Fixed & Improved

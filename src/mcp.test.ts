@@ -114,7 +114,7 @@ describe('asciify-engine/mcp pure v5.7.0 core', () => {
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/solid');
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/elements');
     expect(MCP_ENTRY_POINTS).toContain('asciify-engine/elements/auto');
-    expect(MCP_DEFAULT_VERSION).toBe('5.9.1');
+    expect(MCP_DEFAULT_VERSION).toBe('5.9.2');
     expect(MCP_PROMPTS).toHaveLength(10);
     expect(Object.keys(CHARACTER_SETS)).toHaveLength(31);
     expect(Object.keys(SHADER_PALETTES)).toHaveLength(21);
