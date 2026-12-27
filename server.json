@@ -3,7 +3,7 @@
   "name": "io.github.ayangabryl/asciify-engine",
   "title": "Asciify Engine",
   "description": "ASCII, OKLab dither, WebGL2 shaders, video & MCP (26 entries: React, Vue, Svelte, Astro, Solid).",
-  "version": "5.9.0",
+  "version": "5.9.1",
   "websiteUrl": "https://asciify.org",
   "icons": [
     {
@@ -21,7 +21,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "asciify-engine",
-      "version": "5.9.0",
+      "version": "5.9.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

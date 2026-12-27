@@ -70,7 +70,7 @@ def _make_gradient(w=64, h=32):
 
 
 def test_version():
-    assert __version__ == '5.9.0'
+    assert __version__ == '5.9.1'
 
 
 # ── 1. Character sets (31 canonical sets + resolve_charset) ──
@@ -371,7 +371,7 @@ def test_cli_v5_flags(tmp_path):
 
     # --version
     ver = subprocess.run([sys.executable, '-m', 'asciify_engine', '--version'], capture_output=True, text=True, check=True)
-    assert '5.9.0' in ver.stdout
+    assert '5.9.1' in ver.stdout
 
     # --mode octant --cols 12 --color --format svg
     oct_res = subprocess.run(

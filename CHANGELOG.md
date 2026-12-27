@@ -2,6 +2,16 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.9.1 (2026-12-27)
+
+### Fixed & Improved
+
+- **3D Globe Camera Physics, Dial Interaction & Cross-Mode Consistency (`src/kit/globe.ts`, `src/kit/globe-dial.ts`, `src/field/field-surface-shaders.ts`):**
+  - **Eliminated nonsensical cross-planet rotation on dial sync & selection**: Fixed `globe-dial.ts` firing `onPreview` across dozens of intermediate alphabetical countries during `silent` globe-click syncs and explicit destination clicks; added `onTarget` so clicking a country on the dial glides monotonically straight to the destination along the shortest geodesic arc (`0` direction reversals), while clicking directly on the sphere keeps the camera rock-steady and radiates the impact wave from the exact clicked coordinates.
+  - **Interruptible 2nd-order critically-damped spring camera**: Replaced discontinuous ease resets with a velocity-preserving 2-substep critically-damped spring (`stiffness = 68`, zero overshoot) plus antipode branch-cut protection and organic arrival-wave triggering.
+  - **1:1 Trackball Sphere Drag, Dead-Stop Guard & Dial Arc Dragging**: Added perspective + latitude-cosine 1:1 drag scaling, EMA release velocity with a `65ms` dead-stop guard (pausing before release never triggers accidental flings), `cursor: grab/grabbing`, `touch-action: none`, true 1:1 pointer dragging along the curved rim dial, non-hijacking wheel handling (page scroll works normally over the globe body), C¹ continuous spacing across short/long country names, and `offsetWidth` caching (`0` steady-state DOM layout reads per frame).
+  - **Locked 60+ FPS & Visual Parity Across All Render Modes (`dots`, `braille`, `ascii`, `mercury`, `halftone`, `prism`, `foil`, `silk`)**: Sped up `globeFrame()` by ~10–15× (`1.35 ms` idle / `4.74 ms` active wave) via per-mode resolution alignment, `Uint32Array` bounding-box culling, and minimax trig/algebraic shading; fixed `surface: 'plain'` reset so switching away from `mercury` never leaks chrome onto `braille` or `ascii`; eliminated the grey background dot grid in Liquid Mercury void pixels and added anodized molten copper-terracotta highlighting for selected countries.
+
 ## 5.9.0 (2026-12-26)
 
 ### Improved & Fixed

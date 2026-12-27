@@ -89,7 +89,7 @@ def _verify_png_chunks(png_bytes: bytes):
 # ── 1. Version & top-level exports ──
 
 def test_v57_version_and_exports():
-    assert __version__ == '5.9.0'
+    assert __version__ == '5.9.1'
     assert len(BACKGROUND_FRAME_PRESETS) == 25
     assert len(BACKGROUND_FRAME_FINISHES) == 11
     assert len(DITHER_PATTERN_KINDS) == 6

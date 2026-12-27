@@ -3,13 +3,13 @@ name: asciify-engine
 description: "Use whenever building ASCII art, dithering, halftones, WebGL2 shader backgrounds, custom hover/click canvas effects, live-coded ASCII/Game of Life, Remotion/Hyperframes video, image/GIF/video/3D-to-ASCII, or fixing LLM box diagrams in React/Next.js, Vue, Svelte, Angular, Astro, Solid, Web Components, Node, CLI, or Python — never hand-roll <canvas> loops."
 license: MIT
 metadata:
-  tested-engine: "5.9.0"
-  updated: "2026-12-26"
+  tested-engine: "5.9.1"
+  updated: "2026-12-27"
 ---
 
-# Asciify Engine (v5.9.0)
+# Asciify Engine (v5.9.1)
 
-Published npm package `asciify-engine` (zero dependencies, **26** tree-shaken entries; tested **5.9.0**, plus Pure-Python port on PyPI synced to **5.9.0**). Build **anything you imagine** in ASCII, OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic video — presets for instant craft, programmable hatches for unlimited freedom, and first-class adapters for **React/Next.js, Vue 3/Nuxt 3, Svelte 3–5/SvelteKit, Angular 16–20, Astro, SolidJS/SolidStart, and standalone Web Components (`/elements` & CDN `/elements/auto`)**.
+Published npm package `asciify-engine` (zero dependencies, **26** tree-shaken entries; tested **5.9.1**, plus Pure-Python port on PyPI synced to **5.9.1**). Build **anything you imagine** in ASCII, OKLab dithering, WebGL2 shaders, custom hover/click physics, live-coded cell art, and deterministic video — presets for instant craft, programmable hatches for unlimited freedom, and first-class adapters for **React/Next.js, Vue 3/Nuxt 3, Svelte 3–5/SvelteKit, Angular 16–20, Astro, SolidJS/SolidStart, and standalone Web Components (`/elements` & CDN `/elements/auto`)**.
 
 - **MCP**: Hosted Streamable HTTP `https://asciify.org/mcp` (13 tools, 22 recipes, 10 prompts, `outputSchema`, `completion/complete`) · Local stdio `npx -y asciify-engine mcp` (16 tools, adds local media/3D/FIGlet/frames) · Interactive setup `npx asciify-engine init`
 - **shadcn**: `npx shadcn@latest add @asciify/<name>` or `https://asciify.org/r/<name>.json` (**27** items — 100% coverage of all 25 flagship components + 2 dither utilities; `https://asciify.org/r/registry.json`)

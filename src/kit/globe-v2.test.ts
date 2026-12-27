@@ -214,11 +214,66 @@ describe('globe v2: geodesic ripples, country highlight, 2-axis drag & dial', ()
     expect(brailleLook).toMatchObject({ mark: 'braille', sample: 'point', color: 'source' });
 
     env.field.update.mockClear();
+    g.setMode('mercury');
+    const mercuryLook = env.field.update.mock.calls[env.field.update.mock.calls.length - 1]?.[0] as Record<string, unknown>;
+    expect(mercuryLook).toMatchObject({ mark: 'glyph', surface: 'mercury', sample: 'point', color: 'source' });
+
+    env.field.update.mockClear();
     g.setMode('ascii');
     const asciiLook = env.field.update.mock.calls[env.field.update.mock.calls.length - 1]?.[0] as Record<string, unknown>;
-    expect(asciiLook).toMatchObject({ mark: 'glyph', charset: ' .·:;=+*#%@', sample: 'point', color: 'source' });
+    expect(asciiLook).toMatchObject({ mark: 'glyph', surface: 'plain', charset: ' .·:-=+*#%@', sample: 'point', color: 'source' });
+
+    env.field.update.mockClear();
+    g.setMode('braille');
+    const brailleAfterLook = env.field.update.mock.calls[env.field.update.mock.calls.length - 1]?.[0] as Record<string, unknown>;
+    expect(brailleAfterLook).toMatchObject({ mark: 'braille', surface: 'plain', sample: 'point', color: 'source' });
 
     g.destroy();
     expect(canvases(host)).toHaveLength(0);
+  });
+
+  it('keeps camera rock-steady on silent dial sync and glides monotonically on explicit country change', async () => {
+    const host = element();
+    host.rect = { left: 0, top: 0, width: 960, height: 600 };
+    const g = globe(as(host), {
+      layout: 'dome',
+      dial: true,
+      country: 'US',
+      speed: 0,
+    });
+    await flush();
+    const startLon = g.lon;
+
+    // Selecting France with focus: false silently spins the dial across 70+ alphabetical countries — camera MUST NOT whip!
+    g.selectCountry('FR', { focus: false, ripple: true });
+    for (let i = 0; i < 40; i++) {
+      run(32);
+      expect(Math.abs(g.lon - startLon)).toBeLessThan(0.05);
+    }
+
+    // Explicit focus to Japan glides monotonically along shortest arc (westward from -98.6 -> +139.7, delta = -121.7°)
+    g.selectCountry('JP', { focus: true, ripple: true });
+    let prevLon = g.lon;
+    let reversals = 0;
+    for (let i = 0; i < 40; i++) {
+      run(32);
+      const step = ((((g.lon - prevLon) + 180) % 360) + 360) % 360 - 180;
+      if (step > 0.25) reversals++;
+      prevLon = g.lon;
+    }
+    expect(reversals).toBe(0);
+    expect(Math.abs(g.lon - 139.7)).toBeLessThan(2);
+
+    // Dead-stop guard: pausing > 65ms before pointerup produces zero accidental fling
+    const preDragLon = g.lon;
+    host.dispatch('pointerdown', { clientX: 480, clientY: 320, timeStamp: 1000 });
+    host.dispatch('pointermove', { clientX: 540, clientY: 320, timeStamp: 1020 });
+    const afterDragLon = g.lon;
+    expect(afterDragLon).not.toBe(preDragLon);
+    host.dispatch('pointerup', { clientX: 540, clientY: 320, timeStamp: 1120 });
+    run(400);
+    expect(Math.abs(g.lon - afterDragLon)).toBeLessThan(0.05);
+
+    g.destroy();
   });
 });

@@ -51,7 +51,7 @@ describe('globe', () => {
     await flush();
     expect(canvases(host)).toHaveLength(1);
     expect(host.textContent).toContain('Our network');
-    expect(host.style.getPropertyValue('touch-action')).toBe('pan-y');
+    expect(host.style.getPropertyValue('touch-action')).toBe('none');
     run(1000);
     expect(g.lon).toBeLessThan(-5); // eastward: the facing longitude falls
     g.update({ speed: 0 });

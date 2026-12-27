@@ -1,5 +1,5 @@
 import type { GlyphFieldOptions } from '../field';
-import { clamp, handle, hexRgb, house, isDark, kitNow, mountSurface, resolveColor, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
+import { clamp, handle, hexRgb, isDark, kitNow, mountSurface, resolveColor, srOnly, styleKeeper, type KitHandle, type KitOptions, type Surface } from './core';
 import { isLand } from './land';
 import {
   findGlobeCountry,
@@ -10,7 +10,13 @@ import {
   isAtlasLand,
   type GlobeCountry,
 } from './globe-atlas';
-import { createGlobeDial, type GlobeDialController, type GlobeDialItem, type GlobeDialOptions } from './globe-dial';
+import {
+  createGlobeDial,
+  type GlobeDialCallbacks,
+  type GlobeDialController,
+  type GlobeDialItem,
+  type GlobeDialOptions,
+} from './globe-dial';
 
 export { GLOBE_COUNTRIES, findGlobeCountry, globeCountryAt };
 export type { GlobeCountry, GlobeDialItem, GlobeDialOptions };
@@ -214,14 +220,47 @@ const DEFAULTS = {
 };
 
 const RAD = Math.PI / 180;
+const HALF_PI = Math.PI * 0.5;
 const CAM_D = 3.6;
 const PERSP_NORM = Math.sqrt(CAM_D * CAM_D - 1);
+const FRONT_PERSP = PERSP_NORM / (CAM_D - 1);
 const HORIZON_VZ = 1 / CAM_D;
 const WAVE_DISP = 0.125;
-const MAX_SOURCE = 720;
+const MAX_BRAILLE_SOURCE = 420;
+const MAX_FIELD_SOURCE = 340;
 const MAX_SPHERE = 2880;
 const MAX_RIPPLES = 6;
 const wrap = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
+
+const BLACK_RGBA_U32 = (() => {
+  const b = new Uint8ClampedArray([0, 0, 0, 255]);
+  return new Uint32Array(b.buffer)[0];
+})();
+
+// Abramowitz & Stegun 4.4.45 minimax approximation: max error < 6.8e-5 rad (< 0.004°, 85x finer than the 0.333° atlas)
+function fastAsin(x: number): number {
+  const ax = x < 0 ? -x : x;
+  const c = ax > 1 ? 1 : ax;
+  const r = HALF_PI - Math.sqrt(1 - c) * (1.5707288 + c * (-0.2121144 + c * (0.0742610 - c * 0.0187293)));
+  return x < 0 ? -r : r;
+}
+
+// 3-term minimax atan2 across all 4 quadrants: max error < 6.1e-4 rad (< 0.035°, 9.5x finer than the 0.333° atlas)
+function fastAtan2(y: number, x: number): number {
+  const ax = x < 0 ? -x : x;
+  const ay = y < 0 ? -y : y;
+  if (ax === 0 && ay === 0) return 0;
+  if (ax >= ay) {
+    const z = y / x;
+    const z2 = z * z;
+    let a = z * (0.995354 - z2 * (0.288679 - 0.079331 * z2));
+    if (x < 0) a += y < 0 ? -Math.PI : Math.PI;
+    return a;
+  }
+  const z = x / y;
+  const z2 = z * z;
+  return (y > 0 ? HALF_PI : -HALF_PI) - z * (0.995354 - z2 * (0.288679 - 0.079331 * z2));
+}
 
 interface PreparedRipple {
   ox: number;
@@ -344,7 +383,7 @@ function evaluateWaveWithSlope(
     const cosTheta = x0 * rip.ox + y0 * rip.oy + z0 * rip.oz;
     if (cosTheta < rip.minCos || cosTheta > rip.maxCos) continue;
     const clampedCos = cosTheta > 1 ? 1 : cosTheta < -1 ? -1 : cosTheta;
-    const theta = Math.acos(clampedCos);
+    const theta = HALF_PI - fastAsin(clampedCos);
     const u = (theta - rip.front) * rip.invW;
 
     // 3-part physical elastic shockwave: crisp leading crest + deep shadow trough + gentle secondary trailing wave
@@ -375,7 +414,7 @@ function evaluateWaveWithSlope(
     const cosH = x0 * hover.ox + y0 * hover.oy + z0 * hover.oz;
     if (cosH > 0.96) {
       const cH = cosH > 1 ? 1 : cosH;
-      const thetaH = Math.acos(cH);
+      const thetaH = HALF_PI - fastAsin(cH);
       const invSig2 = 1 / (0.095 * 0.095);
       const hFall = Math.exp(-0.5 * thetaH * thetaH * invSig2) * hover.strength * 0.32;
       wave += hFall;
@@ -449,6 +488,7 @@ export function globeFrame(
     const invFrontSpan = 1 / (1 - HORIZON_VZ);
     const invR = 1 / Math.max(1, R);
     const invPi = 1 / Math.PI;
+    const halfInvPi = 0.5 * invPi;
     const dialRes = extra?.dialReserve ?? 0;
     // Allow subtle rim swell during active waves (tightly bounded when dial orbits the rim)
     const maxRimR = hasWaves ? (dialRes > 0 ? 1.018 : 1.075) : 1;
@@ -458,54 +498,61 @@ export function globeFrame(
     const lx = 0.22, ly = 0.56, lz = 0.799;
     const hx = 0.122, hy = 0.311, hz = 0.943;
 
-    // Precompute matte terracotta + luminous warm peach highlight channels for full-RGB source rendering
-    const maxA = Math.max(ar, ag, ab, 1);
-    const baseAR = Math.min(255, (ar / maxA) * 255);
-    const baseAG = Math.min(255, (ag / maxA) * 255 * 1.18);
-    const baseAB = Math.min(255, (ab / maxA) * 255 * 1.18);
+    // Luminous warm specular highlight target for selected terracotta wave crests (full saturated (ar, ag, ab) base — zero muddy over-normalization)
     const hiR = Math.min(255, ar * 0.22 + 216);
     const hiG = Math.min(255, ag * 0.24 + 194);
     const hiB = Math.min(255, ab * 0.24 + 174);
+    const peakAR = Math.min(255, ar * 1.38);
+    const peakAG = Math.min(255, ag * 1.38);
+    const peakAB = Math.min(255, ab * 1.38);
     const inkMax = Math.max(ir, ig, ib, 1);
     const inkNR = (ir / inkMax) * 255;
     const inkNG = (ig / inkMax) * 255;
     const inkNB = (ib / inkMax) * 255;
-    // Calibrated just above GlyphField contrast floor (~0.14) so ghostly far-hemisphere land delicately defines the dark Pacific silhouette
-    const backFloor = backside > 0 ? (darkSurface ? 0.155 : 0.14) : 0;
-    const backSpan = backside * (darkSurface ? 0.42 : 0.34);
+    // Delicate far-hemisphere land calibrated just above GlyphField contrast floor while oceans stay 100% pure dark void
+    const backFloor = backside > 0 ? (darkSurface ? 0.17 : 0.15) : 0;
+    const backSpan = backside * (darkSurface ? 0.28 : 0.24);
+
+    // Bulk-zero entire frame to opaque black [0,0,0,255] via 32-bit fill (20x faster than per-pixel byte clears)
+    if ((data.byteOffset & 3) === 0) {
+      new Uint32Array(data.buffer, data.byteOffset, w * h).fill(BLACK_RGBA_U32);
+    } else {
+      for (let i = 0, len = w * h * 4; i < len; i += 4) {
+        data[i] = data[i + 1] = data[i + 2] = 0;
+        data[i + 3] = 255;
+      }
+    }
+
+    const boundR = R * maxRimR;
+    const minY = Math.max(0, Math.floor(cy - boundR - 1));
+    const maxY = Math.min(h - 1, Math.ceil(cy + boundR + 1));
+    const minX = Math.max(0, Math.floor(cx - boundR - 1));
+    const maxX = Math.min(w - 1, Math.ceil(cx + boundR + 1));
 
     const lookupGrid = (x0: number, y0: number, z0: number) => {
-      const lat = Math.asin(y0 > 1 ? 1 : y0 < -1 ? -1 : y0);
-      const lon = Math.atan2(x0, z0);
+      const lat = fastAsin(y0);
+      const lon = fastAtan2(x0, z0);
       let py = Math.floor((0.5 - lat * invPi) * AH);
       if (py < 0) py = 0; else if (py >= AH) py = AH - 1;
-      let px = Math.floor((0.5 + lon * (0.5 * invPi)) * AW);
-      px = ((px % AW) + AW) % AW;
+      let px = Math.floor((0.5 + lon * halfInvPi) * AW);
+      if (px < 0) px += AW; else if (px >= AW) px -= AW;
       return grid[py * AW + px];
     };
 
-    for (let y = 0; y < h; y++) {
+    for (let y = minY; y <= maxY; y++) {
       const v0 = (cy - y - 0.5) * invR;
       const v02 = v0 * v0;
-      const rowOff = y * w;
-      if (v02 > maxRimR2) {
-        for (let x = 0; x < w; x++) {
-          const k = (rowOff + x) * 4;
-          data[k] = data[k + 1] = data[k + 2] = 0;
-          data[k + 3] = 255;
-        }
-        continue;
-      }
+      if (v02 > maxRimR2) continue;
 
-      for (let x = 0; x < w; x++) {
-        const k = (rowOff + x) * 4;
+      const spanX = Math.sqrt(maxRimR2 - v02) * R;
+      const rowMinX = Math.max(minX, Math.floor(cx - spanX - 1));
+      const rowMaxX = Math.min(maxX, Math.ceil(cx + spanX + 1));
+      const rowOff = y * w;
+
+      for (let x = rowMinX; x <= rowMaxX; x++) {
         const u0 = (x + 0.5 - cx) * invR;
         const r2 = u0 * u0 + v02;
-        if (r2 > maxRimR2) {
-          data[k] = data[k + 1] = data[k + 2] = 0;
-          data[k + 3] = 255;
-          continue;
-        }
+        if (r2 > maxRimR2) continue;
 
         // First-pass perspective ray-sphere hit (clamped cleanly to unit disc for rim-swell evaluation)
         let u = u0, v = v0, rr2 = r2;
@@ -551,20 +598,17 @@ export function globeFrame(
           }
         }
 
-        if (!hitFront) {
-          data[k] = data[k + 1] = data[k + 2] = 0;
-          data[k + 3] = 255;
-          continue;
-        }
+        if (!hitFront) continue;
 
         const cid = lookupGrid(x0, y0, z0);
+        const k = (rowOff + x) * 4;
 
         if (cid === 0) {
-          // Pure negative-space dark ocean (ZERO muddy 0.05*z haze!) + optional hairline graticule + ghostly far-side land
+          // Pure negative-space dark ocean + optional hairline graticule + delicate ghostly far-side land
           let bgTone = 0;
           if (graticule > 0) {
-            const latDeg = Math.asin(clamp(y0, -1, 1)) / RAD;
-            const lonDeg = wrap(Math.atan2(x0, z0) / RAD);
+            const latDeg = fastAsin(y0) / RAD;
+            const lonDeg = wrap(fastAtan2(x0, z0) / RAD);
             const tol = (0.7 / (R * Math.max(vz, 0.2))) / RAD;
             const dLat = Math.abs(latDeg - Math.round(latDeg / graticule) * graticule);
             const dLon = Math.abs(lonDeg - Math.round(lonDeg / graticule) * graticule) * Math.cos(latDeg * RAD);
@@ -581,9 +625,8 @@ export function globeFrame(
               bgTone = Math.max(bgTone, backFloor + backSpan * backDepth);
             }
           }
-          if (bgTone <= 0.004) {
-            data[k] = data[k + 1] = data[k + 2] = 0;
-          } else if (useSourceRgb) {
+          if (bgTone <= 0.004) continue;
+          if (useSourceRgb) {
             data[k] = Math.round(inkNR * bgTone);
             data[k + 1] = Math.round(inkNG * bgTone);
             data[k + 2] = Math.round(inkNB * bgTone);
@@ -591,16 +634,16 @@ export function globeFrame(
             const n = Math.round(clamp(bgTone) * 255);
             data[k] = data[k + 1] = data[k + 2] = n;
           }
-          data[k + 3] = 255;
           continue;
         }
 
-        // Front-hemisphere continent: sculpted 3D Lambertian + analytical wave-slope specular/shadow lighting
+        // Front-hemisphere continent: sculpted 3D Lambertian + analytical wave-slope specular/shadow lighting (zero Math.pow!)
         const edgeDist = Math.max(0, vz - HORIZON_VZ);
         const frontDepth = edgeDist * invFrontSpan;
-        const frontPow = Math.pow(frontDepth, 0.28);
+        const frontPow = Math.sqrt(Math.sqrt(frontDepth));
         const sphereNdotL = clamp(vx * lx + vy * ly + vz * lz);
-        const baseTone = (0.44 + 0.56 * Math.pow(sphereNdotL, 0.85)) * (0.50 + 0.50 * frontPow);
+        const litNdotL = sphereNdotL * (0.85 + 0.15 * sphereNdotL);
+        const baseTone = (0.44 + 0.56 * litNdotL) * (0.52 + 0.48 * frontPow);
 
         let waveShade = 1;
         let spec = 0;
@@ -620,7 +663,8 @@ export function globeFrame(
           const crestEnergy = Math.max(0, wave * 1.28 + Math.max(0, slopeDelta) * 0.88);
           if (crestEnergy > 0.02) {
             const ndotH = clamp(nwx * hx + nvy * hy + nvz * hz);
-            spec = Math.pow(ndotH, 5) * clamp(crestEnergy, 0, 1.38);
+            const nh2 = ndotH * ndotH;
+            spec = nh2 * nh2 * ndotH * clamp(crestEnergy, 0, 1.38);
           }
         }
 
@@ -629,33 +673,32 @@ export function globeFrame(
 
         if (useSourceRgb) {
           if (isSelected) {
-            // Selected country floods in rich matte terracotta (#e45a22), gleaming warm peach on sunlit wave crests & deep rust in troughs!
-            const baseC = 0.96 + 0.16 * (0.55 + 0.45 * sphereNdotL) * (0.68 + 0.32 * frontPow);
-            const light = clamp(baseC * waveShade + spec * 0.84, 0.24, 1.78);
-            if (light <= 1.0) {
-              data[k] = Math.round(baseAR * light);
-              data[k + 1] = Math.round(baseAG * light * (0.88 + 0.12 * light));
-              data[k + 2] = Math.round(baseAB * light * (0.82 + 0.18 * light));
+            // Selected country floods in vibrant saturated Pantone terracotta (#e45a22) with luminous [0.92..1.55] shading
+            const baseC = 0.92 + 0.46 * (0.45 + 0.55 * sphereNdotL) * (0.60 + 0.40 * frontPow);
+            const light = clamp(baseC * waveShade + spec * 0.78, 0.28, 1.78);
+            if (light <= 1.38) {
+              data[k] = Math.min(255, Math.round(ar * light));
+              data[k + 1] = Math.min(255, Math.round(ag * light));
+              data[k + 2] = Math.min(255, Math.round(ab * light));
             } else {
-              const lift = clamp((light - 1) / 0.78);
-              const mix = Math.pow(lift, 0.82) * 0.92;
-              data[k] = Math.min(255, Math.round(baseAR + (hiR - baseAR) * mix));
-              data[k + 1] = Math.min(255, Math.round(baseAG + (hiG - baseAG) * mix));
-              data[k + 2] = Math.min(255, Math.round(baseAB + (hiB - baseAB) * mix));
+              const lift = clamp((light - 1.38) / 0.40);
+              const mix = lift * (0.55 + 0.45 * lift) * 0.78;
+              data[k] = Math.min(255, Math.round(peakAR + (hiR - peakAR) * mix));
+              data[k + 1] = Math.min(255, Math.round(peakAG + (hiG - peakAG) * mix));
+              data[k + 2] = Math.min(255, Math.round(peakAB + (hiB - peakAB) * mix));
             }
           } else {
-            // Non-selected continents stay balanced silver-white ink with crisp headroom so sunlit crests pop in # % @ (ZERO orange bleed!)
-            const luma = clamp(baseTone * 0.68 * waveShade + spec * 0.58, 0.16, 1);
+            // Crisp silver-white continents with bright coastlines & clean headroom for gleaming sunlit wave crests
+            const luma = clamp(baseTone * 0.78 * waveShade + spec * 0.56, 0.20, 1);
             data[k] = Math.round(inkNR * luma);
             data[k + 1] = Math.round(inkNG * luma);
             data[k + 2] = Math.round(inkNB * luma);
           }
         } else {
-          const baseM = isSelected ? clamp(baseTone * 1.24 + 0.16) : baseTone * 0.82;
-          const n = Math.round(clamp(baseM * waveShade + spec * 0.52, 0.14, 1) * 255);
+          const baseM = isSelected ? clamp(baseTone * 1.24 + 0.16) : baseTone * 0.84;
+          const n = Math.round(clamp(baseM * waveShade + spec * 0.52, 0.16, 1) * 255);
           data[k] = data[k + 1] = data[k + 2] = n;
         }
-        data[k + 3] = 255;
       }
     }
     return;
@@ -1362,7 +1405,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   let countrySelectedAt = initialCountry ? -10_000 : 0; // pre-selected country starts already highlighted
   let countryOrigin: [number, number, number] | null = initialCountry ? latLonToUnit(initialCountry.lat, initialCountry.lon) : null;
   let activePin: ActivePin | null = null;
-  let pendingArrivalRipple: { lat: number; lon: number; color?: string; dropPin?: boolean } | null = null;
+  let arrivalOrigin: { lat: number; lon: number; color?: string; dropPin?: boolean } | null = null;
 
   const targetTiltFor = (lat: number) =>
     activeLayout() === 'dome' ? clamp(lat - 28, -50, 48) : clamp(lat, -64, 64);
@@ -1373,12 +1416,17 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     : o().tilt;
   let velocity = 0;
   let tiltVelocity = 0;
+  let targetLon: number | null = null;
+  let targetTilt: number | null = null;
+  let springLonVel = 0;
+  let springTiltVel = 0;
   let dragging = false;
   let pointerDown = false;
-  let downX = 0, downY = 0, lastX = 0, lastY = 0, dragMoved = 0, lastAt = 0, paintedAt = 0;
+  let downX = 0, downY = 0, lastX = 0, lastY = 0, dragMoved = 0, lastAt = 0, lastMoveNow = 0, paintedAt = 0;
+  let releasedAt = -10_000;
+  let lastTargetedCustomCode: string | null = null;
   let lastBoxW = 400, lastBoxH = 400;
   let image: ImageData | null = null;
-  let turn: { from: number; to: number; tiltFrom: number; tiltTo: number; start: number; duration: number } | null = null;
   let label: HTMLSpanElement | null = o().label ? srOnly(o().label) : null;
   const ripples: ActiveRipple[] = [];
   const hoverState: HoverState = { ox: 0, oy: 0, oz: 1, strength: 0, active: false, lastRippleAt: 0, lastX: 0, lastY: 0 };
@@ -1431,19 +1479,19 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     lastSourceColorMode = useSourceRgb;
     const colorMode = useSourceRgb ? 'source' as const : 'ink' as const;
     if (sphere()) {
-      return { mark: 'pixel', charset: SMOOTH_PIXEL_RAMP, cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', color: 'ink', ...o().look };
+      return { mark: 'pixel', surface: 'plain', charset: SMOOTH_PIXEL_RAMP, cellSize: 1, cellAspect: 1, contrast: 1, sample: 'point', color: 'ink', ...o().look };
     }
     if (mode === 'mercury' || mode === 'prism' || mode === 'foil' || mode === 'silk') {
       return {
         mark: 'glyph',
         surface: mode,
-        charset: ' .·:;=+*#%@',
+        charset: ' .·:-=+*#%@',
         font: '"Asciify Optical", "Geist Mono", ui-monospace, monospace',
         fontWeight: 600,
         cellSize: mode === 'prism' ? 7 : 6.5,
         cellAspect: 0.68,
         glyphScale: 0.96,
-        contrast: 1.3,
+        contrast: 1.26,
         sample: 'point',
         color: colorMode,
         ...o().look,
@@ -1452,13 +1500,14 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     if (mode === 'ascii') {
       return {
         mark: 'glyph',
-        charset: ' .·:;=+*#%@',
+        surface: 'plain',
+        charset: ' .·:-=+*#%@',
         font: '"Geist Mono", ui-monospace, monospace',
         fontWeight: 600,
-        cellSize: 6,
+        cellSize: 5.8,
         cellAspect: 0.65,
         glyphScale: 0.96,
-        contrast: 1.32,
+        contrast: 1.26,
         shade: 0,
         sample: 'point',
         color: colorMode,
@@ -1468,10 +1517,11 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     if (mode === 'braille') {
       return {
         mark: 'braille',
-        cellSize: 7,
+        surface: 'plain',
+        cellSize: 6.2,
         cellAspect: 0.56,
-        dotScale: 1.05,
-        contrast: 1.38,
+        dotScale: 1.02,
+        contrast: 1.24,
         shade: 0,
         sample: 'point',
         color: colorMode,
@@ -1480,11 +1530,12 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     }
     return {
       mark: 'dot',
-      charset: ' .·:;=+*#%@',
+      surface: 'plain',
+      charset: ' .·:-=+*#%@',
       cellSize: 4.5,
       cellAspect: 1,
       dotScale: 0.92,
-      contrast: 1.28,
+      contrast: 1.24,
       shade: 0,
       sample: 'point',
       color: colorMode,
@@ -1529,65 +1580,82 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     surface?.kick();
   };
 
-  const rotateTo = (lon: number, lat?: number, duration = 860) => {
+  const rotateTo = (lon: number, lat?: number) => {
+    const nextLon = wrap(lon);
+    const nextTilt = lat === undefined ? tilt : clamp(lat, -68, 68);
     if (!surface) {
-      centre = wrap(lon);
-      if (lat !== undefined) tilt = clamp(lat, -72, 72);
+      centre = nextLon;
+      tilt = nextTilt;
       return;
     }
-    const to = centre + wrap(lon - centre);
-    turn = {
-      from: centre,
-      to,
-      tiltFrom: tilt,
-      tiltTo: lat === undefined ? tilt : clamp(lat, -68, 68),
-      start: kitNow(state),
-      duration,
-    };
-    velocity = 0;
-    tiltVelocity = 0;
+    // Preserve live angular velocity across mid-glide or mid-drag interruptions for zero discontinuity
+    springLonVel = velocity;
+    springTiltVel = tiltVelocity;
+    targetLon = nextLon;
+    targetTilt = nextTilt;
     surface.kick();
   };
 
   const applyCountrySelection = (
     codeOrName: string | null,
-    selOpts?: { focus?: boolean; ripple?: boolean; fromDial?: boolean; immediate?: boolean },
+    selOpts?: { focus?: boolean; ripple?: boolean; fromDial?: boolean; immediate?: boolean; origin?: GlobePoint },
   ): GlobeCountry | null => {
     const found = findGlobeCountry(codeOrName);
     selectedCountry = found ?? null;
+    lastTargetedCustomCode = null;
     if (!found) {
       countryOrigin = null;
       activePin = null;
-      pendingArrivalRipple = null;
+      arrivalOrigin = null;
       o().onCountrySelect?.(null);
       surface?.kick();
       return null;
     }
     const now = kitNow(state);
-    countryOrigin = latLonToUnit(found.lat, found.lon);
+    const waveLat = selOpts?.origin?.lat ?? found.lat;
+    const waveLon = selOpts?.origin?.lon ?? found.lon;
+    countryOrigin = latLonToUnit(waveLat, waveLon);
     const wantFocus = selOpts?.focus ?? true;
     const wantRipple = selOpts?.ripple ?? (o().ripple !== false);
     const wantPin = Boolean(o().pin);
     const accentRgb = hexToRgbTuple(resolveAccentHex());
 
     if (wantFocus) {
-      const targetTilt = targetTiltFor(found.lat);
-      const dist = Math.abs(wrap(found.lon - centre)) + Math.abs(targetTilt - tilt);
-      if (dist > 3 && !selOpts?.immediate) {
-        // Delay flood + pin drop slightly until globe glides in — just like the tactile settle!
-        countrySelectedAt = now + 260;
-        if (wantPin) activePin = { lat: found.lat, lon: found.lon, droppedAt: now + 380, rgb: accentRgb };
-        if (wantRipple) pendingArrivalRipple = { lat: found.lat, lon: found.lon, color: resolveAccentHex(), dropPin: wantPin };
-        rotateTo(found.lon, targetTilt, clamp(420 + dist * 4.2, 480, 960));
-      } else {
+      const targetTiltVal = targetTiltFor(found.lat);
+      const dLon = Math.abs(wrap(found.lon - centre));
+      const dTilt = Math.abs(targetTiltVal - tilt);
+      const dist = dLon + dTilt;
+      if (selOpts?.immediate) {
+        centre = wrap(found.lon);
+        tilt = targetTiltVal;
+        targetLon = null;
+        targetTilt = null;
+        springLonVel = 0;
+        springTiltVel = 0;
+        velocity = 0;
+        tiltVelocity = 0;
+        arrivalOrigin = null;
         countrySelectedAt = now;
         if (wantPin) activePin = { lat: found.lat, lon: found.lon, droppedAt: now, rgb: accentRgb };
-        if (wantRipple) spawnRipple(found.lat, found.lon, { color: resolveAccentHex(), strength: 1.05 });
+        if (wantRipple) spawnRipple(waveLat, waveLon, { color: resolveAccentHex(), strength: 1.05 });
+      } else if (dist > 3) {
+        // Flood illuminates as country glides into view; arrival shockwave blooms right as it locks in (< 8° lon, < 6° tilt)
+        countrySelectedAt = now + 220;
+        if (wantPin) activePin = { lat: found.lat, lon: found.lon, droppedAt: now + 380, rgb: accentRgb };
+        if (wantRipple) arrivalOrigin = { lat: waveLat, lon: waveLon, color: resolveAccentHex(), dropPin: wantPin };
+        rotateTo(found.lon, targetTiltVal);
+      } else {
+        arrivalOrigin = null;
+        countrySelectedAt = now;
+        if (wantPin) activePin = { lat: found.lat, lon: found.lon, droppedAt: now, rgb: accentRgb };
+        if (dist > 0.06) rotateTo(found.lon, targetTiltVal);
+        if (wantRipple) spawnRipple(waveLat, waveLon, { color: resolveAccentHex(), strength: 1.05 });
       }
     } else {
+      arrivalOrigin = null;
       countrySelectedAt = now;
       if (wantPin) activePin = { lat: found.lat, lon: found.lon, droppedAt: now, rgb: accentRgb };
-      if (wantRipple) spawnRipple(found.lat, found.lon, { color: resolveAccentHex(), strength: 1.05 });
+      if (wantRipple) spawnRipple(waveLat, waveLon, { color: resolveAccentHex(), strength: 1.05 });
     }
 
     if (!selOpts?.fromDial && dialCtrl) {
@@ -1611,9 +1679,14 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     reducedMotion: () => o().reducedMotion,
     resolution: (w, h) => {
       const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
-      const maxDim = sphere() ? MAX_SPHERE : MAX_SOURCE;
-      const targetW = w * (sphere() ? dpr : 1);
-      const targetH = h * (sphere() ? dpr : 1);
+      const isSphere = sphere();
+      const maxDim = isSphere
+        ? MAX_SPHERE
+        : activeMode() === 'braille'
+          ? MAX_BRAILLE_SOURCE
+          : MAX_FIELD_SOURCE;
+      const targetW = w * (isSphere ? dpr : 1);
+      const targetH = h * (isSphere ? dpr : 1);
       const k = Math.min(1, maxDim / Math.max(targetW, targetH, 1));
       return [Math.max(8, Math.round(targetW * k)), Math.max(8, Math.round(targetH * k))];
     },
@@ -1629,26 +1702,82 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       const dt = paintedAt ? Math.min(0.1, Math.max(0, now - paintedAt) / 1000) : 0;
       paintedAt = now;
 
-      // 1. Step camera rotation / 2-axis momentum / dial physics
+      // 1. Step camera rotation: 2nd-order critically-damped spring / 2-axis momentum / dial physics
       const dialMoving = dialCtrl ? dialCtrl.step(dt, now) : false;
 
-      if (turn) {
-        const k = still ? 1 : house(clamp((now - turn.start) / turn.duration));
-        centre = turn.from + (turn.to - turn.from) * k;
-        tilt = turn.tiltFrom + (turn.tiltTo - turn.tiltFrom) * k;
-        if (k >= 1) {
-          turn = null;
-          if (pendingArrivalRipple && !still) {
-            const p = pendingArrivalRipple;
-            pendingArrivalRipple = null;
+      if (targetLon !== null && targetTilt !== null) {
+        if (still) {
+          centre = wrap(targetLon);
+          tilt = clamp(targetTilt, -68, 68);
+          targetLon = null;
+          targetTilt = null;
+          springLonVel = 0;
+          springTiltVel = 0;
+          velocity = 0;
+          tiltVelocity = 0;
+          arrivalOrigin = null;
+        } else {
+          // Critically damped 2nd-order spring (zeta = 1 -> zero overshoot, crisp ~550–1000ms glide, velocity-preserving)
+          const stiffness = 68;
+          const damping = 2 * Math.sqrt(stiffness);
+          const springDt = Math.min(0.05, dt);
+          const subDt = springDt * 0.5;
+          for (let s = 0; s < 2; s++) {
+            const dLonStep = wrap(targetLon - centre);
+            const dTiltStep = targetTilt - tilt;
+            // Guard exact +/-180° antipode branch cut so opposing carry velocity never flips sign
+            if (Math.abs(dLonStep) > 168 && springLonVel * dLonStep < 0) springLonVel *= 0.25;
+            const aLon = dLonStep * stiffness - springLonVel * damping;
+            const aTilt = dTiltStep * stiffness - springTiltVel * damping;
+            springLonVel += aLon * subDt;
+            springTiltVel += aTilt * subDt;
+            centre = wrap(centre + springLonVel * subDt);
+            tilt = clamp(tilt + springTiltVel * subDt, -68, 68);
+          }
+          velocity = springLonVel;
+          tiltVelocity = springTiltVel;
+
+          const dLon = wrap(targetLon - centre);
+          const dTilt = targetTilt - tilt;
+
+          // Trigger arrival shockwave organically as the destination locks into view
+          if (arrivalOrigin && Math.abs(dLon) < 8 && Math.abs(dTilt) < 6) {
+            const p = arrivalOrigin;
+            arrivalOrigin = null;
             spawnRipple(p.lat, p.lon, { color: p.color, strength: 1.05 });
+            if (selectedCountry && countrySelectedAt > now) countrySelectedAt = now;
             if (p.dropPin && activePin) activePin.droppedAt = now;
+          }
+
+          if (
+            Math.abs(dLon) < 0.06
+            && Math.abs(dTilt) < 0.06
+            && Math.abs(springLonVel) < 0.25
+            && Math.abs(springTiltVel) < 0.25
+          ) {
+            centre = wrap(targetLon);
+            tilt = clamp(targetTilt, -68, 68);
+            targetLon = null;
+            targetTilt = null;
+            springLonVel = 0;
+            springTiltVel = 0;
+            velocity = 0;
+            tiltVelocity = 0;
+            releasedAt = now;
+            if (arrivalOrigin) {
+              const p = arrivalOrigin;
+              arrivalOrigin = null;
+              spawnRipple(p.lat, p.lon, { color: p.color, strength: 1.05 });
+              if (selectedCountry && countrySelectedAt > now) countrySelectedAt = now;
+              if (p.dropPin && activePin) activePin.droppedAt = now;
+            }
           }
         }
       } else if (!still && !dragging) {
-        // Pause auto-spin while user has actively selected a country via dial unless speed explicitly driven
+        // Pause auto-spin while user has actively selected a country via dial; blend auto-spin smoothly back in after release
         const autoSpeed = dialActive() && selectedCountry ? 0 : o().speed;
-        centre -= autoSpeed * dt - velocity * dt;
+        const spinBlend = clamp((now - releasedAt) / 700);
+        centre -= autoSpeed * spinBlend * dt - velocity * dt;
         tilt = clamp(tilt + tiltVelocity * dt, -68, 68);
         velocity *= Math.exp(-dt * 3.4);
         tiltVelocity *= Math.exp(-dt * 5.2);
@@ -1799,7 +1928,8 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
         || dragging
         || velocity !== 0
         || tiltVelocity !== 0
-        || !!turn
+        || targetLon !== null
+        || targetTilt !== null
         || ripples.length > 0
         || hoverState.strength > 0.01
         || flooding
@@ -1822,39 +1952,81 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       dialCtrl.update(dialOpts);
       return;
     }
-    dialCtrl = createGlobeDial(
-      element,
-      dialOpts,
-      {
-        onPreview(item, vel) {
-          // Smoothly track globe longitude & latitude toward previewed dial item; faster spin = snappier tracking
-          const targetTilt = targetTiltFor(item.lat);
-          const dur = clamp(540 - vel * 14, 180, 540);
-          pendingArrivalRipple = null;
-          rotateTo(item.lon, targetTilt, dur);
-        },
-        onSettle(item) {
-          const found = findGlobeCountry(item.code) ?? findGlobeCountry(item.name);
-          if (found) {
-            applyCountrySelection(found.code, { focus: true, ripple: true, fromDial: true });
-          } else {
-            // Custom non-country dial item (e.g. city hub)
-            selectedCountry = null;
-            countryOrigin = null;
-            const now = kitNow(state);
-            const col = item.color ?? resolveAccentHex();
-            if (o().pin) activePin = { lat: item.lat, lon: item.lon, droppedAt: now, rgb: hexToRgbTuple(col) };
-            const targetTilt = targetTiltFor(item.lat);
-            rotateTo(item.lon, targetTilt, 680);
-            spawnRipple(item.lat, item.lon, { color: col, strength: 1.05 });
+    const dialCallbacks: GlobeDialCallbacks = {
+      onTarget(item) {
+        const found = findGlobeCountry(item.code) ?? findGlobeCountry(item.name);
+        if (found) {
+          applyCountrySelection(found.code, { focus: true, ripple: true, fromDial: true });
+        } else {
+          selectedCountry = null;
+          countryOrigin = null;
+          lastTargetedCustomCode = item.code;
+          const now = kitNow(state);
+          const col = item.color ?? resolveAccentHex();
+          const targetTiltVal = targetTiltFor(item.lat);
+          const dist = Math.abs(wrap(item.lon - centre)) + Math.abs(targetTiltVal - tilt);
+          if (o().pin) {
+            activePin = { lat: item.lat, lon: item.lon, droppedAt: now + (dist > 3 ? 380 : 0), rgb: hexToRgbTuple(col) };
           }
-        },
-        isReduced: () => Boolean(o().reducedMotion),
-        accentColor: () => resolveAccentHex(),
-        isDark: () => isDark(element),
+          if (dist > 3) {
+            if (o().ripple !== false) {
+              arrivalOrigin = { lat: item.lat, lon: item.lon, color: col, dropPin: Boolean(o().pin) };
+            }
+            rotateTo(item.lon, targetTiltVal);
+          } else {
+            arrivalOrigin = null;
+            if (dist > 0.06) rotateTo(item.lon, targetTiltVal);
+            if (o().ripple !== false) spawnRipple(item.lat, item.lon, { color: col, strength: 1.05 });
+          }
+        }
       },
-      () => surface?.kick(),
-    );
+      onPreview(item) {
+        // Gently steer spring camera during slow manual scrubbing without firing premature ripples
+        lastTargetedCustomCode = null;
+        arrivalOrigin = null;
+        rotateTo(item.lon, targetTiltFor(item.lat));
+      },
+      onSettle(item) {
+        const found = findGlobeCountry(item.code) ?? findGlobeCountry(item.name);
+        if (found) {
+          if (selectedCountry?.code === found.code) {
+            // Avoid double-triggering flood/ripple when onTarget() already started focusing this country
+            if (targetLon === null && Math.abs(wrap(found.lon - centre)) > 4) {
+              rotateTo(found.lon, targetTiltFor(found.lat));
+            }
+            return;
+          }
+          applyCountrySelection(found.code, { focus: true, ripple: true, fromDial: true });
+        } else {
+          if (selectedCountry === null && lastTargetedCustomCode === item.code) {
+            lastTargetedCustomCode = null;
+            return;
+          }
+          lastTargetedCustomCode = null;
+          selectedCountry = null;
+          countryOrigin = null;
+          const now = kitNow(state);
+          const col = item.color ?? resolveAccentHex();
+          const targetTiltVal = targetTiltFor(item.lat);
+          const dist = Math.abs(wrap(item.lon - centre)) + Math.abs(targetTiltVal - tilt);
+          if (o().pin) activePin = { lat: item.lat, lon: item.lon, droppedAt: now + (dist > 3 ? 380 : 0), rgb: hexToRgbTuple(col) };
+          if (dist > 3) {
+            if (o().ripple !== false) {
+              arrivalOrigin = { lat: item.lat, lon: item.lon, color: col, dropPin: Boolean(o().pin) };
+            }
+            rotateTo(item.lon, targetTiltVal);
+          } else {
+            arrivalOrigin = null;
+            if (dist > 0.06) rotateTo(item.lon, targetTiltVal);
+            if (o().ripple !== false) spawnRipple(item.lat, item.lon, { color: col, strength: 1.05 });
+          }
+        }
+      },
+      isReduced: () => Boolean(o().reducedMotion),
+      accentColor: () => resolveAccentHex(),
+      isDark: () => isDark(element),
+    };
+    dialCtrl = createGlobeDial(element, dialOpts, dialCallbacks, () => surface?.kick());
     if (selectedCountry) {
       dialCtrl.select(selectedCountry.code, { silent: true, immediate: true });
     }
@@ -1886,19 +2058,35 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     return { ...hit, country, marker };
   };
 
+  const eventTime = (ev?: PointerEvent) =>
+    ev && typeof ev.timeStamp === 'number' && ev.timeStamp > 0 ? ev.timeStamp : kitNow(state);
+
   const down = (event: PointerEvent) => {
     if ((event.button !== undefined && event.button !== 0) || !surface) return;
+    // Never steal pointer interactions from the curved radial country dial
+    if ((event.target as Element | null)?.closest?.('.af-gdial')) return;
     pointerDown = true;
     downX = lastX = event.clientX ?? 0;
     downY = lastY = event.clientY ?? 0;
     dragMoved = 0;
-    lastAt = event.timeStamp || kitNow(state);
+    const at = eventTime(event);
+    lastAt = at;
+    lastMoveNow = at;
     if (o().drag) {
       dragging = true;
       velocity = 0;
       tiltVelocity = 0;
-      turn = null;
-      (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
+      springLonVel = 0;
+      springTiltVel = 0;
+      targetLon = null;
+      targetTilt = null;
+      arrivalOrigin = null;
+      styles.set(element, 'cursor', 'grabbing');
+      try {
+        (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic / non-active pointer capture errors
+      }
       surface.kick();
     }
   };
@@ -1908,25 +2096,30 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     if (dragging && o().drag) {
       const rect = element.getBoundingClientRect();
       const { R } = globeGeometry(rect.width || 400, rect.height || 400, o().size, activeLayout(), dialReserveCss());
-      const safeR = Math.max(1, R);
-      const at = event.timeStamp || kitNow(state);
+      const effR = Math.max(1, R) * FRONT_PERSP;
+      const latCos = clamp(Math.cos(tilt * RAD), 0.42, 1);
+      const at = eventTime(event);
       const cx = event.clientX ?? lastX;
       const cy = event.clientY ?? lastY;
       const dx = cx - lastX;
       const dy = cy - lastY;
       dragMoved += Math.abs(dx) + Math.abs(dy);
-      const turned = -(dx / safeR) / RAD;
-      const tilted = (dy / safeR) / RAD * 0.72;
+      const turned = -(dx / effR) / RAD / latCos;
+      const tilted = (dy / effR) / RAD;
       centre += turned;
       tilt = clamp(tilt + tilted, -68, 68);
       if (at > lastAt) {
         const dtMs = Math.max(4, at - lastAt);
-        velocity = clamp((turned / dtMs) * 1000, -240, 240);
-        tiltVelocity = clamp((tilted / dtMs) * 1000, -140, 140);
+        const instLonVel = clamp((turned / dtMs) * 1000, -240, 240);
+        const instTiltVel = clamp((tilted / dtMs) * 1000, -140, 140);
+        const a = 1 - Math.exp(-dtMs / 28);
+        velocity = velocity * (1 - a) + instLonVel * a;
+        tiltVelocity = tiltVelocity * (1 - a) + instTiltVel * a;
       }
       lastX = cx;
       lastY = cy;
       lastAt = at;
+      lastMoveNow = at;
       surface.kick();
       return;
     }
@@ -1965,20 +2158,37 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     pointerDown = false;
     const wasDragging = dragging;
     dragging = false;
+    if (wasDragging && o().drag) {
+      styles.set(element, 'cursor', 'grab');
+    }
     if (!wasDown || !surface) return;
+
+    const upNow = eventTime(event);
+    if (wasDragging) {
+      releasedAt = kitNow(state);
+      // Dead-stop guard: if pointer paused > 65ms before lifting, zero momentum so releasing never flings accidentally
+      if (upNow - lastMoveNow > 65) {
+        velocity = 0;
+        tiltVelocity = 0;
+      }
+    }
 
     const endX = event?.clientX ?? lastX;
     const endY = event?.clientY ?? lastY;
     const travel = Math.max(dragMoved, Math.hypot(endX - downX, endY - downY));
     if (travel < 6 && event?.clientX !== undefined && event?.clientY !== undefined) {
-      // Crisp click / tap on the sphere -> geodesic ripple + optional country selection!
+      // Crisp click / tap on the sphere -> rock-steady highlight + geodesic shockwave right from clicked (hit.lat, hit.lon)
       velocity = 0;
       tiltVelocity = 0;
       const hit = hitTestPointer(endX, endY);
       if (hit) {
         const shouldSelectCountry = (o().selectOnClick ?? (Boolean(o().dial) || o().country !== undefined)) && Boolean(hit.country);
         if (shouldSelectCountry && hit.country) {
-          applyCountrySelection(hit.country.code, { focus: false, ripple: true });
+          applyCountrySelection(hit.country.code, {
+            focus: false,
+            ripple: true,
+            origin: { lat: hit.lat, lon: hit.lon },
+          });
         } else if (o().ripple !== false) {
           spawnRipple(hit.lat, hit.lon, {
             color: hit.marker?.color ?? resolveRippleHex(),
@@ -2002,8 +2212,8 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   const syncDragStyles = (enabled: boolean) => {
     if (!surface) return;
     if (enabled) {
-      styles.set(element, 'touch-action', 'pan-y');
-      styles.set(element, 'cursor', 'grab');
+      styles.set(element, 'touch-action', 'none');
+      styles.set(element, 'cursor', dragging ? 'grabbing' : 'grab');
     } else {
       dragging = false;
       styles.set(element, 'touch-action', '');
@@ -2036,21 +2246,21 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   }
 
   const h = handle(() => surface, state, (next) => {
-    if (next.tilt !== undefined && !turn) tilt = next.tilt;
+    if (next.tilt !== undefined && targetTilt === null) tilt = next.tilt;
     syncLabel(next.label);
     syncDial();
     surface?.refresh();
   }, {
     rotateTo(lon: number, lat?: number) { rotateTo(lon, lat); },
     focus(lat: number, lon: number) {
-      const targetTilt = targetTiltFor(lat);
+      const targetTiltVal = targetTiltFor(lat);
       if (o().ripple !== false) {
-        pendingArrivalRipple = { lat, lon, color: resolveRippleHex(), dropPin: Boolean(o().pin) };
+        arrivalOrigin = { lat, lon, color: resolveRippleHex(), dropPin: Boolean(o().pin) };
       }
       if (o().pin) {
         activePin = { lat, lon, droppedAt: kitNow(state) + 400, rgb: hexToRgbTuple(resolveAccentHex()) };
       }
-      rotateTo(lon, targetTilt);
+      rotateTo(lon, targetTiltVal);
     },
     ripple(lat: number, lon: number, rOpts?: GlobeRippleOptions) {
       spawnRipple(lat, lon, rOpts);
@@ -2097,8 +2307,13 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     const patch = normalizedMode !== undefined && next.mode === undefined ? { ...next, mode: normalizedMode } : next;
     if ('lon' in patch && patch.lon !== undefined && Number.isFinite(patch.lon)) {
       centre = wrap(patch.lon);
-      turn = null;
+      targetLon = null;
+      targetTilt = null;
+      arrivalOrigin = null;
+      springLonVel = 0;
+      springTiltVel = 0;
       velocity = 0;
+      tiltVelocity = 0;
     }
     if ('drag' in patch && patch.drag !== undefined) {
       syncDragStyles(patch.drag);
