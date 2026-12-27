@@ -2,6 +2,17 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.9.4 (2026-12-27)
+
+### Improved
+
+- **True Asciify 3D Beveled Optical Typography Across All 4 Optical Globe Modes (`src/kit/globe-optical-gl.ts`):**
+  - Wired `createBeveledGlyphAtlasTexture` directly into the native 2× Retina WebGL2 optical globe shader (`mercury`, `prism`, `foil`, `silk`) so none of the luxury optical modes render as flat painted 3D metal/plastic.
+  - **`mercury`**: Multi-octave 3D Earth-space swirling molten liquid chrome pools with deep obsidian-to-silver reflection dynamics, organic droplet separation along grazing limbs, and inverted-polarity laser-etched 3D beveled ASCII characters (obsidian-etched across bright chrome ribbons, mirror-silver embossed inside dark troughs) across both continents and anodized molten copper-terracotta selected countries.
+  - **`prism`**: Cut Swarovski/Leica rectangular optical crystal lens tiles with Cauchy R/G/B bevel dispersion and frosted 3D beveled ASCII glyphs.
+  - **`foil`**: Hot-stamped 24K brushed anisotropic gold foil plates with intaglio-debossed 3D beveled ASCII glyphs over obsidian cotton-rag paper.
+  - **`silk`**: Contour-aligned woven satin silk threads with gently flow-warped 3D beveled ASCII micro-typography and mother-of-pearl sheen.
+
 ## 5.9.3 (2026-12-27)
 
 ### Fixed & Improved

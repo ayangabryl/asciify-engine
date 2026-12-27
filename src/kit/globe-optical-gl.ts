@@ -13,8 +13,12 @@
  */
 
 import { GLOBE_ATLAS_HEIGHT, GLOBE_ATLAS_WIDTH, globeAtlasGrid } from './globe-atlas';
+import { createBeveledGlyphAtlasTexture, type GlyphAtlasResult } from './wave2-gl';
 
 export type GlobeOpticalMode = 'mercury' | 'prism' | 'foil' | 'silk';
+
+/** 36-step architectural monospace glyph ramp for 3D beveled optical globe typography. */
+const OPTICAL_GLYPH_RAMP: readonly string[] = Array.from(' .·,:;i!|/()[]{}?+-=cvxzJCLQ0OXMW#%@');
 
 export interface GlobeOpticalRipple {
   ox: number;
@@ -157,6 +161,8 @@ precision highp int;
 
 uniform sampler2D uAtlas;
 uniform sampler2D uRelief;
+uniform sampler2D uGlyphAtlas;
+uniform float uGlyphCount;
 
 uniform int uMode;
 uniform vec2 uResolution;
@@ -438,6 +444,15 @@ float anisoSpec(vec3 N, vec3 T, vec3 B, vec3 V, vec3 L, float ax, float ay) {
 // Spectral cosine palette for authentic Cauchy glass dispersion
 vec3 spectralColor(float phase) {
   return 0.5 + 0.5 * cos(6.2831853 * (phase + vec3(0.0, 0.33, 0.67)));
+}
+
+// Sample 3D normal-mapped beveled glyph atlas: returns vec4(mask, bevelHeight, nx, ny)
+vec4 sampleBevelGlyph(float glyphIdx, vec2 cellUv) {
+  float idx = clamp(floor(glyphIdx), 0.0, max(1.0, uGlyphCount - 1.0));
+  vec2 clamped = clamp(cellUv, vec2(0.025), vec2(0.975));
+  vec2 uv = vec2((idx + clamped.x) / max(1.0, uGlyphCount), clamped.y);
+  vec4 raw = texture(uGlyphAtlas, uv);
+  return vec4(raw.r, raw.g, raw.b * 2.0 - 1.0, raw.a * 2.0 - 1.0);
 }
 
 void main() {
@@ -735,170 +750,278 @@ void main() {
     return;
   }
 
-  // ── 2. PHYSICALLY-BASED 3D CONTINENT SHADING (4 MUSEUM-GRADE OPTICAL MATERIALS) ──
+  // ── 2. PHYSICALLY-BASED 3D BEVELED OPTICAL TYPOGRAPHY (TRUE ASCIIFY LUXURY MATERIALS) ──
   vec3 Te_view = normalize(earthToView(T_east));
   vec3 Tn_view = normalize(earthToView(T_north));
+
+  // Crisp native 2x Retina screen-space optical cell lattice (zero pole pinch, razor-sharp upright ASCII glyphs!)
+  float rCss = R / max(0.5, uPx);
+  float cellW = clamp(rCss * 0.0155, 5.2, 7.6) * uPx;
+  float cellH = cellW * 1.44;
+  vec2 cellSz = vec2(cellW, cellH);
+  vec2 relPx = vec2(xPx, yPx) - uCenterR.xy;
+  vec2 cellId = floor(relPx / cellSz);
+  vec2 cellUv = fract(relPx / cellSz);
+  vec2 pCell = cellUv * 2.0 - 1.0; // -1..1 inside cell
+
+  // Coherent cell-center spherical dome tone so every cell displays ONE intact, crisp beveled ASCII character
+  vec2 cCenterPx = (cellId + 0.5) * cellSz;
+  vec2 cNorm = vec2(cCenterPx.x * invR, -cCenterPx.y * invR);
+  float cR2 = min(dot(cNorm, cNorm), 0.996);
+  float cA = cNorm.x * INV_PERSP_NORM;
+  float cB = cNorm.y * INV_PERSP_NORM;
+  float cT = (CAM_D - sqrt(max(0.0, 1.0 - cR2))) / (1.0 + cA * cA + cB * cB);
+  vec3 cView = vec3(cA * cT, cB * cT, CAM_D - cT);
+  float cFrontDepth = clamp((cView.z - HORIZON_VZ) * INV_FRONT_SPAN, 0.0, 1.0);
+  float cNdotL = clamp(dot(normalize(cView), L1), 0.0, 1.0);
+  float cellDome = pow(clamp((0.10 + 0.90 * cNdotL) * (0.16 + 0.84 * cFrontDepth), 0.0, 1.0), 1.18);
+  // Subtle deterministic cell-to-cell micro-variation in Earth-ish wave cadence for organic editorial typography
+  float cellJitter = (hash12(cellId + vec2(3.7, 9.1)) - 0.5) * 0.08;
+  float glyphT = clamp(0.14 + 0.82 * cellDome + clamp(wave * 0.24, -0.16, 0.24) + cellJitter, 0.08, 0.99);
+  float glyphIdx = mix(3.0, max(3.0, uGlyphCount - 1.0), glyphT);
+
+  // Full-cell sculpted rounded capsule / crystal tile SDF
+  vec2 capsuleBox = abs(pCell) - vec2(0.76, 0.80);
+  float capsuleSdf = length(max(capsuleBox, 0.0)) + min(max(capsuleBox.x, capsuleBox.y), 0.0) - 0.14;
+  float cellPillMask = 1.0 - smoothstep(-0.08, 0.06, capsuleSdf);
+
+  // Multi-octave 3D Earth-space viscous liquid surface tension flow (rotates WITH the planet — organic molten pools, never flat!)
+  vec3 fP = pEarth * 7.2 + vec3(uTime * 0.16, -uTime * 0.12, uTime * 0.09);
+  vec3 fWarp = vec3(
+    sin(fP.y * 1.35 + cos(fP.z * 1.15 - uTime * 0.18)),
+    cos(fP.z * 1.30 - sin(fP.x * 1.20 + uTime * 0.15)),
+    sin(fP.x * 1.25 + cos(fP.y * 1.10 - uTime * 0.14))
+  );
+  vec3 fQ = fP * 1.65 + fWarp * 1.35;
+  float fluidWave = 0.58 * sin(fQ.x + cos(fQ.y * 1.25 - fQ.z * 0.9))
+                  + 0.42 * cos(fQ.y * 1.4 - sin(fQ.z * 1.35 + fQ.x * 1.1));
+  vec3 fluidGrad = vec3(
+    cos(fQ.x + cos(fQ.y)) * 0.95 - sin(fQ.z * 1.35 + fQ.x) * 0.65,
+    sin(fQ.y * 1.4) * -0.95 - sin(fQ.x + cos(fQ.y)) * 0.60,
+    cos(fQ.z * 1.35 + fQ.x) * 0.85 + cos(fQ.y - fQ.z) * 0.55
+  );
+  vec3 nFluidE = (fluidGrad - pEarth * dot(fluidGrad, pEarth)) * 0.34;
 
   vec3 matCol = vec3(0.0);
   float finalLandAlpha = landAlpha;
 
   if (uMode == 0) {
-    // ── MODE 0: LIQUID MERCURY CHROME (FLAGSHIP) ──
-    // Ultra-fine ~2.4 CSS px isotropic 3D object-space micro-etch (zero pole pinch, zero lon*cosLat shear, zero seams!)
-    float rCss = R / max(0.5, uPx);
-    float kFreq = clamp(floor((rCss * 2.15) / 16.0 + 0.5) * 16.0, 224.0, 720.0);
-    float cellPx = (PI * R / (kFreq * 0.5)) * max(0.0, pView.z);
-    float microFade = smoothstep(1.6, 4.2, cellPx) * smoothstep(0.10, 0.38, frontDepth);
-    vec3 qm = pEarth * kFreq;
-    vec3 sq = sin(qm);
-    vec3 cq = cos(qm);
-    float microDot = 0.5 + 0.5 * (sq.x * sq.y * sq.z);
-    vec3 gMicro = vec3(cq.x * sq.y * sq.z, sq.x * cq.y * sq.z, sq.x * sq.y * cq.z);
-    vec3 nMicroE = (gMicro - pEarth * dot(gMicro, pEarth)) * (0.044 * microFade);
+    // ── MODE 0: LIQUID MERCURY CHROME (ORGANIC SWIRLING MOLTEN POOLS + LASER-ETCHED 3D BEVELED ASCII GLYPHS) ──
+    vec4 bev = sampleBevelGlyph(glyphIdx, cellUv);
+    float gMask = smoothstep(0.14, 0.66, bev.r);
+    float gHeight = bev.g;
+    vec2 gNorm = bev.zw;
+    vec3 Nmicro = normalize(vec3(gNorm.x * 1.55, -gNorm.y * 1.55, 1.0));
 
-    // Combine sphere curvature + crisp raised continent bevel + 3D wave slope + delicate micro-etched facet
-    vec3 nEarth = normalize(pEarth + gradBevelE * 0.44 + waveDn * 1.45 + nMicroE);
-    vec3 N = safeFrontNormal(earthToView(nEarth), V);
+    // Organic molten liquid tone driven by 3D sphere light + viscous swirling liquid waves + shockwaves (zero uniform bubble grid!)
+    float liquidFlow = clamp(0.46 + 0.44 * fluidWave + clamp(wave * 0.55, -0.35, 0.55), 0.0, 1.0);
+    float localTone = clamp(0.14 + 0.72 * cellDome + fluidWave * 0.16 + clamp(wave * 0.36, -0.25, 0.40), 0.06, 1.0);
+
+    // Real liquid mercury surface tension: continuous fused swirling chrome pools across interiors,
+    // breaking organically into irregular chrome droplets ONLY at grazing limbs, dark liquid troughs & coastlines!
+    float poolCohesion = smoothstep(0.16, 0.58, localTone * 0.68 + liquidFlow * 0.46) * smoothstep(0.22, 0.62, relief);
+    float dropRad = mix(0.42, 0.94, smoothstep(0.08, 0.55, localTone + fluidWave * 0.22));
+    vec2 dp = pCell / max(0.30, dropRad);
+    float dropDist = length(dp * vec2(1.0, 0.88));
+    float dropMask = 1.0 - smoothstep(0.76, 1.02, dropDist);
+    float moltenField = clamp(max(poolCohesion, dropMask), 0.0, 1.0);
+
+    // Only apply subtle droplet curvature where beads actually separate at limbs/troughs — fused pools flow smoothly!
+    float beadWeight = (1.0 - poolCohesion) * dropMask * 0.58;
+    vec3 Nbead = normalize(vec3(dp.x * 0.82, -dp.y * 0.82, 1.0));
+
+    // Sculpted liquid mercury normal: fuses 3D sphere + coastline bevel + shockwave slope + swirling viscous fluid waves - laser-etched ASCII glyph cavity!
+    vec3 NmacroE = normalize(pEarth + gradBevelE * 0.58 + waveDn * 1.55 + nFluidE);
+    vec3 NmacroV = safeFrontNormal(earthToView(NmacroE), V);
+    vec3 N = safeFrontNormal(normalize(
+      NmacroV
+      + Nbead * beadWeight
+      - vec3(gNorm.x * 1.30 * gHeight, -gNorm.y * 1.30 * gHeight, 0.0)
+    ), V);
+
     float NdotV = max(0.001, dot(N, V));
     vec3 Rvec = reflect(-V, N);
+    float fres = pow(1.0 - NdotV, 3.2);
 
-    // Architectural studio chrome environment reflection
+    // High-contrast liquid chrome environment (swirling deep obsidian troughs next to mirror-silver studio bands — luxury-mercury.png DNA!)
     vec3 env = envChrome(Rvec, lightMode);
-    vec3 envSoft = envChrome(normalize(mix(Rvec, N, 0.22)), lightMode);
-    float rough = clamp(0.10 + (1.0 - microDot) * 0.045 * microFade + bevelMag * 0.03, 0.08, 0.22);
-    vec3 studioEnv = mix(env, envSoft, rough * 1.55);
+    // Sharp liquid horizon chrome bands driven by swirling reflection vector Rvec
+    float chromeBand = smoothstep(0.14, 0.86, 0.5 + 0.5 * sin(Rvec.y * 7.2 + Rvec.x * 3.4 + fluidWave * 1.8));
+    float darkTrough = smoothstep(0.42, 0.04, chromeBand);
+    vec3 envLiquid = mix(env * 0.24, env * 1.36 + vec3(0.28, 0.32, 0.40) * chromeBand, 1.0 - darkTrough * 0.84);
 
-    // Delicate Swiss micro-etched sheen modulation
-    float etchSheen = mix(1.0, 0.94 + 0.11 * microDot, microFade * 0.65);
+    float rough = clamp(mix(0.16, 0.045, chromeBand) + bevelMag * 0.02, 0.04, 0.20);
+    vec3 chromeF0 = mix(vec3(0.80, 0.84, 0.92), mix(vec3(0.86), inkLin, 0.14), 0.14);
+    vec3 chromeF = mix(chromeF0, vec3(0.98, 0.99, 1.0), fres);
 
-    // Unselected liquid sterling-mercury F0 + Fresnel
-    float fres = pow(1.0 - NdotV, 4.2);
-    vec3 chromeF0 = mix(vec3(0.76, 0.80, 0.87), mix(vec3(0.82), inkLin, 0.20), 0.16);
-    vec3 chromeF = mix(chromeF0, vec3(0.96, 0.98, 1.0), fres);
+    float spec1 = ggxSpec(N, V, L1, rough + 0.02) * 0.85;
+    float spec2 = ggxSpec(N, V, L2, rough + 0.06) * 0.40;
+    float spec3 = ggxSpec(N, V, L3, rough + 0.10) * 0.16;
+    float waveBoost = 1.0 + clamp(wave * 0.45, -0.34, 0.56);
 
-    // Direct GGX studio softbox specular glints (elevates wave crests & beveled coastlines)
-    float spec1 = ggxSpec(N, V, L1, rough + 0.05) * 0.40;
-    float spec2 = ggxSpec(N, V, L2, rough + 0.09) * 0.24;
-    float spec3 = ggxSpec(N, V, L3, rough + 0.14) * 0.10;
-    float waveBoost = 1.0 + clamp(wave * 0.34, -0.28, 0.44);
+    vec3 mercuryBody = envLiquid * chromeF * (0.46 + 0.78 * localTone) * waveBoost
+                     + vec3(0.98, 0.99, 1.04) * spec1 * chromeF * (0.48 + 0.70 * bevelMag + max(0.0, wave) * 1.05)
+                     + vec3(0.72, 0.86, 1.08) * spec2 * chromeF
+                     + vec3(0.50, 0.58, 0.72) * spec3 * chromeF
+                     + vec3(0.92, 0.96, 1.0) * fres * (0.36 + 0.26 * bevelMag);
 
-    vec3 mercuryHdr = studioEnv * chromeF * etchSheen * (0.76 + 0.26 * frontDepth) * waveBoost
-                    + vec3(0.96, 0.98, 1.02) * spec1 * chromeF * (0.62 + 0.68 * bevelMag + max(0.0, wave) * 0.92)
-                    + vec3(0.76, 0.86, 1.04) * spec2 * chromeF
-                    + vec3(0.55, 0.60, 0.70) * spec3 * chromeF;
+    // Inverted-polarity laser-etched ASCII typography:
+    // On mirror-bright liquid silver ribbons -> razor-crisp obsidian-etched glyphs (never washed out by rim glare!)
+    // Inside dark obsidian reflection troughs -> luminous mirror-silver embossed glyphs!
+    float bodyLuma = dot(mercuryBody, vec3(0.2126, 0.7152, 0.0722));
+    float brightFactor = smoothstep(0.24, 0.68, bodyLuma);
+    vec3 darkEtch = mercuryBody * 0.06 + vec3(0.010, 0.013, 0.020);
+    vec3 lightEtch = vec3(1.18, 1.22, 1.32) * (0.62 + 0.55 * localTone);
+    vec3 glyphEtch = mix(lightEtch, darkEtch, brightFactor);
+    float etchRim = clamp(length(gNorm) * 1.65, 0.0, 1.0) * (0.45 + 0.55 * max(0.0, dot(Nmicro, L1))) * (1.0 - 0.62 * brightFactor);
+    vec3 sculptedChrome = mix(mercuryBody, glyphEtch, gMask * 0.88)
+                        + vec3(1.06, 1.10, 1.18) * etchRim * gMask * 0.68;
 
-    // Crisp rim Fresnel & raised coastline chamfer catchlight
-    mercuryHdr += vec3(0.88, 0.93, 1.0) * fres * (0.26 + 0.22 * bevelMag);
+    // Deep obsidian ground in separated limb gaps with sharp engraved silver ASCII glyphs
+    vec3 gapCol = mix(vec3(0.008, 0.010, 0.015), vec3(0.12, 0.13, 0.16), lightMode)
+                + (vec3(0.55, 0.62, 0.74) + env * 0.55) * gMask * (0.35 + 0.65 * localTone);
 
-    // Selected country: molten anodized copper-terracotta liquid chrome (#e45a22)
+    vec3 mercuryHdr = mix(gapCol, sculptedChrome, moltenField);
+
+    // Selected country: swirling molten copper-terracotta liquid mercury + inverted-polarity laser-etched ASCII glyphs (#e45a22)!
     if (selMask > 0.001) {
-      vec3 copperBase = mix(accentLin, vec3(0.78, 0.11, 0.018), 0.24);
-      vec3 copperF0 = mix(copperBase * 0.95, vec3(0.94, 0.42, 0.16), 0.22);
-      vec3 copperRim = vec3(1.0, 0.76, 0.58); // warm champagne-rose Fresnel & softbox glaze
+      vec3 copperBase = mix(accentLin, vec3(0.80, 0.12, 0.018), 0.22);
+      vec3 copperF0 = mix(copperBase * 0.96, vec3(0.98, 0.44, 0.16), 0.24);
+      vec3 copperRim = vec3(1.0, 0.80, 0.62);
       vec3 copperF = mix(copperF0, copperRim, fres * 0.72);
-
       float ndl1 = max(0.0, dot(N, L1));
       float ndl2 = max(0.0, dot(N, L2));
-      // Deep burnished copper shadows + rich liquid chrome horizon reflection + warm champagne-rose highlights
-      vec3 copperDiffuse = copperBase * (0.075 + 0.28 * ndl1 + 0.10 * ndl2) * (0.64 + 0.36 * frontDepth);
-      vec3 copperRefl = studioEnv * copperF * (0.92 * etchSheen) * waveBoost;
-      vec3 copperSpec = vec3(1.0, 0.80, 0.64) * spec1 * (0.85 + 0.85 * bevelMag + max(0.0, wave) * 1.10)
-                      + vec3(1.0, 0.62, 0.40) * spec2 * 0.78
-                      + copperRim * fres * (0.30 + 0.28 * bevelMag);
-      vec3 copperHdr = copperDiffuse + copperRefl + copperSpec + vec3(1.0, 0.72, 0.46) * floodFront * 1.10;
+
+      vec3 copperBody = copperBase * (0.04 + 0.22 * ndl1 + 0.08 * ndl2) * (0.42 + 0.58 * chromeBand)
+                      + envLiquid * copperF * (0.54 + 0.82 * localTone) * waveBoost
+                      + vec3(1.0, 0.84, 0.68) * spec1 * (0.76 + 0.80 * bevelMag + max(0.0, wave) * 1.15)
+                      + vec3(1.0, 0.58, 0.36) * spec2 * 0.76
+                      + copperRim * fres * (0.36 + 0.28 * bevelMag)
+                      + vec3(1.0, 0.74, 0.48) * floodFront * 1.12;
+
+      float copperLuma = dot(copperBody, vec3(0.2126, 0.7152, 0.0722));
+      float cBright = smoothstep(0.24, 0.64, copperLuma);
+      vec3 copperDarkEtch = copperBody * 0.06 + vec3(0.026, 0.006, 0.003);
+      vec3 copperLightEtch = vec3(1.26, 0.82, 0.52) * (0.68 + 0.52 * localTone);
+      vec3 copperGlyph = mix(copperLightEtch, copperDarkEtch, cBright);
+      float cEtchRim = clamp(length(gNorm) * 1.65, 0.0, 1.0) * (0.45 + 0.55 * max(0.0, dot(Nmicro, L1))) * (1.0 - 0.58 * cBright);
+      vec3 sculptedCopper = mix(copperBody, copperGlyph, gMask * 0.88)
+                          + vec3(1.18, 0.84, 0.56) * cEtchRim * gMask * 0.76;
+      vec3 copperGap = mix(vec3(0.018, 0.008, 0.005), vec3(0.16, 0.08, 0.05), lightMode)
+                     + copperBase * 0.95 * gMask;
+      vec3 copperHdr = mix(copperGap, sculptedCopper, moltenField);
       mercuryHdr = mix(mercuryHdr, copperHdr, selMask);
     }
 
+    finalLandAlpha = landAlpha * (0.58 + 0.42 * max(moltenField, gMask * 0.75));
     matCol = toSrgb(mercuryHdr);
   } else if (uMode == 1) {
-    // ── MODE 1: PRISMATIC OPTICAL CRYSTAL (CAUCHY SPECTRAL DISPERSION) ──
-    // Subtle internal crystal cut-facet shimmer in 3D Earth space so flat interiors read as cut optical quartz
-    vec3 qf = pEarth * 18.0;
-    vec3 facetPerturb = vec3(sin(qf.x + qf.y * 0.6), sin(qf.y - qf.z * 0.6), sin(qf.z + qf.x * 0.6));
-    facetPerturb = (facetPerturb - pEarth * dot(facetPerturb, pEarth)) * 0.038;
+    // ── MODE 1: PRISMATIC OPTICAL CRYSTAL (CUT CRYSTAL LENS TILES + FROSTED 3D BEVELED ASCII GLYPHS + CAUCHY DISPERSION) ──
+    vec4 bev = sampleBevelGlyph(glyphIdx, cellUv);
+    float gMask = smoothstep(0.14, 0.68, bev.r);
+    float gHeight = bev.g;
+    vec2 gNorm = bev.zw;
 
-    vec3 nEarth = normalize(pEarth + gradBevelE * 0.48 + waveDn * 1.48 + facetPerturb);
-    vec3 N = safeFrontNormal(earthToView(nEarth), V);
+    // Physical cut Swarovski/Leica beveled rectangular optical crystal tile per cell!
+    vec2 prismFacet = sign(pCell) * smoothstep(0.52, 0.96, abs(pCell));
+    float bevelEdge = smoothstep(0.60, 0.95, max(abs(pCell.x), abs(pCell.y)));
+
+    vec3 nMacroE = normalize(pEarth + gradBevelE * 0.48 + waveDn * 1.48);
+    vec3 NmacroV = safeFrontNormal(earthToView(nMacroE), V);
+    vec3 N = safeFrontNormal(normalize(
+      NmacroV * 0.72
+      + vec3(prismFacet.x * 0.78 + pCell.x * 0.22 + gNorm.x * 0.65 * gHeight, -(prismFacet.y * 0.78 + pCell.y * 0.22 + gNorm.y * 0.65 * gHeight), 0.85)
+    ), V);
     float NdotV = max(0.001, dot(N, V));
-    float fres = 0.06 + 0.94 * pow(1.0 - NdotV, 3.8);
+    float fres = 0.06 + 0.94 * pow(1.0 - NdotV, 3.4);
 
     // 3-channel Cauchy refractive dispersion vectors (IOR_R=1.48, IOR_G=1.54, IOR_B=1.61)
     vec3 refrR = refract(-V, N, 1.0 / 1.48);
     vec3 refrG = refract(-V, N, 1.0 / 1.54);
     vec3 refrB = refract(-V, N, 1.0 / 1.61);
 
-    // Crisp multi-tap dispersed relief along bevel & wave slope (optical refraction sparkle, never blurry!)
+    // Crisp multi-tap dispersed relief along bevel & wave slope
     float waveEnergy = clamp(abs(wave) * 0.92 + length(waveDn) * 0.80, 0.0, 1.4);
-    vec2 dispDir = vec2(dHdEast, -dHdNorth) + vec2(dot(waveDn, T_east), -dot(waveDn, T_north)) * 0.55;
+    vec2 dispDir = vec2(dHdEast, -dHdNorth) + prismFacet * 0.55 + vec2(dot(waveDn, T_east), -dot(waveDn, T_north)) * 0.55;
     float dLen = length(dispDir);
     vec2 dUnit = dLen > 0.001 ? dispDir / dLen : vec2(0.707, 0.707);
     vec2 uvDisp = dUnit * vec2(INV_ATLAS_SIZE.x / max(0.28, cosLat), INV_ATLAS_SIZE.y) * (0.62 + 1.35 * waveEnergy);
 
     float relR = texture(uRelief, uv + uvDisp).r;
-    float relG = relief;
     float relB = texture(uRelief, uv - uvDisp).r;
     float landR = smoothstep(0.18, 0.54, relR);
     float landG = landAlpha;
     float landB = smoothstep(0.18, 0.54, relB);
-    finalLandAlpha = clamp(max(landG, 0.65 * max(landR, landB)), 0.0, 1.0);
+    float rawPrismAlpha = clamp(max(landG, 0.65 * max(landR, landB)), 0.0, 1.0);
 
     // Chromatic studio reflection split across R/G/B angular offsets
-    vec3 envR = envChrome(reflect(-V, normalize(N + vec3(0.032, 0.012, 0.0))), lightMode);
+    vec3 envR = envChrome(reflect(-V, normalize(N + vec3(0.036, 0.014, 0.0))), lightMode);
     vec3 envG = envChrome(reflect(-V, N), lightMode);
-    vec3 envB = envChrome(reflect(-V, normalize(N - vec3(0.036, 0.014, 0.0))), lightMode);
+    vec3 envB = envChrome(reflect(-V, normalize(N - vec3(0.040, 0.016, 0.0))), lightMode);
     vec3 dispRefl = vec3(envR.r, envG.g, envB.b);
 
-    // Deep translucent sapphire-obsidian crystal interior + internal back-wall refraction
     vec3 refrEnv = vec3(
       envChrome(-refrR, lightMode).r,
       envChrome(-refrG, lightMode).g,
       envChrome(-refrB, lightMode).b
     );
-    vec3 crystalDepth = mix(vec3(0.012, 0.025, 0.062), vec3(0.048, 0.095, 0.215), 0.22 + 0.78 * frontDepth);
-    vec3 crystalRefrTint = mix(vec3(0.14, 0.28, 0.60), vec3(0.42, 0.62, 0.96), 0.28 + 0.72 * frontDepth);
+    vec3 crystalDepth = mix(vec3(0.014, 0.028, 0.068), vec3(0.052, 0.105, 0.235), 0.22 + 0.78 * frontDepth);
+    vec3 crystalRefrTint = mix(vec3(0.16, 0.30, 0.64), vec3(0.46, 0.66, 1.00), 0.28 + 0.72 * frontDepth);
     vec3 splitMask = vec3(0.68 + 0.32 * landR, 0.68 + 0.32 * landG, 0.68 + 0.32 * landB);
-    vec3 bodyHdr = (crystalDepth + refrEnv * crystalRefrTint * 0.62) * splitMask;
+    vec3 bodyHdr = (crystalDepth + refrEnv * crystalRefrTint * 0.64) * splitMask;
 
-    // Concentrated jewel-like spectral caustics on coastlines, Fresnel edges & sunlit wave ridges
-    float causticPhase = (1.0 - NdotV) * 1.9 + bevelMag * 0.95 + wave * 1.65 + (pView.x - pView.y) * 0.45 + uTime * 0.05;
+    // Concentrated jewel-like spectral caustics on crystal tile bevels, coastlines & wave ridges
+    float causticPhase = (1.0 - NdotV) * 1.9 + bevelEdge * 0.85 + bevelMag * 0.90 + wave * 1.65 + (pView.x - pView.y) * 0.45 + uTime * 0.05;
     vec3 causticRgb = spectralColor(causticPhase);
     float edgeSplit = abs(landR - landB);
-    float ridgeCaustic = clamp(pow(bevelMag, 1.35) * 0.85 + pow(waveEnergy, 1.25) * 0.88 + edgeSplit * 1.25, 0.0, 1.45);
+    float ridgeCaustic = clamp(bevelEdge * 0.65 + pow(bevelMag, 1.35) * 0.80 + pow(waveEnergy, 1.25) * 0.85 + edgeSplit * 1.25 + gMask * length(gNorm) * 0.45, 0.0, 1.55);
 
-    // Razor-sharp cut-crystal GGX speculars
-    float spec1 = ggxSpec(N, V, L1, 0.085) * 0.56;
-    float spec2 = ggxSpec(N, V, L2, 0.13) * 0.34;
-    float spec3 = ggxSpec(N, V, L3, 0.17) * 0.16;
+    float spec1 = ggxSpec(N, V, L1, 0.075) * 0.68;
+    float spec2 = ggxSpec(N, V, L2, 0.12) * 0.36;
+    float spec3 = ggxSpec(N, V, L3, 0.16) * 0.16;
 
-    vec3 prismHdr = mix(bodyHdr, dispRefl * vec3(0.76, 0.86, 1.06), clamp(fres * 0.82 + 0.22, 0.0, 0.92))
-                  + causticRgb * ridgeCaustic * (0.26 + 0.52 * fres + 0.55 * max(0.0, wave))
-                  + vec3(0.98, 0.99, 1.05) * spec1 * (0.65 + 0.95 * bevelMag + waveEnergy * 0.72)
-                  + vec3(0.62, 0.84, 1.18) * spec2
-                  + vec3(0.86, 0.68, 1.15) * spec3;
+    vec3 prismBase = mix(bodyHdr, dispRefl * vec3(0.76, 0.88, 1.08), clamp(fres * 0.80 + 0.22, 0.0, 0.90));
+    // Frosted optical ASCII glyph etched inside the center of each crystal tile
+    vec3 frostedGlyph = mix(prismBase * 1.55 + vec3(0.24, 0.30, 0.42), vec3(1.15, 1.18, 1.28), 0.44 + 0.36 * fres);
+    vec3 prismTile = mix(prismBase, frostedGlyph, gMask * (0.56 + 0.36 * cellDome))
+                   + causticRgb * ridgeCaustic * (0.28 + 0.52 * fres + 0.52 * max(0.0, wave))
+                   + vec3(0.98, 0.99, 1.06) * spec1 * (0.58 + 0.85 * max(bevelEdge, bevelMag) + 0.45 * gMask + waveEnergy * 0.72)
+                   + vec3(0.62, 0.84, 1.18) * spec2
+                   + vec3(0.86, 0.68, 1.15) * spec3
+                   + pow(max(oceanCol, vec3(0.0)), vec3(2.2)) * oceanAlpha * 0.26;
 
-    // Subtle refracted back-hemisphere depth inside crystal interior
-    prismHdr += pow(max(oceanCol, vec3(0.0)), vec3(2.2)) * oceanAlpha * 0.26;
+    // Clean dark optical mortar line between cut crystal tiles so the architectural lens grid reads crisply
+    vec3 prismMortar = vec3(0.008, 0.012, 0.024) + crystalDepth * 0.28;
+    vec3 prismHdr = mix(prismMortar, prismTile, cellPillMask);
 
-    // Selected country: deep glowing ruby-amber prismatic crystal (fire-opal dispersion — rich ruby core, fiery amber bevels!)
+    // Selected country: fire-opal ruby-amber cut crystal tiles + luminous amber-frosted ASCII glyphs!
     if (selMask > 0.001) {
       vec3 rubyCore = mix(accentLin * vec3(0.32, 0.055, 0.022), vec3(0.18, 0.012, 0.006), 0.42);
-      vec3 rubyGlow = mix(accentLin * 0.74, vec3(0.88, 0.16, 0.028), 0.38);
-      vec3 amberDisp = mix(vec3(0.92, 0.14, 0.04), vec3(1.0, 0.52, 0.12), causticRgb.r * 0.68 + causticRgb.g * 0.32);
-      vec3 rubyBody = rubyCore * (0.45 + 0.65 * frontDepth) + refrEnv * rubyGlow * 0.44;
-      vec3 rubyRefl = dispRefl * mix(rubyGlow * 0.82, vec3(1.0, 0.64, 0.38), fres * 0.70);
-      vec3 rubyHdr = mix(rubyBody, rubyRefl, clamp(fres * 0.68 + 0.20, 0.0, 0.86))
-                   + amberDisp * (0.04 + ridgeCaustic * 0.58)
-                   + vec3(1.0, 0.68, 0.44) * spec1 * (0.68 + 0.82 * bevelMag + waveEnergy * 0.65)
-                   + vec3(1.0, 0.28, 0.12) * spec2 * 0.66
-                   + vec3(1.0, 0.62, 0.28) * floodFront * 1.10;
-      prismHdr = mix(prismHdr, rubyHdr, selMask);
+      vec3 rubyGlow = mix(accentLin * 0.78, vec3(0.90, 0.18, 0.032), 0.38);
+      vec3 amberDisp = mix(vec3(0.94, 0.16, 0.04), vec3(1.0, 0.56, 0.14), causticRgb.r * 0.68 + causticRgb.g * 0.32);
+      vec3 rubyBody = rubyCore * (0.45 + 0.65 * frontDepth) + refrEnv * rubyGlow * 0.46;
+      vec3 rubyRefl = dispRefl * mix(rubyGlow * 0.84, vec3(1.0, 0.66, 0.40), fres * 0.70);
+      vec3 rubyBase = mix(rubyBody, rubyRefl, clamp(fres * 0.68 + 0.20, 0.0, 0.86));
+      vec3 rubyGlyph = mix(rubyBase * 1.5 + vec3(0.45, 0.18, 0.06), vec3(1.25, 0.82, 0.52), 0.46 + 0.34 * fres);
+      vec3 rubyTile = mix(rubyBase, rubyGlyph, gMask * (0.58 + 0.34 * cellDome))
+                    + amberDisp * (0.06 + ridgeCaustic * 0.62)
+                    + vec3(1.0, 0.70, 0.46) * spec1 * (0.64 + 0.82 * max(bevelEdge, bevelMag) + 0.45 * gMask + waveEnergy * 0.65)
+                    + vec3(1.0, 0.30, 0.14) * spec2 * 0.66
+                    + vec3(1.0, 0.64, 0.30) * floodFront * 1.10;
+      vec3 rubyMortar = vec3(0.022, 0.008, 0.006) + rubyCore * 0.30;
+      prismHdr = mix(prismHdr, mix(rubyMortar, rubyTile, cellPillMask), selMask);
     }
 
+    finalLandAlpha = rawPrismAlpha * (0.52 + 0.48 * cellPillMask);
     matCol = toSrgb(prismHdr);
   } else if (uMode == 2) {
-    // ── MODE 2: 24K BRUSHED GOLD FOIL ──
-    // Continuous ultra-fine anisotropic hairline brush tracks locked to 3D sphere tangent (zero coarse hash blocks!)
-    float rCss = R / max(0.5, uPx);
+    // ── MODE 2: 24K BRUSHED GOLD FOIL (HOT-STAMPED ANISOTROPIC GOLD PLATES + INTAGLIO BEVELED ASCII GLYPHS) ──
+    vec4 bev = sampleBevelGlyph(glyphIdx, cellUv);
+    float gMask = smoothstep(0.14, 0.68, bev.r);
+    float gHeight = bev.g;
+    vec2 gNorm = bev.zw;
+
+    // Continuous ultra-fine anisotropic hairline brush tracks locked to 3D sphere tangent
     float brushFreq = clamp(floor((rCss * 2.15) / 16.0 + 0.5) * 16.0, 224.0, 640.0);
     float brushPx = (PI * R / brushFreq) * max(0.0, pView.z);
     float brushFade = smoothstep(0.65, 2.2, brushPx) * smoothstep(0.06, 0.28, frontDepth);
@@ -909,10 +1032,10 @@ void main() {
                     + sin(bLat * 8.9 + bLon * 2.1) * 0.20;
     float brushVal = brushHair * brushFade;
 
-    // Raised stamped gold bevel + 3D wave slope + fine cross-brush micro-normal perturbation
     vec3 nEarth = normalize(pEarth + gradBevelE * 0.48 + waveDn * 1.45 + T_north * (brushVal * 0.075));
-    vec3 N = safeFrontNormal(earthToView(nEarth), V);
-    // Re-orthogonalize brushed tangent frame around sculpted normal N
+    vec3 Nbase = safeFrontNormal(earthToView(nEarth), V);
+    // Debossed intaglio glyph bevel normal stamped into the 24K gold plate
+    vec3 N = safeFrontNormal(normalize(Nbase + vec3(gNorm.x * 0.95 * gHeight, -gNorm.y * 0.95 * gHeight, 0.0)), V);
     vec3 tProj = Te_view - N * dot(Te_view, N);
     vec3 T = length(tProj) > 1e-4 ? normalize(tProj) : normalize(Tn_view - N * dot(Tn_view, N) + vec3(1e-4, 0.0, 0.0));
     vec3 B = normalize(cross(N, T));
@@ -923,51 +1046,55 @@ void main() {
     vec3 env = envChrome(Rvec, lightMode);
     float envLuma = dot(env, vec3(0.2126, 0.7152, 0.0722));
 
-    // Authentic 3-stop linear 24K bullion gold calibrated strictly below ACES desaturation knee (rich gold, never lemon-cream!)
     vec3 gDeep = vec3(0.055, 0.024, 0.003);
     vec3 gRich = vec3(0.62, 0.34, 0.042);
     vec3 gChampagne = vec3(1.0, 0.78, 0.34);
 
     float ndl1 = max(0.0, dot(N, L1));
     float ndl2 = max(0.0, dot(N, L2));
-    // Anisotropic Ward highlights stretch gracefully into brushed satin ribbons across the 3D curvature
-    float aSpec1 = anisoSpec(N, T, B, V, L1, 0.16, 0.40) * 0.68;
-    float aSpec2 = anisoSpec(N, T, B, V, L2, 0.20, 0.44) * 0.36;
-    float isoCatch = ggxSpec(N, V, L1, 0.15) * (0.18 + 0.48 * bevelMag + max(0.0, wave) * 0.62);
+    float aSpec1 = anisoSpec(N, T, B, V, L1, 0.16, 0.40) * 0.72;
+    float aSpec2 = anisoSpec(N, T, B, V, L2, 0.20, 0.44) * 0.38;
+    float isoCatch = ggxSpec(N, V, L1, 0.15) * (0.20 + 0.48 * bevelMag + max(0.0, wave) * 0.62);
 
     float waveBoost = 1.0 + clamp(wave * 0.36, -0.30, 0.46);
     float tone = clamp(0.10 + 0.38 * ndl1 + 0.12 * ndl2 + envLuma * 0.46 + brushVal * 0.09, 0.0, 1.35);
     vec3 goldBody = mix(gDeep, gRich, smoothstep(0.04, 0.78, tone)) * (0.64 + 0.36 * frontDepth) * waveBoost;
     goldBody = mix(goldBody, gChampagne * 0.72, smoothstep(0.74, 1.35, tone) * 0.42);
 
-    vec3 foilHdr = goldBody
-                 + gRich * env * 0.56 * (0.93 + 0.14 * brushVal) * waveBoost
-                 + gChampagne * (aSpec1 + isoCatch) * (0.68 + 0.72 * bevelMag)
-                 + vec3(0.88, 0.58, 0.20) * aSpec2
-                 + gChampagne * fres * (0.24 + 0.24 * bevelMag);
+    vec3 goldPlate = goldBody
+                   + gRich * env * 0.56 * (0.93 + 0.14 * brushVal) * waveBoost
+                   + gChampagne * (aSpec1 + isoCatch) * (0.68 + 0.72 * bevelMag)
+                   + vec3(0.88, 0.58, 0.20) * aSpec2
+                   + gChampagne * fres * (0.24 + 0.24 * bevelMag);
+    goldPlate *= (0.72 + 0.28 * smoothstep(0.18, 0.72, relief));
 
-    // Subtle recessed coastline shadow crease right at outer deboss boundary
-    foilHdr *= (0.72 + 0.28 * smoothstep(0.18, 0.72, relief));
+    // Matte obsidian cotton cardstock deboss ground + bright hot-stamped 24K gold glyph strokes!
+    float grain = hash12(floor(vec2(xPx, yPx) / max(1.0, uPx * 0.85))) - 0.5;
+    vec3 cottonGround = mix(vec3(0.022, 0.019, 0.016), vec3(0.14, 0.12, 0.10), lightMode) + grain * 0.015;
+    float foilPresence = clamp(max(gMask * 0.96, cellPillMask * smoothstep(0.32, 0.88, cellDome) * 0.34), 0.0, 1.0);
+    float stampLip = clamp(length(gNorm) * 1.45, 0.0, 1.0);
+    vec3 foilHdr = mix(cottonGround + goldPlate * 0.12 * cellPillMask, goldPlate * (0.92 + 0.32 * gHeight) + gChampagne * stampLip * 0.48, foilPresence);
 
-    // Selected country: rich burnished anodized rose-copper stamped foil
+    // Selected country: rich burnished anodized rose-copper hot-stamped foil typography
     if (selMask > 0.001) {
       vec3 rDeep = accentLin * vec3(0.14, 0.045, 0.018);
-      vec3 rRich = mix(accentLin * 0.76, vec3(0.72, 0.14, 0.045), 0.32);
-      vec3 rRose = vec3(1.0, 0.64, 0.42);
+      vec3 rRich = mix(accentLin * 0.78, vec3(0.74, 0.15, 0.045), 0.32);
+      vec3 rRose = vec3(1.0, 0.66, 0.44);
       vec3 roseBody = mix(rDeep, rRich, smoothstep(0.04, 0.76, tone)) * (0.66 + 0.34 * frontDepth) * waveBoost;
-      vec3 roseHdr = roseBody
-                   + rRich * env * 0.54 * (0.93 + 0.14 * brushVal) * waveBoost
-                   + rRose * (aSpec1 + isoCatch * 1.05) * (0.72 + 0.72 * bevelMag)
-                   + vec3(0.88, 0.36, 0.20) * aSpec2
-                   + rRose * fres * (0.28 + 0.26 * bevelMag)
-                   + vec3(1.0, 0.74, 0.48) * floodFront * 1.05;
+      vec3 rosePlate = roseBody
+                     + rRich * env * 0.54 * (0.93 + 0.14 * brushVal) * waveBoost
+                     + rRose * (aSpec1 + isoCatch * 1.05) * (0.72 + 0.72 * bevelMag)
+                     + vec3(0.88, 0.36, 0.20) * aSpec2
+                     + rRose * fres * (0.28 + 0.26 * bevelMag)
+                     + vec3(1.0, 0.74, 0.48) * floodFront * 1.05;
+      vec3 roseHdr = mix(cottonGround + rosePlate * 0.14 * cellPillMask, rosePlate * (0.95 + 0.32 * gHeight) + rRose * stampLip * 0.52, foilPresence);
       foilHdr = mix(foilHdr, roseHdr, selMask);
     }
 
+    finalLandAlpha = landAlpha * (0.58 + 0.42 * foilPresence);
     matCol = toSrgb(foilHdr);
   } else {
-    // ── MODE 3: KINETIC WOVEN SATIN SILK ──
-    // Blend sphere latitude flow (T_east) smoothly with coastline bevel contour tangent!
+    // ── MODE 3: KINETIC WOVEN SATIN SILK (CONTOUR SATIN WEAVE + FLOWING BEVELED MICRO-TYPOGRAPHY) ──
     vec3 contourT = cross(pEarth, gradBevelE);
     float contourLen = length(contourT);
     vec3 flowE = contourLen > 0.025
@@ -975,13 +1102,10 @@ void main() {
       : T_east;
     vec3 bitanE = normalize(cross(pEarth, flowE));
 
-    // Fine 3D contour-aligned satin warp & weft threads with gentle living kinetic undulation
-    float rCss = R / max(0.5, uPx);
     float threadFreq = clamp(floor((rCss * 1.65) / 16.0 + 0.5) * 16.0, 176.0, 480.0);
     float threadPx = (PI * R / threadFreq) * max(0.0, pView.z);
     float threadFade = smoothstep(0.85, 2.5, threadPx) * smoothstep(0.06, 0.28, frontDepth);
 
-    // Flow coordinates smoothly warped by bevel relief, wave displacement, and calm living breath
     float breath = sin(lon * 3.0 + lat * 4.0 - uTime * 0.75) * 0.35;
     float uCoord = lat * threadFreq * 0.92 + relief * 3.1 + wave * 4.8 + breath;
     float vCoord = lon * cosLat * threadFreq * 0.46 - relief * 1.8 + uTime * 0.18;
@@ -991,9 +1115,16 @@ void main() {
     float weave = (warp * 0.76 + weft * 0.24) * threadFade;
     float satinThread = 0.5 + 0.5 * (warp * 0.78 + weft * 0.22);
 
-    // Sculpted 3D silk normal with crisp woven thread micro-ridges
+    // Gently flow-warped beveled micro-typography woven right into the kinetic silk threads!
+    vec2 silkCellUv = fract((relPx + vec2(warp, weft) * (cellW * 0.14)) / cellSz);
+    vec4 bev = sampleBevelGlyph(glyphIdx, silkCellUv);
+    float gMask = smoothstep(0.14, 0.68, bev.r);
+    float gHeight = bev.g;
+    vec2 gNorm = bev.zw;
+
     vec3 nEarth = normalize(pEarth + gradBevelE * 0.42 + waveDn * 1.45 + bitanE * (weave * 0.16));
-    vec3 N = safeFrontNormal(earthToView(nEarth), V);
+    vec3 Nbase = safeFrontNormal(earthToView(nEarth), V);
+    vec3 N = safeFrontNormal(normalize(Nbase + vec3(gNorm.x * 0.55 * gHeight, -gNorm.y * 0.55 * gHeight, 0.0)), V);
     vec3 tRaw = earthToView(flowE);
     vec3 tsProj = tRaw - N * dot(tRaw, N);
     vec3 T_silk = length(tsProj) > 1e-4 ? normalize(tsProj) : normalize(Tn_view - N * dot(Tn_view, N) + vec3(1e-4, 0.0, 0.0));
@@ -1001,7 +1132,6 @@ void main() {
     float NdotV = max(0.001, dot(N, V));
     float fres = pow(1.0 - NdotV, 2.9);
 
-    // Dual-lobe Kajiya-Kay anisotropic satin sheen along the 3D silk threads!
     vec3 H1 = normalize(V + L1);
     vec3 H2 = normalize(V + L2);
     float tdh1 = dot(T_silk, H1);
@@ -1009,40 +1139,39 @@ void main() {
     float tdh2 = dot(T_silk, H2);
     float sinTH2 = sqrt(max(0.0, 1.0 - tdh2 * tdh2));
 
-    // Directional shadow modulation so silk drapes from velvety slate-pearl folds up into luminous satin ribbons!
     float ndl1 = max(0.0, dot(N, L1));
     float ndl2 = max(0.0, dot(N, L2));
     float sheenBroad = pow(sinTH1, 7.2) * (0.14 + 0.86 * pow(ndl1, 1.35)) * 0.68 + pow(sinTH2, 5.6) * (0.12 + 0.88 * ndl2) * 0.24;
     float sheenTight = pow(sinTH1, 28.0) * (0.25 + 0.75 * ndl1) * 0.78 + pow(sinTH2, 20.0) * 0.26;
 
-    // Subtle mother-of-pearl iridescence driven by view angle & weave orientation
     float pearlPhase = NdotV * 4.4 + dot(T_silk, V) * 2.5 + wave * 1.6 + uTime * 0.08;
     vec3 pearl = 0.84 + 0.16 * cos(pearlPhase + vec3(0.18, 1.12, 2.38));
 
     float waveBoost = 1.0 + clamp(wave * 0.42, -0.34, 0.50);
 
-    // Haute couture smoked-platinum / pearl satin (lush dark velvet folds -> gleaming mother-of-pearl sheen ribbons!)
     vec3 silkShadow = mix(vec3(0.022, 0.024, 0.036), vec3(0.036, 0.040, 0.056), lightMode);
     vec3 silkMid    = mix(vec3(0.18, 0.19, 0.24), vec3(0.13, 0.14, 0.19), lightMode) * pearl;
     float threadMod = mix(1.0, 0.68 + 0.52 * pow(satinThread, 1.4), threadFade);
 
-    vec3 silkHdr = mix(silkShadow, silkMid, clamp(0.08 + 0.68 * pow(ndl1, 1.25) + 0.18 * ndl2, 0.0, 1.0)) * threadMod * (0.58 + 0.42 * frontDepth) * waveBoost
-                 + mix(silkMid * 1.45, pearl * vec3(0.72, 0.74, 0.82), 0.42) * sheenBroad * (0.85 + 0.65 * satinThread) * waveBoost
-                 + mix(vec3(0.94, 0.93, 1.0), pearl, 0.52) * sheenTight * (0.52 + 0.85 * bevelMag + max(0.0, wave) * 0.95)
-                 + pearl * mix(vec3(0.56, 0.58, 0.70), vec3(0.36, 0.38, 0.48), lightMode) * fres * (0.48 + 0.28 * bevelMag);
+    vec3 silkBody = mix(silkShadow, silkMid, clamp(0.08 + 0.68 * pow(ndl1, 1.25) + 0.18 * ndl2, 0.0, 1.0)) * threadMod * (0.58 + 0.42 * frontDepth) * waveBoost
+                  + mix(silkMid * 1.45, pearl * vec3(0.72, 0.74, 0.82), 0.42) * sheenBroad * (0.85 + 0.65 * satinThread) * waveBoost
+                  + mix(vec3(0.94, 0.93, 1.0), pearl, 0.52) * sheenTight * (0.52 + 0.85 * bevelMag + max(0.0, wave) * 0.95)
+                  + pearl * mix(vec3(0.56, 0.58, 0.70), vec3(0.36, 0.38, 0.48), lightMode) * fres * (0.48 + 0.28 * bevelMag);
+    vec3 silkGlyph = silkBody * 1.68 + pearl * vec3(0.45, 0.44, 0.52) * (0.35 + 0.65 * sheenBroad);
+    vec3 silkHdr = mix(silkBody * 0.78, silkGlyph, gMask * 0.74);
 
-    // Selected country: rich burnt-terracotta woven satin silk (#e45a22 — velvety oxblood shadows, warm apricot-pearl sheen!)
     if (selMask > 0.001) {
       vec3 tSilkDeep = accentLin * vec3(0.085, 0.024, 0.012);
       vec3 tSilkMid  = mix(accentLin * 0.52, vec3(0.64, 0.10, 0.022), 0.30);
       vec3 tSilkHi   = vec3(1.0, 0.68, 0.46) * mix(vec3(1.0), pearl, 0.34);
 
-      vec3 selSilkHdr = mix(tSilkDeep, tSilkMid, clamp(0.10 + 0.72 * pow(ndl1, 1.2) + 0.16 * ndl2, 0.0, 1.0)) * threadMod * (0.62 + 0.38 * frontDepth) * waveBoost
-                      + mix(tSilkMid * 1.5, tSilkHi * 0.62, 0.35) * sheenBroad * (0.95 + 0.65 * satinThread) * waveBoost
-                      + tSilkHi * sheenTight * (0.68 + 0.85 * bevelMag + max(0.0, wave) * 1.02)
-                      + tSilkHi * fres * (0.34 + 0.26 * bevelMag)
-                      + vec3(1.0, 0.68, 0.44) * floodFront * 1.05;
-      silkHdr = mix(silkHdr, selSilkHdr, selMask);
+      vec3 selBody = mix(tSilkDeep, tSilkMid, clamp(0.10 + 0.72 * pow(ndl1, 1.2) + 0.16 * ndl2, 0.0, 1.0)) * threadMod * (0.62 + 0.38 * frontDepth) * waveBoost
+                   + mix(tSilkMid * 1.5, tSilkHi * 0.62, 0.35) * sheenBroad * (0.95 + 0.65 * satinThread) * waveBoost
+                   + tSilkHi * sheenTight * (0.68 + 0.85 * bevelMag + max(0.0, wave) * 1.02)
+                   + tSilkHi * fres * (0.34 + 0.26 * bevelMag)
+                   + vec3(1.0, 0.68, 0.44) * floodFront * 1.05;
+      vec3 selGlyph = selBody * 1.65 + tSilkHi * (0.38 + 0.62 * sheenBroad);
+      silkHdr = mix(silkHdr, mix(selBody * 0.80, selGlyph, gMask * 0.76), selMask);
     }
 
     matCol = toSrgb(silkHdr);
@@ -1061,6 +1190,8 @@ void main() {
 interface UniformLocations {
   uAtlas: WebGLUniformLocation | null;
   uRelief: WebGLUniformLocation | null;
+  uGlyphAtlas: WebGLUniformLocation | null;
+  uGlyphCount: WebGLUniformLocation | null;
   uMode: WebGLUniformLocation | null;
   uResolution: WebGLUniformLocation | null;
   uPx: WebGLUniformLocation | null;
@@ -1152,6 +1283,8 @@ function queryUniforms(gl: WebGL2RenderingContext, prog: WebGLProgram): UniformL
   return {
     uAtlas: gl.getUniformLocation(prog, 'uAtlas'),
     uRelief: gl.getUniformLocation(prog, 'uRelief'),
+    uGlyphAtlas: gl.getUniformLocation(prog, 'uGlyphAtlas'),
+    uGlyphCount: gl.getUniformLocation(prog, 'uGlyphCount'),
     uMode: gl.getUniformLocation(prog, 'uMode'),
     uResolution: gl.getUniformLocation(prog, 'uResolution'),
     uPx: gl.getUniformLocation(prog, 'uPx'),
@@ -1210,6 +1343,7 @@ export function createGlobeOpticalGl(
   let vao: WebGLVertexArrayObject | null = null;
   let atlasTex: WebGLTexture | null = null;
   let reliefTex: WebGLTexture | null = null;
+  let glyphAtlas: GlyphAtlasResult | null = null;
   let locs: UniformLocations | null = null;
   let contextLost = false;
   let destroyed = false;
@@ -1224,11 +1358,13 @@ export function createGlobeOpticalGl(
       vao = null;
       atlasTex = null;
       reliefTex = null;
+      glyphAtlas = null;
       locs = null;
       return;
     }
     if (atlasTex) { gl.deleteTexture(atlasTex); atlasTex = null; }
     if (reliefTex) { gl.deleteTexture(reliefTex); reliefTex = null; }
+    if (glyphAtlas) { gl.deleteTexture(glyphAtlas.texture); glyphAtlas = null; }
     if (vao) { gl.deleteVertexArray(vao); vao = null; }
     if (program) { gl.deleteProgram(program); program = null; }
     locs = null;
@@ -1252,7 +1388,8 @@ export function createGlobeOpticalGl(
 
     atlasTex = uploadR8Texture(gl, atlasGrid, gl.NEAREST);
     reliefTex = uploadR8Texture(gl, reliefGrid, gl.LINEAR);
-    if (!atlasTex || !reliefTex) {
+    glyphAtlas = createBeveledGlyphAtlasTexture(gl, OPTICAL_GLYPH_RAMP);
+    if (!atlasTex || !reliefTex || !glyphAtlas) {
       releaseGpuResources();
       return false;
     }
@@ -1261,6 +1398,8 @@ export function createGlobeOpticalGl(
     gl.useProgram(program);
     gl.uniform1i(locs.uAtlas, 0);
     gl.uniform1i(locs.uRelief, 1);
+    gl.uniform1i(locs.uGlyphAtlas, 2);
+    gl.uniform1f(locs.uGlyphCount, glyphAtlas.count);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -1279,6 +1418,7 @@ export function createGlobeOpticalGl(
     vao = null;
     atlasTex = null;
     reliefTex = null;
+    glyphAtlas = null;
     locs = null;
     if (!hidden) {
       canvas.style.display = 'none';
@@ -1305,7 +1445,7 @@ export function createGlobeOpticalGl(
   };
 
   const render = (params: GlobeOpticalParams): boolean => {
-    if (destroyed || contextLost || !gl || !program || !vao || !locs || !atlasTex || !reliefTex) {
+    if (destroyed || contextLost || !gl || !program || !vao || !locs || !atlasTex || !reliefTex || !glyphAtlas) {
       return false;
     }
     if (gl.isContextLost()) {
@@ -1336,6 +1476,8 @@ export function createGlobeOpticalGl(
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, reliefTex);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, glyphAtlas.texture);
 
     const c0 = params.centre * RAD;
     const t0 = params.tilt * RAD;
