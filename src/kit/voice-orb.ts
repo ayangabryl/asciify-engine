@@ -1178,9 +1178,22 @@ export function voiceOrb(element: HTMLElement, options: VoiceOrbOptions = {}): V
     return clamp((sum / (n * 255)) * 1.45);
   };
 
+  const VOICE_CUSTOM_LOOK_KEYS = [
+    'charset', 'cellSize', 'cellAspect', 'cellFit', 'font', 'fontWeight', 'glyphScale',
+    'mark', 'surface', 'finish', 'dotScale', 'markAngle', 'accents', 'shuffle',
+    'sample', 'linePitch', 'lineWeight', 'sparkle', 'textRepeat', 'glyphOrder',
+    'color', 'background', 'brightness', 'contrast', 'gamma', 'invert', 'levels',
+    'blend', 'saturation', 'ramp', 'shade', 'backdrop', 'post', 'calibrateCharset',
+  ] as const;
+
   const wantsSilkGl = (o: VoiceOrbOptions): boolean => {
     if (o.charset !== undefined || o.draw !== undefined) return false;
-    if (o.look && Object.keys(o.look).length > 0) return false;
+    if (o.look) {
+      const rec = o.look as Record<string, unknown>;
+      for (let i = 0; i < VOICE_CUSTOM_LOOK_KEYS.length; i++) {
+        if (rec[VOICE_CUSTOM_LOOK_KEYS[i]] !== undefined) return false;
+      }
+    }
     return true;
   };
   const isDeterministic = () =>

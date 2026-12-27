@@ -2,6 +2,14 @@
 
 Notable changes to `asciify-engine`, newest first. Releases are published to [npm](https://www.npmjs.com/package/asciify-engine) from version tags.
 
+## 5.9.3 (2026-12-27)
+
+### Fixed & Improved
+
+- **Native 2× Retina Globe & VoiceOrb Shaders on Touch Devices & Shared Contexts (`src/kit/globe.ts`, `src/kit/voice-orb.ts`, `src/kit/globe-modes.ts`, `src/kit/globe-optical-gl.ts`):**
+  - Fixed `globe()` and `voiceOrb()` treating non-visual host-plumbing `look` options (`look: { tap: 'none' }` on touch devices, `look: { context: 'shared' }`, or empty/undefined keys) as custom `GlyphField` overrides — restoring full native 2× Retina `braille`, `ascii`, `halftone`, WebGL2 3D PBR `mercury`/`prism`/`foil`/`silk`, and WebGL2 3D Fibonacci `voiceOrb` rendering on phones and shared-context mounts.
+  - Tuned directional 3D sculptural shading across the full `' .·:-=+*#%@'` ASCII ramp and responsive mobile density floors for `braille`, `ascii`, and `halftone`, plus balanced Liquid Mercury southern-hemisphere bounce reflections and `preserveDrawingBuffer` forwarding on `createGlobeOpticalGl()`.
+
 ## 5.9.2 (2026-12-27)
 
 ### Improved

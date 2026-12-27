@@ -46,7 +46,7 @@ export const MCP_BANNER_FONTS = [
   'Ogre', 'Bloody', 'Cyberlarge',
 ] as const;
 
-export const MCP_DEFAULT_VERSION = '5.9.2' as const;
+export const MCP_DEFAULT_VERSION = '5.9.3' as const;
 
 /** Exact 26 published tree-shaken entry points in `asciify-engine` v5.7.0 (`package.json` exports). */
 export const MCP_ENTRY_POINTS = [

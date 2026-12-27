@@ -759,10 +759,10 @@ export function paintRetinaBrailleSphere(p: GlobeModeRenderParams): void {
     drawGraticule(pen, cx, cy, R, dpr, c0, ct, st, graticule, ir, ig, ib);
   }
 
-  // Authentic 2×4 Braille cell geometry with tactile kerning & airy circular pin radius
-  const subStep = clamp(Rcss * 0.0056, 2.25, 2.85) * dpr;
-  const cellW = subStep * 2 + 1.35 * dpr;
-  const cellH = subStep * 4 + 1.85 * dpr;
+  // Authentic 2×4 Braille cell geometry with proportional kerning & airy circular pins across mobile and desktop
+  const subStep = clamp(Rcss * 0.0056, 1.72, 2.75) * dpr;
+  const cellW = subStep * 2 + Math.max(0.85 * dpr, subStep * 0.54);
+  const cellH = subStep * 4 + Math.max(1.15 * dpr, subStep * 0.72);
   const dotR = subStep * 0.355;
   const halfSub = subStep * 0.5;
   const halfCellY = subStep * 1.5;
@@ -1106,9 +1106,9 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
     drawGraticule(pen, cx, cy, R, dpr, c0, ct, st, graticule, ir, ig, ib);
   }
 
-  // Legible Retina monospace letterpress grid (~110–145 columns across full/dome sphere)
-  const cellW = Math.max(4, Math.round(clamp(Rcss * 0.0155, 6.2, 7.6) * dpr));
-  const cellH = Math.max(6, Math.round(cellW * 1.52));
+  // Legible Retina monospace letterpress grid (~76 cols on 390px mobile, ~135–160 cols on desktop)
+  const cellW = Math.max(4, Math.round(clamp(Rcss * 0.0138, 4.6, 6.6) * dpr));
+  const cellH = Math.max(6, Math.round(cellW * 1.48));
   const subDx = cellW * 0.26;
   const subDy = cellH * 0.26;
 
@@ -1265,9 +1265,10 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
 
       const edgeDist = vz > HORIZON_VZ ? vz - HORIZON_VZ : 0;
       const frontDepth = edgeDist * INV_FRONT_SPAN;
-      const limb = 0.16 + 0.84 * frontDepth * (1.28 - 0.28 * frontDepth);
-      const sphereNdotL = clamp(vx * LX + vy * LY + vz * LZ);
-      const key = 0.12 + 0.88 * sphereNdotL * (0.45 + 0.55 * sphereNdotL);
+      const limb = 0.14 + 0.86 * frontDepth * (1.24 - 0.24 * frontDepth);
+      // Directional studio key light for sculpted 3D ASCII typography across the full ramp (· : - = + * # % @)
+      const sphereNdotL = clamp(vx * 0.44 + vy * 0.54 + vz * 0.717);
+      const key = 0.10 + 0.90 * sphereNdotL * (0.36 + 0.64 * sphereNdotL);
       const dome = key * limb;
 
       // Analytical wave-slope lighting evaluated ONCE per wave-touched land cell
@@ -1288,18 +1289,19 @@ export function paintRetinaAsciiSphere(p: GlobeModeRenderParams): void {
         }
       }
 
-      // Rich full-ramp 3D tone T in [0.14..0.98] modulated by wave slope, 2×2 coverage & 4×4 Bayer dither
-      const baseT = clamp(0.14 + 0.86 * dome, 0.14, 0.98);
-      const shadedT = clamp(baseT * (0.26 + 0.74 * waveShade) + spec * 0.48, 0.12, 0.98);
+      // Sculpted full-ramp 3D tone across ' .·:-=+*#%@' (avoids flat uniform #% wall on front-center continents)
+      const sculptedDome = Math.pow(clamp(dome, 0, 1), 1.32);
+      const baseT = clamp(0.10 + 0.88 * sculptedDome, 0.10, 0.98);
+      const shadedT = clamp(baseT * (0.26 + 0.74 * waveShade) + spec * 0.48, 0.10, 0.98);
       const covMul = ASCII_COV_MUL[landHits];
       const bayer = BAYER4[bayerRowOff | (col & 3)];
-      const ditheredT = clamp(shadedT * covMul + (bayer - 0.5) * 0.11, 0.06, 0.995);
+      const ditheredT = clamp(shadedT * covMul + (bayer - 0.5) * 0.12, 0.06, 0.995);
       const glyphIdx = clamp(Math.round(ditheredT * 9.5 + 0.5), 1, 10);
 
       // Selected country keeps the FULL 3D typographic character ramp in vivid luminous Pantone terracotta
       if (selHits > 0 && selHits * 2 >= landHits) {
         const covLift = 0.84 + 0.16 * (landHits * 0.25);
-        const baseCountry = (darkSurface ? 0.68 : 0.62) + 0.54 * dome;
+        const baseCountry = (darkSurface ? 0.66 : 0.60) + 0.56 * sculptedDome;
         const countryLight = clamp(
           (baseCountry * (0.42 + 0.58 * waveShade) + spec * (darkSurface ? 0.74 : 0.42)) * covLift,
           accMinL,
@@ -1397,7 +1399,7 @@ export function paintRetinaHalftoneSphere(p: GlobeModeRenderParams): void {
 
   // Exact 45°-rotated square lattice:
   // Neighbor vectors (±step45, step45) have Euclidean length `pitch` at ±45°
-  const pitch = clamp(Rcss * 0.011, 4.4, 5.8) * dpr;
+  const pitch = clamp(Rcss * 0.011, 3.2, 5.6) * dpr;
   const step45 = pitch * SQRT1_2;
   const colStride = step45 * 2;
   const subOff = step45 * 0.5; // Exact 4 quadrant centers of the 45°-rotated square cell

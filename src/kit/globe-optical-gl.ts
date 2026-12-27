@@ -379,24 +379,24 @@ vec3 envChrome(vec3 R, float lightMode) {
   col *= (1.0 - 0.84 * darkSeam);
 
   // Subtle razor-thin horizon edge gleam just above the dark seam
-  float horzGleam = exp(-pow((ry - 0.028) / 0.032, 2.0)) * (0.42 + 0.58 * smoothstep(0.0, 0.85, abs(R.x)));
-  col += vec3(0.62, 0.68, 0.78) * horzGleam * 0.58;
+  float horzGleam = exp(-pow((ry - 0.028) / 0.032, 2.0)) * (0.40 + 0.60 * smoothstep(0.0, 0.85, abs(R.x)));
+  col += vec3(0.60, 0.66, 0.76) * horzGleam * 0.42;
 
   // Primary sleek curved overhead studio softbox strip (upper-right arc — never a harsh white blob over center!)
   float band1U = R.x - 0.20 * R.z - 0.24 * ry;
   float strip1 = smoothstep(0.24, 0.76, ry) * smoothstep(0.95, 0.58, ry)
                * smoothstep(0.64, 0.14, abs(band1U - 0.10));
-  col += vec3(1.58, 1.62, 1.72) * strip1 * 1.15;
+  col += vec3(1.52, 1.56, 1.66) * strip1 * 1.12;
 
   // Secondary cool titanium overhead rim strip (upper-left studio reflector)
   float strip2Dot = dot(R, normalize(vec3(-0.74, 0.44, 0.51)));
   float strip2 = smoothstep(0.66, 0.96, strip2Dot);
-  col += vec3(1.18, 1.28, 1.48) * strip2 * 0.95;
+  col += vec3(1.16, 1.26, 1.46) * strip2 * 0.92;
 
-  // Subtle lower-right architectural bounce card so southern-hemisphere bevels stay sculpted
+  // Subtle lower-right architectural bounce card so southern-hemisphere bevels stay sculpted without clipping white
   float bounceDot = dot(R, normalize(vec3(0.66, -0.36, 0.66)));
   float bounce = smoothstep(0.54, 0.95, bounceDot);
-  col += vec3(0.32, 0.36, 0.44) * bounce * 0.68;
+  col += vec3(0.28, 0.32, 0.40) * bounce * 0.50;
 
   // On light surfaces, gently deepen mid-floor reflections so chrome pops crisply off alabaster paper
   col *= mix(1.0, 0.94, lightMode);
@@ -1179,7 +1179,10 @@ function queryUniforms(gl: WebGL2RenderingContext, prog: WebGLProgram): UniformL
  * cleanly beneath route/pin overlays and `.af-gdial`). Returns `null` if WebGL2 or shader compile
  * is unavailable so callers can fall back gracefully.
  */
-export function createGlobeOpticalGl(host: HTMLElement): GlobeOpticalGl | null {
+export function createGlobeOpticalGl(
+  host: HTMLElement,
+  opts?: { preserveDrawingBuffer?: boolean },
+): GlobeOpticalGl | null {
   if (typeof document === 'undefined') return null;
 
   const canvas = document.createElement('canvas');
@@ -1195,7 +1198,7 @@ export function createGlobeOpticalGl(host: HTMLElement): GlobeOpticalGl | null {
       antialias: false,
       depth: false,
       stencil: false,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: Boolean(opts?.preserveDrawingBuffer),
       powerPreference: 'high-performance',
     });
   } catch {

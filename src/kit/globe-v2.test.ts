@@ -276,4 +276,56 @@ describe('globe v2: geodesic ripples, country highlight, 2-axis drag & dial', ()
 
     g.destroy();
   });
+
+  it('keeps native 2x Retina Braille/ASCII/Mercury renderers active when look only has plumbing keys (tap/context)', async () => {
+    for (const plumbingLook of [{ tap: 'none' as const }, { context: 'shared' as const }, {}]) {
+      const host = element();
+      host.rect = { left: 0, top: 0, width: 358, height: 340 };
+      env.styles.set(host, { backgroundColor: 'rgb(9, 9, 11)', color: 'rgb(236, 232, 223)' });
+
+      const g = globe(as(host), {
+        mode: 'braille',
+        layout: 'dome',
+        country: 'US',
+        accent: '#e45a22',
+        speed: 0,
+        look: plumbingLook,
+      });
+      await flush();
+      run(16);
+
+      // Native Retina Braille draws directly onto overlay canvas (arc calls > 100) rather than legacy globeFrame
+      const overlayCanvas = host.children.find((c) => c.tagName === 'CANVAS' && c.dataset.asciiKit === undefined);
+      expect(overlayCanvas).toBeDefined();
+      const arcSpy = vi.fn();
+      if (overlayCanvas?.ctx) overlayCanvas.ctx.arc = arcSpy;
+      g.ripple(39.8, -98.6, { duration: 600 });
+      run(120);
+      expect(arcSpy.mock.calls.length).toBeGreaterThan(100);
+
+      // Native Retina ASCII also renders directly via fillText on the overlay canvas
+      const fillTextSpy = vi.fn();
+      if (overlayCanvas?.ctx) overlayCanvas.ctx.fillText = fillTextSpy;
+      g.setMode('ascii');
+      run(32);
+      expect(fillTextSpy.mock.calls.length).toBeGreaterThan(40);
+
+      g.destroy();
+      expect(canvases(host)).toHaveLength(0);
+    }
+
+    // Explicit visual look override (e.g. cellSize) still routes to custom GlyphField path
+    const host2 = element();
+    host2.rect = { left: 0, top: 0, width: 400, height: 400 };
+    const g2 = globe(as(host2), {
+      mode: 'braille',
+      speed: 0,
+      look: { cellSize: 10 },
+    });
+    await flush();
+    run(16);
+    const overlayCanvas2 = host2.children.find((c) => c.tagName === 'CANVAS' && c.dataset.asciiKit === undefined);
+    expect(overlayCanvas2).toBeUndefined();
+    g2.destroy();
+  });
 });

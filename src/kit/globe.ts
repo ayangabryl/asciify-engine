@@ -1390,6 +1390,27 @@ const normalizeGlobeMode = (raw: GlobeMode | 'dot' | 'glyph' | undefined): Globe
   return raw;
 };
 
+const CUSTOM_FIELD_LOOK_KEYS = [
+  'charset', 'cellSize', 'cellAspect', 'cellFit', 'font', 'fontWeight', 'glyphScale',
+  'mark', 'surface', 'finish', 'dotScale', 'markAngle', 'accents', 'shuffle',
+  'sample', 'linePitch', 'lineWeight', 'sparkle', 'textRepeat', 'glyphOrder',
+  'color', 'background', 'brightness', 'contrast', 'gamma', 'invert', 'levels',
+  'blend', 'saturation', 'ramp', 'shade', 'backdrop', 'post', 'calibrateCharset',
+] as const;
+
+/**
+ * True only when `look` carries an explicit visual GlyphField override — NOT host/interaction
+ * plumbing keys like `tap: 'none'` (touch devices), `context: 'shared'`, `hover`, or `undefined` keys.
+ */
+function hasCustomFieldLook(look: GlyphFieldOptions | undefined): boolean {
+  if (!look) return false;
+  const rec = look as Record<string, unknown>;
+  for (let i = 0; i < CUSTOM_FIELD_LOOK_KEYS.length; i++) {
+    if (rec[CUSTOM_FIELD_LOOK_KEYS[i]] !== undefined) return true;
+  }
+  return false;
+}
+
 /**
  * A 3D interactive optical globe with 0.333° Natural Earth 1:50m continents, 200 selectable countries with exact border
  * flood highlights, true 3D geodesic ripple shockwaves (click, hover, arrival & imperative `ripple()`), spring drop-in pins,
@@ -1563,7 +1584,8 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
   const ensureOpticalGl = () => {
     if (opticalGl || opticalGlTried || typeof document === 'undefined') return opticalGl;
     opticalGlTried = true;
-    opticalGl = createGlobeOpticalGl(element);
+    const preserve = Boolean(o().preserveDrawingBuffer || o().look?.preserveDrawingBuffer);
+    opticalGl = createGlobeOpticalGl(element, { preserveDrawingBuffer: preserve });
     return opticalGl;
   };
   const clearOverlay = () => {
@@ -1690,7 +1712,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
     resolution: (w, h) => {
       const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
       const isSphere = sphere();
-      const customField = Boolean(o().land || o().charset || o().dots === 'field' || o().look);
+      const customField = Boolean(o().land || o().charset || o().dots === 'field' || hasCustomFieldLook(o().look));
       // Direct native-Retina overlay/WebGL modes draw on their own 2x Retina canvas, avoiding wasted 10 MB blank texImage2D uploads
       if (!customField && (hasRichOverlay() || !isSphere)) {
         return [64, Math.max(8, Math.round(64 * (h / Math.max(1, w))))];
@@ -1855,7 +1877,7 @@ export function globe(element: HTMLElement, options: GlobeOptions = {}): GlobeHa
       const retH = Math.max(8, Math.round(lastBoxH * dpr * retScale));
       const retPx = retW / Math.max(1, lastBoxW);
       const dialResRet = dialReserveCss() * retPx;
-      const customField = Boolean(o().land || o().charset || o().dots === 'field' || o().look);
+      const customField = Boolean(o().land || o().charset || o().dots === 'field' || hasCustomFieldLook(o().look));
 
       if (sphere()) {
         opticalGl?.hide();

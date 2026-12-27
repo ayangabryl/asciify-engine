@@ -197,7 +197,7 @@ describe('docs & MCP snippets CI guardrails', () => {
     expect(pythonRecipe?.code).toContain('create_ascii_canvas');
 
     // v5.7.0 counts, entry points, recipes, and native Vue/Svelte/Angular/Astro/Solid/Elements/shadcn codegen
-    expect(MCP_DEFAULT_VERSION).toBe('5.9.2');
+    expect(MCP_DEFAULT_VERSION).toBe('5.9.3');
     expect(MCP_ENTRY_POINTS).toHaveLength(26);
     expect(MCP_ENTRY_POINTS).toEqual(expect.arrayContaining([
       'asciify-engine/vue',
